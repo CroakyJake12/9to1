@@ -159,6 +159,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private ChatActionMode _draftActionMode;
     private ChatActionMode _openingActionMode;
     internal event Action<bool>? OptionsVisibilityChanged;
+    private bool _optionsDismissRestoresFocus;
     private bool _emojiOpen;
     private bool _focused;
     private bool _expanded;
@@ -299,7 +300,15 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
             case "Composer.HasSettings": value = _source.HasSettings && !_floatingOptionsEntryPoint; return true;
             case "Composer.HasSendModePreference": value = _source.HasSendModePreference; return true;
-            case "Composer.PreferredSendModeLabel": value = _source.PreferredSendMode?.ToString() ?? "Choose send action"; return true;
+            case "Composer.PreferredSendModeLabel":
+                value = _source.PreferredSendMode switch
+                {
+                    TaskFollowUpMode.Queue when !_source.HasQueueAction => "Queue (unavailable)",
+                    TaskFollowUpMode.Steer when !_source.HasSteerAction => "Steer (unavailable)",
+                    { } mode => mode.ToString(),
+                    _ => "Choose send action"
+                };
+                return true;
             case "Composer.CanSteer": value = !_source.IsSafetyLocked && _source.CanSteer; return true;
             case "Composer.CanPause": value = _source.CanPause; return true;
             case "Composer.CanResume": value = !_source.IsSafetyLocked && _source.CanResume; return true;
@@ -543,6 +552,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         var generation = ++_optionsGeneration;
         OptionsOpenedFromPermissions = permissions;
+        _optionsDismissRestoresFocus = false;
         _openingActionMode = _draftActionMode = _source.ActionMode;
         _optionsTarget = _source.ActionIdentity;
         var conversationOwner = _optionsConversationOwner = _source.ConversationActions;
@@ -591,9 +601,21 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     private bool CanSaveOptions => HasCurrentOptions && _savingOptionsGeneration != _optionsGeneration && _draftActionMode != _openingActionMode;
 
-    internal void DismissOptions()
+    internal long OptionsGeneration => _optionsGeneration;
+
+    internal bool ConsumeOptionsFocusRestoration()
+    {
+        var restore = _optionsDismissRestoresFocus;
+        _optionsDismissRestoresFocus = false;
+        return restore;
+    }
+
+    internal void DismissOptions() => DismissOptions(restoreFocus: false);
+
+    internal void DismissOptions(bool restoreFocus)
     {
         if (!_settingsOpen) return;
+        _optionsDismissRestoresFocus = restoreFocus;
         _settingsOpen = false;
         _optionsTarget = null;
         _optionsConversationOwner = null;
@@ -604,7 +626,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private ValueTask CancelOptions()
     {
         if (!_settingsOpen) return ValueTask.CompletedTask;
-        DismissOptions();
+        DismissOptions(restoreFocus: true);
         return _source.CloseSettings();
     }
 
@@ -619,7 +641,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             await _source.SetActionMode(_draftActionMode.ToString());
             if (_settingsOpen && generation == _optionsGeneration)
             {
-                DismissOptions();
+                DismissOptions(restoreFocus: true);
                 await _source.CloseSettings();
             }
         }
@@ -880,7 +902,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         _bindings = new ChatComposerBindings(source ?? throw new ArgumentNullException(nameof(source)),
             sender => ReferenceEquals(sender, FindComposerTextBox()), FocusComposerInputAsync);
         _readiness = readiness ?? ChatComposerReadiness.Instance;
-        var registry = new CuiControlRegistry();
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         // Shared typed packaged-SVG image infrastructure for authored icon assets (e.g. the enlarged
         // rounded plus). This is the one registered image-source resolver for the shared composer.
         registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
@@ -1063,6 +1085,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             return;
         }
 
+        var openingGeneration = _bindings.OptionsGeneration;
+        var openingContext = _bindings.Source.ActionIdentity;
         var externalWorkspace = _externalOptionsWorkspace ?? _floatingOptionsWorkspace;
         var conversation = this.GetVisualAncestors().OfType<Control>()
             .FirstOrDefault(control => control is NewChatPage or ChatSpacePage);
@@ -1109,7 +1133,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         {
             if (e.Key != Key.Escape || e.Handled) return;
             e.Handled = true;
-            _bindings.DismissOptions();
+            _bindings.DismissOptions(restoreFocus: true);
         }
         void Reclaim()
         {
@@ -1131,10 +1155,15 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         }
         void OnClosed(object? sender, EventArgs args)
         {
-            var preserveFocus = ChatConversationToolsCuiView.HasActionableOutsideFocus(owner, panel);
+            if (!ReferenceEquals(sender, _optionsPopup)) return;
+            // Explicit X/Save/Escape owns focus restoration even if hiding the authored
+            // panel has already returned focus elsewhere. Outside clicks keep their target.
+            var explicitClose = _bindings.ConsumeOptionsFocusRestoration();
+            var preserveFocus = !explicitClose && ChatConversationToolsCuiView.HasActionableOutsideFocus(owner, panel);
             Reclaim();
-            if (!_closing && !preserveFocus && anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() &&
-                owner is not Window { IsActive: false })
+            if (!_closing && !preserveFocus && _optionsPopup is null &&
+                _bindings.OptionsGeneration == openingGeneration && Equals(_bindings.Source.ActionIdentity, openingContext) &&
+                anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() && owner is not Window { IsActive: false })
                 anchor.Focus(NavigationMethod.Unspecified);
         }
         try

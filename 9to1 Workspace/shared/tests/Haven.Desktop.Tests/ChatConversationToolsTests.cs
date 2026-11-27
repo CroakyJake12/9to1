@@ -26,8 +26,79 @@ public sealed class ChatConversationToolsTests
 {
 
     [Fact]
+    public Task Old_options_close_cannot_reclaim_focus_from_synchronously_reopened_options() =>
+        WithRealRenderer(async token =>
+        {
+            await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
+            await rig.OpenAsync("options");
+            var composer = rig.Scene.ComposerView;
+            var bindings = composer.Bindings;
+            var opener = rig.Bubble("options");
+            var oldPopup = Assert.IsType<Popup>(composer.OptionsPopup);
+            var retainedPanel = Assert.IsAssignableFrom<Control>(oldPopup.Child);
+            var focus = Assert.IsAssignableFrom<IFocusManager>(rig.Window.FocusManager);
+            Assert.True(oldPopup.IsUsingOverlayLayer);
+            var insideOldClose = false;
+            var reopened = false;
+            Task? originalReopen = null;
+            Popup? replacement = null;
+            Button? replacementClose = null;
+            void ReopenDuringDismissal(bool open)
+            {
+                if (open || reopened) return;
+                reopened = true;
+                Assert.True(insideOldClose);
+                Assert.False(oldPopup.IsOpen);
+                Assert.Null(composer.OptionsPopup);
+                var actual = composer.OpenOptionsFromAsync(
+                    opener, rig.Scene.ToolsView.WorkspaceBounds).AsTask();
+                originalReopen = actual;
+                Assert.True(actual.IsCompletedSuccessfully,
+                    "The replacement must open inside the old Closed callback, without a queued continuation.");
+                replacement = Assert.IsType<Popup>(composer.OptionsPopup);
+                Assert.NotSame(oldPopup, replacement);
+                Assert.Same(retainedPanel, replacement.Child);
+                Assert.True(replacement.IsOpen);
+                replacementClose = Find<Button>(retainedPanel, "options-close");
+                Assert.True(replacementClose.IsFocused,
+                    "The replacement must own focus before the old Closed callback resumes.");
+            }
+            bindings.OptionsVisibilityChanged += ReopenDuringDismissal;
+            try
+            {
+                // Remove the outside-focus exemption so the unchecked old close
+                // would restore its opener after the replacement takes focus.
+                Assert.True(focus.Focus(null));
+                Assert.Null(focus.GetFocusedElement());
+                insideOldClose = true;
+                try { oldPopup.Close(); }
+                finally { insideOldClose = false; }
+                // Assert before any await, dispatcher pump or layout pass.
+                Assert.True(reopened);
+                var currentPopup = Assert.IsType<Popup>(replacement);
+                var currentClose = Assert.IsType<Button>(replacementClose);
+                Assert.Same(currentPopup, composer.OptionsPopup);
+                Assert.True(currentClose.IsFocused,
+                    "The old popup must not take focus back from its replacement.");
+                Assert.False(opener.IsFocused);
+                await rig.SettleAsync();
+                rig.AssertOnlyPopup(currentPopup);
+                Assert.True(currentClose.IsFocused);
+            }
+            finally
+            {
+                bindings.OptionsVisibilityChanged -= ReopenDuringDismissal;
+                if (originalReopen is { } acquired)
+                    await acquired.WaitAsync(TimeSpan.FromSeconds(10), token);
+            }
+        });
+
+    [Fact]
     public Task Mounted_conversation_header_reflows_on_scale_only_changes_at_fixed_physical_bounds() => WithRealRenderer(async token =>
     {
+        var previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+        var previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+        var previousAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
         var context = new object();
         var bindings = new ChatConversationHeaderBindings
         {
@@ -38,9 +109,9 @@ public sealed class ChatConversationToolsTests
         bindings.SetTemporary(true, false);
         var view = new ChatConversationHeaderCuiView(bindings) { Width = 720, Height = 240 };
         var window = new Window { Width = 720, Height = 240, Content = view };
-        window.Resources[CuiInterfaceScale.ResourceKey] = 1d;
         try
         {
+            ApplyScale(1d);
             window.Show();
             var initialization = view.InitializeAsync();
             await initialization.WaitAsync(TimeSpan.FromSeconds(15), token);
@@ -76,13 +147,13 @@ public sealed class ChatConversationToolsTests
             await close.WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.Same(close, view.CloseAsync());
             var retiredNotifications = notifications;
-            window.Resources[CuiInterfaceScale.ResourceKey] = 1.5d;
+            ApplyScale(1.5d);
             await ChatConversationPresentationTests.PumpAsync(window);
             Assert.Equal(retiredNotifications, notifications);
 
             async Task ChangeScaleAsync(double scale, int row, int column)
             {
-                window.Resources[CuiInterfaceScale.ResourceKey] = scale;
+                ApplyScale(scale);
                 await ChatConversationPresentationTests.PumpAsync(window);
                 Assert.Equal(scale, CuiInterfaceScale.For(host));
                 Assert.Equal(originalBounds, view.Bounds);
@@ -95,8 +166,15 @@ public sealed class ChatConversationToolsTests
         finally
         {
             try { await view.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), token); }
-            finally { window.Content = null; window.Close(); }
+            finally
+            {
+                window.Content = null; window.Close();
+                CuiThemeScopeApplier.ApplyGlobalTheme(previousTheme, accessibility: previousAccessibility,
+                    appearanceOverride: previousAppearance);
+            }
         }
+        static void ApplyScale(double scale) => CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+            accessibility: new() { DisplayScale = scale }, appearanceOverride: CuiAppearance.Dark);
     });
     [Theory]
     [InlineData(1440, 900, 1d, false)]
@@ -528,6 +606,7 @@ public sealed class ChatConversationToolsTests
         private readonly HavenContainer _footer;
         private readonly CuiTheme _previousTheme;
         private readonly CuiAppearance _previousAppearance;
+        private readonly CuiAccessibilitySettings _previousAccessibility;
         private readonly CancellationToken _token;
         private Task? _close;
         internal TextBox Input => Assert.Single(Scene.ComposerView.GetVisualDescendants().OfType<TextBox>(),
@@ -538,6 +617,7 @@ public sealed class ChatConversationToolsTests
             _token = token;
             _previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
             _previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+            _previousAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
             CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
                 accessibility: new() { DisplayScale = scale }, appearanceOverride: CuiAppearance.Dark);
             var resolver = new ChatGenUiNativeControlResolver();
@@ -649,7 +729,8 @@ public sealed class ChatConversationToolsTests
             finally
             {
                 Window.Content = null; Window.Close();
-                CuiThemeScopeApplier.ApplyGlobalTheme(_previousTheme, appearanceOverride: _previousAppearance);
+                CuiThemeScopeApplier.ApplyGlobalTheme(_previousTheme, accessibility: _previousAccessibility,
+                    appearanceOverride: _previousAppearance);
             }
         }
     }

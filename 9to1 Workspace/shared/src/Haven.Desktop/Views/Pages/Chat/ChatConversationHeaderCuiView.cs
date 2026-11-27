@@ -203,7 +203,7 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     internal ChatConversationHeaderCuiView(ChatConversationHeaderBindings bindings)
     {
         _bindings = bindings;
-        var registry = new CuiControlRegistry();
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
         // The typed native seam retains this authored switch even while the
         // availability binding removes its cell from the visible layout.

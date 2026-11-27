@@ -44,7 +44,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     internal ChatConversationToolsCuiView(ChatConversationHeaderBindings bindings, ChatComposerCuiView composer)
     {
         _bindings = bindings; _composer = composer;
-        var registry = new CuiControlRegistry();
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
         registry.BindAuthoredControl("conversation-tool-panel-slot", _ => _panelSlot);
         foreach (var key in new[] { "pinned", "options", "advanced" })
