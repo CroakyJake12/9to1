@@ -9,7 +9,7 @@
 
 using System.ComponentModel;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
+using System.Reflection;
 using Avalonia.Data;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -100,18 +100,20 @@ public sealed class ProductionMarkdownViewTests
         var noise = new TextBlock { Text = "Unrelated layout" };
         var parent = new StackPanel(); parent.Children.Add(legacy); parent.Children.Add(noise);
         var window = new Window { Width = 720, Height = 480, Content = parent };
-        var application = Avalonia.Application.Current!;
-        var previousLifetime = application.ApplicationLifetime;
-        var lifetime = new ClassicDesktopStyleApplicationLifetime { MainWindow = window, ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            application.ApplicationLifetime = lifetime;
             window.Show();
-            // The retired window bootstrap polled every 100ms before subscribing to
-            // LayoutUpdated. Let real dispatcher work settle; do not invoke its private
-            // methods or assert source text. The old code reparents this actual control.
-            await Task.Delay(250, timeout.Token);
+            // Headless setup has already sealed ApplicationLifetime. On a counterfactual
+            // build retaining the old scanner, attach its real window hook directly:
+            // this avoids startup-timer ordering while exercising the actual upgrader.
+            // The passing path does not require a bootstrap or mutate the application.
+            var oldBootstrap = type.Assembly.GetType("Haven.Desktop.Controls.VisualBootstrapHost");
+            if (oldBootstrap is not null)
+            {
+                var install = oldBootstrap.GetMethod("InstallWindow", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.NotNull(install);
+                install.Invoke(null, [window]);
+            }
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.Same(legacy, parent.Children[0]);
             Assert.Same(parent, legacy.Parent);
@@ -137,12 +139,7 @@ public sealed class ProductionMarkdownViewTests
             Assert.Equal(document.Markdown, legacy.Markdown);
             Assert.Contains(Descendants(legacy).OfType<TextBlock>(), text => text.Text == "Updated through the same binding");
         }
-        finally
-        {
-            application.ApplicationLifetime = previousLifetime;
-            lifetime.MainWindow = null;
-            window.Close();
-        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]
