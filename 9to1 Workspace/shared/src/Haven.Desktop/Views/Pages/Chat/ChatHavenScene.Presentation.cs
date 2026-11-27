@@ -1,4 +1,4 @@
-using System.ComponentModel;
+using PropertyChangedEventArgs = System.ComponentModel.PropertyChangedEventArgs;
 using Avalonia.Threading;
 using Haven.Core;
 using Haven.UI;
