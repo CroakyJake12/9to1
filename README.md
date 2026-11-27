@@ -1,8 +1,10 @@
 # 9to1
 
-9to1 brings its apps, documents and Spaces into Haven, a native desktop host with a shared tab strip. Home owns app discovery, Dashboard and global settings. Atlas v4 specifies separate Dashboard and New Tab layouts. The November 18 implementation map records a shared production start surface, so verify both routes on the candidate being reviewed. Spaces owns conversations, Study and Space Builder. The product also includes web and device delivery targets.
+9to1 brings its apps, documents and Spaces into Haven, a native desktop host with a shared tab strip. Home owns app discovery, Dashboard and global settings. Spaces owns conversations, Study and Space Builder. The product also includes web and device delivery targets.
 
-Use the **22 November 2026 specification and Interface Atlas v4** for current behaviour and design. The four volumes cover the core product, Spaces, applications and editors. The screen register maps 282 Atlas routes to their requirements. [Product specification and editable Atlas](docs/specification/owner-references/2026-11-22-atlas-v4/README.md)
+The current owner-supplied Agent reference is **9to1 Spec (v6), populated tab `s4 Agent`**, together with **Interface Atlas v5.2**. That tab covers shared Spaces architecture and all eight core Spaces: Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay, as well as Voice & Vision, Train and embedded Agent use. The other eleven v6 tabs were empty in the inspected snapshot. Apply the populated requirements within their scope; consult the retained approved references for areas that have not been replaced. [Current authority, exact source identities and scope](docs/specification/owner-references/2026-11-27-v6-agent-atlas-v5.2/README.md)
+
+The [22 November specification and Atlas v4 register](docs/specification/owner-references/2026-11-22-atlas-v4/README.md) and earlier takeover records remain historical evidence. The current development checkpoint does not establish complete v6 coverage, complete legacy-interface removal or independent-development readiness. [V6 implementation and independence readiness](docs/development/v6-independence-readiness-20261127.md)
 
 ## Work on the desktop app
 
