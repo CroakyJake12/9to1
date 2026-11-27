@@ -46,6 +46,9 @@ internal sealed partial class ChatHavenScene
         public bool CanRefreshTaskControls => ActiveTask?.CanRefreshControls == true;
         public ValueTask RefreshTaskControls() => ActiveTask is { CanRefreshControls: true } task ? task.RefreshControls() :
             ValueTask.FromException(new InvalidOperationException("The original task controls are unavailable."));
+        public bool HasSendAction => ActiveTask is null;
+        public bool HasSteerAction => ActiveTask?.HasSteerAction == true;
+        public bool HasQueueAction => ActiveTask is { } task ? task.HasQueueAction : _scene._isSending;
         public bool CanSteer => ActiveTask?.CanSteer == true;
         public bool CanPause => ActiveTask?.CanPause == true;
         public bool IsPassPaused => ActiveTask?.IsPassPaused == true;

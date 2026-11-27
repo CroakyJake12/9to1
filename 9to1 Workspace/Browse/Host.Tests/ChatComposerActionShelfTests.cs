@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -155,7 +156,7 @@ public sealed class ChatComposerActionShelfTests
             Assert.False(Find("add-button")!.IsEffectivelyEnabled);
             var stop = Find("send-button")!;
             Assert.True(stop.IsEffectivelyEnabled);
-            Assert.Equal("Cancel response, 1 of 1", AutomationProperties.GetName(stop));
+            Assert.Equal("Stop, 1 of 1", AutomationProperties.GetName(stop));
             Assert.False(Find("action-shelf-next")?.IsVisible ?? false);
 
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, stop));
@@ -237,9 +238,9 @@ public sealed class ChatComposerActionShelfTests
     }
 
     [AvaloniaFact]
-    public async Task Shared_authored_shelf_overlaps_actual_eligible_commands_and_browsing_preserves_draft()
+    public async Task Authored_shelf_browses_with_separate_arrows_and_an_inert_preview_while_empty_send_is_disabled()
     {
-        var source = new Source();
+        var source = new Source { CanEnterVoice = true };
         var view = new ChatComposerCuiView(source);
         var window = new Window { Width = 360, Height = 480, Content = view };
         window.Show();
@@ -247,36 +248,63 @@ public sealed class ChatComposerActionShelfTests
         {
             await view.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Refresh();
-            Assert.False(Find("send-button")?.IsVisible ?? false);
+            var front = Find("send-button");
+            var next = Find("action-shelf-next");
+            var previous = Find("action-shelf-previous");
+            var preview = view.GetVisualDescendants().OfType<CuiContainerControl>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "action-shelf-preview");
+            var input = view.GetVisualDescendants().OfType<TextBox>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "composer-input");
+            Assert.True(front.IsVisible);
+            Assert.False(front.IsEffectivelyEnabled);
+            Assert.True(front.Opacity < 1);
+            Assert.Equal("Send, 1 of 2", AutomationProperties.GetName(front));
+            Assert.Contains("Next action: Voice", ToolTip.GetTip(front)?.ToString() ?? "");
+            Assert.Equal("Previous action", AutomationProperties.GetName(previous));
+            Assert.Equal("Next action", AutomationProperties.GetName(next));
+            Assert.DoesNotContain(preview.GetSelfAndVisualDescendants(), control => control is Button);
+            Assert.True(preview.Bounds.Width < front.Bounds.Width);
+            var frontPoint = front.TranslatePoint(default, window)!.Value;
+            var previewPoint = preview.TranslatePoint(default, window)!.Value;
+            Assert.True(previewPoint.X > frontPoint.X && previewPoint.X < frontPoint.X + front.Bounds.Width);
+            Assert.True(previewPoint.X + preview.Bounds.Width < next.TranslatePoint(default, window)!.Value.X);
+            await Click(front); // Even an already issued click cannot admit the empty draft.
+            Assert.Equal(0, source.Sends);
+            var exposedPreview = preview.TranslatePoint(new Point(preview.Bounds.Width - 2, preview.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(exposedPreview, MouseButton.Left);
+            window.MouseUp(exposedPreview, MouseButton.Left);
+            Refresh();
+            Assert.Equal("Send, 1 of 2", AutomationProperties.GetName(front));
+            Assert.Equal(0, source.Mutations);
+            Assert.Equal(0, source.Sends);
+
+            await Click(previous); // Deliberate reverse wrap, no activation of Voice.
+            Assert.Equal("Voice, 2 of 2", AutomationProperties.GetName(front));
+            Assert.True(front.IsEffectivelyEnabled);
+            Assert.Contains("Next action: Send", ToolTip.GetTip(front)?.ToString() ?? "");
+            Assert.Equal(0, source.Mutations);
             source.Draft = "next message";
             Refresh();
-            var front = Find("send-button")!;
-            Assert.True(front.IsVisible);
-            Assert.Equal("Send, 1 of 1", AutomationProperties.GetName(front));
-            Assert.False(Find("action-shelf-next")?.IsVisible ?? false);
-            source.IsSending = true;
+            input.SelectionStart = 2; input.SelectionEnd = 7;
+            Assert.Equal("Voice, 2 of 2", AutomationProperties.GetName(front));
+            Assert.True(next.Focus());
+            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
             Refresh();
-            Assert.Equal("Cancel response, 1 of 2", AutomationProperties.GetName(front));
-            var rear = Find("action-shelf-next")!;
-            Assert.True(rear.IsVisible);
-            Assert.Equal("Show Queue, next action", AutomationProperties.GetName(rear));
-            Assert.Equal(56, front.Bounds.Width);
-            var frontPoint = front.TranslatePoint(default, window)!.Value;
-            var rearPoint = rear.TranslatePoint(default, window)!.Value;
-            Assert.Equal(14, rearPoint.X - frontPoint.X, 3);
-            Assert.Equal(frontPoint.Y, rearPoint.Y, 3);
-            Assert.Equal(0, source.Stops);
-            rear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, rear));
-            await view.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10));
-            Refresh();
-            Assert.Equal("Queue, 2 of 2", AutomationProperties.GetName(front));
+            Assert.Equal("Send, 1 of 2", AutomationProperties.GetName(front));
+            Assert.True(next.IsFocused);
             Assert.Equal("next message", source.Draft);
-            Assert.Equal(0, source.Sends);
-            Assert.Equal(0, source.Stops);
-            source.IsSafetyLocked = true;
+            Assert.Equal(2, input.SelectionStart); Assert.Equal(7, input.SelectionEnd);
+            Assert.Equal(0, source.Mutations); Assert.Equal(0, source.Sends); Assert.Equal(0, source.Stops);
+            await Click(next);
+            Assert.Equal("Voice, 2 of 2", AutomationProperties.GetName(front));
+            Assert.Equal(0, source.Mutations);
+            await Click(front);
+            Assert.Equal(1, source.Mutations); // Only the front action opens the actual Voice owner.
+            Assert.Equal("next message", source.Draft);
+            source.CanEnterVoice = false;
             Refresh();
-            Assert.Equal("Cancel response, 1 of 1", AutomationProperties.GetName(front));
-            Assert.False(rear.IsVisible);
+            Assert.Equal("Send, 1 of 1", AutomationProperties.GetName(front));
+            Assert.False(next.IsVisible); Assert.False(previous.IsVisible); Assert.False(preview.IsVisible);
         }
         finally
         {
@@ -284,8 +312,14 @@ public sealed class ChatComposerActionShelfTests
             window.Close();
         }
 
-        Button? Find(string id) => view.GetVisualDescendants().OfType<Button>()
-            .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == id);
+        Button Find(string id) => view.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetAutomationId(button) == id);
+        async Task Click(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+            await view.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10));
+            Refresh();
+        }
         void Refresh()
         {
             view.Bindings.Refresh();
@@ -297,6 +331,56 @@ public sealed class ChatComposerActionShelfTests
                 window.Arrange(new Rect(0, 0, window.Width, window.Height));
             }
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Active_shelf_retains_disabled_empty_followups_and_activates_actual_stop_instead_of_pause()
+    {
+        var source = new Source { IsSending = true, HasSteerAction = true, CanSteer = true, CanPause = true, CanEnterVoice = true };
+        var view = new ChatComposerCuiView(source);
+        var window = new Window { Width = 500, Height = 360, Content = view };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Refresh();
+            var front = Find("send-button"); var next = Find("action-shelf-next");
+            Assert.Equal("Steer, 1 of 4", AutomationProperties.GetName(front));
+            Assert.False(front.IsEffectivelyEnabled);
+            await Click(front);
+            Assert.Equal(0, source.Mutations);
+            await Click(next);
+            Assert.Equal("Queue, 2 of 4", AutomationProperties.GetName(front));
+            Assert.False(front.IsEffectivelyEnabled);
+            await Click(front);
+            Assert.Equal(0, source.Sends);
+            source.Draft = "Retain during direct stop";
+            Refresh();
+            Assert.Equal("Queue, 2 of 4", AutomationProperties.GetName(front));
+            Assert.True(front.IsEffectivelyEnabled);
+            await Click(next);
+            Assert.Equal("Stop, 3 of 4", AutomationProperties.GetName(front));
+            Assert.True(front.IsEffectivelyEnabled);
+            Assert.Equal(0, source.Stops);
+            await Click(front);
+            Assert.Equal(1, source.Stops);
+            Assert.Equal(0, source.Pauses); Assert.Equal(0, source.Sends); Assert.Equal(0, source.Mutations);
+            Assert.Equal("Retain during direct stop", source.Draft);
+        }
+        finally
+        {
+            await view.CloseAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            window.Close();
+        }
+        Button Find(string id) => view.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetAutomationId(button) == id);
+        async Task Click(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+            await view.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10));
+            Refresh();
+        }
+        void Refresh() { view.RefreshSurface(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
     }
 
     [AvaloniaFact]
@@ -357,7 +441,9 @@ public sealed class ChatComposerActionShelfTests
         public bool HasAdd { get; set; } = true;
         public bool? CanSendOverride { get; set; }
         public bool CanSend => CanSendOverride ?? (!IsSafetyLocked && !string.IsNullOrWhiteSpace(Draft));
+        public bool HasSteerAction { get; set; }
         public bool CanSteer { get; set; }
+        public bool CanPause { get; set; }
         public bool CanResume { get; set; }
         public bool CanEnterVoice { get; set; }
         public bool IsEditing => false;
@@ -366,6 +452,7 @@ public sealed class ChatComposerActionShelfTests
         public Task StopOperation { get; set; } = Task.CompletedTask;
         public int Sends;
         public int Stops;
+        public int Pauses;
         public int Mutations;
         public Exception? StopFailure;
         public ValueTask Send() { Sends++; return new(Operation); }
@@ -377,6 +464,7 @@ public sealed class ChatComposerActionShelfTests
         }
         public ValueTask Add() { Mutations++; return ValueTask.CompletedTask; }
         public ValueTask Steer() { Mutations++; return ValueTask.CompletedTask; }
+        public ValueTask Pause() { Pauses++; return ValueTask.CompletedTask; }
         public ValueTask Resume() { Mutations++; return ValueTask.CompletedTask; }
         public ValueTask EnterVoice() { Mutations++; return ValueTask.CompletedTask; }
         public ValueTask OpenSettings() => ValueTask.CompletedTask;
@@ -395,6 +483,39 @@ public sealed class ChatComposerActionShelfTests
 // assertions establish adapter admission and draft custody, not native release acceptance.
 public sealed class CanonicalTaskComposerTests
 {
+    [AvaloniaFact]
+    public async Task Actual_task_owner_exposes_disabled_empty_followups_without_fabricating_send_voice_or_settings()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var view = rig.Page.OriginalComposer;
+        var window = new Window { Width = 500, Height = 360, Content = view };
+        window.Show();
+        try
+        {
+            view.RefreshSurface(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var front = view.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "send-button");
+            Assert.Equal("Steer, 1 of 2", AutomationProperties.GetName(front));
+            Assert.False(front.IsEffectivelyEnabled);
+            Assert.True(view.Bindings.TryGetValue("Composer.ActionShelf", out var projected));
+            Assert.Equal(new[] { "composer.steer", "composer.queue" },
+                Assert.IsAssignableFrom<IReadOnlyList<CuiActionShelfItem>>(projected).Select(item => item.Command));
+            Assert.False(view.Source.HasSendAction); Assert.False(view.Source.CanEnterVoice);
+            Assert.False(view.Source.HasAdd); Assert.False(view.Source.HasSettings);
+            Assert.Equal(0, rig.Tasks.Writes);
+            Assert.True(view.Bindings.TrySetValue("Composer.Draft", "Actual owner follow-up"));
+            view.RefreshSurface(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(front.IsEffectivelyEnabled);
+            front.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, front));
+            await view.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(TaskFollowUpMode.Steer, rig.Page.AcknowledgedFollowUp!.Mode);
+            Assert.Equal(rig.Initial.TaskId, rig.Tasks.Current.TaskId);
+            Assert.Equal(rig.Initial.ExecutionId, rig.Tasks.Current.ExecutionId);
+            Assert.Equal(1, rig.Tasks.Writes);
+            Assert.Equal("", view.Source.Draft);
+        }
+        finally { window.Content = null; window.Close(); }
+    }
     [AvaloniaTheory]
     [InlineData(SpaceSubmitMode.Steer, KeyModifiers.None, TaskFollowUpMode.Steer)]
     [InlineData(SpaceSubmitMode.Steer, KeyModifiers.Alt, TaskFollowUpMode.Queue)]

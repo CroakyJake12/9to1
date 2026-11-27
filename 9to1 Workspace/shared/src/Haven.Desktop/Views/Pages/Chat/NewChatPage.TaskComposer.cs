@@ -742,6 +742,8 @@ public sealed partial class NewChatPage
         public bool IsRunning => page._isSending || page.LiveNativeTaskResume() is not null;
         public bool CanRefreshControls => page.CanRefreshNativeComposerTaskControls();
         public ValueTask RefreshControls() => new(page.RefreshNativeComposerTaskControlsAsync());
+        public bool HasSteerAction => page.CurrentTaskComposerPresentation()?.Owner.CanSubmitFollowUp == true || page.LiveNativeTaskResume() is not null;
+        public bool HasQueueAction => HasSteerAction;
         public bool CanSteer => page.CanSubmitNativeTaskFollowUp();
         public bool CanQueue => page.CanSubmitNativeTaskFollowUp();
         public bool CanStop => page.CanStopNativeComposerTask();

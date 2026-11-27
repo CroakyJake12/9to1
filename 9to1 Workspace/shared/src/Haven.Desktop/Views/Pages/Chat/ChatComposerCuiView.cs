@@ -37,6 +37,9 @@ internal interface IChatComposerTaskActions
     bool IsRunning => false;
     bool CanRefreshControls => false;
     ValueTask RefreshControls() => ValueTask.FromException(new NotSupportedException("No actual task controls owner is bound."));
+    // Presentation presence is distinct from admission of the current draft.
+    bool HasSteerAction => CanSteer;
+    bool HasQueueAction => CanQueue;
     bool CanSteer { get; }
     bool CanQueue { get; }
     bool CanStop { get; }
@@ -86,6 +89,11 @@ public interface IChatComposerSource
     string StopAccessibleName => "Stop current response";
     string StopTooltip => "Stop the active response; retain its saved input and partial reply";
     bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft);
+    // Supported empty actions remain inspectable, but Can* still owns admission.
+    // Task-only sources explicitly withdraw Send and project their actual task owner.
+    bool HasSendAction => true;
+    bool HasSteerAction => CanSteer;
+    bool HasQueueAction => IsSending && CanStop && !IsEditing;
     bool CanQueue => IsSending && CanStop && HasPendingMessage && CanSend && !IsEditing;
     bool IsSafetyLocked { get; }
     bool HasAdd { get; }
@@ -179,17 +187,15 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 actions.Add(Item("end-pass", "composer.end-pass", "End Pass", "stop", "End this acknowledged paused pass; retain draft and queued content"));
             return actions; // Inspection is never an invented continuation.
         }
-        if (!_source.IsSafetyLocked && _source.CanSteer)
-            actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Send this instruction to the current task"));
-        if (_source.CanPause)
-            actions.Add(Item("pause", "composer.pause", "Stop", "stop", "Request a supported resumable pause; wait for the task owner's acknowledgement"));
-        else if (_source.CanStop)
-            actions.Add(Item("cancel", "composer.stop", "Cancel response", "stop", _source.StopTooltip));
-        if (!_source.IsSafetyLocked && _source.CanQueue)
-            actions.Add(Item("queue", "composer.queue", "Queue", "queue", "Queue this instruction without replacing the current pass"));
-        if (!_source.IsSafetyLocked && !_source.IsSending && _source.HasPendingMessage && _source.CanSend)
-            actions.Insert(0, Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
+        if (!_source.IsSafetyLocked && !_source.IsSending && _source.HasSendAction)
+            actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
                 _source.IsEditing ? "Update the message being edited" : "Send message"));
+        if (!_source.IsSafetyLocked && _source.HasSteerAction)
+            actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Send this instruction to the current task"));
+        if (!_source.IsSafetyLocked && _source.HasQueueAction)
+            actions.Add(Item("queue", "composer.queue", "Queue", "queue", "Queue this instruction without replacing the current pass"));
+        if (_source.CanStop)
+            actions.Add(Item("stop", "composer.stop", "Stop", "stop", _source.StopTooltip));
         if (!_source.IsSafetyLocked && _source.CanEnterVoice)
             actions.Add(new("voice", "composer.voice", "Voice", "avares://Haven/Assets/composer-voice.svg",
                 "Open Voice in this same conversation; capture starts only with its Start command", ContextIdentity: _source.ActionIdentity));
@@ -384,11 +390,11 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.submit" => _source.CanSubmit,
             "composer.prefer-steer" or "composer.prefer-queue" => _source.HasSendModePreference,
             "composer.send" => !_source.IsSending && _source.HasPendingMessage && _source.CanSend,
-            "composer.queue" => _source.CanQueue,
+            "composer.queue" => _source.HasPendingMessage && _source.CanQueue,
             "composer.voice" => _source.CanEnterVoice,
             "composer.end-pass" => _source.CanEndPass,
             "composer.stop" => _source.CanStop,
-            "composer.steer" => _source.CanSteer,
+            "composer.steer" => _source.HasPendingMessage && _source.CanSteer,
             "composer.pause" => _source.CanPause,
             "composer.resume" => _source.CanResume,
             "composer.add" => _source.HasAdd,
@@ -439,7 +445,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _source.EnterVoice();
             case "composer.stop" when _source.CanStop:
                 return StopProjectedAsync();
-            case "composer.steer" when _source.CanSteer:
+            case "composer.steer" when IsActionAvailable(command) == true:
                 return _source.Steer();
             case "composer.pause" when _source.CanPause:
                 return _source.Pause();

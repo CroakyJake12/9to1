@@ -4,6 +4,7 @@
     <Action name="composer.layout-compact"><Set Target="InputColumn" Value="1" /><Set Target="InputSpan" Value="1" /><Set Target="ControlsRow" Value="0" /></Action>
     <Action name="shelf.activate" command="shelf.activate" />
     <Action name="shelf.next" command="shelf.next" />
+    <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
     <Action name="composer.toggle-send-mode"><Toggle Target="SendModeOpen" /></Action>
     <Action name="composer.invoke-chip.Id" command="composer.invoke-chip" parameter="{Binding chip.Id}" />
@@ -97,31 +98,43 @@
                 background="Transparent" Chromeless="true" accessible-name="Preferred Space send action"
                 tooltip="Enter uses this Space's saved action; Alt+Enter uses the opposite action once" />
         <Button id="cancel-edit-button" action="composer.cancel-edit" content="Cancel" MinHeight="44" IsVisible="{Binding Composer.IsEditing}" accessible-name="Cancel editing" />
-        <!-- Deliberate wrap-around browsing. Runtime owns identity/position; CUI owns geometry.
-             56px front-left +14px rear extension. No rear or dots for one eligible command. -->
+        <!-- Separate chevrons browse only. The smaller rear circle is a noninteractive
+             preview; the sole front button retains the original source command identity. -->
         <Container id="conversation-actions" Type="ActionShelf" Source="{Binding Composer.ActionShelf}"
-                   Width="70" Height="68" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
-          <Layer ZIndex="0">
-            <Button id="action-shelf-next" action="shelf.next" IsVisible="{Binding Shelf.HasNext}"
-                    Width="56" Height="56" TranslateX="14" Padding="8" CornerRadius="28"
-                    HorizontalAlignment="Left" VerticalAlignment="Top"
-                    background="{Resource CuiAccentPrimaryBrush}" accessible-name="{Binding Shelf.RearAnnouncement}"
-                    tooltip="{Binding Shelf.RearAnnouncement}">
-              <Image Source="{Binding Shelf.RearIcon}" Width="28" Height="28" />
-            </Button>
+                   Width="116" Height="54" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
+          <Layer ZIndex="0" Interactive="false">
+            <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}"
+                       Width="34" Height="34" TranslateX="54" TranslateY="5" Padding="0,0,2,0" CornerRadius="17"
+                       HorizontalAlignment="Left" VerticalAlignment="Top" background="{Resource CuiPanelBrush}"
+                       tooltip="{Binding Shelf.RearAnnouncement}">
+              <Image Source="{Binding Shelf.RearIcon}" Width="12" Height="12" HorizontalAlignment="Right" />
+            </Container>
           </Layer>
           <Layer ZIndex="1">
+            <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
+                    Width="26" Height="44" Padding="4" CornerRadius="13"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
+                    accessible-name="Previous action" tooltip="Previous action · Browse without activating">
+              <Image Source="icon:chevron-left" Width="14" Height="14" />
+            </Button>
             <Button id="send-button" action="shelf.activate" IsVisible="{Binding Shelf.HasFront}"
-                    Width="56" Height="56" Padding="8" CornerRadius="28"
+                    IsEnabled="{Binding Shelf.CanActivate}" Opacity="{Binding Shelf.FrontOpacity}"
+                    Width="44" Height="44" TranslateX="28" Padding="12" CornerRadius="22"
                     HorizontalAlignment="Left" VerticalAlignment="Top"
                     background="{Resource CuiAccentPrimaryBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
                     tooltip="{Binding Shelf.FrontTooltip}">
-              <Image Source="{Binding Shelf.FrontIcon}" Width="28" Height="28" />
+              <Image Source="{Binding Shelf.FrontIcon}" Width="20" Height="20" />
+            </Button>
+            <Button id="action-shelf-next" action="shelf.next" IsVisible="{Binding Shelf.HasNext}"
+                    Width="26" Height="44" TranslateX="90" Padding="4" CornerRadius="13"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
+                    accessible-name="Next action" tooltip="Next action · Browse without activating">
+              <Image Source="icon:chevron-right" Width="14" Height="14" />
             </Button>
           </Layer>
           <Layer ZIndex="2" Interactive="false">
-            <Text id="action-shelf-position" text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.IsNavigating}"
-                  font-size="9" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+            <Text id="action-shelf-position" text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
+                  Width="60" TranslateX="28" font-size="9" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
           </Layer>
         </Container>
       </Container>

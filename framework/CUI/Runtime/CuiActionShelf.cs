@@ -200,7 +200,8 @@ public sealed class CuiActionShelf : CuiContainerControl, ICuiBindingContext,
     }
     public bool? IsActionAvailable(string command) => command switch
     {
-        ActivateCommand => !_withdrawn && Front is not null,
+        ActivateCommand => !_withdrawn && Front is { } front &&
+            (InnerDispatcher is not ICuiActionAvailability availability || availability.IsActionAvailable(front.Command) != false),
         NextCommand or PreviousCommand => !_withdrawn && _items.Length > 1,
         _ => InnerDispatcher is ICuiActionAvailability availability ? availability.IsActionAvailable(command) : null
     };
@@ -209,6 +210,8 @@ public sealed class CuiActionShelf : CuiContainerControl, ICuiBindingContext,
         value = path switch
         {
             "Shelf.HasFront" => Front is not null,
+            "Shelf.CanActivate" => IsActionAvailable(ActivateCommand) == true,
+            "Shelf.FrontOpacity" => IsActionAvailable(ActivateCommand) == true ? 1d : .42d,
             "Shelf.HasNext" => Rear is not null,
             "Shelf.IsNavigating" => _navigating && _items.Length > 1,
             "Shelf.Count" => _items.Length,
@@ -216,10 +219,13 @@ public sealed class CuiActionShelf : CuiContainerControl, ICuiBindingContext,
             "Shelf.Dots" => string.Join(" ", Enumerable.Range(0, _items.Length).Select(i => i == _index ? "●" : "○")),
             "Shelf.FrontLabel" => Front?.Label ?? "",
             "Shelf.FrontIcon" => Front?.IconSource,
-            "Shelf.FrontTooltip" => Front?.Tooltip ?? "",
+            "Shelf.FrontTooltip" => Front is { } selected
+                ? $"{selected.Label}, {_index + 1} of {_items.Length}. {selected.Tooltip}" +
+                  (Rear is { } next ? $" Next action: {next.Label}." : "")
+                : "",
             "Shelf.FrontAnnouncement" => Front is { } front ? $"{front.Label}, {_index + 1} of {_items.Length}" : "",
             "Shelf.RearIcon" => Rear?.IconSource,
-            "Shelf.RearAnnouncement" => Rear is { } rear ? $"Show {rear.Label}, next action" : "",
+            "Shelf.RearAnnouncement" => Rear is { } rear ? $"Next action: {rear.Label}" : "",
             _ => null
         };
         if (path.StartsWith("Shelf.", StringComparison.Ordinal)) return value is not null;

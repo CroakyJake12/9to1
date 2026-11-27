@@ -79,6 +79,24 @@ public sealed partial class SpaceTaskWidgetPage
             return steer ? Steer() : Send();
         }
         public bool HasFormatting => false;
+        public bool HasSendAction => false;
+        public bool HasQueueAction
+        {
+            get
+            {
+                lock (page._gate) return page._active && !page._work.IsRetiring &&
+                    page._source.HasConfiguredCommandOwner && page._observation is
+                        { HasCurrentCommandIdentity: true, Snapshot: { OwnerBinding: not null } };
+            }
+        }
+        public bool HasSteerAction
+        {
+            get
+            {
+                lock (page._gate) return HasQueueAction && page._observation?.Snapshot is
+                    { State: not (TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed) };
+            }
+        }
         public bool CanSend => false;
         public bool CanStop => page.IsActionAvailable("task.stop") == true;
         public string StopAccessibleName => "Stop task";

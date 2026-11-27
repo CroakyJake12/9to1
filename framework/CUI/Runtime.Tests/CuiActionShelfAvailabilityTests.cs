@@ -24,7 +24,7 @@ public sealed class CuiActionShelfAvailabilityTests
                 <Cui><Actions><Action name="activate" command="shelf.activate" /></Actions>
                   <Page><Container Type="ActionShelf" Source="{Binding Eligible}">
                     <Button id="front" Action="activate" Content="{Binding Shelf.FrontLabel}"
-                      IsVisible="{Binding Shelf.HasFront}" />
+                      IsVisible="{Binding Shelf.HasFront}" IsEnabled="{Binding Shelf.CanActivate}" />
                   </Container></Page>
                 </Cui>
                 """);
@@ -53,7 +53,7 @@ public sealed class CuiActionShelfAvailabilityTests
                 owner.Replace(new CuiActionShelfItem("send", "composer.send", "Send", "", "Send draft", parameter));
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Assert.True(front.IsVisible);
-                Assert.True(front.IsEffectivelyEnabled);
+                Assert.False(front.IsEffectivelyEnabled);
                 Assert.Contains(front, root.GetVisualDescendants());
                 Assert.True(front.Bounds.Width > 0 && front.Bounds.Height > 0);
                 await Activate();
@@ -62,10 +62,22 @@ public sealed class CuiActionShelfAvailabilityTests
                 // Availability is checked at activation, without recreating the
                 // shelf, item identity, owner, or button between attempts.
                 owner.Available = true;
+                owner.Refresh();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.True(front.IsEffectivelyEnabled);
                 await Activate();
                 var call = Assert.Single(owner.Calls);
                 Assert.Equal("composer.send", call.Command);
                 Assert.Same(parameter, call.Parameter);
+
+                // A previously enabled front button is not an admission grant.
+                Assert.True(shelf.TryCaptureActivation(out var issued));
+                owner.Available = false;
+                await shelf.DispatchAsync(CuiActionShelf.ActivateCommand, issued);
+                Assert.Single(owner.Calls);
+                owner.Refresh();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.False(front.IsEffectivelyEnabled);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -88,6 +100,7 @@ public sealed class CuiActionShelfAvailabilityTests
             Calls.Add((command, parameter));
             return ValueTask.CompletedTask;
         }
+        internal void Refresh() => PropertyChanged?.Invoke(this, new(null));
         internal void Replace(CuiActionShelfItem item)
         {
             _eligible = [item];
