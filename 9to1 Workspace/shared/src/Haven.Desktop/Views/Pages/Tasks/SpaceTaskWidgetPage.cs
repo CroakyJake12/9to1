@@ -62,6 +62,10 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private string _permissionStatus = "";
     private SpaceDeveloperView? _developerView;
     private string _instruction = "", _status = "";
+    // View-only layout and cached projections of the immutable source snapshot.
+    private bool _reviewWide;
+    private TaskExecutionSnapshot? _overviewSnapshot;
+    private TaskOverviewProjection? _overviewProjection;
     // Presentation of the exact admitted control; this conveys no execution authority.
     private (DesktopOriginalWorkLifetime.Original Owner, string Command)? _runControlHeader;
     private Task? _hostClose, _nativeReadinessClose;
@@ -113,6 +117,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         _host = new CuiSceneHost(controls);
         AutomationProperties.SetAutomationId(this, "SpaceCanonicalTaskWidget");
         AutomationProperties.SetName(this, "Space task and development workspace");
+        SizeChanged += OnTaskWorkspaceSizeChanged;
         Content = _host;
     }
 
@@ -546,7 +551,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         if (task.State == TaskExecutionLifecycle.Suspended && task.RecoveryObservation is not null) return "Recovery needed";
         return task.State switch
         {
-            TaskExecutionLifecycle.Running => "Working",
+            TaskExecutionLifecycle.Running => view!.HasObservedLiveExecution ? "Working" : "Saved: running",
             TaskExecutionLifecycle.WaitingSafeBoundary => "Waiting for a safe boundary",
             TaskExecutionLifecycle.Blocked => "Blocked",
             TaskExecutionLifecycle.Suspended => "Suspended",
@@ -554,13 +559,89 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         };
     }
 
+    private void OnTaskWorkspaceSizeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        if (_work.IsRetiring) return;
+        var wide = args.NewSize.Width >= 880;
+        if (_reviewWide == wide) return;
+        _reviewWide = wide;
+        foreach (var path in new[] { "ReviewColumns", "ReviewSecondaryColumn", "ReviewSecondaryRow" })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(path));
+    }
+
+    private sealed record TaskOverviewProjection(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> PlanRows, string ProgressSummary,
+        string AcceptanceSummary, string AcceptedWork);
+
+    private TaskOverviewProjection GetTaskOverview(TaskExecutionSnapshot? task)
+    {
+        if (_overviewProjection is not null && ReferenceEquals(_overviewSnapshot, task)) return _overviewProjection;
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        if (task is not null)
+            for (var index = 0; index < task.Plan.Count; index++)
+            {
+                var action = task.Plan[index];
+                rows.Add(new Dictionary<string, object?>
+                {
+                    ["Id"] = action.ActionId.ToString("D"),
+                    ["Number"] = action.State == TaskPlanNodeState.Completed ? "✓" : (index + 1).ToString(),
+                    ["Title"] = action.Summary,
+                    ["State"] = action.State switch
+                    {
+                        TaskPlanNodeState.Running => "Recorded: running",
+                        TaskPlanNodeState.WaitingSafeBoundary => "Waiting for a safe boundary",
+                        TaskPlanNodeState.RequiresReexecution => "Requires re-execution",
+                        TaskPlanNodeState.Cancelled => "Stopped",
+                        _ => action.State.ToString()
+                    },
+                    ["HasParent"] = action.ParentActionId is not null,
+                    ["Parent"] = action.ParentActionId is { } parent ? $"Parent action: {parent:D}" : "",
+                    ["Evidence"] = action.Acceptance is { } acceptance
+                        ? $"Owner acceptance recorded at {acceptance.ObservedAt:O}; original attempt {acceptance.AttemptId:D}."
+                        : "No owner acceptance is recorded for this action."
+                });
+            }
+        var accepted = task?.Plan.Where(action => action.State == TaskPlanNodeState.Completed && action.Acceptance is not null).ToArray() ?? [];
+        var completed = task?.Plan.Count(action => action.State == TaskPlanNodeState.Completed) ?? 0;
+        var remaining = task?.Plan.Count(action => action.State is not (TaskPlanNodeState.Completed or TaskPlanNodeState.Superseded)) ?? 0;
+        var superseded = task?.Plan.Count(action => action.State == TaskPlanNodeState.Superseded) ?? 0;
+        _overviewSnapshot = task;
+        return _overviewProjection = new(rows,
+            task is null ? "The task's recorded progress is unavailable until it is loaded."
+                : task.Plan.Count == 0 ? "No plan steps are recorded for this task."
+                : $"{completed} completed · {remaining} remaining" + (superseded == 0 ? "" : $" · {superseded} superseded"),
+            task is null ? "Acceptance evidence is unavailable until the task is loaded."
+                : $"{accepted.Length} completed action{(accepted.Length == 1 ? "" : "s")} with recorded owner acceptance.",
+            task is null ? "Task acceptance records are unavailable until the task is loaded."
+                : accepted.Length == 0 ? "No owner-accepted completed actions are present in the current plan."
+                : string.Join("\n\n", accepted.Select(action =>
+                    $"{action.Summary}\nAccepted at {action.Acceptance!.ObservedAt:O}; original attempt {action.Acceptance.AttemptId:D}.")));
+    }
+
     public bool TryGetValue(string path, out object? value)
     {
         var view = _observation; var task = view?.Snapshot;
+        var overview = GetTaskOverview(task);
         value = path switch
         {
             "Title" => view?.Title ?? "Task",
             "HasTask" => task is not null,
+            "ReviewColumns" => _reviewWide ? "2fr 1fr" : "1fr",
+            "ReviewSecondaryColumn" => _reviewWide ? 1 : 0,
+            "ReviewSecondaryRow" => _reviewWide ? 0 : 1,
+            "PlanRows" => overview.PlanRows,
+            "HasPlanSteps" => task?.Plan.Count > 0,
+            "PlanRevision" => task is null ? "Plan revision unavailable" : $"Plan revision {task.PlanVersion}",
+            "ProgressSummary" => overview.ProgressSummary,
+            "AcceptanceSummary" => overview.AcceptanceSummary,
+            "AcceptedWork" => overview.AcceptedWork,
+            "ExecutionSummary" => view?.HasObservedLiveExecution == true
+                ? "Live work is observed for this exact task and run."
+                : task is null ? "No task execution has been loaded."
+                : "Showing saved task state. No live execution is currently observed.",
+            "HasFollowUps" => task is not null && (task.Steers.Count != 0 || task.Queue.Count != 0),
+            "ProjectSummary" => _developerView?.Project.Project.Name ?? "No resolved Dev project is attached to this task.",
+            "HasStatus" => !string.IsNullOrWhiteSpace(_status),
             "HeaderState" => TaskHeaderState(view),
             "ShowPauseOriginal" => task is { State: not (TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed) } &&
                 !_composerView.Source.IsPassPaused &&
@@ -627,7 +708,9 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             "Status" => _status,
             _ => null
         };
-        return path is "Title" or "HasTask" or "HeaderState" or "ShowPauseOriginal" or "ShowResumeOriginal" or
+        return path is "Title" or "HasTask" or "ReviewColumns" or "ReviewSecondaryColumn" or "ReviewSecondaryRow" or
+            "PlanRows" or "HasPlanSteps" or "PlanRevision" or "ProgressSummary" or "AcceptanceSummary" or "AcceptedWork" or
+            "ExecutionSummary" or "HasFollowUps" or "ProjectSummary" or "HasStatus" or "HeaderState" or "ShowPauseOriginal" or "ShowResumeOriginal" or
             "PauseLabel" or "ResumeLabel" or "StopLabel" or "Identities" or "Objective" or "Observation" or "Plan" or "Checkpoint" or "Attempts" or
             "Recovery" or "Continuation" or "CanPauseOriginal" or "CanStopOriginal" or "CanResumeOriginal" or
             "HasPermissionReview" or "PermissionOpen" or "PermissionTitle" or "PermissionQuestion" or "PermissionRequester" or
@@ -951,6 +1034,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     {
         NativeCanonicalTaskSceneReadiness? readiness;
         lock (_gate) { _active = false; _generation++; readiness = _nativeReadinessOwner; }
+        SizeChanged -= OnTaskWorkspaceSizeChanged;
         if (_subscribed) { _canonical.SnapshotChanged -= OnSnapshotChanged; _canonical.RunActivityInvalidated -= OnRunActivityInvalidated; _subscribed = false; }
         var permissionChanges = Interlocked.Exchange(ref _permissionChanges, null);
         InvokeOriginalSource(() => { permissionChanges?.Dispose(); return true; });

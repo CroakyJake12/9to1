@@ -202,10 +202,164 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Authored_task_views_and_details_preserve_the_same_composer_draft_selection_and_recorded_task()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        await rig.RunAsync(tools: false);
+        var initial = rig.Service.CurrentCanonicalTask!;
+        await rig.Tasks.SubmitFollowUpAsync(initial.TaskId, "Keep this queued instruction", TaskFollowUpMode.Queue, null, null, token);
+        var widget = await CreateHeaderWidgetAsync(rig);
+        var composer = widget.OriginalComposer;
+        using var loader = CreateOverviewLoader(widget);
+        var root = LoadHeaderDocument(loader, widget);
+        var window = new Window { Width = 420, Height = 900, Content = root };
+        try
+        {
+            window.Show(); PumpHeader(window);
+            composer.Source.Draft = "Keep this unsent correction";
+            PumpHeader(window);
+            var input = Assert.Single(AuthoredCuiControls.Enumerate(root).OfType<TextBox>(),
+                control => AutomationProperties.GetAutomationId(control) == "composer-input");
+            composer.Input.SetSelection(5, 9);
+            var selection = (composer.Input.SelectionStart, composer.Input.SelectionLength, composer.Input.CaretIndex);
+            var before = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
+            var views = new[] { "goal", "plan", "checkpoints", "action-log", "assumptions", "outputs" };
+            Assert.True(OverviewControl(root, "space-task-goal-view").IsVisible);
+            Assert.False(OverviewControl(root, "space-task-details").IsVisible);
+            var canPause = HeaderButton(root, "space-task-pause").IsEffectivelyEnabled;
+            foreach (var selected in views.Concat(new[] { "goal" }))
+            {
+                var tab = HeaderButton(root, "space-task-tab-" + selected);
+                Assert.True(tab.IsEffectivelyEnabled);
+                tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, tab));
+                await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+                PumpHeader(window);
+                foreach (var view in views)
+                    Assert.Equal(view == selected, OverviewControl(root, "space-task-" + view + "-view").IsVisible);
+                Assert.Same(composer, widget.OriginalComposer);
+                Assert.Contains(AuthoredCuiControls.Enumerate(root), control => ReferenceEquals(control, composer));
+                Assert.Same(input, Assert.Single(AuthoredCuiControls.Enumerate(root).OfType<TextBox>(),
+                    control => AutomationProperties.GetAutomationId(control) == "composer-input"));
+                Assert.Equal("Keep this unsent correction", composer.Source.Draft);
+                Assert.Equal(selection, (composer.Input.SelectionStart, composer.Input.SelectionLength, composer.Input.CaretIndex));
+                Assert.Equal(canPause, HeaderButton(root, "space-task-pause").IsEffectivelyEnabled);
+                Assert.True(HeaderButton(root, "task-permission-review-trigger").IsEffectivelyEnabled);
+            }
+
+            var details = HeaderButton(root, "space-task-details-toggle");
+            details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, details));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.True(OverviewControl(root, "space-task-details").IsVisible);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-details")).OfType<TextBlock>(),
+                text => text.Text?.Contains(initial.ExecutionId.ToString("D"), StringComparison.Ordinal) == true);
+            details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, details));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.False(OverviewControl(root, "space-task-details").IsVisible);
+            Assert.True(OverviewControl(root, "space-task-goal-view").IsVisible);
+            Assert.Equal("Keep this unsent correction", composer.Source.Draft);
+            Assert.Equal(selection, (composer.Input.SelectionStart, composer.Input.SelectionLength, composer.Input.CaretIndex));
+            var after = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
+            Assert.Equal(before.PersistenceRevision, after.PersistenceRevision);
+            Assert.Equal(before.TaskId, after.TaskId); Assert.Equal(before.ExecutionId, after.ExecutionId);
+            Assert.Equal(before.ContextId, after.ContextId);
+            Assert.Equal(before.Queue.Select(item => item.Summary), after.Queue.Select(item => item.Summary));
+            Assert.Equal(0, rig.Client.Dispatches);
+            Assert.Single(rig.Conversations.Messages, message => message.Role == MessageRole.User);
+        }
+        finally
+        {
+            await loader.WhenActionsIdleAsync();
+            widget.RequestRetirement(); await widget.CloseAndDrainAsync();
+            window.Content = null; window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Recorded_task_overview_does_not_claim_live_work_or_owner_acceptance_and_plan_rows_follow_the_actual_source()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        // The canonical telemetry entry records a task without admitting a provider owner.
+        var task = await rig.Tasks.BeginAsync(rig.Conversation.Id, Guid.NewGuid(), "Retained task objective",
+            TaskExecutionDurability.PersistedPlan, [], token);
+        var completedAction = Guid.NewGuid(); var nextAction = Guid.NewGuid();
+        await rig.Tasks.RegisterActionAsync(task.TaskId, completedAction, null, "Recorded completed action",
+            TaskActionInterruptionPolicy.ReadOnlyCancellable, null, [], token);
+        await rig.Tasks.CompleteActionAsync(task.TaskId, completedAction, true, token);
+        await rig.Tasks.RegisterActionAsync(task.TaskId, nextAction, completedAction, "Recorded next action",
+            TaskActionInterruptionPolicy.ReadOnlyCancellable, null, [], token);
+        var widget = await CreateHeaderWidgetAsync(rig);
+        using var loader = CreateHeaderLoader();
+        var root = LoadHeaderDocument(loader, widget);
+        var window = new Window { Width = 700, Height = 900, Content = root };
+        try
+        {
+            window.Show(); PumpHeader(window);
+            Assert.Equal("Saved: running", HeaderState(root));
+            Assert.True(widget.TryGetValue("ProgressSummary", out var progress));
+            Assert.Equal("1 completed · 1 remaining", progress);
+            Assert.True(widget.TryGetValue("AcceptanceSummary", out var acceptance));
+            Assert.Equal("0 completed actions with recorded owner acceptance.", acceptance);
+            Assert.True(widget.TryGetValue("PlanRows", out var firstRows));
+            Assert.True(widget.TryGetValue("PlanRows", out var cachedRows));
+            Assert.Same(firstRows, cachedRows);
+            var rows = Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(firstRows);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal("Completed", rows[0]["State"]);
+            Assert.Equal("Recorded: running", rows[1]["State"]);
+            Assert.Equal("Parent action: " + completedAction.ToString("D"), rows[1]["Parent"]);
+            Assert.Equal("No owner acceptance is recorded for this action.", rows[0]["Evidence"]);
+
+            var plan = HeaderButton(root, "space-task-tab-plan");
+            plan.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, plan));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            var steps = OverviewControl(root, "space-task-plan-steps");
+            var retainedTitle = Assert.Single(AuthoredCuiControls.Enumerate(steps).OfType<TextBlock>(),
+                text => text.Text == "Recorded next action");
+            Assert.Contains(AuthoredCuiControls.Enumerate(steps).OfType<TextBlock>(), text => text.Text == "Recorded: running");
+
+            await rig.Tasks.CompleteActionAsync(task.TaskId, nextAction, false, token);
+            await widget.DispatchAsync("task.refresh", null, token);
+            PumpHeader(window);
+            Assert.Equal("Saved: running", HeaderState(root)); // A failed action is not a failed overall task.
+            Assert.Same(retainedTitle, Assert.Single(AuthoredCuiControls.Enumerate(steps).OfType<TextBlock>(),
+                text => text.Text == "Recorded next action"));
+            Assert.Contains(AuthoredCuiControls.Enumerate(steps).OfType<TextBlock>(), text => text.Text == "Failed");
+            Assert.DoesNotContain(AuthoredCuiControls.Enumerate(steps).OfType<TextBlock>(), text => text.Text == "Recorded: running");
+            Assert.True(widget.TryGetValue("PlanRows", out var updatedRows));
+            Assert.NotSame(firstRows, updatedRows);
+            Assert.Equal(0, rig.Client.Dispatches);
+            Assert.Empty(rig.Conversations.Messages);
+        }
+        finally
+        {
+            await loader.WhenActionsIdleAsync();
+            widget.RequestRetirement(); await widget.CloseAndDrainAsync();
+            window.Content = null; window.Close();
+        }
+    }
+
+    private static Control OverviewControl(Control root, string id) => AuthoredCuiControls.Enumerate(root)
+        .Single(control => AutomationProperties.GetAutomationId(control) == id);
+
+    private static CuiControlLoader CreateOverviewLoader(SpaceTaskWidgetPage widget)
+    {
+        var controls = new CuiControlRegistry();
+        controls.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        controls.BindAuthoredControl("task-composer-mount", _ => widget.OriginalComposer);
+        return new CuiControlLoader(controls);
+    }
+
     private static async Task<SpaceTaskWidgetPage> CreateHeaderWidgetAsync(Rig rig)
     {
         var token = TestContext.Current.CancellationToken;
-        var task = rig.Service.CurrentCanonicalTask!;
+        var task = rig.Service.CurrentCanonicalTask ?? await rig.Tasks.GetByContextAsync(rig.Conversation.Id, token)
+            ?? throw new InvalidOperationException("The test must first record its actual task.");
         var spaces = new SpaceRegistry(new ObservationSettings());
         var space = await spaces.CreateAsync("Task header controls", cancellationToken: token);
         var conversation = rig.Conversation with
