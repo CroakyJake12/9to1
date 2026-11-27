@@ -201,6 +201,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             original.BindPublicationGuard(() => IsCurrent(generation));
             using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
             original.DemandPublication();
+            await WithholdTaskHistoryForActivationAsync(original, generation).ConfigureAwait(false);
             lock (_gate)
             {
                 original.DemandPublication();

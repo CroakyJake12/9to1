@@ -613,6 +613,120 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Cached_task_history_withholds_rows_until_fresh_authorization_on_reentry_or_reactivation(
+        bool reactivate, bool changeMembership)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        await rig.RunAsync(tools: false);
+        var task = rig.Service.CurrentCanonicalTask!;
+        var recorded = HistoryEntry(task, "Private cached action", ExecutionActionType.ToolResult, "Private saved result");
+        var events = new TaskHistoryEvents
+        {
+            Read = (_, _, _, _, _, _) => Task.FromResult(new TaskExecutionEventPage([new(1, recorded)], null))
+        };
+        var widget = await CreateHeaderWidgetAsync(rig, new ExecutionTraceService(events, events));
+        using var loader = CreateOverviewLoader(widget);
+        var root = LoadHeaderDocument(loader, widget);
+        var window = new Window { Width = 700, Height = 900, Content = root };
+        var originalActor = rig.Actors.Current;
+        var originalConversation = rig.Conversations.Current;
+        var held = new TaskCompletionSource<TaskExecutionSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? exactDenial = null;
+        try
+        {
+            window.Show(); PumpHeader(window);
+            var actionLog = HeaderButton(root, "space-task-tab-action-log");
+            actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                text => text.Text == "Private cached action");
+            Assert.Single(events.Reads);
+
+            if (reactivate) widget.Deactivate();
+            else
+            {
+                var goal = HeaderButton(root, "space-task-tab-goal");
+                goal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, goal));
+                await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            }
+            if (changeMembership)
+                rig.Conversations.Current = originalConversation! with { SpaceId = Guid.NewGuid() };
+            else
+                rig.Actors.Current = null;
+            // Missing actor is rejected before the task store is acquired. Membership
+            // validation really acquires a task read, so hold that original to inspect
+            // the pending presentation without inventing a read after early denial.
+            if (changeMembership) rig.TaskRows.OverrideRead = held.Task;
+            Task pending;
+            if (reactivate) pending = widget.ActivateAsync(token);
+            else
+            {
+                actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+                pending = loader.WhenActionsIdleAsync();
+            }
+            if (changeMembership)
+            {
+                await rig.TaskRows.OverrideReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                Assert.False(pending.IsCompleted);
+                PumpHeader(window);
+                Assert.True(widget.TryGetValue("ActionLogRows", out var duringRows));
+                Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(duringRows));
+                Assert.True(widget.TryGetValue("TaskHistoryDetails", out var duringDetails));
+                Assert.DoesNotContain(recorded.EventId.ToString("D"), Assert.IsType<string>(duringDetails), StringComparison.Ordinal);
+                Assert.True(widget.TryGetValue("ActionLogStatus", out var duringStatus));
+                Assert.DoesNotContain("1 records", Assert.IsType<string>(duringStatus), StringComparison.Ordinal);
+                Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                    text => text.Text is "Private cached action" or "Private saved result");
+                Assert.Single(events.Reads); // Reauthorization never substitutes another event query.
+            }
+
+            rig.TaskRows.OverrideRead = null;
+            held.TrySetResult(task);
+            var failure = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10), token));
+            Assert.NotNull(failure);
+            exactDenial = Leaves(failure!).First();
+            if (changeMembership) Assert.IsType<InvalidOperationException>(exactDenial);
+            else Assert.IsType<UnauthorizedAccessException>(exactDenial);
+            Assert.All(Leaves(failure!), cause => Assert.Same(exactDenial, cause));
+            PumpHeader(window);
+            Assert.True(widget.TryGetValue("ActionLogRows", out var deniedRows));
+            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(deniedRows));
+            Assert.True(widget.TryGetValue("TaskHistoryDetails", out var deniedDetails));
+            Assert.DoesNotContain(recorded.EventId.ToString("D"), Assert.IsType<string>(deniedDetails), StringComparison.Ordinal);
+            Assert.True(widget.TryGetValue("ActionLogStatus", out var deniedStatus));
+            Assert.DoesNotContain("1 records", Assert.IsType<string>(deniedStatus), StringComparison.Ordinal);
+            Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                text => text.Text is "Private cached action" or "Private saved result");
+            Assert.Single(events.Reads);
+            Assert.Equal(0, rig.Client.Dispatches);
+        }
+        finally
+        {
+            rig.Actors.Current = originalActor; rig.Conversations.Current = originalConversation;
+            rig.TaskRows.OverrideRead = null; held.TrySetResult(task);
+            var actionFailure = await Record.ExceptionAsync(() => loader.WhenActionsIdleAsync());
+            widget.RequestRetirement();
+            var closeFailure = await Record.ExceptionAsync(() => widget.CloseAndDrainAsync());
+            if (exactDenial is not null)
+            {
+                if (actionFailure is not null) Assert.All(Leaves(actionFailure), cause => Assert.Same(exactDenial, cause));
+                Assert.NotNull(closeFailure);
+                Assert.All(Leaves(closeFailure!), cause => Assert.Same(exactDenial, cause));
+            }
+            else
+            {
+                Assert.Null(actionFailure); Assert.Null(closeFailure);
+            }
+            window.Content = null; window.Close();
+        }
+    }
+
     private static ExecutionEvent HistoryEntry(TaskExecutionSnapshot task, string name, ExecutionActionType kind, string? detail = null) =>
         new(Guid.NewGuid(), task.ExecutionId, Guid.NewGuid(), null, ExecutionOrigin.Haven, kind,
             ExecutionActionStatus.Completed, name, null, detail, "recorded-tool", DateTimeOffset.UnixEpoch, TaskId: task.TaskId);
