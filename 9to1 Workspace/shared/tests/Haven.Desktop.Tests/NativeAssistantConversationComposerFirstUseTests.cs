@@ -35,7 +35,10 @@ public sealed partial class AssistantOriginalMemoryTests
                 AutomationProperties.GetName(value) == "Assistant name");
             name.Text = "Fictional composer helper";
             await ClickCanonicalCaptureControl(window, surface, "assistant-save", () =>
-                controller.Snapshot.SelectedAssistant is not null && surface.Bindings.Draft?.IsDirty == false);
+                controller.Snapshot.SelectedAssistant is not null && surface.Bindings.Draft?.IsDirty == false &&
+                // The acknowledged definition precedes the same save's conversation/model setup.
+                surface.Bindings.IsActionAvailable("assistants.configuration.back") == true &&
+                OriginalComposerButton(window, "configuration-back").IsEffectivelyEnabled);
             identity = controller.Snapshot.SelectedAssistant!.Identity;
             await ClickCanonicalCaptureControl(window, surface, "configuration-back", () =>
                 surface.Bindings.TryGetValue("ShowWork", out var shown) && shown is true);
@@ -409,6 +412,7 @@ public sealed partial class AssistantOriginalMemoryTests
         var original = await rig.CreateAsync(new AssistantConfiguration { Name = "Mounted bridge identity" });
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
+            var publicationToken = Token;
             window.Width = 1000; window.Height = 960;
             await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
             var binding = Assert.IsType<AssistantConversationBinding>(controller.Snapshot.ConversationBinding);
@@ -462,7 +466,26 @@ public sealed partial class AssistantOriginalMemoryTests
                 // The real host publisher refreshes configured presentation without replacing
                 // this exact Assistant surface, conversation or mounted chrome lease.
                 configured = await registry.UpdateAsync(configured with { Name = "Renamed Assistant workspace", IconKey = "space-roleplay" }, configured.Revision, Token);
-                await spaces.Controller.LoadAsync(Token);
+                var acknowledgedSpace = configured;
+                var metadataPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void ObserveActualSpaceHeading(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                {
+                    if (ReferenceEquals(sender, surface.Bindings) &&
+                        surface.Bindings.TryGetValue("SpaceHeadingName", out var publishedName) &&
+                        Equals(acknowledgedSpace.Name, publishedName) &&
+                        surface.Bindings.TryGetValue("SpaceHeadingIcon", out var publishedIcon) &&
+                        Equals(acknowledgedSpace.IconKey, publishedIcon))
+                        metadataPublished.TrySetResult();
+                }
+                // The controller read owns its snapshot; the retained page observer owns
+                // the later native publication. Observe that publication before asserting it.
+                surface.Bindings.PropertyChanged += ObserveActualSpaceHeading;
+                try
+                {
+                    await spaces.Controller.LoadAsync(publicationToken);
+                    await metadataPublished.Task.WaitAsync(TimeSpan.FromSeconds(15), publicationToken);
+                }
+                finally { surface.Bindings.PropertyChanged -= ObserveActualSpaceHeading; }
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                 Assert.Equal(configured.Name, ChromeText(window, "assistant-space-browse-name").Text);
                 Assert.Equal(configured.IconKey, ChromeText(window, "assistant-space-browse-icon").Text);
