@@ -126,7 +126,8 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
             var spaces = _services.GetRequiredService<SpaceRegistry>();
             var conversations = _services.GetRequiredService<IConversationRepository>();
             var coordinator = _services.GetRequiredService<TaskExecutionCoordinator>();
-            var taskViews = new SpaceTaskWorkspaceService(spaces, conversations, coordinator);
+            var taskViews = new SpaceTaskWorkspaceService(spaces, conversations, coordinator,
+                _services.GetService<ExecutionTraceService>());
             var development = _services.GetRequiredService<DeveloperTaskWorkspaceService>();
             var workspace = new SpaceDevelopmentWorkspace(spaces, taskViews, development);
             var actors = _services.GetRequiredService<IAuthenticatedResourceActorSource>();

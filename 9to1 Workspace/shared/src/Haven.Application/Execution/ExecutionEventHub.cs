@@ -367,6 +367,14 @@ public sealed class ExecutionTraceService(
     public Task<IReadOnlyList<ExecutionEvent>> GetTraceAsync(Guid executionId, CancellationToken cancellationToken) =>
         events.GetExecutionAsync(executionId, cancellationToken);
 
+    public bool HasTaskEventHistory => events is ITaskExecutionEventReader;
+
+    public Task<TaskExecutionEventPage> ReadTaskEventsAsync(Guid taskId, Guid executionId,
+        TaskExecutionEventFilter filter, int maximumItems, long? beforeSequence, CancellationToken cancellationToken) =>
+        events is ITaskExecutionEventReader reader
+            ? reader.ReadTaskEventsAsync(taskId, executionId, filter, maximumItems, beforeSequence, cancellationToken)
+            : throw new NotSupportedException("The configured execution-event store has no bounded task-history read.");
+
     public Task UpsertFeedbackAsync(ActionFeedback value, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);

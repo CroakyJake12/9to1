@@ -9,6 +9,58 @@ public sealed class UnifiedExecutionPersistenceTests : IDisposable
     private readonly TestPaths _paths = new();
 
     [Fact]
+    public async Task Task_event_history_filters_exact_identity_before_limit_and_pages_saved_tool_results_without_duplicates()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var database = new SqliteDatabase(_paths);
+        await database.InitializeAsync(token);
+        var events = new ExecutionEventRepository(database);
+        var task = Guid.NewGuid(); var run = Guid.NewGuid(); var otherTask = Guid.NewGuid();
+        ExecutionEvent Entry(Guid? taskId, Guid executionId, ExecutionActionType kind, string name, string? detail = null) =>
+            new(Guid.NewGuid(), executionId, Guid.NewGuid(), null, ExecutionOrigin.Haven, kind,
+                ExecutionActionStatus.Completed, name, null, detail, "test-tool", DateTimeOffset.UtcNow, TaskId: taskId);
+        var firstResult = Entry(task, run, ExecutionActionType.ToolResult, "First saved result", "first output");
+        var toolCall = Entry(task, run, ExecutionActionType.ToolCall, "Read original file");
+        var secondResult = Entry(task, run, ExecutionActionType.ToolResult, "Second saved result", "second output");
+        var acceptance = Entry(task, run, ExecutionActionType.ToolResult, "Owning service accepted action");
+        var completion = Entry(task, run, ExecutionActionType.FinalResponse, "Completed");
+        await events.AppendAsync([firstResult, toolCall, secondResult, acceptance, completion], token);
+        // These newer rows must be excluded BEFORE applying a page bound, including
+        // old telemetry which has the same Run but no canonical Task attribution.
+        await events.AppendAsync(Enumerable.Range(0, 12).Select(index =>
+            Entry(index % 2 == 0 ? otherTask : null, run, ExecutionActionType.ToolResult, "Foreign or unscoped", "other output"))
+            .Append(Entry(task, Guid.NewGuid(), ExecutionActionType.ToolResult, "Different run", "other run output")).ToArray(), token);
+
+        var latest = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.AllEvents, 2, null, token);
+        Assert.Equal(new[] { completion.EventId, acceptance.EventId }, latest.Rows.Select(row => row.Event.EventId));
+        Assert.NotNull(latest.NextBeforeSequence);
+        var appended = Entry(task, run, ExecutionActionType.Planning, "Appended after the first page");
+        await events.AppendAsync([appended], token);
+        var earlier = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.AllEvents, 2, latest.NextBeforeSequence, token);
+        Assert.Equal(new[] { secondResult.EventId, toolCall.EventId }, earlier.Rows.Select(row => row.Event.EventId));
+        var oldest = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.AllEvents, 2, earlier.NextBeforeSequence, token);
+        Assert.Equal(firstResult.EventId, Assert.Single(oldest.Rows).Event.EventId);
+        Assert.Null(oldest.NextBeforeSequence);
+        Assert.Equal(5, latest.Rows.Concat(earlier.Rows).Concat(oldest.Rows).Select(row => row.Event.EventId).Distinct().Count());
+        var refreshed = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.AllEvents, 2, null, token);
+        Assert.Equal(appended.EventId, refreshed.Rows[0].Event.EventId);
+
+        var results = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.ToolResults, 1, null, token);
+        Assert.Equal(secondResult.EventId, Assert.Single(results.Rows).Event.EventId);
+        var olderResult = await events.ReadTaskEventsAsync(task, run, TaskExecutionEventFilter.ToolResults, 1, results.NextBeforeSequence, token);
+        Assert.Equal(firstResult.EventId, Assert.Single(olderResult.Rows).Event.EventId);
+        Assert.Null(olderResult.NextBeforeSequence);
+        Assert.All(results.Rows.Concat(olderResult.Rows), row =>
+        {
+            Assert.Equal(task, row.Event.TaskId); Assert.Equal(run, row.Event.ExecutionId);
+            Assert.Equal(ExecutionActionType.ToolResult, row.Event.ActionType);
+            Assert.False(string.IsNullOrEmpty(row.Event.SafeDetail));
+        });
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => events.ReadTaskEventsAsync(task, run,
+            TaskExecutionEventFilter.AllEvents, 101, null, token));
+    }
+
+    [Fact]
     public async Task Migration_23_round_trips_graph_feedback_session_notifications_and_sources()
     {
         var database = new SqliteDatabase(_paths);

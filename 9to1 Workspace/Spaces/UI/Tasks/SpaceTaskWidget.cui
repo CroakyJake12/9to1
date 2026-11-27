@@ -31,7 +31,7 @@
       <Set Target="AssumptionsView" Value="False" />
       <Set Target="OutputsView" Value="False" />
     </Action>
-    <Action name="ShowActionLog">
+    <Action name="ShowActionLog" command="task.inspect-action-log">
       <Set Target="GoalView" Value="False" />
       <Set Target="PlanView" Value="False" />
       <Set Target="CheckpointsView" Value="False" />
@@ -47,7 +47,7 @@
       <Set Target="AssumptionsView" Value="True" />
       <Set Target="OutputsView" Value="False" />
     </Action>
-    <Action name="ShowOutputs">
+    <Action name="ShowOutputs" command="task.inspect-outputs">
       <Set Target="GoalView" Value="False" />
       <Set Target="PlanView" Value="False" />
       <Set Target="CheckpointsView" Value="False" />
@@ -58,6 +58,10 @@
     <Action name="ToggleTaskDetails">
       <Toggle Target="TaskDetailsOpen" />
     </Action>
+    <Action name="RefreshActionLog" command="task.inspect-action-log" />
+    <Action name="EarlierActionLog" command="task.earlier-action-log" />
+    <Action name="RefreshOutputs" command="task.inspect-outputs" />
+    <Action name="EarlierOutputs" command="task.earlier-outputs" />
   </Actions>
   <Variable Type="bool" ID="GoalView">True</Variable>
   <Variable Type="bool" ID="PlanView">False</Variable>
@@ -183,14 +187,14 @@
                     <Text text="{Binding PlanRevision}" />
                   </Container>
                 </Container>
-                <Text text="Goal constraints, completion criteria and revision editing are not available in this view." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="Full goal details are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
               <Container Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" accessible-name="Recorded progress">
                 <Text text="Recorded progress" font-size="18" font-weight="SemiBold" />
                 <Text id="space-task-progress" text="{Binding ProgressSummary}" text-wrapping="Wrap" />
                 <Text text="{Binding ExecutionSummary}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
                 <Text text="{Binding AcceptanceSummary}" text-wrapping="Wrap" />
-                <Text text="Completion verification is not available in this view. A recorded step state does not verify the full goal." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="Goal completion has not been verified here." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
             </Container>
             <Container id="space-task-plan-view" Type="Vertical Stack" CellGap="12" IsVisible="{Binding PlanView}" accessible-name="Plan view">
@@ -198,7 +202,7 @@
                 <Text text="Plan" font-size="20" font-weight="SemiBold" />
                 <Text text="{Binding PlanRevision}" foreground="{Resource CuiTextSoftBrush}" />
                 <Text text="{Binding ProgressSummary}" text-wrapping="Wrap" />
-                <Text text="Recorded action order and parent relationships are shown below. Assignees, expected outputs, prerequisites and plan revision editing are not available in this view." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="Recorded steps and their current states." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
               <If Condition="{Binding PlanView}">
                 <If Condition="{Binding HasPlanSteps}">
@@ -229,29 +233,64 @@
               <Container Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
                 <Text text="Saved execution checkpoints" font-size="20" font-weight="SemiBold" />
                 <Text text="{Binding Checkpoint}" text-wrapping="Wrap" />
-                <Text text="Checkpoint contents, saved goal and plan revisions, and comparison are not available in this view. The latest acknowledged checkpoint identity is shown when recorded." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="Checkpoint details are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
               <Container Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
                 <Text text="Accepted work" font-size="18" font-weight="SemiBold" />
                 <Text text="{Binding AcceptedWork}" text-wrapping="Wrap" />
-                <Text text="Acceptance records identify work retained by the original owner. They do not grant permission to replay its effects." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="This completed work remains recorded with the task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
               <Container Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
                 <Text text="Planned milestones" font-size="18" font-weight="SemiBold" />
-                <Text text="Milestones are unavailable in this view because it has no access to the task's milestone records. Checkpoint identities and completed actions are not milestone definitions." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                <Text text="Milestones are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
             </Container>
             <Container id="space-task-action-log-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding ActionLogView}" accessible-name="Action Log view">
               <Text text="Action Log" font-size="20" font-weight="SemiBold" />
-              <Text id="space-task-action-log-unavailable" text="Action Log is unavailable in this view because the task's execution-event history is not connected. Recorded attempts and recovery observations remain in Task details; they are not a complete action log." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+              <Text text="{Binding ActionLogStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Action Log status" />
+              <Container Type="Wrap" CellGap="8" IsVisible="{Binding HasTaskEventHistory}">
+                <Button id="space-task-action-log-refresh" action="RefreshActionLog" content="Refresh" IsEnabled="{Binding CanRefreshActionLog}" accessible-name="Refresh action log" />
+                <Button id="space-task-action-log-earlier" action="EarlierActionLog" content="Older events" IsEnabled="{Binding CanReadEarlierActionLog}" accessible-name="Read older action log" />
+              </Container>
+              <If Condition="{Binding ActionLogView}">
+                <Container Type="Vertical Stack" CellGap="10" id="space-task-action-log-rows">
+                  <Repeat Source="{Binding ActionLogRows}" As="entry" Key="{Binding entry.Id}">
+                    <Container Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
+                      <Text text="{Binding entry.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.Detail}" text-wrapping="Wrap" IsVisible="{Binding entry.HasDetail}" />
+                      <Text text="{Binding entry.Failure}" text-wrapping="Wrap" IsVisible="{Binding entry.HasFailure}" />
+                    </Container>
+                  </Repeat>
+                </Container>
+              </If>
             </Container>
             <Container id="space-task-assumptions-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding AssumptionsView}" accessible-name="Assumptions view">
               <Text text="Assumptions" font-size="20" font-weight="SemiBold" />
-              <Text id="space-task-assumptions-unavailable" text="Assumptions are unavailable in this view because it has no access to a task assumptions record. No absence of assumptions has been established." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+              <Text id="space-task-assumptions-unavailable" text="Assumptions are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
             </Container>
             <Container id="space-task-outputs-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding OutputsView}" accessible-name="Outputs view">
-              <Text text="Outputs" font-size="20" font-weight="SemiBold" />
-              <Text id="space-task-outputs-unavailable" text="Outputs are unavailable in this view because the task's result and artifact records are not connected. Completed plan actions are retained evidence, not a list of output files." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+              <Text text="Recorded tool results" font-size="20" font-weight="SemiBold" />
+              <Text text="{Binding OutputsStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Recorded tool results status" />
+              <Container Type="Wrap" CellGap="8" IsVisible="{Binding HasTaskEventHistory}">
+                <Button id="space-task-outputs-refresh" action="RefreshOutputs" content="Refresh" IsEnabled="{Binding CanRefreshOutputs}" accessible-name="Refresh recorded tool results" />
+                <Button id="space-task-outputs-earlier" action="EarlierOutputs" content="Older results" IsEnabled="{Binding CanReadEarlierOutputs}" accessible-name="Read older recorded tool results" />
+              </Container>
+              <If Condition="{Binding OutputsView}">
+                <Container Type="Vertical Stack" CellGap="10" id="space-task-outputs-rows">
+                  <Repeat Source="{Binding OutputsRows}" As="entry" Key="{Binding entry.Id}">
+                    <Container Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
+                      <Text text="{Binding entry.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
+                      <Text text="{Binding entry.Detail}" text-wrapping="Wrap" IsVisible="{Binding entry.HasDetail}" />
+                      <Text text="{Binding entry.Failure}" text-wrapping="Wrap" IsVisible="{Binding entry.HasFailure}" />
+                    </Container>
+                  </Repeat>
+                </Container>
+              </If>
+              <Text text="Saved artifacts are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
             </Container>
             <Container id="space-task-details-card" Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">
               <Button id="space-task-details-toggle" action="ToggleTaskDetails" Selected="{Binding TaskDetailsOpen}" Background="Transparent" Chromeless="True" HorizontalAlignment="Left" Padding="0" MinHeight="32" accessible-name="Show or hide task details" tooltip="Inspect identities, attempts, recovery and attached development context">
@@ -280,6 +319,8 @@
                     <Text text="{Binding Continuation}" text-wrapping="Wrap" accessible-name="Continuation availability" />
                     <Text text="Development context" font-weight="SemiBold" />
                     <Text text="{Binding Project}" text-wrapping="Wrap" accessible-name="Canonical Dev project" />
+                    <Text text="History observation" font-weight="SemiBold" />
+                    <Text text="{Binding TaskHistoryDetails}" text-wrapping="Wrap" />
                   </Container>
                 </If>
               </Container>

@@ -66,7 +66,8 @@ public sealed partial class App
             actualShell.ConfigureOriginalSpaceRegistry(spaces);
             actualShell.ConfigureCanonicalSpaceTaskRoutes(spaces, canonical,
                 page => NativeCanonicalTaskSceneReadiness.BindOriginalSameProcess(page, provider, home,
-                    taskActors, appLifetime, windowLifetime), development);
+                    taskActors, appLifetime, windowLifetime), development,
+                originalTraces: provider.GetRequiredService<ExecutionTraceService>());
             original.DemandPublication();
             actualShell.ConfigureOriginalCanonicalDevelopmentFactory((view, creator, capture, businessToken) =>
                 factory.CreateOriginal(view.Project,

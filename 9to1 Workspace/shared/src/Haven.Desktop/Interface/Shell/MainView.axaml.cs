@@ -1027,6 +1027,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             Haven.Desktop.App.Services?.GetService<IMessageAttachmentService>(),
             Haven.Desktop.App.Services?.GetService<IConversationProductionRepository>(),
             enableFreshChatTemporaryLifecycle: true);
+        if (_canonicalSpaceRoutes?.BindOriginalFrame is not null)
+            page.ConfigureTaskWorkspaceNavigation(OpenOriginalTaskWorkspaceAsync);
         page.ModelChanged += OnNewChatModelChanged;
         page.ConversationStateChanged += OnNewChatConversationStateChanged;
         page.AddActionSelected += OnNewChatAddActionSelected;

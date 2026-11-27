@@ -13,7 +13,7 @@ internal static class UnifiedPersistenceJson
         ?? throw new InvalidDataException($"Persisted {typeof(T).Name} payload was empty.");
 }
 
-public sealed class ExecutionEventRepository(ISqliteConnectionFactory factory) : IExecutionEventRepository
+public sealed class ExecutionEventRepository(ISqliteConnectionFactory factory) : IExecutionEventRepository, ITaskExecutionEventReader
 {
     public async Task AppendAsync(IReadOnlyList<ExecutionEvent> events, CancellationToken cancellationToken)
     {
@@ -55,6 +55,45 @@ public sealed class ExecutionEventRepository(ISqliteConnectionFactory factory) :
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             result.Add(UnifiedPersistenceJson.Read<ExecutionEvent>(reader.GetString(0)));
         return result;
+    }
+
+    public async Task<TaskExecutionEventPage> ReadTaskEventsAsync(Guid taskId, Guid executionId,
+        TaskExecutionEventFilter filter, int maximumItems, long? beforeSequence, CancellationToken cancellationToken)
+    {
+        if (taskId == Guid.Empty || executionId == Guid.Empty) throw new ArgumentException("An exact Task/Run identity is required.");
+        if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
+        if (maximumItems is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(maximumItems));
+        if (beforeSequence is <= 0) throw new ArgumentOutOfRangeException(nameof(beforeSequence));
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // Existing payloads use UnifiedPersistenceJson's camel-case names. A missing
+        // TaskId is unscoped historical telemetry, never attributed to this task by Run alone.
+        command.CommandText = """
+            SELECT sequence,payload_json FROM execution_events
+            WHERE execution_id=$execution AND json_extract(payload_json,'$.taskId')=$task
+              AND ($before IS NULL OR sequence<$before)
+              AND ($resultsOnly=0 OR (action_type=$toolResult AND length(json_extract(payload_json,'$.safeDetail'))>0))
+            ORDER BY sequence DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$execution", executionId.ToString("D"));
+        command.Parameters.AddWithValue("$task", taskId.ToString("D"));
+        command.Parameters.AddWithValue("$before", (object?)beforeSequence ?? DBNull.Value);
+        command.Parameters.AddWithValue("$resultsOnly", filter == TaskExecutionEventFilter.ToolResults ? 1 : 0);
+        command.Parameters.AddWithValue("$toolResult", (int)ExecutionActionType.ToolResult);
+        command.Parameters.AddWithValue("$limit", maximumItems + 1);
+        var rows = new List<TaskExecutionEventRow>(maximumItems + 1);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entry = UnifiedPersistenceJson.Read<ExecutionEvent>(reader.GetString(1));
+            if (entry.TaskId != taskId || entry.ExecutionId != executionId ||
+                filter == TaskExecutionEventFilter.ToolResults && (entry.ActionType != ExecutionActionType.ToolResult || string.IsNullOrEmpty(entry.SafeDetail)))
+                throw new InvalidDataException("The stored event does not match its exact task-history query.");
+            rows.Add(new(reader.GetInt64(0), entry));
+        }
+        var hasMore = rows.Count > maximumItems;
+        if (hasMore) rows.RemoveAt(rows.Count - 1);
+        return new(Array.AsReadOnly(rows.ToArray()), hasMore ? rows[^1].Sequence : null);
     }
 
     public async Task<IReadOnlyList<ExecutionSummary>> SearchExecutionsAsync(string? query, int limit, CancellationToken cancellationToken)

@@ -14,6 +14,20 @@ public interface IExecutionEventRepository
     Task<IReadOnlyList<ExecutionSummary>> SearchExecutionsAsync(string? query, int limit, CancellationToken cancellationToken);
 }
 
+public enum TaskExecutionEventFilter { AllEvents = 0, ToolResults = 1 }
+
+/// <summary>Persisted sequence orders a bounded read; it grants no task visibility.</summary>
+public sealed record TaskExecutionEventRow(long Sequence, ExecutionEvent Event);
+public sealed record TaskExecutionEventPage(IReadOnlyList<TaskExecutionEventRow> Rows, long? NextBeforeSequence);
+
+/// <summary>Optional exact Task/Run read on the SAME event store. Readers apply identity
+/// and event-kind filtering before the limit, then return newest-first stable sequences.</summary>
+public interface ITaskExecutionEventReader
+{
+    Task<TaskExecutionEventPage> ReadTaskEventsAsync(Guid taskId, Guid executionId,
+        TaskExecutionEventFilter filter, int maximumItems, long? beforeSequence, CancellationToken cancellationToken);
+}
+
 public interface IActionFeedbackRepository
 {
     Task UpsertAsync(ActionFeedback feedback, CancellationToken cancellationToken);

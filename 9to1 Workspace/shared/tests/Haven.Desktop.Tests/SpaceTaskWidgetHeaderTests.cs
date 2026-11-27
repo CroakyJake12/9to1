@@ -346,6 +346,190 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Task_history_selection_revalidates_the_actual_owner_and_rejects_foreign_pages_and_cursors()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        await rig.RunAsync(tools: false);
+        var task = rig.Service.CurrentCanonicalTask!;
+        var events = new TaskHistoryEvents();
+        var source = new SpaceTaskWorkspaceService(new SpaceRegistry(new ObservationSettings()), rig.Conversations, rig.Tasks,
+            new ExecutionTraceService(events, events));
+        var selected = (await source.ReadTaskAsync(task.TaskId, token)).Selection;
+        var writes = rig.Conversations.Writes;
+        var first = HistoryEntry(task, "First recorded event", ExecutionActionType.ToolCall);
+        var second = HistoryEntry(task, "Earlier recorded event", ExecutionActionType.ToolCall);
+        var valid = new TaskExecutionEventPage([new(4, first), new(3, second)], 3);
+        events.Read = (_, _, _, _, _, _) => Task.FromResult(valid);
+        var page = await source.ReadSelectedTaskEventsAsync(selected, TaskExecutionEventFilter.AllEvents, 2, null, token);
+        Assert.Equal(task.TaskId, page.Task.Snapshot.TaskId);
+        Assert.Equal(task.ExecutionId, page.Task.Snapshot.ExecutionId);
+        Assert.Equal(task.ContextId, page.Task.ContextId);
+        Assert.NotNull(page.Next); Assert.True(page.IsLatestPage);
+        Assert.Equal(new[] { first.EventId, second.EventId }, page.Rows.Select(row => row.Event.EventId));
+
+        var otherSelection = (await source.ReadTaskAsync(task.TaskId, token)).Selection;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => source.ReadSelectedTaskEventsAsync(otherSelection,
+            TaskExecutionEventFilter.AllEvents, 2, page.Next, token));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => source.ReadSelectedTaskEventsAsync(selected,
+            TaskExecutionEventFilter.ToolResults, 2, page.Next, token));
+        Assert.Single(events.Reads); // A detached cursor cannot even acquire another read.
+        events.Read = (_, _, _, _, _, _) => Task.FromResult(new TaskExecutionEventPage(
+            [new(4, first with { TaskId = Guid.NewGuid() })], null));
+        await Assert.ThrowsAsync<InvalidDataException>(() => source.ReadSelectedTaskEventsAsync(selected,
+            TaskExecutionEventFilter.AllEvents, 2, null, token));
+
+        var exactFirst = new IOException("controlled history read failure");
+        var exactSecond = new InvalidDataException("controlled history sibling failure");
+        var failed = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        failed.SetException([exactFirst, exactSecond]);
+        events.Read = (_, _, _, _, _, _) => failed.Task;
+        var failure = await Record.ExceptionAsync(() => source.ReadSelectedTaskEventsAsync(selected,
+            TaskExecutionEventFilter.AllEvents, 2, null, token));
+        Assert.NotNull(failure);
+        Assert.Contains(Leaves(failure!), cause => ReferenceEquals(cause, exactFirst));
+        Assert.Contains(Leaves(failure!), cause => ReferenceEquals(cause, exactSecond));
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        events.Read = (_, _, _, _, _, _) => { entered.TrySetResult(); return held.Task; };
+        var originalActor = rig.Actors.Current;
+        try
+        {
+            var pending = source.ReadSelectedTaskEventsAsync(selected, TaskExecutionEventFilter.AllEvents, 2, null, token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(pending.IsCompleted);
+            rig.Actors.Current = null;
+            held.SetResult(valid);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => pending);
+            Assert.True(held.Task.IsCompletedSuccessfully);
+        }
+        finally { rig.Actors.Current = originalActor; held.TrySetResult(valid); }
+        Assert.Equal(task.PersistenceRevision, (await rig.Tasks.GetAsync(task.TaskId, token))!.PersistenceRevision);
+        Assert.Equal(writes, rig.Conversations.Writes);
+        Assert.Equal(0, rig.Client.Dispatches);
+    }
+
+    [AvaloniaFact]
+    public async Task Authored_task_history_reads_bounded_saved_pages_without_replacing_the_composer_or_running_work()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        await rig.RunAsync(tools: false);
+        var task = rig.Service.CurrentCanonicalTask!;
+        var events = new TaskHistoryEvents();
+        var result = HistoryEntry(task, "Saved file result", ExecutionActionType.ToolResult, "Recorded output from the original tool");
+        var recent = HistoryEntry(task, "Recent recorded action", ExecutionActionType.ToolCall);
+        var earlier = HistoryEntry(task, "Earlier recorded action", ExecutionActionType.Planning);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var withdrawnRead = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        events.Read = (_, _, filter, _, before, _) =>
+        {
+            if (filter == TaskExecutionEventFilter.ToolResults)
+                return Task.FromResult(new TaskExecutionEventPage([new(41, result)], null));
+            if (before is not null) return Task.FromResult(new TaskExecutionEventPage([new(40, earlier)], null));
+            entered.TrySetResult(); return held.Task;
+        };
+        var widget = await CreateHeaderWidgetAsync(rig, new ExecutionTraceService(events, events));
+        var composer = widget.OriginalComposer;
+        using var loader = CreateOverviewLoader(widget);
+        var root = LoadHeaderDocument(loader, widget);
+        var window = new Window { Width = 700, Height = 900, Content = root };
+        try
+        {
+            window.Show(); PumpHeader(window);
+            Assert.Empty(events.Reads); // Activation and ordinary source refresh do not load full history.
+            composer.Source.Draft = "Keep this unsent instruction";
+            composer.Input.SetSelection(5, 6);
+            var selection = (composer.Input.SelectionStart, composer.Input.SelectionLength, composer.Input.CaretIndex);
+            var input = Assert.Single(AuthoredCuiControls.Enumerate(root).OfType<TextBox>(),
+                control => AutomationProperties.GetAutomationId(control) == "composer-input");
+            var writes = rig.Conversations.Writes;
+            var actionLog = HeaderButton(root, "space-task-tab-action-log");
+            actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+            var action = loader.WhenActionsIdleAsync();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(action.IsCompleted);
+            PumpHeader(window);
+            Assert.True(HeaderButton(root, "space-task-pause").IsEffectivelyEnabled);
+            Assert.False(HeaderButton(root, "space-task-action-log-earlier").IsEffectivelyEnabled);
+            Assert.Same(composer, widget.OriginalComposer);
+            held.SetResult(new TaskExecutionEventPage([new(42, recent), new(41, result)], 41));
+            await action.WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                text => text.Text == "Recent recorded action");
+            var older = HeaderButton(root, "space-task-action-log-earlier");
+            Assert.True(older.IsEffectivelyEnabled);
+            older.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, older));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Equal(41L, events.Reads[^1].Before);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                text => text.Text == "Earlier recorded action");
+            Assert.False(older.IsEffectivelyEnabled);
+            var outputs = HeaderButton(root, "space-task-tab-outputs");
+            outputs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, outputs));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Equal(TaskExecutionEventFilter.ToolResults, events.Reads[^1].Filter);
+            Assert.Equal(20, events.Reads[^1].Maximum);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-outputs-rows")).OfType<TextBlock>(),
+                text => text.Text == "Recorded output from the original tool");
+            Assert.All(events.Reads, read => { Assert.Equal(task.TaskId, read.Task); Assert.Equal(task.ExecutionId, read.Run); });
+            Assert.Same(input, Assert.Single(AuthoredCuiControls.Enumerate(root).OfType<TextBox>(),
+                control => AutomationProperties.GetAutomationId(control) == "composer-input"));
+            Assert.Equal("Keep this unsent instruction", composer.Source.Draft);
+            Assert.Equal(selection, (composer.Input.SelectionStart, composer.Input.SelectionLength, composer.Input.CaretIndex));
+            Assert.Equal(task.PersistenceRevision, (await rig.Tasks.GetAsync(task.TaskId, token))!.PersistenceRevision);
+            Assert.Equal(writes, rig.Conversations.Writes); Assert.Equal(0, rig.Client.Dispatches);
+
+            var withdrawalEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            events.Read = (_, _, _, _, _, _) => { withdrawalEntered.TrySetResult(); return withdrawnRead.Task; };
+            var refresh = HeaderButton(root, "space-task-outputs-refresh");
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, refresh));
+            var withdrawnAction = loader.WhenActionsIdleAsync();
+            await withdrawalEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(withdrawnAction.IsCompleted);
+            widget.Deactivate();
+            withdrawnRead.SetResult(new TaskExecutionEventPage([new(41, result)], null));
+            await withdrawnAction.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.True(withdrawnRead.Task.IsCompletedSuccessfully);
+            Assert.True(widget.TryGetValue("OutputsRows", out var withdrawnRows));
+            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(withdrawnRows));
+        }
+        finally
+        {
+            held.TrySetResult(new TaskExecutionEventPage([], null));
+            withdrawnRead.TrySetResult(new TaskExecutionEventPage([], null));
+            await loader.WhenActionsIdleAsync();
+            widget.RequestRetirement(); await widget.CloseAndDrainAsync();
+            window.Content = null; window.Close();
+        }
+    }
+
+    private static ExecutionEvent HistoryEntry(TaskExecutionSnapshot task, string name, ExecutionActionType kind, string? detail = null) =>
+        new(Guid.NewGuid(), task.ExecutionId, Guid.NewGuid(), null, ExecutionOrigin.Haven, kind,
+            ExecutionActionStatus.Completed, name, null, detail, "recorded-tool", DateTimeOffset.UnixEpoch, TaskId: task.TaskId);
+
+    private sealed class TaskHistoryEvents : IExecutionEventRepository, ITaskExecutionEventReader, IActionFeedbackRepository
+    {
+        internal readonly List<(Guid Task, Guid Run, TaskExecutionEventFilter Filter, int Maximum, long? Before)> Reads = [];
+        internal Func<Guid, Guid, TaskExecutionEventFilter, int, long?, CancellationToken, Task<TaskExecutionEventPage>> Read =
+            (_, _, _, _, _, _) => throw new InvalidOperationException("Configure the actual controlled event read.");
+        public Task<TaskExecutionEventPage> ReadTaskEventsAsync(Guid task, Guid run, TaskExecutionEventFilter filter,
+            int maximum, long? before, CancellationToken token)
+        { Reads.Add((task, run, filter, maximum, before)); return Read(task, run, filter, maximum, before, token); }
+        public Task AppendAsync(IReadOnlyList<ExecutionEvent> values, CancellationToken token) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ExecutionEvent>> GetExecutionAsync(Guid run, CancellationToken token) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ExecutionSummary>> SearchExecutionsAsync(string? query, int limit, CancellationToken token) => throw new NotSupportedException();
+        public Task UpsertAsync(ActionFeedback value, CancellationToken token) => throw new NotSupportedException();
+        public Task<ActionFeedback?> GetAsync(Guid run, Guid action, CancellationToken token) => throw new NotSupportedException();
+        public Task DeleteAsync(Guid id, CancellationToken token) => throw new NotSupportedException();
+    }
+
     private static Control OverviewControl(Control root, string id) => AuthoredCuiControls.Enumerate(root)
         .Single(control => AutomationProperties.GetAutomationId(control) == id);
 
@@ -357,13 +541,13 @@ public sealed partial class ChatCloudPermissionCallerTests
         return new CuiControlLoader(controls);
     }
 
-    private static async Task<SpaceTaskWidgetPage> CreateHeaderWidgetAsync(Rig rig)
+    private static async Task<SpaceTaskWidgetPage> CreateHeaderWidgetAsync(Rig rig, ExecutionTraceService? traces = null)
     {
         var token = TestContext.Current.CancellationToken;
         var task = rig.Service.CurrentCanonicalTask ?? await rig.Tasks.GetByContextAsync(rig.Conversation.Id, token)
             ?? throw new InvalidOperationException("The test must first record its actual task.");
         var spaces = new SpaceRegistry(new ObservationSettings());
-        var source = new SpaceTaskWorkspaceService(spaces, rig.Conversations, rig.Tasks);
+        var source = new SpaceTaskWorkspaceService(spaces, rig.Conversations, rig.Tasks, traces);
         SpaceTaskWidgetPage widget;
         if (task.OwnerBinding is not null)
         {

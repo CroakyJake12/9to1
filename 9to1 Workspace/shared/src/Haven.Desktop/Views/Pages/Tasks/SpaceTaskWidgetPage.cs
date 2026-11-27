@@ -620,6 +620,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryGetTaskHistoryValue(path, out value)) return true;
         var view = _observation; var task = view?.Snapshot;
         var overview = GetTaskOverview(task);
         value = path switch
@@ -755,7 +756,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                     !_followUpAdmissionPending && _instructionVersion != _acceptedInstructionVersion &&
                     !string.IsNullOrWhiteSpace(_instruction) && _source.HasConfiguredCommandOwner && _observation?.HasCurrentCommandIdentity == true && _observation.Snapshot?.OwnerBinding is not null,
                 "dev.open" => _openDev is not null && _developerView is not null,
-                _ => false
+                _ => IsTaskHistoryActionAvailable(command)
             };
         }
     }
@@ -763,6 +764,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     {
         lock (_gate) if (_viewCloseLease is not null) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This task operation is unavailable.");
+        if (HistoryPanel(command) is not null) return DispatchTaskHistoryAsync(command, cancellationToken);
         long generation; lock (_gate) generation = _generation;
         string capturedInstruction; long instructionVersion;
         var followUp = command is "task.steer" or "task.queue";

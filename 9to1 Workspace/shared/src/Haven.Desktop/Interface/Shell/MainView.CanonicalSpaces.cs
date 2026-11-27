@@ -24,7 +24,8 @@ public sealed partial class MainView
         TaskExecutionCoordinator originalCanonical,
         Func<SpaceTaskWidgetPage, NativeCanonicalTaskSceneReadiness>? bindOriginalNativeTaskFrame,
         DeveloperTaskWorkspaceService? originalDeveloper = null,
-        Func<SpaceDeveloperView, DeveloperProjectWorkbenchPage>? createOriginalDevPage = null)
+        Func<SpaceDeveloperView, DeveloperProjectWorkbenchPage>? createOriginalDevPage = null,
+        ExecutionTraceService? originalTraces = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _originalShellWork.DemandAdmission();
@@ -36,7 +37,7 @@ public sealed partial class MainView
             throw new InvalidOperationException("The shell already uses a different original Space registry.");
         if (originalDeveloper is null && createOriginalDevPage is not null)
             throw new ArgumentException("A native Dev factory requires its SAME original Dev service.");
-        var source = new SpaceTaskWorkspaceService(originalSpaces, _conversations, originalCanonical);
+        var source = new SpaceTaskWorkspaceService(originalSpaces, _conversations, originalCanonical, originalTraces);
         var development = originalDeveloper is null ? null : new SpaceDevelopmentWorkspace(originalSpaces, source, originalDeveloper);
         _spaceRegistry = originalSpaces;
         _canonicalSpaceRoutes = new(source, originalCanonical, development, bindOriginalNativeTaskFrame, createOriginalDevPage);
@@ -133,40 +134,64 @@ public sealed partial class MainView
     }
 
     private Task OpenOriginalAuthorizedTaskAsync(AuthorizedTaskContextObservation captured) =>
-        _originalShellWork.RunAsync(async original =>
+        _originalShellWork.RunAsync(original => OpenOriginalAuthorizedTaskAsync(original, captured));
+
+    // A displayed context selects the task; fresh source authorization grants the read.
+    // Keep the exact Task/Run/context across the await, never the latest task in a chat.
+    internal Task OpenOriginalTaskWorkspaceAsync(ProviderExecutionContext captured)
+    {
+        ArgumentNullException.ThrowIfNull(captured);
+        if (captured.TaskId == Guid.Empty || captured.ExecutionId == Guid.Empty || captured.ContextId == Guid.Empty)
+            throw new ArgumentException("An exact Task/Run/context is required.", nameof(captured));
+        return _originalShellWork.RunAsync(async original =>
         {
-            var routes = _canonicalSpaceRoutes ?? throw new InvalidOperationException("The original Task services are unconfigured.");
             original.BindPublicationGuard(() => !IsDisposed); original.DemandPublication();
+            var routes = _canonicalSpaceRoutes ?? throw new InvalidOperationException("The original Task services are unconfigured.");
             void OwnRawSource(Action callback) => AcquireOriginalShellSynchronous(original, () => { callback(); return true; });
             var current = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
-                () => routes.Source.ReadSelectionAsync(captured.Selection, original.Token, OwnRawSource)));
-            SpaceTaskWidgetPage? acquiredPage = null;
-            OriginalTaskFrameReadiness? acquiredReadiness = null;
-            Task<NativeCanonicalTaskSceneReadiness>? actualReadinessAcquisition = null;
-            var key = $"space-task-{current.ContextId:N}-{current.Snapshot.TaskId:N}-{current.Snapshot.ExecutionId:N}";
-            await PublishOriginalCanonicalTabAsync(original, () =>
-            {
-                var existing = OpenTabs.FirstOrDefault(tab => tab.Key == key);
-                if (existing is not null) { SelectedTab = existing; return; }
-                var bindFrame = routes.BindOriginalFrame ?? throw new InvalidOperationException("The genuine native Task frame/readiness owner is unconfigured.");
-                DemandCanonicalPageAcquisition();
-                var readiness = new OriginalTaskFrameReadiness();
-                var page = new SpaceTaskWidgetPage(routes.Source, routes.Canonical, current.Selection, readiness);
-                RetainOriginalCanonicalPage(page); // Same genuine native owner cohort, before any callback.
-                acquiredPage = page; acquiredReadiness = readiness;
-                page.BindOriginalComposerPreferences(_preferences);
-                actualReadinessAcquisition = page.AcquireOriginalNativeReadinessAsync(bindFrame);
-            });
-            if (actualReadinessAcquisition is null || acquiredPage is null || acquiredReadiness is null) return;
-            var actualReadiness = await original.AwaitAsync(actualReadinessAcquisition);
-            await PublishOriginalCanonicalTabAsync(original, () =>
-            {
-                acquiredReadiness.Bind(actualReadiness); original.DemandPublication();
-                AddOrSelectTab(key, current.Title, acquiredPage, true, HavenSurface.Tasks, forceNewTab: true);
-            });
-            // This opens the SAME authorized task. It never configures Tasks mode, creates
-            // a conversation, changes nullable Space origin, resumes, or submits new work.
+                () => routes.Source.ReadTaskAsync(captured.TaskId, original.Token, OwnRawSource)));
+            if (current.Snapshot.TaskId != captured.TaskId || current.Snapshot.ExecutionId != captured.ExecutionId ||
+                current.ContextId != captured.ContextId)
+                throw new InvalidOperationException("The selected original Task/Run/context changed before navigation.");
+            await OpenOriginalAuthorizedTaskAsync(original, current);
         });
+    }
+
+    private async Task OpenOriginalAuthorizedTaskAsync(DesktopOriginalWorkLifetime.Original original,
+        AuthorizedTaskContextObservation captured)
+    {
+        var routes = _canonicalSpaceRoutes ?? throw new InvalidOperationException("The original Task services are unconfigured.");
+        original.BindPublicationGuard(() => !IsDisposed); original.DemandPublication();
+        void OwnRawSource(Action callback) => AcquireOriginalShellSynchronous(original, () => { callback(); return true; });
+        var current = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+            () => routes.Source.ReadSelectionAsync(captured.Selection, original.Token, OwnRawSource)));
+        SpaceTaskWidgetPage? acquiredPage = null;
+        OriginalTaskFrameReadiness? acquiredReadiness = null;
+        Task<NativeCanonicalTaskSceneReadiness>? actualReadinessAcquisition = null;
+        var key = $"space-task-{current.ContextId:N}-{current.Snapshot.TaskId:N}-{current.Snapshot.ExecutionId:N}";
+        await PublishOriginalCanonicalTabAsync(original, () =>
+        {
+            var existing = OpenTabs.FirstOrDefault(tab => tab.Key == key);
+            if (existing is not null) { SelectedTab = existing; return; }
+            var bindFrame = routes.BindOriginalFrame ?? throw new InvalidOperationException("The genuine native Task frame/readiness owner is unconfigured.");
+            DemandCanonicalPageAcquisition();
+            var readiness = new OriginalTaskFrameReadiness();
+            var page = new SpaceTaskWidgetPage(routes.Source, routes.Canonical, current.Selection, readiness);
+            RetainOriginalCanonicalPage(page); // Same genuine native owner cohort, before any callback.
+            acquiredPage = page; acquiredReadiness = readiness;
+            page.BindOriginalComposerPreferences(_preferences);
+            actualReadinessAcquisition = page.AcquireOriginalNativeReadinessAsync(bindFrame);
+        });
+        if (actualReadinessAcquisition is null || acquiredPage is null || acquiredReadiness is null) return;
+        var actualReadiness = await original.AwaitAsync(actualReadinessAcquisition);
+        await PublishOriginalCanonicalTabAsync(original, () =>
+        {
+            acquiredReadiness.Bind(actualReadiness); original.DemandPublication();
+            AddOrSelectTab(key, current.Title, acquiredPage, true, HavenSurface.Tasks, forceNewTab: true);
+        });
+        // This opens the SAME authorized task. It never configures Tasks mode, creates
+        // a conversation, changes nullable Space origin, resumes, or submits new work.
+    }
 
     private Task OpenOriginalCanonicalTaskSpaceAsync(Guid actualSpaceId) =>
         _originalShellWork.RunAsync(original => OpenOriginalCanonicalTaskDashboardAsync(original, actualSpaceId));

@@ -12,8 +12,9 @@ namespace HavenOS.Apps.Spaces.Tasks;
 /// The presentation host must retain the returned original and its own dispatch work.
 /// Browser composition additionally requires its genuine authenticated context owner.
 /// </summary>
-public sealed class SpaceTaskWorkspaceService(
-    SpaceRegistry spaces, IConversationRepository conversations, TaskExecutionCoordinator canonical)
+public sealed partial class SpaceTaskWorkspaceService(
+    SpaceRegistry spaces, IConversationRepository conversations, TaskExecutionCoordinator canonical,
+    ExecutionTraceService? traces = null)
 {
     public bool HasConfiguredCommandOwner => canonical.HasCommandAuthority;
     public bool HasAuthorizedTaskCensus => canonical.HasTaskObservationCensus;

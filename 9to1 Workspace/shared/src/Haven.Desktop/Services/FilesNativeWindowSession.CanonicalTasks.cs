@@ -52,13 +52,15 @@ internal sealed partial class FilesNativeWindowSession
             }
         }
         var actualDevelopmentFactory = developmentFactory;
+        var traces = InvokeOriginalTaskComposition(() => _originalProvider.GetService<ExecutionTraceService>());
+        CheckAlive();
 
         InvokeOriginalTaskComposition(() =>
         {
             actualShell.ConfigureCanonicalSpaceTaskRoutes(spaces, canonical,
                 page => InvokeOriginalTaskComposition(() => NativeCanonicalTaskSceneReadiness.BindOriginal(
                     page, _originalStartup, actors, _originalConnectionLifetime, _windowLifetime.Token)),
-                development);
+                development, originalTraces: traces);
             return true;
         });
         CheckAlive();
