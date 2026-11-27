@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Haven.Desktop.Views.Pages.Chat;
@@ -101,11 +103,14 @@ public sealed class ChatConversationTaskHeaderTests
             var pause = ChatConversationPresentationTests.Find<Button>(view, "chat-conversation-task-pause");
             Assert.True(pause.IsEffectivelyVisible);
             Assert.True(pause.IsEffectivelyEnabled);
+            Assert.Equal("Pause", AutomationProperties.GetName(pause));
+            Assert.NotNull(Assert.Single(pause.GetVisualDescendants().OfType<Image>()).Source);
             pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var settlement = view.CaptureOriginalActionSettlement();
             Assert.Equal(1, source.PauseCalls);
             Assert.False(settlement.IsCompleted);
             Assert.False(pause.IsEffectivelyEnabled);
+            Assert.Equal("Pausing…", AutomationProperties.GetName(pause));
             var stop = ChatConversationPresentationTests.Find<Button>(view, "chat-conversation-task-stop");
             Assert.True(stop.IsEffectivelyEnabled); // A held Pause never conceals the live Stop authority.
             var close = view.CloseAsync();

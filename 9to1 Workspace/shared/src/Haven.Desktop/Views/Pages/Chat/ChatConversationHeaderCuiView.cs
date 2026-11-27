@@ -9,6 +9,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Core;
+using Haven.Desktop.HavenUI.Backend;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
@@ -189,6 +190,7 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     {
         _bindings = bindings;
         var registry = new CuiControlRegistry();
+        registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
         // The typed native seam retains this authored switch even while the
         // availability binding removes its cell from the visible layout.
         registry.BindAuthoredControl("chat-conversation-temporary", _ => _temporarySwitch = new ToggleSwitch());
