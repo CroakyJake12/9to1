@@ -1,8 +1,10 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
@@ -161,6 +163,72 @@ public sealed class ChatConversationToolsTests
         await rig.SettleAsync();
         Assert.False(popup.IsOpen);
         Assert.True(opener.IsFocused, "Escape returns focus to the opening bubble.");
+    });
+
+    [Fact]
+    public Task Pinned_summary_reopens_on_same_context_remount_without_taking_focus_and_unpin_stops_it() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
+        // Keep a real focus owner mounted while only the retained conversation leaves.
+        // Do not replace its context token or call SetConversationHeader on return.
+        rig.Window.Content = null;
+        await rig.SettleAsync();
+        var mount = new ContentControl { Content = rig.Host };
+        var otherControl = new Button { Content = "Another workspace control", Height = 36 };
+        var shell = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        Grid.SetRow(otherControl, 1);
+        shell.Children.Add(mount);
+        shell.Children.Add(otherControl);
+        rig.Window.Content = shell;
+        await rig.SettleAsync();
+        var before = rig.State();
+        var input = rig.Scene.Input;
+
+        await rig.OpenAsync("pinned");
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        var close = Find<Button>(panel, "chat-tools-close");
+        Assert.True(close.IsFocused, "An explicit opening gesture focuses the card's close control.");
+        var pin = Find<Button>(panel, "chat-tools-pin");
+        await rig.ClickToolsAsync(pin);
+        Assert.Equal("Unpin summary", AutomationProperties.GetName(pin));
+
+        mount.Content = null;
+        await rig.SettleAsync();
+        Assert.False(popup.IsOpen);
+        Assert.Null(rig.Scene.ToolsView.ActivePopup);
+        Assert.Null(TopLevel.GetTopLevel(rig.Scene.ToolsView));
+        Assert.True(otherControl.Focus());
+        mount.Content = rig.Host;
+        await rig.SettleAsync();
+
+        popup = rig.CurrentPopup();
+        Assert.Same(panel, popup.Child);
+        rig.AssertOnlyPopup(popup);
+        rig.AssertPanelFits(panel);
+        Assert.Equal("Unpin summary", AutomationProperties.GetName(pin));
+        Assert.True(otherControl.IsFocused, "A preference-driven remount must preserve the current focus owner.");
+        Assert.False(close.IsFocused);
+        Assert.Same(input, rig.Scene.Input);
+        Assert.Equal(before, rig.State());
+
+        await rig.ClickToolsAsync(close);
+        Assert.False(popup.IsOpen);
+        await rig.OpenAsync("pinned");
+        Assert.True(close.IsFocused, "A later explicit opening gesture still transfers focus into the card.");
+        await rig.ClickToolsAsync(pin);
+        Assert.Equal("Keep summary open when returning to a conversation", AutomationProperties.GetName(pin));
+        await rig.ClickToolsAsync(close);
+        mount.Content = null;
+        await rig.SettleAsync();
+        Assert.True(otherControl.Focus());
+        mount.Content = rig.Host;
+        await rig.SettleAsync();
+
+        Assert.Null(rig.Scene.ToolsView.ActivePopup);
+        Assert.True(otherControl.IsFocused);
+        Assert.Same(input, rig.Scene.Input);
+        Assert.Equal(before, rig.State());
     });
 
     [Fact]
@@ -461,6 +529,98 @@ public sealed class ChatConversationToolsTests
                 Window.Content = null; Window.Close();
                 CuiThemeScopeApplier.ApplyGlobalTheme(_previousTheme, appearanceOverride: _previousAppearance);
             }
+        }
+    }
+}
+
+public sealed partial class ChatCloudPermissionCallerTests
+{
+    [AvaloniaFact]
+    public async Task Pinned_summary_uses_the_real_page_scope_and_clears_a_foreign_canonical_owner()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        await using var rig = new Rig(temporary: false);
+        var model = rig.Provider.Model.Model with
+        {
+            Name = rig.Provider.Model.Key,
+            Capabilities = new HashSet<ToolCapability> { ToolCapability.Text }
+        };
+        rig.Client.AvailableModels = [model];
+        var directory = Directory.CreateTempSubdirectory("conversation-tools-scope-").FullName;
+        var page = CreateNativeComposerPage(rig, directory, new NativeComposerDraftStore());
+        var window = new Window { Width = 1100, Height = 850, Content = page };
+        try
+        {
+            await page.OriginalInitialization.WaitAsync(timeout, token);
+            page.ConfigureTaskMode();
+            page.SelectModel(model);
+            window.Show();
+            await ChatConversationPresentationTests.PumpAsync(window);
+            await page.SubmitOriginalInstructionAsync("A recorded task for this exact conversation");
+            var sending = Assert.IsAssignableFrom<Task>(typeof(NewChatPage)
+                .GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
+            await sending.WaitAsync(timeout, token);
+
+            var ownTask = Assert.IsType<TaskExecutionSnapshot>(rig.Service.CurrentCanonicalTask);
+            var ownConversation = page.ConversationId;
+            Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+            Assert.Equal(ownConversation, ownTask.ContextId);
+            Assert.Equal(TaskExecutionLifecycle.Suspended, ownTask.State);
+            page.SetDraft("Preserve this draft while another conversation is observed.");
+            var input = page.ComposerInput;
+            var draft = input.Text;
+            var tools = Assert.Single(page.GetVisualDescendants().OfType<ChatConversationToolsCuiView>());
+            await tools.InitializeAsync().WaitAsync(timeout, token);
+            var linkedPanel = await OpenPinnedAsync();
+            Assert.Contains("Output references remain available in their originating messages.", VisibleText(linkedPanel));
+            Assert.Contains(ownTask.PromptSummary, VisibleText(linkedPanel));
+            ChatConversationPresentationTests.Find<Button>(linkedPanel, "chat-tools-close")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await tools.CaptureOriginalActionSettlement().WaitAsync(timeout, token);
+            await ChatConversationPresentationTests.PumpAsync(window);
+            Assert.Null(tools.ActivePopup);
+
+            // This is a second genuine original on the same service, not a fabricated
+            // observation or a mutation of the first page's admitted conversation.
+            await rig.RunAsync(tools: false).WaitAsync(timeout, token);
+            var foreign = Assert.IsType<TaskExecutionSnapshot>(rig.Service.CurrentCanonicalTask);
+            Assert.NotEqual(ownTask.TaskId, foreign.TaskId);
+            Assert.NotEqual(ownConversation, foreign.ContextId);
+            var unlinkedPanel = await OpenPinnedAsync();
+            var text = VisibleText(unlinkedPanel);
+            Assert.Contains("No task output is linked to this conversation.", text);
+            Assert.Contains("No recorded plan is linked to this conversation.", text);
+            Assert.Contains(page.CurrentConversation.Title, text);
+            Assert.DoesNotContain(foreign.PromptSummary, text);
+            Assert.Equal(ownConversation, page.ConversationId);
+            Assert.Same(input, page.ComposerInput);
+            Assert.Equal(draft, input.Text);
+            var retained = Assert.IsType<TaskExecutionSnapshot>(await rig.Tasks.GetByContextAsync(ownConversation, token));
+            Assert.Equal(ownTask.TaskId, retained.TaskId);
+            Assert.Equal(ownTask.ExecutionId, retained.ExecutionId);
+            Assert.Equal(TaskExecutionLifecycle.Suspended, retained.State);
+            Assert.Equal(0, rig.Client.Dispatches);
+            Assert.Equal(0, rig.Workspace.Effects);
+            Assert.Empty(rig.Policy.Grants);
+
+            async Task<Control> OpenPinnedAsync()
+            {
+                ChatConversationPresentationTests.Find<Button>(tools, "chat-tools-pinned")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await tools.CaptureOriginalActionSettlement().WaitAsync(timeout, token);
+                await ChatConversationPresentationTests.PumpAsync(window);
+                return Assert.IsAssignableFrom<Control>(tools.ActivePopup?.Child);
+            }
+            static string[] VisibleText(Control panel) => panel.GetVisualDescendants().OfType<TextBlock>()
+                .Where(item => item.IsEffectivelyVisible).Select(item => item.Text ?? "").ToArray();
+        }
+        finally
+        {
+            await page.CloseAndDrainAsync().WaitAsync(timeout, token);
+            window.Content = null;
+            window.Close();
+            Directory.Delete(directory, true);
         }
     }
 }
