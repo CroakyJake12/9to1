@@ -1,9 +1,47 @@
 using Haven.Core;
+using System.Runtime.CompilerServices;
 
 namespace Haven.Application;
 
 public sealed partial class ChatSessionService
 {
+    private sealed class ObservedFollowUpInputCall
+    {
+        internal Exception? PreEffectRefusal;
+        internal TaskExecutionCoordinator? Owner;
+        internal Task<FollowUpDecision>? Submission;
+    }
+    private readonly ConditionalWeakTable<Task, ObservedFollowUpInputCall> _observedFollowUpInputs = new();
+
+    private Task<FollowUpDecision> StartObservedFollowUpInput(Func<ObservedFollowUpInputCall, Task<FollowUpDecision>> body)
+    {
+        var receipt = new ObservedFollowUpInputCall();
+        var actual = body(receipt);
+        _observedFollowUpInputs.Add(actual, receipt);
+        return actual;
+    }
+
+    private static InvalidOperationException RefuseUnavailableObservedQueue(ObservedFollowUpInputCall receipt)
+    {
+        var cause = new InvalidOperationException("Queued follow-up execution is not available for this task. The draft has not been submitted.");
+        receipt.PreEffectRefusal = cause;
+        return cause;
+    }
+
+    /// <summary>Only this exact observed call's own pre-effect refusal or its SAME canonical
+    /// submission's acknowledged refusal. An alias, generic error or saved exception is not evidence.</summary>
+    public bool IsAcknowledgedObservedTaskFollowUpInputRefusal(Task actual)
+    {
+        if (!actual.IsFaulted || !_observedFollowUpInputs.TryGetValue(actual, out var receipt) ||
+            actual.Exception is not { InnerExceptions.Count: 1 } envelope) return false;
+        var cause = envelope.InnerExceptions[0];
+        if (ReferenceEquals(cause, receipt.PreEffectRefusal)) return true;
+        return receipt.Owner is { } owner && receipt.Submission is { } submitted &&
+            owner.IsAcknowledgedOriginalFollowUpInputRefusal(submitted) &&
+            submitted.Exception is { InnerExceptions.Count: 1 } original &&
+            ReferenceEquals(cause, original.InnerExceptions[0]);
+    }
+
     /// <summary>Detached availability over this SAME privately issued observation. It is
     /// not a command grant; the actual coordinator freshly authorizes every submission.</summary>
     public bool CanSubmitObservedOriginalTaskFollowUp(TaskRunOriginalInitialChatObservationLease sameObservation)
@@ -15,12 +53,25 @@ public sealed partial class ChatSessionService
                 !sameObservation.Original.ProducerTerminal && sameObservation.CurrentAcknowledgedContext is not null;
     }
 
-    public async Task<FollowUpDecision> SubmitObservedOriginalTaskFollowUpAsync(
+    public bool CanSubmitObservedOriginalTaskFollowUp(TaskRunOriginalInitialChatObservationLease sameObservation,
+        TaskFollowUpMode mode) => Enum.IsDefined(mode) && CanSubmitObservedOriginalTaskFollowUp(sameObservation) &&
+        (mode != TaskFollowUpMode.Queue || sameObservation.Original.Coordinator.HasOriginalQueuedTaskInputOwner);
+
+    public Task<FollowUpDecision> SubmitObservedOriginalTaskFollowUpAsync(
         TaskRunOriginalInitialChatObservationLease sameObservation, string instruction, TaskFollowUpMode mode,
-        CancellationToken commandCancellationToken)
+        CancellationToken commandCancellationToken) => StartObservedFollowUpInput(receipt =>
+            SubmitObservedOriginalTaskFollowUpCoreAsync(sameObservation, instruction, mode, commandCancellationToken, receipt));
+
+    private async Task<FollowUpDecision> SubmitObservedOriginalTaskFollowUpCoreAsync(
+        TaskRunOriginalInitialChatObservationLease sameObservation, string instruction, TaskFollowUpMode mode,
+        CancellationToken commandCancellationToken, ObservedFollowUpInputCall receipt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (mode == TaskFollowUpMode.Queue && IsIssuedOriginalTaskObservation(sameObservation) &&
+            ReferenceEquals(sameObservation.Original.Coordinator, taskCoordinator) &&
+            !sameObservation.Original.Coordinator.HasOriginalQueuedTaskInputOwner)
+            throw RefuseUnavailableObservedQueue(receipt);
         if (!CanSubmitObservedOriginalTaskFollowUp(sameObservation))
             throw new InvalidOperationException("This original task observation cannot receive a follow-up. Open the existing task instead.");
         var context = sameObservation.CurrentAcknowledgedContext
@@ -33,8 +84,11 @@ public sealed partial class ChatSessionService
             current.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed ||
             !CanSubmitObservedOriginalTaskFollowUp(sameObservation))
             throw new InvalidOperationException("The original task is no longer eligible for this live follow-up.");
-        var reply = await coordinator.SubmitFollowUpAsync(context.TaskId, instruction, mode,
-            null, null, commandCancellationToken).ConfigureAwait(false);
+        receipt.Owner = coordinator;
+        var actual = coordinator.SubmitFollowUpAsync(context.TaskId, instruction, mode,
+            null, null, commandCancellationToken);
+        receipt.Submission = actual;
+        var reply = await actual.ConfigureAwait(false);
         if (reply.Snapshot.TaskId != context.TaskId || reply.Snapshot.ExecutionId != context.ExecutionId ||
             reply.Snapshot.ContextId != sameObservation.ConversationId)
             throw new InvalidDataException("The actual follow-up reply belongs to a different Task/Run/context.");
@@ -71,12 +125,25 @@ public sealed partial class ChatSessionService
     public bool CanSubmitObservedResumedTaskFollowUp(TaskRunOriginalInitialChatObservationLease initial,
         TaskRunOriginalResumeObservationLease resume) => TryGetLiveResumedTaskComposerRun(initial, resume, out _);
 
-    public async Task<FollowUpDecision> SubmitObservedResumedTaskFollowUpAsync(
+    public bool CanSubmitObservedResumedTaskFollowUp(TaskRunOriginalInitialChatObservationLease initial,
+        TaskRunOriginalResumeObservationLease resume, TaskFollowUpMode mode) =>
+        Enum.IsDefined(mode) && CanSubmitObservedResumedTaskFollowUp(initial, resume) &&
+        (mode != TaskFollowUpMode.Queue || resume.Issuer.HasOriginalQueuedTaskInputOwner);
+
+    public Task<FollowUpDecision> SubmitObservedResumedTaskFollowUpAsync(
         TaskRunOriginalInitialChatObservationLease initial, TaskRunOriginalResumeObservationLease resume,
-        string instruction, TaskFollowUpMode mode, CancellationToken commandToken)
+        string instruction, TaskFollowUpMode mode, CancellationToken commandToken) => StartObservedFollowUpInput(receipt =>
+            SubmitObservedResumedTaskFollowUpCoreAsync(initial, resume, instruction, mode, commandToken, receipt));
+
+    private async Task<FollowUpDecision> SubmitObservedResumedTaskFollowUpCoreAsync(
+        TaskRunOriginalInitialChatObservationLease initial, TaskRunOriginalResumeObservationLease resume,
+        string instruction, TaskFollowUpMode mode, CancellationToken commandToken, ObservedFollowUpInputCall receipt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (mode == TaskFollowUpMode.Queue && IsIssuedObservedTaskComposerResume(initial, resume) &&
+            !resume.Issuer.HasOriginalQueuedTaskInputOwner)
+            throw RefuseUnavailableObservedQueue(receipt);
         if (!TryGetLiveResumedTaskComposerRun(initial, resume, out var original))
             throw new InvalidOperationException("The same issued continuation cannot receive a live follow-up.");
         var context = resume.CanonicalTaskContext;
@@ -88,7 +155,10 @@ public sealed partial class ChatSessionService
             current.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed ||
             !TryGetLiveResumedTaskComposerRun(initial, resume, out var latest) || !ReferenceEquals(original, latest))
             throw new InvalidOperationException("The original continuation changed or is no longer live.");
-        var reply = await coordinator.SubmitFollowUpAsync(context.TaskId, instruction, mode, null, null, commandToken).ConfigureAwait(false);
+        receipt.Owner = coordinator;
+        var actual = coordinator.SubmitFollowUpAsync(context.TaskId, instruction, mode, null, null, commandToken);
+        receipt.Submission = actual;
+        var reply = await actual.ConfigureAwait(false);
         if (reply.Snapshot.TaskId != context.TaskId || reply.Snapshot.ExecutionId != context.ExecutionId || reply.Snapshot.ContextId != initial.ConversationId)
             throw new InvalidDataException("The continued follow-up acknowledgement belongs to another Task/Run/context.");
         return TaskExecutionProjection.ForDisplay(reply);

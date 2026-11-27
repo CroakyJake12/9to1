@@ -41,6 +41,7 @@ public sealed partial class TaskExecutionCoordinator(
     private readonly ITaskRunToolActionOwner? _toolActionOwner = toolActionOwner;
     private readonly ICheckpointExecutionObservationSource? _checkpointObservationSource = checkpointObservationSource;
 
+    public const int MaximumQueuedTextLength = 32_768;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<(Guid TaskId, Guid ActionId), CancellationTokenSource> _cancellableActions = new();
 
@@ -186,8 +187,14 @@ public sealed partial class TaskExecutionCoordinator(
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
         if (queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
             throw new InvalidOperationException("Only pending queued work can be edited.");
+        ValidateQueuedTextLength(summary);
         EnsureDependency(queuedTaskId, dependencyTaskId, queue);
-        queue[index] = queue[index] with { Summary = SensitiveTextRedactor.Redact(summary, 500), DependencyTaskId = dependencyTaskId, UpdatedAt = _time.GetUtcNow() };
+        var input = queue[index].Input is null ? null : RequireExactQueuedText(snapshot, queue[index]);
+        queue[index] = queue[index] with
+        {
+            Summary = SensitiveTextRedactor.Redact(summary, 500), DependencyTaskId = dependencyTaskId, UpdatedAt = _time.GetUtcNow(),
+            Input = input is null ? null : input with { Instruction = summary, Revision = checked(input.Revision + 1) }
+        };
         await PersistQueueAsync(snapshot, queue, cancellationToken).ConfigureAwait(false);
         return queue[index];
     }
@@ -231,9 +238,10 @@ public sealed partial class TaskExecutionCoordinator(
         if (queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
             throw new InvalidOperationException("Only pending queued work can be promoted.");
         DemandDurableQueuedInputOwner(snapshot);
-        // The selected queued summary and its resulting steer change in ONE owner CAS.
-        // A refused, stale or failed steer must leave the saved queued row unchanged.
-        return await SteerAsync(ownerTaskId, queue[index].Summary, TaskFollowUpInference.Explicit,
+        var input = RequireExactQueuedText(snapshot, queue[index]);
+        // The exact accepted queued input and its resulting steer change in ONE owner CAS.
+        // A legacy summary cannot supply missing input; a refused write leaves the queue intact.
+        return await SteerAsync(ownerTaskId, input.Instruction, TaskFollowUpInference.Explicit,
             affectedActionIds, null, cancellationToken, queue[index]).ConfigureAwait(false);
     }
 
@@ -340,10 +348,12 @@ public sealed partial class TaskExecutionCoordinator(
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:queue", cancellationToken).ConfigureAwait(false);
         DemandDurableQueuedInputOwner(snapshot, originalInput);
+        ValidateQueuedTextLength(instruction, originalInput);
         var now = _time.GetUtcNow();
         var queue = snapshot.Queue.OrderBy(item => item.Position).ToList();
         var queued = new QueuedFollowUpTask(Guid.NewGuid(), taskId, snapshot.ExecutionId, SensitiveTextRedactor.Redact(instruction, 500),
-            queue.Count == 0 ? 1 : queue.Max(item => item.CreationOrder) + 1, queue.Count, QueuedFollowUpState.Queued, null, now, now);
+            queue.Count == 0 ? 1 : queue.Max(item => item.CreationOrder) + 1, queue.Count, QueuedFollowUpState.Queued, null, now, now)
+        { Input = new QueuedFollowUpTextInput(1, snapshot.ContextId, null, 1, instruction) };
         queue.Add(queued);
         var updated = snapshot with { Queue = queue, UpdatedAt = now };
         updated = await PersistAsync(updated, cancellationToken).ConfigureAwait(false);
@@ -361,7 +371,7 @@ public sealed partial class TaskExecutionCoordinator(
         await ValidateTaskCommandAsync(snapshot, "task:steer", cancellationToken).ConfigureAwait(false);
         DemandOriginalPassMayReceiveSteer(snapshot);
         if (queuedPromotion is not null && (!snapshot.Queue.Contains(queuedPromotion)
-            || queuedPromotion.OwnerTaskId != snapshot.TaskId || queuedPromotion.Summary != instruction
+            || queuedPromotion.OwnerTaskId != snapshot.TaskId || queuedPromotion.Input?.Instruction != instruction
             || queuedPromotion.State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked)))
             throw new InvalidOperationException("The selected queued input changed before promotion; its saved state is unchanged.");
         if (queuedPromotion is not null) DemandDurableQueuedInputOwner(snapshot, originalInput);
@@ -495,6 +505,25 @@ public sealed partial class TaskExecutionCoordinator(
         QueuedFollowUpState.Cancelled or QueuedFollowUpState.PromotedToSteer => ExecutionActionStatus.Cancelled,
         _ => ExecutionActionStatus.Warning
     };
+
+    private static void ValidateQueuedTextLength(string instruction, OriginalFollowUpInputCall? originalInput = null)
+    {
+        if (string.IsNullOrWhiteSpace(instruction) || instruction.Length > MaximumQueuedTextLength)
+            throw RefuseOriginalFollowUpInput(new ArgumentException(
+                $"A queued message must contain between 1 and {MaximumQueuedTextLength:N0} characters; the draft has not been submitted.",
+                nameof(instruction)), originalInput);
+    }
+
+    private static QueuedFollowUpTextInput RequireExactQueuedText(TaskExecutionSnapshot owner, QueuedFollowUpTask queued)
+    {
+        var input = queued.Input ?? throw new InvalidOperationException(
+            "This legacy queue row has no complete original input. Its summary cannot become an instruction.");
+        if (input.Schema != 1 || input.ContextId != owner.ContextId || input.Revision < 1 ||
+            input.BranchId is not null || queued.OwnerTaskId != owner.TaskId || queued.OriginatingExecutionId != owner.ExecutionId)
+            throw new InvalidOperationException("The exact queued input owner or supported text scope is unavailable.");
+        ValidateQueuedTextLength(input.Instruction);
+        return input;
+    }
 
     private static IReadOnlyList<string> NormalizeScopes(IReadOnlyCollection<string>? scopes) => scopes is null ? [] : scopes
         .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)

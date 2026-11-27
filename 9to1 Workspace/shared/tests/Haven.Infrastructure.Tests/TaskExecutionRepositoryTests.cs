@@ -48,6 +48,96 @@ public sealed class TaskExecutionRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Exact_queued_text_survives_SQLite_reopen_and_edits_without_entering_public_status()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var coordinator = new TaskExecutionCoordinator(repository, new Sink());
+        var observations = new List<TaskExecutionSnapshot>();
+        coordinator.SnapshotChanged += (_, snapshot) => observations.Add(snapshot);
+        var task = await coordinator.BeginAsync(Guid.NewGuid(), Guid.NewGuid(), "saved queue metadata",
+            TaskExecutionDurability.PersistedPlan, [], CancellationToken.None);
+        var instruction = "  Keep the complete queued text.\n" + new string('q', 1800) + "\nViolet orchard final requirement.  ";
+        var accepted = await coordinator.SubmitFollowUpAsync(task.TaskId, instruction, TaskFollowUpMode.Queue,
+            null, null, CancellationToken.None);
+        var reopened = new TaskExecutionRepository(new SqliteDatabase(paths));
+        var before = Assert.IsType<TaskExecutionSnapshot>(await reopened.GetAsync(task.TaskId, CancellationToken.None));
+        var saved = Assert.Single(before.Queue);
+        Assert.Equal(instruction, saved.Input!.Instruction);
+        Assert.Equal(1, saved.Input.Schema);
+        Assert.Equal(task.ContextId, saved.Input.ContextId);
+        Assert.Null(saved.Input.BranchId);
+        Assert.Equal(1, saved.Input.Revision);
+        Assert.DoesNotContain("Violet orchard final requirement", saved.Summary, StringComparison.Ordinal);
+        Assert.All(observations.SelectMany(value => value.Queue), row => Assert.Null(row.Input));
+        var display = TaskExecutionProjection.ForDisplay(accepted);
+        Assert.Null(display.QueuedTask!.Input);
+        Assert.Null(Assert.Single(display.Snapshot.Queue).Input);
+        Assert.DoesNotContain("Violet orchard final requirement", JsonSerializer.Serialize(display), StringComparison.Ordinal);
+
+        var edit = "  Replacement queue message.\n" + new string('e', 2200) + "\nPreserve this exact ending.  ";
+        var edited = await coordinator.EditQueuedAsync(task.TaskId, saved.TaskId, edit, null, CancellationToken.None);
+        Assert.Equal(2, edited.Input!.Revision);
+        Assert.Equal(edit, edited.Input.Instruction);
+        await Assert.ThrowsAsync<TaskExecutionRevisionConflictException>(() => reopened.UpsertAsync(before with
+            { PersistenceRevision = before.PersistenceRevision + 1 }, CancellationToken.None));
+        var retained = Assert.Single((await reopened.GetAsync(task.TaskId, CancellationToken.None))!.Queue);
+        Assert.Equal(edit, retained.Input!.Instruction);
+        Assert.Equal(2, retained.Input.Revision);
+        using var payload = JsonDocument.Parse(await PhysicalPayloadAsync(database, task.TaskId));
+        Assert.Equal(edit, Assert.Single(payload.RootElement.GetProperty("queue").EnumerateArray())
+            .GetProperty("input").GetProperty("instruction").GetString());
+    }
+
+    [Fact]
+    public async Task Legacy_queued_summary_stays_inspectable_and_cannot_reconstruct_a_steering_instruction()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var original = Snapshot();
+        await repository.UpsertAsync(original, CancellationToken.None);
+        var coordinator = new TaskExecutionCoordinator(repository, new Sink());
+        var before = await PhysicalPayloadAsync(database, original.TaskId);
+        using (var payload = JsonDocument.Parse(before))
+            Assert.False(Assert.Single(payload.RootElement.GetProperty("queue").EnumerateArray()).TryGetProperty("input", out _));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.PromoteQueuedToSteerAsync(
+            original.TaskId, original.Queue[0].TaskId, null, CancellationToken.None));
+        Assert.Contains("no complete original input", error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, await PhysicalPayloadAsync(database, original.TaskId));
+        var edited = await coordinator.EditQueuedAsync(original.TaskId, original.Queue[0].TaskId,
+            "An explicitly edited legacy display summary", null, CancellationToken.None);
+        Assert.Null(edited.Input);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.PromoteQueuedToSteerAsync(
+            original.TaskId, edited.TaskId, null, CancellationToken.None));
+        var retained = (await repository.GetAsync(original.TaskId, CancellationToken.None))!;
+        Assert.Null(Assert.Single(retained.Queue).Input);
+        Assert.Empty(retained.Steers);
+    }
+
+    [Fact]
+    public async Task Oversized_queued_input_is_refused_before_SQLite_effect_and_an_existing_edit_is_preserved()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var coordinator = new TaskExecutionCoordinator(repository, new Sink());
+        var task = await coordinator.BeginAsync(Guid.NewGuid(), Guid.NewGuid(), "bounded metadata queue",
+            TaskExecutionDurability.PersistedPlan, [], CancellationToken.None);
+        var before = await PhysicalPayloadAsync(database, task.TaskId);
+        var oversized = new string('x', TaskExecutionCoordinator.MaximumQueuedTextLength + 1);
+        var actual = coordinator.SubmitFollowUpAsync(task.TaskId, oversized, TaskFollowUpMode.Queue, null, null, CancellationToken.None);
+        var refusal = await Assert.ThrowsAsync<ArgumentException>(() => actual);
+        Assert.True(coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(actual));
+        Assert.False(coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(Task.FromException<FollowUpDecision>(refusal)));
+        Assert.Equal(before, await PhysicalPayloadAsync(database, task.TaskId));
+        var accepted = await coordinator.SubmitFollowUpAsync(task.TaskId, "Keep the original saved message.", TaskFollowUpMode.Queue,
+            null, null, CancellationToken.None);
+        var saved = await PhysicalPayloadAsync(database, task.TaskId);
+        await Assert.ThrowsAsync<ArgumentException>(() => coordinator.EditQueuedAsync(task.TaskId,
+            accepted.QueuedTask!.TaskId, oversized, null, CancellationToken.None));
+        Assert.Equal(saved, await PhysicalPayloadAsync(database, task.TaskId));
+    }
+
+    [Fact]
     public async Task Queued_promotion_is_one_SQLite_write_and_failed_steering_keeps_the_original_queue_row()
     {
         var database = await DatabaseAsync();
@@ -56,7 +146,8 @@ public sealed class TaskExecutionRepositoryTests : IDisposable
         var coordinator = new TaskExecutionCoordinator(controlled, new Sink());
         var task = await coordinator.BeginAsync(Guid.NewGuid(), Guid.NewGuid(), "queued compatibility work",
             TaskExecutionDurability.PersistedPlan, [], CancellationToken.None);
-        var queued = await coordinator.SubmitFollowUpAsync(task.TaskId, "Review the copper doorway.", TaskFollowUpMode.Queue,
+        var instruction = "Review the copper doorway.\n" + new string('m', 1600) + "\nKeep the final queue instruction.";
+        var queued = await coordinator.SubmitFollowUpAsync(task.TaskId, instruction, TaskFollowUpMode.Queue,
             null, null, CancellationToken.None);
         var before = await PhysicalPayloadAsync(database, task.TaskId);
         controlled.Refuse = true;
@@ -68,6 +159,7 @@ public sealed class TaskExecutionRepositoryTests : IDisposable
         Assert.Equal(queued.Snapshot.PersistenceRevision + 1, promoted.Snapshot.PersistenceRevision);
         Assert.Equal(QueuedFollowUpState.PromotedToSteer, Assert.Single(promoted.Snapshot.Queue).State);
         Assert.Equal(SteerInstructionState.Received, Assert.Single(promoted.Snapshot.Steers).State);
+        Assert.Equal(instruction, Assert.Single(promoted.Snapshot.Steers).Instruction);
         Assert.Null(Assert.Single(promoted.Snapshot.Steers).Application);
     }
 

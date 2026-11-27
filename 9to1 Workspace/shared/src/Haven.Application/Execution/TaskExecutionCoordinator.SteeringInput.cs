@@ -78,6 +78,10 @@ internal sealed partial class TaskRunInvocationCustody
 
 public sealed partial class TaskExecutionCoordinator
 {
+    /// <summary>Configuration observation only. No original next-task Queue consumer is composed yet.
+    /// Saved metadata and an initial Send factory are not such an owner.</summary>
+    public bool HasOriginalQueuedTaskInputOwner => false;
+
     private bool RetainOriginalSteeringInputIfRequired(TaskExecutionSnapshot current, Guid steerId, string instruction,
         OriginalFollowUpInputCall? originalInput)
     {
@@ -106,6 +110,9 @@ public sealed partial class TaskExecutionCoordinator
         var original = DemandOriginalFollowUpInputOwner(current, originalInput);
         if (current.Durability == TaskExecutionDurability.InMemoryContinuation || original?.OriginalConversation?.IsTemporary == true)
             throw RefuseOriginalFollowUpInput(new InvalidOperationException("Queued input cannot be retained for this Temporary task. Save the conversation explicitly before starting saved work; the draft has not been submitted."), originalInput);
+        if (current.OwnerBinding is not null && !HasOriginalQueuedTaskInputOwner)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException(
+                "Queued follow-up execution is not available for this task. The draft has not been submitted."), originalInput);
     }
 
     private static SteerInstruction MaterializeOriginalSteeringInput(TaskRunInvocationCustody original, SteerInstruction receipt) =>

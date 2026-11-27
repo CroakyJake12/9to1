@@ -21,16 +21,25 @@ public sealed record TaskExecutionProjection(
     public static TaskExecutionSnapshot ForDisplay(TaskExecutionSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return snapshot.Steers.Any(steer => steer.Instruction is not null)
-            ? snapshot with { Steers = Array.AsReadOnly(snapshot.Steers.Select(steer => steer with { Instruction = null }).ToArray()) }
-            : snapshot;
+        var privateSteers = snapshot.Steers.Any(steer => steer.Instruction is not null);
+        var privateQueue = snapshot.Queue.Any(queued => queued.Input is not null);
+        return privateSteers || privateQueue ? snapshot with
+        {
+            Steers = privateSteers
+                ? Array.AsReadOnly(snapshot.Steers.Select(steer => steer with { Instruction = null }).ToArray())
+                : snapshot.Steers,
+            Queue = privateQueue
+                ? Array.AsReadOnly(snapshot.Queue.Select(queued => queued with { Input = null }).ToArray())
+                : snapshot.Queue
+        } : snapshot;
     }
 
     /// <summary>Presentation acknowledgment retains identity and status, not private model input.</summary>
     public static FollowUpDecision ForDisplay(FollowUpDecision decision) => decision with
     {
         Snapshot = ForDisplay(decision.Snapshot),
-        Steer = decision.Steer is { } steer ? steer with { Instruction = null } : null
+        Steer = decision.Steer is { } steer ? steer with { Instruction = null } : null,
+        QueuedTask = decision.QueuedTask is { } queued ? queued with { Input = null } : null
     };
 
     public static TaskExecutionProjection From(TaskExecutionSnapshot snapshot)

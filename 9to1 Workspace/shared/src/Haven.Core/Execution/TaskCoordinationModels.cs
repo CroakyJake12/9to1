@@ -131,7 +131,16 @@ public sealed record QueuedFollowUpTask(
     Guid? DependencyTaskId,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null)
+{
+    /// <summary>Exact saved text when present. A legacy display summary never reconstructs missing input.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueuedFollowUpTextInput? Input { get; init; }
+}
+
+/// <summary>Saved user data only, never dispatch, branch or permission authority.</summary>
+public sealed record QueuedFollowUpTextInput(
+    int Schema, Guid ContextId, Guid? BranchId, long Revision, string Instruction);
 
 public sealed record TaskExecutionSnapshot(
     Guid TaskId,
