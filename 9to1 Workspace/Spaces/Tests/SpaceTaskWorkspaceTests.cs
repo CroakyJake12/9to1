@@ -57,48 +57,44 @@ public sealed class SpaceTaskWorkspaceTests
     }
 
     [Fact]
-    public async Task Queue_uses_fresh_owner_checks_and_preserves_the_same_task_run_and_accepted_work()
+    public async Task Queue_without_a_live_original_refuses_before_mutating_the_existing_task_run_and_accepted_work()
     {
         var rig = await Rig.CreateAsync();
-        var reply = await rig.Service.SubmitFollowUpAsync(rig.Space.Id, rig.Conversation.Id,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Service.SubmitFollowUpAsync(rig.Space.Id, rig.Conversation.Id,
             rig.Snapshot.TaskId, rig.Snapshot.ExecutionId, rig.Snapshot.PersistenceRevision,
-            "after that inspect the test output", TaskFollowUpMode.Queue);
-        Assert.Equal(rig.Snapshot.TaskId, reply.Snapshot.TaskId);
-        Assert.Equal(rig.Snapshot.ExecutionId, reply.Snapshot.ExecutionId);
-        Assert.Equal(rig.Conversation.Id, reply.Snapshot.ContextId);
-        Assert.Equal(rig.Snapshot.PersistenceRevision + 1, reply.Snapshot.PersistenceRevision);
-        var conserved = Assert.Single(reply.Snapshot.Plan);
-        Assert.Equal(rig.Snapshot.Plan[0].ActionId, conserved.ActionId);
-        Assert.Equal(TaskPlanNodeState.Completed, conserved.State);
-        Assert.Equal(rig.Snapshot.Plan[0].Acceptance, conserved.Acceptance);
-        Assert.Equal(rig.Snapshot.Plan[0].OriginalToolIntent, conserved.OriginalToolIntent);
-        Assert.Equal(rig.Snapshot.TaskId, reply.QueuedTask!.OwnerTaskId);
-        Assert.Equal(rig.Snapshot.ExecutionId, reply.QueuedTask.OriginatingExecutionId);
-        Assert.Equal(2, rig.Authority.Commands); // Original follow-up + original queue authorization.
-        Assert.Equal(1, rig.Tasks.Writes);
-        Assert.Empty(reply.Snapshot.Attempts);
+            "after that inspect the test output", TaskFollowUpMode.Queue));
+        Assert.Equal(rig.Snapshot, rig.Tasks.Current);
+        Assert.Equal(TaskPlanNodeState.Completed, Assert.Single(rig.Tasks.Current!.Plan).State);
+        Assert.Equal(rig.Snapshot.Plan[0].Acceptance, rig.Tasks.Current.Plan[0].Acceptance);
+        Assert.Empty(rig.Tasks.Current.Queue);
+        Assert.Equal(2, rig.Authority.Commands);
+        Assert.Equal(0, rig.Tasks.Writes);
     }
 
     [Fact]
-    public async Task Steering_status_and_exportable_receipt_omit_private_input_while_the_same_owner_retains_it_without_resuming()
+    public async Task Steering_without_live_original_preserves_the_row_and_its_exported_status_omits_existing_private_input()
     {
         var rig = await Rig.CreateAsync();
         const string input = "actually password=fictional-private-steering keep the full exact task instruction";
-        var reply = await rig.Service.SubmitFollowUpAsync(rig.Space.Id, rig.Conversation.Id,
-            rig.Snapshot.TaskId, rig.Snapshot.ExecutionId, rig.Snapshot.PersistenceRevision, input, TaskFollowUpMode.Steer);
-        Assert.Equal(SteerInstructionState.Received, reply.Steer!.State);
-        Assert.Null(reply.Steer.Instruction);
-        Assert.Null(Assert.Single(reply.Snapshot.Steers).Instruction);
-        Assert.Null(reply.Steer.Application);
-        Assert.Equal(TaskExecutionLifecycle.Suspended, reply.Snapshot.State);
+        // Existing stored row fixture only: no response registration or Applied authority is claimed.
+        var stored = rig.Snapshot with
+        {
+            Steers = [new SteerInstruction(Guid.NewGuid(), rig.Snapshot.TaskId, rig.Snapshot.ExecutionId, 1,
+                "Existing steering receipt", TaskFollowUpInference.Explicit, SteerInstructionState.Received, [], rig.Snapshot.CreatedAt)
+            { Instruction = input, ContextId = rig.Snapshot.ContextId, ReceivedRevision = rig.Snapshot.PersistenceRevision }]
+        };
+        rig.Tasks.Current = stored;
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Service.SubmitFollowUpAsync(rig.Space.Id, rig.Conversation.Id,
+            stored.TaskId, stored.ExecutionId, stored.PersistenceRevision, "Keep the green window beside the river.", TaskFollowUpMode.Steer));
+        Assert.Contains("draft has not been submitted", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(stored, rig.Tasks.Current);
         Assert.Equal(input, Assert.Single(rig.Tasks.Current!.Steers).Instruction);
-        Assert.Empty(rig.Tasks.Current.Attempts);
         var observed = await rig.Service.ReadAsync(rig.Space.Id, rig.Conversation.Id);
-        Assert.Null(Assert.Single(observed.Snapshot!.Steers).Instruction);
-        Assert.Equal(reply.Snapshot.PersistenceRevision, observed.Snapshot.PersistenceRevision);
-        Assert.DoesNotContain("fictional-private-steering", System.Text.Json.JsonSerializer.Serialize(reply), StringComparison.Ordinal);
+        Assert.Equal(SteerInstructionState.Received, Assert.Single(observed.Snapshot!.Steers).State);
+        Assert.Null(Assert.Single(observed.Snapshot.Steers).Instruction);
+        Assert.Null(Assert.Single(observed.Snapshot.Steers).Application);
         Assert.DoesNotContain("fictional-private-steering", System.Text.Json.JsonSerializer.Serialize(observed), StringComparison.Ordinal);
-        Assert.Equal(1, rig.Tasks.Writes);
+        Assert.Equal(0, rig.Tasks.Writes);
     }
 
     [Fact]

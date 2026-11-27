@@ -10,19 +10,20 @@ internal sealed partial class TaskRunInvocationCustody
     private bool _originalSteeringInputsRetired;
     private const int MaximumOriginalSteeringCharacters = 131_072;
 
-    internal void RetainOriginalSteeringInput(TaskExecutionSnapshot current, Guid steerId, string instruction)
+    internal string? RetainOriginalSteeringInput(TaskExecutionSnapshot current, Guid steerId, string instruction)
     {
         lock (_gate)
         {
             if (_originalSteeringInputsRetired || OriginalBinding is not { } binding
                 || binding.TaskId != current.TaskId || binding.ContextId != current.ContextId
                 || binding.ExecutionId != current.ExecutionId || binding.OwnerBinding != current.OwnerBinding)
-                throw new InvalidOperationException("The exact original owner of this Temporary steering input is unavailable.");
+                return "The exact original owner of this Temporary steering input is unavailable; the draft has not been submitted.";
             if (_originalSteeringInputs.Count >= 128
                 || _originalSteeringInputs.Values.Sum(value => value.Instruction.Length) + instruction.Length > MaximumOriginalSteeringCharacters)
-                throw new InvalidOperationException("The original Temporary steering input capacity is full; the draft has not been submitted.");
+                return "The original Temporary steering input capacity is full; the draft has not been submitted.";
             _originalSteeringInputs.Add(steerId, new(current.TaskId, current.ContextId, current.ExecutionId,
                 current.OwnerBinding, checked(current.PersistenceRevision + 1), instruction));
+            return null;
         }
     }
 
@@ -77,17 +78,34 @@ internal sealed partial class TaskRunInvocationCustody
 
 public sealed partial class TaskExecutionCoordinator
 {
-    private bool RetainOriginalSteeringInputIfRequired(TaskExecutionSnapshot current, Guid steerId, string instruction)
+    private bool RetainOriginalSteeringInputIfRequired(TaskExecutionSnapshot current, Guid steerId, string instruction,
+        OriginalFollowUpInputCall? originalInput)
     {
-        var original = TryGetOriginalRunControlSource(current);
+        var original = DemandOriginalFollowUpInputOwner(current, originalInput);
         if (original?.OriginalConversation?.IsTemporary != true
             && current.Durability != TaskExecutionDurability.InMemoryContinuation) return false;
         if (original is null || original.OriginalConversation is not { } conversation
             || conversation.Id != current.ContextId)
-            throw new InvalidOperationException("The live owner of this in-memory task is unavailable; the steering draft has not been submitted.");
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException("The live owner of this in-memory task is unavailable; the steering draft has not been submitted."), originalInput);
         RequireOriginalInvocation(original);
-        original.RetainOriginalSteeringInput(current, steerId, instruction);
+        if (original.RetainOriginalSteeringInput(current, steerId, instruction) is { } refusal)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException(refusal), originalInput);
         return true;
+    }
+
+    private TaskRunInvocationCustody? DemandOriginalFollowUpInputOwner(TaskExecutionSnapshot current, OriginalFollowUpInputCall? originalInput = null)
+    {
+        var original = TryGetOriginalRunControlSource(current);
+        if (current.OwnerBinding is not null && original is null)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException("The live original task input owner is unavailable; the draft has not been submitted."), originalInput);
+        return original;
+    }
+
+    private void DemandDurableQueuedInputOwner(TaskExecutionSnapshot current, OriginalFollowUpInputCall? originalInput = null)
+    {
+        var original = DemandOriginalFollowUpInputOwner(current, originalInput);
+        if (current.Durability == TaskExecutionDurability.InMemoryContinuation || original?.OriginalConversation?.IsTemporary == true)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException("Queued input cannot be retained for this Temporary task. Save the conversation explicitly before starting saved work; the draft has not been submitted."), originalInput);
     }
 
     private static SteerInstruction MaterializeOriginalSteeringInput(TaskRunInvocationCustody original, SteerInstruction receipt) =>

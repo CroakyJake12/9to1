@@ -699,7 +699,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         public required ChatSessionService Service;
         public List<ChatStreamEvent> Events { get; } = [];
         public static Harness Create(bool temporary, bool tools = false, Func<TaskRunOriginalFrameOwner, ITaskRunRuntimeSettlement>? runtimeOwner = null,
-            ITaskExecutionRepository? actualTaskRepository = null)
+            ITaskExecutionRepository? actualTaskRepository = null, IExecutionEventSink? actualEvents = null)
         {
             var fixtureOwner = OriginalFixtureOwner.Value ?? throw new InvalidOperationException("The actual test workspace owner is unavailable.");
             var actualWorkspaceRoot = Path.Combine(Path.GetTempPath(), "astra-task-context-fixture-" + Guid.NewGuid().ToString("N"));
@@ -716,7 +716,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
             var runtime = new TaskRunOriginalFrameOwner((task, run, attempt, token) =>
                 coordinator!.TryGetIssuedAttemptAsync(task, run, attempt, token));
             var taskRepository = new Tasks();
-            coordinator = new TaskExecutionCoordinator(actualTaskRepository ?? taskRepository, new Sink(), admissionAuthority: authority, runtimeSettlement: runtimeOwner?.Invoke(runtime) ?? runtime);
+            coordinator = new TaskExecutionCoordinator(actualTaskRepository ?? taskRepository, actualEvents ?? new Sink(), admissionAuthority: authority, runtimeSettlement: runtimeOwner?.Invoke(runtime) ?? runtime);
             var capture = new Capture(); var conversations = new Conversations(); var workspace = new Workspace(); var owner = new ToolsOwner();
             var provider = new Provider(model, coordinator, runtime, capture);
             return new Harness
@@ -726,7 +726,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
                 Runtime = runtime, Authority = authority, Capture = capture, Provider = provider, ToolOwner = owner, Workspace = workspace, TaskRepository = taskRepository,
                 Service = new ChatSessionService(conversations, provider, new CapabilityPreflightService(), new Safety(),
                     new WorkspaceToolRuntime(workspace), new ComputerToolRuntime(new Computer()),
-                    taskCoordinator: coordinator, taskToolOwner: owner, taskProviderContextCapture: capture)
+                    executionEvents: actualEvents, taskCoordinator: coordinator, taskToolOwner: owner, taskProviderContextCapture: capture)
             };
         }
         public async Task RunAsync(string prompt, GenerationOptions? options = null)
@@ -1069,5 +1069,9 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         public Task<ConversationSafetyFlagResult> RecordConfirmedFlagAsync(Guid id, ConfirmedSafetyFlag flag, CancellationToken token) => throw new NotSupportedException();
         public Task EnsureMayActAsync(Guid id, string operation, CancellationToken token) => Task.CompletedTask;
     }
-    private sealed class Sink : IExecutionEventSink { public bool TryPublish(ExecutionEvent value) => true; }
+    private sealed class Sink : IExecutionEventSink
+    {
+        public List<ExecutionEvent> Values { get; } = [];
+        public bool TryPublish(ExecutionEvent value) { Values.Add(value); return true; }
+    }
 }

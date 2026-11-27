@@ -1,5 +1,4 @@
 #if !ANDROID
-using System.Collections;
 using System.Runtime.ExceptionServices;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -17,7 +16,7 @@ public sealed partial class AssistantOriginalMemoryTests
 {
     private static readonly List<object[]> FailedTaskProgressOwners = [];
     [AvaloniaFact]
-    public async Task Real_task_steering_and_queue_reopen_in_the_same_Home_session_without_a_model_attempt()
+    public async Task Task_without_live_original_refuses_follow_ups_and_preserves_the_saved_draft_on_reopen()
     {
         TaskProgressGraph? graph = null;
         var rig = new Rig(configuredTaskFactory: actual => (graph = new(actual)).Tasks,
@@ -35,7 +34,7 @@ public sealed partial class AssistantOriginalMemoryTests
             rig.Retain(begin); var begun = await begin;
             Assert.NotNull(begun.OwnerBinding); Assert.Empty(begun.Attempts); Assert.Empty(begun.Plan);
             Assert.Equal((await rig.Profiles.GetCurrentAsync(Token))!.ActorId, begun.OwnerBinding!.ActorId);
-            Guid steerId = Guid.Empty, queueId = Guid.Empty;
+            const string unavailable = "The live original task input owner is unavailable; the draft has not been submitted.";
             await WithActualMemorySurface(rig, async (window, surface, controller, management) =>
             {
                 window.Width = 1320; window.Height = 960;
@@ -45,39 +44,29 @@ public sealed partial class AssistantOriginalMemoryTests
                 var input = AssertOriginalComposer(window);
                 input.Text = "First review the introduction.";
                 await ClickCanonicalCaptureControl(window, surface, "assistant-steer", () =>
-                    controller.Snapshot.Work?.CanonicalTask?.Steers.Count == 1 &&
-                    surface.Bindings.TryGetValue("TaskFollowUpResult", out var result) && Equals(result, "Steering received: First review the introduction.") &&
+                    controller.Snapshot.Error == unavailable && !controller.Snapshot.IsLoading &&
                     surface.Bindings.IsActionAvailable("assistants.task.queue") == true);
                 await FlushNativeMemoryUi(window);
-                AssertTaskText(window, "Steering received: First review the introduction.");
-                var steered = controller.Snapshot.Work!.CanonicalTask!;
-                steerId = Assert.Single(steered.Steers).Id;
-                Assert.Equal(SteerInstructionState.Received, steered.Steers[0].State);
-                Assert.Null(steered.Steers[0].Instruction); // The general work-status projection contains only its safe summary.
-                Assert.Null(steered.Steers[0].Application);
-                Assert.True(steered.PersistenceRevision > begun.PersistenceRevision);
+                AssertTaskText(window, unavailable);
+                Assert.Equal("First review the introduction.", input.Text);
+                Assert.Empty(controller.Snapshot.Work!.CanonicalTask!.Steers);
+                Assert.Equal(begun.PersistenceRevision, controller.Snapshot.Work.CanonicalTask.PersistenceRevision);
+                var beforeQueue = controller.Snapshot.Revision;
                 input.Text = "Then review the conclusion.";
                 await ClickCanonicalCaptureControl(window, surface, "assistant-queue", () =>
-                    controller.Snapshot.Work?.CanonicalTask?.Queue.Count == 1 &&
-                    surface.Bindings.TryGetValue("TaskFollowUpResult", out var result) && Equals(result, "Follow-up queued: Then review the conclusion.") &&
-                    surface.Bindings.IsActionAvailable("assistants.task.steer") == true);
+                    controller.Snapshot.Revision > beforeQueue && controller.Snapshot.Error == unavailable &&
+                    !controller.Snapshot.IsLoading && surface.Bindings.IsActionAvailable("assistants.task.steer") == true);
                 await FlushNativeMemoryUi(window);
-                AssertTaskText(window, "Follow-up queued: Then review the conclusion.");
-                var queued = controller.Snapshot.Work!.CanonicalTask!;
-                queueId = Assert.Single(queued.Queue).TaskId;
-                Assert.Equal(begun.TaskId, queued.TaskId); Assert.Equal(begun.ExecutionId, queued.ExecutionId);
-                Assert.Empty(queued.Attempts); Assert.Null(queued.CheckpointId);
-                Assert.True(surface.Bindings.TryGetValue("TaskQueueRows", out var rows));
-                var actualRow = Assert.Single(Assert.IsAssignableFrom<IEnumerable>(rows).Cast<object>());
-                Assert.True(surface.Bindings.TryGetItemValue(actualRow, "Summary", out var summary));
-                Assert.Equal("Then review the conclusion.", summary);
-                Assert.False(surface.Bindings.TryGetItemValue(new { Id = queueId, Summary = summary }, "Summary", out _));
+                AssertTaskText(window, unavailable);
+                Assert.Equal("Then review the conclusion.", input.Text);
+                Assert.Empty(controller.Snapshot.Work.CanonicalTask.Queue);
+                Assert.Empty(controller.Snapshot.Work.CanonicalTask.Attempts);
+                Assert.Equal(begun.PersistenceRevision, controller.Snapshot.Work.CanonicalTask.PersistenceRevision);
                 await ClickCanonicalCaptureControl(window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
                 await ClickCanonicalCaptureControl(window, surface, "new-conversation", () =>
                     controller.Snapshot.ConversationBinding is { } opened && opened.Conversation.Id != binding.Conversation.Id &&
                     surface.Bindings.TryGetValue("HasTaskProgress", out var shown) && shown is false &&
                     surface.Bindings.IsActionAvailable("assistants.open") == true);
-                Assert.False(surface.Bindings.TryGetItemValue(actualRow, "Summary", out _));
                 Assert.True(surface.Bindings.TryGetValue("HasTaskProgress", out var progress)); Assert.False(Assert.IsType<bool>(progress));
                 // Reopen the saved conversation in the SAME actual authenticated
                 // Home session. A fresh process actor needs canonical renewal;
@@ -85,8 +74,9 @@ public sealed partial class AssistantOriginalMemoryTests
                 await OpenActualSavedMemoryConversation(surface, definition.Identity, binding.Conversation.Id, window);
                 var current = controller.Snapshot.Work!.CanonicalTask!;
                 Assert.Equal(begun.TaskId, current.TaskId); Assert.Equal(begun.ExecutionId, current.ExecutionId);
-                Assert.Equal(steerId, Assert.Single(current.Steers).Id); Assert.Equal(queueId, Assert.Single(current.Queue).TaskId);
-                AssertTaskText(window, "First review the introduction."); AssertTaskText(window, "Then review the conclusion.");
+                Assert.Empty(current.Steers); Assert.Empty(current.Queue);
+                Assert.Equal(begun.PersistenceRevision, current.PersistenceRevision);
+                AssertTaskText(window, begun.PromptSummary);
                 Assert.Empty(current.Attempts); Assert.Null(current.CheckpointId);
                 Assert.Empty(controller.Snapshot.Conversation!.Messages);
                 Assert.Equal("Then review the conclusion.", AssertOriginalComposer(window).Text);

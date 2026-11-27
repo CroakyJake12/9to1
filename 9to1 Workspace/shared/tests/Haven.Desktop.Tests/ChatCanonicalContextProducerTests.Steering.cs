@@ -10,15 +10,17 @@ namespace Haven.Desktop.Tests;
 public sealed partial class ChatCanonicalContextProducerTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Held_original_stream_receives_exact_full_steer_only_in_next_request_and_never_in_a_later_turn(bool temporary)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Held_original_stream_receives_exact_full_steer_only_in_next_request_and_never_in_a_later_turn(bool temporary, bool shortInput)
     {
         var paths = new SteeringSqlitePaths();
         Directory.CreateDirectory(paths.DataDirectory); _ownedWorkspaces.Add(paths.DataDirectory);
         var database = new SqliteDatabase(paths);
         await database.InitializeAsync(TestContext.Current.CancellationToken);
-        var h = Harness.Create(temporary, actualTaskRepository: new TaskExecutionRepository(database));
+        var emittedEvents = new Sink();
+        var h = Harness.Create(temporary, actualTaskRepository: new TaskExecutionRepository(database), actualEvents: emittedEvents);
         h.Provider.BindResponse = true; h.Provider.MultipleSteeringResponses = true;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,10 +31,13 @@ public sealed partial class ChatCanonicalContextProducerTests
         {
             if (Interlocked.Increment(ref streamEnds) == 1) { entered.TrySetResult(); await release.Task; }
         };
-        var instruction = "  actually retain password=fictional-steering-input\n" + new string('x', 900) + "\nUse the final exact instruction.  ";
+        const string initialInput = "Please examine the amber compass beside the painted orchard.";
+        var instruction = shortInput ? "Please keep the cedar window beside the striped lantern."
+            : "  actually retain password=fictional-steering-input\n" + new string('x', 900) + "\nUse the final exact instruction.  ";
+        var privateMarker = shortInput ? instruction : "fictional-steering-input";
         await WithResponseOwnersAsync(h, [], async () =>
         {
-            var run = h.RunAsync("original input");
+            var run = h.RunAsync(initialInput);
             try
             {
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -44,8 +49,25 @@ public sealed partial class ChatCanonicalContextProducerTests
                 var steer = Assert.IsType<SteerInstruction>(received.Steer);
                 Assert.Equal(temporary ? null : instruction, steer.Instruction);
                 Assert.Equal(temporary ? true : (bool?)null, steer.OriginalInputOnly);
-                if (temporary) await AssertNoTemporarySteerPersistenceAsync(database, paths, task.TaskId, "fictional-steering-input");
-                Assert.DoesNotContain("fictional-steering-input", steer.Summary, StringComparison.Ordinal);
+                if (temporary) await AssertNoTemporarySteerPersistenceAsync(database, paths, task.TaskId, privateMarker, initialInput);
+                Assert.DoesNotContain(privateMarker, steer.Summary, StringComparison.Ordinal);
+                if (temporary)
+                {
+                    Assert.Equal("Temporary task", received.Snapshot.PromptSummary);
+                    Assert.Equal("Temporary steering instruction", steer.Summary);
+                    const string queueMarker = "Please place the violet ruler near the stone arch.";
+                    var rejectedQueue = h.Coordinator.SubmitFollowUpAsync(task.TaskId, queueMarker, TaskFollowUpMode.Queue, null, null,
+                        TestContext.Current.CancellationToken);
+                    var queueRefusal = await Assert.ThrowsAsync<InvalidOperationException>(() => rejectedQueue);
+                    Assert.Contains("Save the conversation explicitly", queueRefusal.Message, StringComparison.Ordinal);
+                    Assert.True(h.Coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(rejectedQueue));
+                    Assert.False(h.Coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(Task.FromException<FollowUpDecision>(queueRefusal)));
+                    Assert.Equal(received.Snapshot.PersistenceRevision,
+                        (await h.Coordinator.GetAsync(task.TaskId, TestContext.Current.CancellationToken))!.PersistenceRevision);
+                    await AssertNoTemporarySteerPersistenceAsync(database, paths, task.TaskId, privateMarker, initialInput, queueMarker);
+                    Assert.DoesNotContain(privateMarker, JsonSerializer.Serialize(emittedEvents.Values), StringComparison.Ordinal);
+                    Assert.DoesNotContain(initialInput, JsonSerializer.Serialize(emittedEvents.Values), StringComparison.Ordinal);
+                }
                 Assert.Equal(SteerInstructionState.Received, steer.State);
                 Assert.Null(steer.Application);
                 Assert.Equal(task.ContextId, steer.ContextId);
@@ -73,7 +95,13 @@ public sealed partial class ChatCanonicalContextProducerTests
                 Assert.Equal(TaskExecutionLifecycle.Completed, finished.State);
                 Assert.Null(applied.Instruction);
                 Assert.All(statusObservations.SelectMany(status => status.Steers), steer => Assert.Null(steer.Instruction));
-                Assert.DoesNotContain("fictional-steering-input", JsonSerializer.Serialize(statusObservations), StringComparison.Ordinal);
+                Assert.DoesNotContain(privateMarker, JsonSerializer.Serialize(statusObservations), StringComparison.Ordinal);
+                if (temporary)
+                {
+                    Assert.DoesNotContain(initialInput, JsonSerializer.Serialize(statusObservations), StringComparison.Ordinal);
+                    Assert.DoesNotContain(privateMarker, JsonSerializer.Serialize(emittedEvents.Values), StringComparison.Ordinal);
+                    Assert.DoesNotContain(initialInput, JsonSerializer.Serialize(emittedEvents.Values), StringComparison.Ordinal);
+                }
                 Assert.Equal(TaskPlanNodeState.Completed, Assert.Single(finished.Plan,
                     node => node.ActionId == first.ExecutionContext.ActionId).State);
                 Assert.Equal(2, h.Provider.Frames);
@@ -88,7 +116,7 @@ public sealed partial class ChatCanonicalContextProducerTests
                 var original = (await h.Coordinator.GetAsync(task.TaskId, TestContext.Current.CancellationToken))!;
                 Assert.Equal(applied.Application, Assert.Single(original.Steers).Application);
                 Assert.Equal(temporary ? null : instruction, Assert.Single(original.Steers).Instruction);
-                if (temporary) await AssertNoTemporarySteerPersistenceAsync(database, paths, task.TaskId, "fictional-steering-input");
+                if (temporary) await AssertNoTemporarySteerPersistenceAsync(database, paths, task.TaskId, privateMarker, initialInput);
                 Assert.Null(h.Coordinator.TryGetOriginalResponseActionSource(next.Request with { }));
                 await using var ownedConnection = await database.OpenAsync(TestContext.Current.CancellationToken);
                 SqliteConnection.ClearPool(ownedConnection);
@@ -321,8 +349,16 @@ public sealed partial class ChatCanonicalContextProducerTests
         var token = TestContext.Current.CancellationToken;
         var task = await h.Coordinator.BeginAsync(h.Conversation.Id, Guid.NewGuid(), "retained receipt only",
             TaskExecutionDurability.InMemoryContinuation, [], token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => h.Coordinator.SubmitFollowUpAsync(task.TaskId,
-            "password=must-stay-in-the-draft", TaskFollowUpMode.Steer, null, null, token));
+        var actual = h.Coordinator.SubmitFollowUpAsync(task.TaskId,
+            "Keep the bronze clock beside the garden wall.", TaskFollowUpMode.Steer, null, null, token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => actual);
+        Assert.True(h.Coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(actual));
+        Assert.False(h.Coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(Task.FromException<FollowUpDecision>(failure)));
+        h.TaskRepository.ResponseRead = Task.FromException<TaskExecutionSnapshot?>(failure);
+        var foreignSourceFailure = h.Coordinator.SubmitFollowUpAsync(task.TaskId, "Another ordinary draft.", TaskFollowUpMode.Steer, null, null, token);
+        Assert.Same(failure, await Record.ExceptionAsync(() => foreignSourceFailure));
+        Assert.False(h.Coordinator.IsAcknowledgedOriginalFollowUpInputRefusal(foreignSourceFailure));
+        h.TaskRepository.ResponseRead = null;
         Assert.Contains("draft has not been submitted", failure.Message, StringComparison.Ordinal);
         var unchanged = (await h.Coordinator.GetAsync(task.TaskId, token))!;
         Assert.Equal(task.PersistenceRevision, unchanged.PersistenceRevision);
@@ -333,7 +369,7 @@ public sealed partial class ChatCanonicalContextProducerTests
     }
 
     private static async Task AssertNoTemporarySteerPersistenceAsync(SqliteDatabase database, SteeringSqlitePaths paths,
-        Guid taskId, string privateMarker)
+        Guid taskId, params string[] privateMarkers)
     {
         var token = TestContext.Current.CancellationToken;
         await using (var connection = await database.OpenAsync(token))
@@ -342,7 +378,7 @@ public sealed partial class ChatCanonicalContextProducerTests
             row.CommandText = "SELECT payload_json FROM task_execution_state WHERE task_id=$task;";
             row.Parameters.AddWithValue("$task", taskId.ToString());
             var payload = Assert.IsType<string>(await row.ExecuteScalarAsync(token));
-            Assert.DoesNotContain(privateMarker, payload, StringComparison.Ordinal);
+            foreach (var privateMarker in privateMarkers) Assert.DoesNotContain(privateMarker, payload, StringComparison.Ordinal);
             using var document = JsonDocument.Parse(payload);
             var receipt = Assert.Single(document.RootElement.GetProperty("steers").EnumerateArray());
             Assert.False(receipt.TryGetProperty("instruction", out _));
@@ -359,7 +395,10 @@ public sealed partial class ChatCanonicalContextProducerTests
             // Inspect the database and actual write-ahead journal while this connection is
             // still open, before pool retirement can checkpoint/delete prior WAL frames.
             foreach (var path in new[] { paths.DatabasePath, paths.DatabasePath + "-wal" }.Where(File.Exists))
-                Assert.DoesNotContain(privateMarker, System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path, token)), StringComparison.Ordinal);
+            {
+                var bytes = System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path, token));
+                foreach (var privateMarker in privateMarkers) Assert.DoesNotContain(privateMarker, bytes, StringComparison.Ordinal);
+            }
             // Clear only this test database's pool so its owned files can be removed on Windows too.
             SqliteConnection.ClearPool(connection);
         }

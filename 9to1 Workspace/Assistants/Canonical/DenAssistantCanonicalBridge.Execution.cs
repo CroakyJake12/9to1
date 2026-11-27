@@ -238,8 +238,19 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         string instruction, TaskFollowUpMode mode, CancellationToken token = default) => _originals.Admit(async () =>
     {
         var task = await RequireTaskAsync(binding, expectedTask, token).ConfigureAwait(false);
-        var received = await _originals.Source(() => _tasks.SubmitFollowUpAsync(task.TaskId, instruction, mode, null, null, token)).ConfigureAwait(false);
-        return TaskExecutionProjection.ForDisplay(received);
+        Task<FollowUpDecision>? original = null;
+        try
+        {
+            var received = await _originals.Source(() => original = _tasks.SubmitFollowUpAsync(task.TaskId, instruction, mode, null, null, token)).ConfigureAwait(false);
+            return TaskExecutionProjection.ForDisplay(received);
+        }
+        catch (Exception refusal)
+        {
+            if (original is not null && _originals.AcknowledgeOriginalExternalPreEffectRefusal(original,
+                _tasks.IsAcknowledgedOriginalFollowUpInputRefusal))
+                throw new AssistantCommandRefusedException(refusal.Message);
+            throw;
+        }
     });
     public Task<TaskRunOriginalRunControlResult> ControlOriginalRunAsync(AssistantConversationBinding binding,
         ProviderExecutionContext expectedTask, TaskRunOriginalRunControlKind kind, CancellationToken token = default) => _originals.Admit(async () =>

@@ -48,6 +48,63 @@ public sealed class TaskExecutionRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Queued_promotion_is_one_SQLite_write_and_failed_steering_keeps_the_original_queue_row()
+    {
+        var database = await DatabaseAsync();
+        var actual = new TaskExecutionRepository(database);
+        var controlled = new RefuseSteeredWrite(actual);
+        var coordinator = new TaskExecutionCoordinator(controlled, new Sink());
+        var task = await coordinator.BeginAsync(Guid.NewGuid(), Guid.NewGuid(), "queued compatibility work",
+            TaskExecutionDurability.PersistedPlan, [], CancellationToken.None);
+        var queued = await coordinator.SubmitFollowUpAsync(task.TaskId, "Review the copper doorway.", TaskFollowUpMode.Queue,
+            null, null, CancellationToken.None);
+        var before = await PhysicalPayloadAsync(database, task.TaskId);
+        controlled.Refuse = true;
+        await Assert.ThrowsAsync<IOException>(() => coordinator.PromoteQueuedToSteerAsync(task.TaskId,
+            queued.QueuedTask!.TaskId, null, CancellationToken.None));
+        Assert.Equal(before, await PhysicalPayloadAsync(database, task.TaskId));
+        controlled.Refuse = false;
+        var promoted = await coordinator.PromoteQueuedToSteerAsync(task.TaskId, queued.QueuedTask!.TaskId, null, CancellationToken.None);
+        Assert.Equal(queued.Snapshot.PersistenceRevision + 1, promoted.Snapshot.PersistenceRevision);
+        Assert.Equal(QueuedFollowUpState.PromotedToSteer, Assert.Single(promoted.Snapshot.Queue).State);
+        Assert.Equal(SteerInstructionState.Received, Assert.Single(promoted.Snapshot.Steers).State);
+        Assert.Null(Assert.Single(promoted.Snapshot.Steers).Application);
+    }
+
+    [Fact]
+    public async Task Temporary_queue_edit_and_promotion_preserve_existing_rows_without_saving_new_short_input()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var original = Snapshot() with { Durability = TaskExecutionDurability.InMemoryContinuation };
+        await repository.UpsertAsync(original, CancellationToken.None);
+        var coordinator = new TaskExecutionCoordinator(repository, new Sink());
+        var before = await PhysicalPayloadAsync(database, original.TaskId);
+        const string input = "Put the silver bird beside the orange gate.";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.SubmitFollowUpAsync(original.TaskId, input,
+            TaskFollowUpMode.Queue, null, null, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EditQueuedAsync(original.TaskId,
+            original.Queue[0].TaskId, input, null, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.PromoteQueuedToSteerAsync(original.TaskId,
+            original.Queue[0].TaskId, null, CancellationToken.None));
+        Assert.Equal(before, await PhysicalPayloadAsync(database, original.TaskId));
+        Assert.DoesNotContain(input, await PhysicalPayloadAsync(database, original.TaskId), StringComparison.Ordinal);
+        var retained = (await repository.GetAsync(original.TaskId, CancellationToken.None))!;
+        Assert.Equal(QueuedFollowUpState.Queued, Assert.Single(retained.Queue).State);
+        Assert.Empty(retained.Steers);
+    }
+
+    private sealed class RefuseSteeredWrite(ITaskExecutionRepository original) : ITaskExecutionRepository
+    {
+        internal bool Refuse;
+        public Task UpsertAsync(TaskExecutionSnapshot snapshot, CancellationToken token) => Refuse && snapshot.Steers.Count != 0
+            ? Task.FromException(new IOException("Controlled original steering write refusal")) : original.UpsertAsync(snapshot, token);
+        public Task<TaskExecutionSnapshot?> GetAsync(Guid taskId, CancellationToken token) => original.GetAsync(taskId, token);
+        public Task<TaskExecutionSnapshot?> GetByContextAsync(Guid contextId, CancellationToken token) => original.GetByContextAsync(contextId, token);
+        public Task<IReadOnlyList<TaskExecutionSnapshot>> GetResumableAsync(CancellationToken token) => original.GetResumableAsync(token);
+    }
+
+    [Fact]
     public async Task Legacy_steering_payload_keeps_numeric_state_and_never_invents_full_instruction_or_application()
     {
         var database = await DatabaseAsync();

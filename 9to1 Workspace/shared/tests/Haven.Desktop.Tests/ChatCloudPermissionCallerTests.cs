@@ -518,12 +518,12 @@ public sealed partial class ChatCloudPermissionCallerTests
         public ChatSessionService Service { get; }
         public List<ChatStreamEvent> Stream { get; } = [];
         private readonly string _root = Path.Combine(Path.GetTempPath(), "astra-ask-caller-" + Guid.NewGuid().ToString("N"));
-        public Rig(bool temporary = true, IExecutionEventSink? originalEvents = null)
+        public Rig(bool temporary = true, IExecutionEventSink? originalEvents = null, bool originalResponseRegistration = false)
         {
             Conversation = Conversation with { IsTemporary = temporary };
             Directory.CreateDirectory(_root);
             Source = new(Actors, Policy);
-            Authority = new(Actors, new ProviderRegistry(Provider), new Configurations(), new Privacy(), new(new Permissions()), cloud: new ControlledCloudAdmission());
+            Authority = new(Actors, new ProviderRegistry(Provider), new Configurations(), new Privacy(), new(new Permissions()), cloud: new ControlledCloudAdmission(originalResponseRegistration));
             TaskExecutionCoordinator? tasks = null;
             Runtime = new((task, run, attempt, token) => tasks!.TryGetIssuedAttemptAsync(task, run, attempt, token));
             Capture? originalCapture = null;
@@ -531,7 +531,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Tasks = tasks = new(TaskRows, originalEvents ?? Events, admissionAuthority: Authority, runtimeSettlement: Settlement);
             Remediation = new(RemediationRows, new Secrets(), originalEvents ?? Events, Registry);
             Owner = new(Source, Authority, () => Tasks, Remediation, RemediationRows, Registry, originalEvents ?? Events);
-            Capture = originalCapture = new(Tasks, Authority, Source, Provider, Runtime);
+            Capture = originalCapture = new(Tasks, Authority, Source, Provider, Runtime) { BindApprovedResponse = originalResponseRegistration };
             Client = new(Capture);
             Service = new(Conversations, Client, new CapabilityPreflightService(), new Safety(),
                 new WorkspaceToolRuntime(Workspace), new ComputerToolRuntime(new Computer()),
@@ -572,6 +572,10 @@ public sealed partial class ChatCloudPermissionCallerTests
         public TaskRunCloudPermissionRequiredException? OriginalAsk;
         public List<Task<TaskExecutionSnapshot>> ApprovedRunningOriginals { get; } = [];
         public Func<CancellationToken, Task<bool>>? ApprovedProviderBody = null;
+        public bool BindApprovedResponse;
+        public OllamaChatRequest? ApprovedResponseRequest;
+        public TaskRunOriginalResponseActionAcknowledgment? ApprovedResponseAcknowledgment;
+        public List<Task> ApprovedResponseSources { get; } = [];
         public async Task AskAsync(ProviderExecutionContext observation, CancellationToken token)
         {
             var actual = await tasks.GetAsync(observation.TaskId, token) ?? throw new InvalidOperationException();
@@ -584,7 +588,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             try { await using var gate = await source.AcquireOriginalAsync(actual.OwnerBinding!, candidate, token); }
             catch (TaskRunCloudPermissionRequiredException ask) { OriginalAsk = ask; throw; }
         }
-        public async Task<bool> RunApprovedOriginalFrameAsync(ProviderExecutionContext observation, Action actualDispatch, CancellationToken token)
+        public async Task<bool> RunApprovedOriginalFrameAsync(ProviderExecutionContext observation, Action actualDispatch,
+            CancellationToken token, OllamaChatRequest? exactRequest = null)
         {
             var current = (await tasks.GetAsync(observation.TaskId, token))!;
             var candidate = await authority.CaptureSelectedRouteAsync(current, provider.Model, [ToolCapability.Text], [], token);
@@ -593,7 +598,17 @@ public sealed partial class ChatCloudPermissionCallerTests
             await runtime.RegisterOriginalAttemptAsync(issued, token);
             var actualRunning = tasks.MarkAttemptRunningAsync(current.TaskId, current.ExecutionId, issued.AttemptId, token);
             ApprovedRunningOriginals.Add(actualRunning);
-            await actualRunning.ConfigureAwait(false);
+            var running = await actualRunning.ConfigureAwait(false);
+            if (BindApprovedResponse)
+            {
+                var request = exactRequest ?? throw new InvalidOperationException("The actual approved response request is unavailable.");
+                var response = tasks.TryGetOriginalResponseActionSource(request)
+                    ?? throw new InvalidOperationException("The same Chat producer did not issue this response request.");
+                ApprovedResponseRequest = request;
+                ApprovedResponseAcknowledgment = await response.BindOriginalResponseAsync(request, issued, running,
+                    callback => scope.RunOriginalInvocation(() => { callback(); return true; }),
+                    source => ApprovedResponseSources.Add(source), token).ConfigureAwait(false);
+            }
             var actual = scope.RunOriginalInvocation(() => runtime.StartOriginalFrameAsync(issued, _ =>
             { actualDispatch(); return ApprovedProviderBody is { } originalBody ? originalBody(_) : Task.FromResult(false); }, token));
             return await actual;
@@ -665,7 +680,7 @@ public sealed partial class ChatCloudPermissionCallerTests
                     return await ordinary(request, token);
                 }
                 if (owner.RunApprovedOwnedFrame)
-                    return await owner._capture.RunApprovedOriginalFrameAsync(request.ExecutionContext!, () => owner.Dispatches++, token);
+                    return await owner._capture.RunApprovedOriginalFrameAsync(request.ExecutionContext!, () => owner.Dispatches++, token, request);
                 await owner._capture.AskAsync(request.ExecutionContext!, token); owner.Dispatches++; return false;
             }
             public ValueTask DisposeAsync()
@@ -697,11 +712,24 @@ public sealed partial class ChatCloudPermissionCallerTests
     }
     /// <summary>Synthetic admission for a NO-PROVIDER/EFFECT owning negative. This grants no real credential,
     /// monetary, network, context or account access and is never registered in production.</summary>
-    private sealed class ControlledCloudAdmission : ITaskRunCloudAdmissionSource
+    private sealed class ControlledCloudAdmission(bool originalResponseScope = false) : ITaskRunCloudAdmissionSource
     {
         public ValueTask<ITaskRunCloudAdmissionLease?> AcquireOriginalAsync(TaskExecutionOwnerBinding owner,
             ProviderModelDescriptor model, ProviderConfiguration config, TaskRunRouteCandidate candidate, CancellationToken token) =>
-            ValueTask.FromResult<ITaskRunCloudAdmissionLease?>(new ControlledCloudLease());
+            ValueTask.FromResult<ITaskRunCloudAdmissionLease?>(originalResponseScope ? new ControlledScopedCloudLease() : new ControlledCloudLease());
+        // Opt-in scoped source for the actual coordinator response-registration tests only.
+        // This remains a controlled no-network lease, never installed cloud authority evidence.
+        private sealed class ControlledScopedCloudLease : ITaskRunCloudAdmissionLease, ITaskRunOriginalScopedCloudAdmissionLease
+        {
+            public ValueTask RevalidateAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); return ValueTask.CompletedTask; }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask RevalidateWithinOriginalSourceAsync(Action<Action> originalScope, Action<Task> retain, CancellationToken token)
+            {
+                Task? actual = null;
+                originalScope(() => { actual = RevalidateAsync(token).AsTask(); retain(actual); });
+                return new(actual ?? throw new InvalidOperationException("The original validation callback did not run."));
+            }
+        }
         private sealed class ControlledCloudLease : ITaskRunCloudAdmissionLease
         {
             public ValueTask RevalidateAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); return ValueTask.CompletedTask; }

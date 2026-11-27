@@ -730,7 +730,7 @@ public sealed partial class ChatSessionService(
             {
                 canonicalTask = await taskCoordinator!.BeginOriginalInvocationAsync(
                     originalCustody ?? throw new InvalidOperationException("The actual invocation custody is unavailable."),
-                    conversation.Id, execution.OperationId, SummarizePrompt(prompt),
+                    conversation.Id, execution.OperationId, conversation.IsTemporary ? "Temporary task" : SummarizePrompt(prompt),
                     conversation.IsTemporary ? TaskExecutionDurability.InMemoryContinuation : TaskExecutionDurability.PersistedPlan,
                     [], cancellationToken).ConfigureAwait(false);
             }
@@ -787,7 +787,7 @@ public sealed partial class ChatSessionService(
         PublishBoundEvent(new ExecutionEvent(
             Guid.NewGuid(), execution.OperationId, promptActionId, null, ExecutionOrigin.Haven,
             ExecutionActionType.UserPrompt, ExecutionActionStatus.Completed,
-            SummarizePrompt(prompt), null, null, "chat", DateTimeOffset.UtcNow,
+            conversation.IsTemporary ? "Temporary request" : SummarizePrompt(prompt), null, null, "chat", DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TabId: null,
             SafeMetadata: new Dictionary<string, string>(StringComparer.Ordinal)
             {

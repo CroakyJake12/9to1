@@ -155,18 +155,24 @@ public sealed partial class TaskExecutionCoordinator(
         return updated;
     }
 
-    public async Task<FollowUpDecision> SubmitFollowUpAsync(
+    public Task<FollowUpDecision> SubmitFollowUpAsync(
         Guid taskId, string instruction, TaskFollowUpMode? explicitMode, IReadOnlyCollection<Guid>? affectedActionIds,
-        IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken)
+        IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken) =>
+        StartOriginalFollowUpInput(original => SubmitFollowUpCoreAsync(taskId, instruction, explicitMode, affectedActionIds,
+            requiredPermissionScopes, cancellationToken, original));
+
+    private async Task<FollowUpDecision> SubmitFollowUpCoreAsync(
+        Guid taskId, string instruction, TaskFollowUpMode? explicitMode, IReadOnlyCollection<Guid>? affectedActionIds,
+        IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken, OriginalFollowUpInputCall originalInput)
     {
-        if (string.IsNullOrWhiteSpace(instruction)) throw new ArgumentException("A follow-up instruction is required.", nameof(instruction));
+        if (string.IsNullOrWhiteSpace(instruction)) throw RefuseOriginalFollowUpInput(new ArgumentException("A follow-up instruction is required.", nameof(instruction)), originalInput);
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:follow-up", cancellationToken).ConfigureAwait(false);
         var mode = explicitMode ?? InferMode(instruction);
         var inference = explicitMode is null ? TaskFollowUpInference.Inferred : TaskFollowUpInference.Explicit;
         return mode == TaskFollowUpMode.Queue
-            ? await QueueAsync(taskId, instruction, inference, cancellationToken).ConfigureAwait(false)
-            : await SteerAsync(taskId, instruction, inference, affectedActionIds, requiredPermissionScopes, cancellationToken).ConfigureAwait(false);
+            ? await QueueAsync(taskId, instruction, inference, cancellationToken, originalInput).ConfigureAwait(false)
+            : await SteerAsync(taskId, instruction, inference, affectedActionIds, requiredPermissionScopes, cancellationToken, originalInput: originalInput).ConfigureAwait(false);
     }
 
     public async Task<QueuedFollowUpTask> EditQueuedAsync(Guid ownerTaskId, Guid queuedTaskId, string summary,
@@ -174,6 +180,7 @@ public sealed partial class TaskExecutionCoordinator(
     {
         var snapshot = await RequireAsync(ownerTaskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:queue:edit", cancellationToken).ConfigureAwait(false);
+        DemandDurableQueuedInputOwner(snapshot);
         var queue = snapshot.Queue.ToList();
         var index = queue.FindIndex(item => item.TaskId == queuedTaskId);
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
@@ -223,10 +230,11 @@ public sealed partial class TaskExecutionCoordinator(
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
         if (queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
             throw new InvalidOperationException("Only pending queued work can be promoted.");
-        var text = queue[index].Summary;
-        queue[index] = queue[index] with { State = QueuedFollowUpState.PromotedToSteer, UpdatedAt = _time.GetUtcNow() };
-        await PersistQueueAsync(snapshot, queue, cancellationToken).ConfigureAwait(false);
-        return await SteerAsync(ownerTaskId, text, TaskFollowUpInference.Explicit, affectedActionIds, null, cancellationToken).ConfigureAwait(false);
+        DemandDurableQueuedInputOwner(snapshot);
+        // The selected queued summary and its resulting steer change in ONE owner CAS.
+        // A refused, stale or failed steer must leave the saved queued row unchanged.
+        return await SteerAsync(ownerTaskId, queue[index].Summary, TaskFollowUpInference.Explicit,
+            affectedActionIds, null, cancellationToken, queue[index]).ConfigureAwait(false);
     }
 
     public async Task<QueueCheckpointResult> ReachCheckpointAsync(Guid ownerTaskId, Guid? completedActionId, bool ownerCompleted, CancellationToken cancellationToken)
@@ -326,10 +334,12 @@ public sealed partial class TaskExecutionCoordinator(
         return restored;
     }
 
-    private async Task<FollowUpDecision> QueueAsync(Guid taskId, string instruction, TaskFollowUpInference inference, CancellationToken cancellationToken)
+    private async Task<FollowUpDecision> QueueAsync(Guid taskId, string instruction, TaskFollowUpInference inference,
+        CancellationToken cancellationToken, OriginalFollowUpInputCall originalInput)
     {
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:queue", cancellationToken).ConfigureAwait(false);
+        DemandDurableQueuedInputOwner(snapshot, originalInput);
         var now = _time.GetUtcNow();
         var queue = snapshot.Queue.OrderBy(item => item.Position).ToList();
         var queued = new QueuedFollowUpTask(Guid.NewGuid(), taskId, snapshot.ExecutionId, SensitiveTextRedactor.Redact(instruction, 500),
@@ -342,13 +352,19 @@ public sealed partial class TaskExecutionCoordinator(
     }
 
     private async Task<FollowUpDecision> SteerAsync(Guid taskId, string instruction, TaskFollowUpInference inference,
-        IReadOnlyCollection<Guid>? affectedActionIds, IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken)
+        IReadOnlyCollection<Guid>? affectedActionIds, IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken,
+        QueuedFollowUpTask? queuedPromotion = null, OriginalFollowUpInputCall? originalInput = null)
     {
         if (instruction.Length > MaximumSteerInstructionLength)
-            throw new ArgumentException($"A steering instruction must contain at most {MaximumSteerInstructionLength:N0} characters; the draft has not been submitted.", nameof(instruction));
+            throw RefuseOriginalFollowUpInput(new ArgumentException($"A steering instruction must contain at most {MaximumSteerInstructionLength:N0} characters; the draft has not been submitted.", nameof(instruction)), originalInput);
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:steer", cancellationToken).ConfigureAwait(false);
         DemandOriginalPassMayReceiveSteer(snapshot);
+        if (queuedPromotion is not null && (!snapshot.Queue.Contains(queuedPromotion)
+            || queuedPromotion.OwnerTaskId != snapshot.TaskId || queuedPromotion.Summary != instruction
+            || queuedPromotion.State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked)))
+            throw new InvalidOperationException("The selected queued input changed before promotion; its saved state is unchanged.");
+        if (queuedPromotion is not null) DemandDurableQueuedInputOwner(snapshot, originalInput);
         var scopes = NormalizeScopes(requiredPermissionScopes);
         var requiresApproval = scopes.Any(scope => !snapshot.ApprovedPermissionScopes.Contains(scope, StringComparer.OrdinalIgnoreCase));
         var affected = (affectedActionIds is { Count: > 0 } ? affectedActionIds : snapshot.Plan
@@ -358,7 +374,10 @@ public sealed partial class TaskExecutionCoordinator(
         var steerId = Guid.NewGuid();
         // Reserve exact Temporary input in its actual live owner before any node cancellation
         // or durable write. If the owner is unavailable/full, the submitted draft remains intact.
-        var originalInputOnly = RetainOriginalSteeringInputIfRequired(snapshot, steerId, instruction);
+        var originalInputOnly = RetainOriginalSteeringInputIfRequired(snapshot, steerId, instruction, originalInput);
+        var summary = originalInputOnly ? "Temporary steering instruction" : SensitiveTextRedactor.Redact(instruction, 500);
+        var queue = queuedPromotion is null ? snapshot.Queue : Array.AsReadOnly(snapshot.Queue.Select(item =>
+            item.TaskId == queuedPromotion.TaskId ? item with { State = QueuedFollowUpState.PromotedToSteer, UpdatedAt = now } : item).ToArray());
         var steers = snapshot.Steers.ToList();
         var supersededSteers = new List<SteerInstruction>();
         for (var i = 0; i < steers.Count; i++)
@@ -372,12 +391,12 @@ public sealed partial class TaskExecutionCoordinator(
         }
         if (requiresApproval)
         {
-            var blocked = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
+            var blocked = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, summary,
                 inference, SteerInstructionState.Blocked, affected, now, RequiredPermissionScopes: scopes)
             { Instruction = originalInputOnly ? null : instruction, OriginalInputOnly = originalInputOnly ? true : null,
                 ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
             steers.Add(blocked);
-            var blockedSnapshot = snapshot with { Steers = steers, State = TaskExecutionLifecycle.Blocked, UpdatedAt = now };
+            var blockedSnapshot = snapshot with { Steers = steers, Queue = queue, State = TaskExecutionLifecycle.Blocked, UpdatedAt = now };
             blockedSnapshot = await PersistAsync(blockedSnapshot, cancellationToken).ConfigureAwait(false);
             foreach (var older in supersededSteers)
                 PublishSteer(blockedSnapshot, older, ExecutionActionStatus.Superseded, "Earlier steer superseded");
@@ -414,12 +433,12 @@ public sealed partial class TaskExecutionCoordinator(
             nodes.Add(node with { ActionId = Guid.NewGuid(), State = TaskPlanNodeState.Pending, PlanVersion = version, SupersedesActionId = actionId });
         }
         var steerState = waiting ? SteerInstructionState.WaitingSafeBoundary : SteerInstructionState.Received;
-        var steer = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
+        var steer = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, summary,
             inference, steerState, affected, now, RequiredPermissionScopes: scopes)
         { Instruction = originalInputOnly ? null : instruction, OriginalInputOnly = originalInputOnly ? true : null,
                 ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
         steers.Add(steer);
-        var updated = snapshot with { Steers = steers, Plan = nodes, PlanVersion = version,
+        var updated = snapshot with { Steers = steers, Queue = queue, Plan = nodes, PlanVersion = version,
             State = waiting ? TaskExecutionLifecycle.WaitingSafeBoundary : snapshot.State, UpdatedAt = now };
         DemandOriginalPassMayReceiveSteer(snapshot);
         updated = await PersistAsync(updated, cancellationToken).ConfigureAwait(false);

@@ -79,9 +79,13 @@ public sealed partial class TaskExecutionCoordinator
     {
         RequireOriginalInvocation(original);
         var binding = original.OriginalBinding;
+        var enteringUnstarted = current.State == TaskExecutionLifecycle.Suspended
+            && original.OriginalUnstartedContinuation is { Claimed: true, Bound: true } prepared
+            && ReferenceEquals(prepared.Issuer, this) && ReferenceEquals(prepared.Next, original)
+            && prepared.Preparation.IsCompletedSuccessfully;
         if (binding is null || current.TaskId != binding.TaskId || current.ContextId != binding.ContextId
             || current.ExecutionId != binding.ExecutionId || current.OwnerBinding != binding.OwnerBinding
-            || current.State != TaskExecutionLifecycle.Running)
+            || current.State != TaskExecutionLifecycle.Running && !enteringUnstarted)
             throw new InvalidOperationException("The original task/run/owner is not eligible for a future steering request.");
         DemandOriginalPassMayReceiveSteer(current);
     }
