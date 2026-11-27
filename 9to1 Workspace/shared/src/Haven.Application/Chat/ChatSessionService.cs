@@ -753,6 +753,14 @@ public sealed partial class ChatSessionService(
             };
         }
 
+        async Task<bool> HasReceivedSteeringAsync()
+        {
+            if (!canonicalIntent || canonicalTask is null) return false;
+            cancellationToken.ThrowIfCancellationRequested();
+            _ = await ProviderContextAsync(null).ConfigureAwait(false);
+            return taskCoordinator!.HasReceivedOriginalSteering(originalCustody!, canonicalTask!);
+        }
+
         void PublishBoundEvent(ExecutionEvent value)
         {
             var bound = canonicalTask is null ? value : value with { ExecutionId = canonicalTask.ExecutionId, TaskId = canonicalTask.TaskId };
@@ -1760,6 +1768,11 @@ public sealed partial class ChatSessionService(
                     };
                     if (canonicalIntent)
                     {
+                        originalRequest = taskCoordinator!.PrepareOriginalResponseSteering(originalResponse!, originalRequest,
+                            canonicalTask ?? throw new InvalidOperationException("The actual steering task basis is unavailable."));
+                        // Preserve this exact user-input history for later requests in this same
+                        // invocation; the request itself owns a detached immutable message list.
+                        turns = originalRequest.Messages.ToList();
                         originalCheckpoint = CaptureOriginalToolCheckpoint(originalCustody!, originalRequest,
                             actualInventory ?? throw new InvalidOperationException("The actual tool context inventory is unavailable."),
                             assistantId, buffer.ToString(), toolActivities, callsUsed, toolCallLimit, lastToolCall, lastToolResult,
@@ -1862,6 +1875,16 @@ public sealed partial class ChatSessionService(
 
                 if (response is null)
                     throw new InvalidOperationException("Ollama returned no tool response.");
+                if (await HasReceivedSteeringAsync().ConfigureAwait(false))
+                {
+                    // The owned response has its real terminal ACK. Its uninvoked tool
+                    // proposals are not effects and are not replayed after a newer steer.
+                    // Keep any response text as history; the next request gets the exact
+                    // received user input before proposing replacement work.
+                    if (!string.IsNullOrWhiteSpace(response.Content))
+                        turns.Add(new OllamaToolTurn("assistant", response.Content));
+                    continue;
+                }
                 if (response.ToolCalls.Count == 0)
                 {
                     if (!canonicalIntent && !bridgeAttempted && callsUsed == 0 && LooksLikeToolRequest(prompt))
@@ -1919,115 +1942,36 @@ public sealed partial class ChatSessionService(
         }
         else
         {
-            var firstChunk = true;
-            var thinkingBuffer = new StringBuilder();
-            await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream", cancellationToken)
-                    : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream", cancellationToken), cancellationToken)).ConfigureAwait(false);
-            var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
-            var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
-            var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
-            var originalRequest = new OllamaChatRequest(turnModel.Name, requestMessages, effort, system, Options: generationOptions)
+            while (true)
             {
-                ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
-                ReasoningId = reasoning?.ReasonId,
-                ReasoningTargetProviderId = reasoning?.ProviderId,
-                ReasoningTargetModelName = reasoning?.ModelName
-            };
-            if (!canonicalIntent)
-            {
-                await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
-                var providerStream = ordinaryOriginal is null ? ollama.StreamChatAsync(originalRequest, cancellationToken)
-                    : ordinaryOriginal.ProviderStream(() => ollama.StreamChatAsync(originalRequest, cancellationToken));
-                await foreach (var chunk in providerStream.ConfigureAwait(false))
+                var responseTextStart = buffer.Length;
+                var firstChunk = true;
+                var thinkingBuffer = new StringBuilder();
+                await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream", cancellationToken)
+                        : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream", cancellationToken), cancellationToken)).ConfigureAwait(false);
+                var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
+                var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
+                var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
+                var originalRequest = new OllamaChatRequest(turnModel.Name, requestMessages, effort, system, Options: generationOptions)
                 {
-                    if (firstChunk)
-                    {
-                        execution.Update(ChatExecutionStage.Generating, "Writing Response");
-                        firstChunk = false;
-                    }
-
-                    // Detect thinking tokens (prefixed with \x00T:)
-                    await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken)
-                    : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken), cancellationToken)).ConfigureAwait(false);
-                    if (chunk.StartsWith("\x00T:"))
-                    {
-                        var thinkingContent = chunk[3..];
-                        thinkingBuffer.Append(thinkingContent);
-                        yield return ChatStreamEvent.ThinkingDelta(assistantId, thinkingContent);
-                    }
-                    else
-                    {
-                        buffer.Append(chunk);
-                        yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
-                    }
+                    ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
+                    ReasoningId = reasoning?.ReasonId,
+                    ReasoningTargetProviderId = reasoning?.ProviderId,
+                    ReasoningTargetModelName = reasoning?.ModelName
+                };
+                if (canonicalIntent)
+                {
+                    originalRequest = taskCoordinator!.PrepareOriginalResponseSteering(originalResponse!, originalRequest,
+                        canonicalTask ?? throw new InvalidOperationException("The actual steering task basis is unavailable."));
+                    requestMessages = originalRequest.Messages.ToList();
                 }
-            }
-            else
-            {
-                IAsyncEnumerator<string>? actualStream = null;
-                TaskRunCloudPermissionRequiredException? originalPermissionRequired = null;
-                try
+                if (!canonicalIntent)
                 {
                     await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
-                    if (originalCustody?.OriginalColdContinuation is { } coldStreamInput)
-                        await taskCoordinator!.ValidateOriginalColdInputAsync(coldStreamInput, originalCustody, cancellationToken).ConfigureAwait(false);
-                    taskCoordinator!.CaptureOriginalResponseRequest(originalResponse!, originalRequest);
-                    InvokeOriginalResponseCallback(originalResponse!, () =>
+                    var providerStream = ordinaryOriginal is null ? ollama.StreamChatAsync(originalRequest, cancellationToken)
+                        : ordinaryOriginal.ProviderStream(() => ollama.StreamChatAsync(originalRequest, cancellationToken));
+                    await foreach (var chunk in providerStream.ConfigureAwait(false))
                     {
-                        originalCustody!.OriginalProviderInvocationInvoked = true;
-                        actualStream = ollama.StreamChatAsync(originalRequest, cancellationToken).GetAsyncEnumerator(cancellationToken);
-                    });
-                }
-                catch (TaskRunCloudPermissionRequiredException actualAsk) when (taskCloudPermissionRemediation is not null)
-                {
-                    originalCustody!.Retain(actualAsk); originalPermissionRequired = actualAsk;
-                    await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
-                }
-                catch (Exception actualFailure)
-                {
-                    originalCustody!.Retain(actualFailure);
-                    await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualFailure).ConfigureAwait(false);
-                    throw;
-                }
-                if (originalPermissionRequired is not null)
-                {
-                    var metadata = await PublishOriginalCloudPermissionAsync(originalPermissionRequired).ConfigureAwait(false);
-                    yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
-                    yield break;
-                }
-                if (actualStream is null) throw new InvalidOperationException("The actual canonical stream iterator is unavailable.");
-                try
-                {
-                    while (true)
-                    {
-                        Task<bool>? actualMove = null;
-                        bool hasChunk;
-                        try
-                        {
-                            InvokeOriginalResponseCallback(originalResponse!, () =>
-                            {
-                                actualMove = actualStream.MoveNextAsync().AsTask();
-                                originalCustody!.RetainAdditionalOriginal("provider.stream.move", actualMove);
-                                taskCoordinator!.CaptureOriginalResponseMove(originalResponse!, actualMove);
-                            });
-                            hasChunk = await actualMove!.ConfigureAwait(false);
-                        }
-                        catch (TaskRunCloudPermissionRequiredException actualAsk) when (taskCloudPermissionRemediation is not null)
-                        {
-                            originalCustody!.Retain(actualAsk, actualMove);
-                            originalPermissionRequired = actualAsk;
-                            await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
-                            break;
-                        }
-                        catch (Exception originalFailure)
-                        {
-                            originalCustody!.Retain(originalFailure, actualMove);
-                            await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: originalFailure).ConfigureAwait(false);
-                            throw;
-                        }
-                        if (!hasChunk) { originalResponse!.StreamReachedEnd = true; break; }
-                        string chunk = "";
-                        InvokeOriginalResponseCallback(originalResponse!, () => chunk = actualStream.Current, cleanup: true);
                         if (firstChunk)
                         {
                             execution.Update(ChatExecutionStage.Generating, "Writing Response");
@@ -2036,7 +1980,7 @@ public sealed partial class ChatSessionService(
 
                         // Detect thinking tokens (prefixed with \x00T:)
                         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken)
-                    : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken), cancellationToken)).ConfigureAwait(false);
+                        : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken), cancellationToken)).ConfigureAwait(false);
                         if (chunk.StartsWith("\x00T:"))
                         {
                             var thinkingContent = chunk[3..];
@@ -2050,36 +1994,136 @@ public sealed partial class ChatSessionService(
                         }
                     }
                 }
-                finally
+                else
                 {
-                    Task? actualDispose = null;
+                    IAsyncEnumerator<string>? actualStream = null;
+                    TaskRunCloudPermissionRequiredException? originalPermissionRequired = null;
                     try
                     {
+                        await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
+                        if (originalCustody?.OriginalColdContinuation is { } coldStreamInput)
+                            await taskCoordinator!.ValidateOriginalColdInputAsync(coldStreamInput, originalCustody, cancellationToken).ConfigureAwait(false);
+                        taskCoordinator!.CaptureOriginalResponseRequest(originalResponse!, originalRequest);
                         InvokeOriginalResponseCallback(originalResponse!, () =>
                         {
-                            actualDispose = actualStream.DisposeAsync().AsTask();
-                            originalCustody!.RetainAdditionalOriginal("provider.stream.dispose", actualDispose);
-                            taskCoordinator!.CaptureOriginalResponseDispose(originalResponse!, actualDispose);
-                        }, cleanup: true);
-                        await actualDispose!.ConfigureAwait(false);
+                            originalCustody!.OriginalProviderInvocationInvoked = true;
+                            actualStream = ollama.StreamChatAsync(originalRequest, cancellationToken).GetAsyncEnumerator(cancellationToken);
+                        });
                     }
-                    catch (Exception originalCleanup)
+                    catch (TaskRunCloudPermissionRequiredException actualAsk) when (taskCloudPermissionRemediation is not null)
                     {
-                        originalCustody!.Retain(originalCleanup, actualDispose);
-                        await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: originalCleanup).ConfigureAwait(false);
+                        originalCustody!.Retain(actualAsk); originalPermissionRequired = actualAsk;
+                        await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
+                    }
+                    catch (Exception actualFailure)
+                    {
+                        originalCustody!.Retain(actualFailure);
+                        await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualFailure).ConfigureAwait(false);
                         throw;
+                    }
+                    if (originalPermissionRequired is not null)
+                    {
+                        var metadata = await PublishOriginalCloudPermissionAsync(originalPermissionRequired).ConfigureAwait(false);
+                        yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
+                        yield break;
+                    }
+                    if (actualStream is null) throw new InvalidOperationException("The actual canonical stream iterator is unavailable.");
+                    try
+                    {
+                        while (true)
+                        {
+                            Task<bool>? actualMove = null;
+                            bool hasChunk;
+                            try
+                            {
+                                InvokeOriginalResponseCallback(originalResponse!, () =>
+                                {
+                                    actualMove = actualStream.MoveNextAsync().AsTask();
+                                    originalCustody!.RetainAdditionalOriginal("provider.stream.move", actualMove);
+                                    taskCoordinator!.CaptureOriginalResponseMove(originalResponse!, actualMove);
+                                });
+                                hasChunk = await actualMove!.ConfigureAwait(false);
+                            }
+                            catch (TaskRunCloudPermissionRequiredException actualAsk) when (taskCloudPermissionRemediation is not null)
+                            {
+                                originalCustody!.Retain(actualAsk, actualMove);
+                                originalPermissionRequired = actualAsk;
+                                await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
+                                break;
+                            }
+                            catch (Exception originalFailure)
+                            {
+                                originalCustody!.Retain(originalFailure, actualMove);
+                                await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: originalFailure).ConfigureAwait(false);
+                                throw;
+                            }
+                            if (!hasChunk) { originalResponse!.StreamReachedEnd = true; break; }
+                            string chunk = "";
+                            InvokeOriginalResponseCallback(originalResponse!, () => chunk = actualStream.Current, cleanup: true);
+                            if (firstChunk)
+                            {
+                                execution.Update(ChatExecutionStage.Generating, "Writing Response");
+                                firstChunk = false;
+                            }
+
+                            // Detect thinking tokens (prefixed with \x00T:)
+                            await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken)
+                        : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken), cancellationToken)).ConfigureAwait(false);
+                            if (chunk.StartsWith("\x00T:"))
+                            {
+                                var thinkingContent = chunk[3..];
+                                thinkingBuffer.Append(thinkingContent);
+                                yield return ChatStreamEvent.ThinkingDelta(assistantId, thinkingContent);
+                            }
+                            else
+                            {
+                                buffer.Append(chunk);
+                                yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
+                            }
+                        }
                     }
                     finally
                     {
-                        var responseAck = await ObserveOriginalChatResponseTerminalAsync(originalResponse).ConfigureAwait(false);
-                        if (responseAck is not null) canonicalTask = responseAck;
+                        Task? actualDispose = null;
+                        try
+                        {
+                            InvokeOriginalResponseCallback(originalResponse!, () =>
+                            {
+                                actualDispose = actualStream.DisposeAsync().AsTask();
+                                originalCustody!.RetainAdditionalOriginal("provider.stream.dispose", actualDispose);
+                                taskCoordinator!.CaptureOriginalResponseDispose(originalResponse!, actualDispose);
+                            }, cleanup: true);
+                            await actualDispose!.ConfigureAwait(false);
+                        }
+                        catch (Exception originalCleanup)
+                        {
+                            originalCustody!.Retain(originalCleanup, actualDispose);
+                            await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: originalCleanup).ConfigureAwait(false);
+                            throw;
+                        }
+                        finally
+                        {
+                            var responseAck = await ObserveOriginalChatResponseTerminalAsync(originalResponse).ConfigureAwait(false);
+                            if (responseAck is not null) canonicalTask = responseAck;
+                        }
+                    }
+                    if (originalPermissionRequired is not null)
+                    {
+                        var metadata = await PublishOriginalCloudPermissionAsync(originalPermissionRequired).ConfigureAwait(false);
+                        yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
+                        yield break;
                     }
                 }
-                if (originalPermissionRequired is not null)
+
+                if (!await HasReceivedSteeringAsync().ConfigureAwait(false)) break;
+                // A received correction after this stream was captured belongs to a new
+                // response action in the SAME run. It cannot rewrite the in-flight request
+                // or turn a later unrelated conversation submission into its consumer.
+                if (buffer.Length > responseTextStart)
                 {
-                    var metadata = await PublishOriginalCloudPermissionAsync(originalPermissionRequired).ConfigureAwait(false);
-                    yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
-                    yield break;
+                    requestMessages.Add(new OllamaMessage("assistant", buffer.ToString(responseTextStart, buffer.Length - responseTextStart)));
+                    buffer.Append("\n\n");
+                    yield return ChatStreamEvent.AssistantDelta(assistantId, "\n\n");
                 }
             }
         }

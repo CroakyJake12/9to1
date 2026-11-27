@@ -61,6 +61,7 @@ public sealed class TaskRunOriginalRecoveryInspection
         }).ToArray()),
         Steers = Array.AsReadOnly(value.Steers.Select(steer => steer with
         {
+            Instruction = null, // This detached recovery/status projection must not disclose the full private user input.
             AffectedActionIds = Array.AsReadOnly(steer.AffectedActionIds.ToArray()),
             RequiredPermissionScopes = steer.RequiredPermissionScopes is { } scopes ? Array.AsReadOnly(scopes.ToArray()) : null
         }).ToArray()),

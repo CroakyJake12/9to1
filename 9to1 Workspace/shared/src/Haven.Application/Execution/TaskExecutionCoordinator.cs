@@ -275,10 +275,10 @@ public sealed partial class TaskExecutionCoordinator(
         // pretending it was undone or scheduling a duplicate replacement. The next pending work is
         // what the steer replans.
         var version = snapshot.PlanVersion + 1;
-        var steers = snapshot.Steers.Select(item => item.Id == pending.Id ? item with { State = SteerInstructionState.Applied } : item).ToArray();
+        var steers = snapshot.Steers.Select(item => item.Id == pending.Id ? item with { State = SteerInstructionState.Received } : item).ToArray();
         snapshot = snapshot with { Steers = steers, PlanVersion = version, State = TaskExecutionLifecycle.Running, LastCheckpointActionId = actionId, UpdatedAt = _time.GetUtcNow() };
         snapshot = await PersistAsync(snapshot, cancellationToken).ConfigureAwait(false);
-        PublishSteer(snapshot, pending with { State = SteerInstructionState.Applied }, ExecutionActionStatus.Completed, "Steer applied at safe boundary", actionId);
+        PublishSteer(snapshot, pending with { State = SteerInstructionState.Received }, ExecutionActionStatus.Queued, "Steer received for the next model request", actionId);
         return await ReachCheckpointAsync(taskId, null, false, cancellationToken).ConfigureAwait(false);
     }
 
@@ -344,6 +344,8 @@ public sealed partial class TaskExecutionCoordinator(
     private async Task<FollowUpDecision> SteerAsync(Guid taskId, string instruction, TaskFollowUpInference inference,
         IReadOnlyCollection<Guid>? affectedActionIds, IReadOnlyCollection<string>? requiredPermissionScopes, CancellationToken cancellationToken)
     {
+        if (instruction.Length > MaximumSteerInstructionLength)
+            throw new ArgumentException($"A steering instruction must contain at most {MaximumSteerInstructionLength:N0} characters; the draft has not been submitted.", nameof(instruction));
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:steer", cancellationToken).ConfigureAwait(false);
         DemandOriginalPassMayReceiveSteer(snapshot);
@@ -359,7 +361,7 @@ public sealed partial class TaskExecutionCoordinator(
         for (var i = 0; i < steers.Count; i++)
         {
             var older = steers[i];
-            if (older.State is SteerInstructionState.Pending or SteerInstructionState.WaitingSafeBoundary or SteerInstructionState.Applied && older.AffectedActionIds.Intersect(affected).Any())
+            if (older.State is SteerInstructionState.Pending or SteerInstructionState.WaitingSafeBoundary or SteerInstructionState.Received or SteerInstructionState.Applied && older.AffectedActionIds.Intersect(affected).Any())
             {
                 steers[i] = older with { State = SteerInstructionState.Superseded, SupersededById = steerId };
                 supersededSteers.Add(steers[i]);
@@ -368,7 +370,8 @@ public sealed partial class TaskExecutionCoordinator(
         if (requiresApproval)
         {
             var blocked = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
-                inference, SteerInstructionState.Blocked, affected, now, RequiredPermissionScopes: scopes);
+                inference, SteerInstructionState.Blocked, affected, now, RequiredPermissionScopes: scopes)
+            { Instruction = instruction, ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
             steers.Add(blocked);
             var blockedSnapshot = snapshot with { Steers = steers, State = TaskExecutionLifecycle.Blocked, UpdatedAt = now };
             blockedSnapshot = await PersistAsync(blockedSnapshot, cancellationToken).ConfigureAwait(false);
@@ -382,7 +385,10 @@ public sealed partial class TaskExecutionCoordinator(
         var cancellationRequested = false;
         var waiting = false;
         var version = snapshot.PlanVersion;
-        foreach (var actionId in affected)
+        // Composer steering changes future work. A default selection must not rewrite the
+        // actual in-flight model/tool node or invalidate its owning terminal acknowledgment.
+        // Explicit action steering retains its existing pre-effect invalidation boundary.
+        foreach (var actionId in affectedActionIds is { Count: > 0 } ? affected : [])
         {
             var index = nodes.FindIndex(item => item.ActionId == actionId);
             if (index < 0 || nodes[index].State == TaskPlanNodeState.Completed) continue;
@@ -403,18 +409,19 @@ public sealed partial class TaskExecutionCoordinator(
             version++;
             nodes.Add(node with { ActionId = Guid.NewGuid(), State = TaskPlanNodeState.Pending, PlanVersion = version, SupersedesActionId = actionId });
         }
-        var steerState = waiting ? SteerInstructionState.WaitingSafeBoundary : SteerInstructionState.Applied;
+        var steerState = waiting ? SteerInstructionState.WaitingSafeBoundary : SteerInstructionState.Received;
         var steer = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
-            inference, steerState, affected, now, RequiredPermissionScopes: scopes);
+            inference, steerState, affected, now, RequiredPermissionScopes: scopes)
+        { Instruction = instruction, ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
         steers.Add(steer);
         var updated = snapshot with { Steers = steers, Plan = nodes, PlanVersion = version,
-            State = waiting ? TaskExecutionLifecycle.WaitingSafeBoundary : TaskExecutionLifecycle.Running, UpdatedAt = now };
+            State = waiting ? TaskExecutionLifecycle.WaitingSafeBoundary : snapshot.State, UpdatedAt = now };
         DemandOriginalPassMayReceiveSteer(snapshot);
         updated = await PersistAsync(updated, cancellationToken).ConfigureAwait(false);
         foreach (var older in supersededSteers)
             PublishSteer(updated, older, ExecutionActionStatus.Superseded, "Earlier steer superseded");
-        PublishSteer(updated, steer, waiting ? ExecutionActionStatus.PendingSafeBoundary : ExecutionActionStatus.Completed,
-            waiting ? "Steer waiting for safe boundary" : "Steer applied");
+        PublishSteer(updated, steer, waiting ? ExecutionActionStatus.PendingSafeBoundary : ExecutionActionStatus.Queued,
+            waiting ? "Steer waiting for safe boundary" : "Steer received for the next model request");
         return new FollowUpDecision(TaskFollowUpMode.Steer, inference, updated, steer, CancellationRequested: cancellationRequested, WaitingForSafeBoundary: waiting);
     }
 
@@ -438,7 +445,8 @@ public sealed partial class TaskExecutionCoordinator(
         if (oldAction is { } oldId) metadata["supersededActionId"] = oldId.ToString();
         if (newAction is { } newId) metadata["replacementActionId"] = newId.ToString();
         ObserveEvent(snapshot, new ExecutionEvent(Guid.NewGuid(), snapshot.ExecutionId, steer.Id, oldAction, ExecutionOrigin.Haven, ExecutionActionType.Steer, status, name,
-            "The active plan was updated only where the follow-up instruction affected pending work.", steer.Summary, "task-coordination", _time.GetUtcNow(),
+            steer.State == SteerInstructionState.Applied ? "The exact instruction is bound to an admitted future model request."
+                : "The steering instruction is retained; receipt alone does not change future model input.", steer.Summary, "task-coordination", _time.GetUtcNow(),
             TaskId: snapshot.TaskId, SafeMetadata: metadata));
     }
 

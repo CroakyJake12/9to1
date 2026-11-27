@@ -31,6 +31,7 @@ internal sealed class TaskRunOriginalResponseOperation(TaskExecutionCoordinator 
     internal readonly TaskRunOriginalResponseOperation? Prior = prior;
     internal TaskRunColdContinuationBinding? ColdPrior;
     internal object? Request;
+    internal IReadOnlyList<SteerInstruction>? SteeringSelection;
     internal string? RequestFingerprint;
     internal readonly List<Binding> Bindings = [];
     internal readonly List<Task<bool>> Moves = [];
@@ -132,6 +133,7 @@ public sealed partial class TaskExecutionCoordinator
             lock (original.Gate)
             {
                 if (original.Request is not null) throw new InvalidOperationException("An original response request was already captured.");
+                DemandCapturedOriginalSteeringRequest(original, request);
                 original.Request = request; original.RequestFingerprint = JsonSerializer.Serialize(request);
                 _originalResponseRequests.Add(request, original);
             }
@@ -236,12 +238,20 @@ public sealed partial class TaskExecutionCoordinator
                     TaskActionInterruptionPolicy.ReadOnlyCancellable, latest.PlanVersion, RequiredPermissionScopes: []);
             });
             var nodes = source.Invoke(() => latest.Plan.Where(value => value.ActionId != original.ActionId).Append(node).ToArray());
+            var steers = source.Invoke(() => ApplyCapturedOriginalSteering(original, latest, binding.Admission));
             var ack = await source.Read(() => PersistOriginalWriteOnlyAsync(latest with
-                { Plan = nodes, UpdatedAt = _time.GetUtcNow() }, token, source.Retain)).ConfigureAwait(false);
+                { Plan = nodes, Steers = steers, UpdatedAt = _time.GetUtcNow() }, token, source.Retain)).ConfigureAwait(false);
             acknowledgment = new(original, original.Request!, binding.Admission, original.ActionId, ack,
                 binding.Registration, binding.Sources.ToArray());
             binding.Acknowledgment = acknowledgment; // The genuine ACK survives a later observer/scope fault.
-            source.Invoke(() => { PublishAcknowledgedSnapshot(ack); return true; });
+            source.Invoke(() =>
+            {
+                PublishAcknowledgedSnapshot(ack);
+                foreach (var steer in ack.Steers.Where(steer => steer.Application?.ResponseActionId == original.ActionId
+                    && latest.Steers.Any(prior => prior.Id == steer.Id && prior.State == SteerInstructionState.Received)))
+                    PublishSteer(ack, steer, ExecutionActionStatus.Completed, "Steer applied to the next model request", newAction: original.ActionId);
+                return true;
+            });
         }
         catch (Exception cause) { source.Add(cause); }
         finally { await source.JoinAll().ConfigureAwait(false); }

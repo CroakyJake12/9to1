@@ -183,7 +183,15 @@ public sealed partial class ChatSessionService
     }
 
     internal static string OriginalToolCheckpointControlFingerprint(TaskExecutionSnapshot original) =>
-        JsonSerializer.Serialize(new { original.Steers, original.Queue });
+        JsonSerializer.Serialize(new
+        {
+            // Registering this exact response records delivery; it does not change the
+            // steering intent frozen into its request. Other state/input changes still
+            // invalidate continuation. Null new fields preserve legacy fingerprints.
+            Steers = original.Steers.Select(steer => steer.Instruction is not null && steer.State == SteerInstructionState.Applied
+                ? steer with { State = SteerInstructionState.Received, Application = null } : steer).ToArray(),
+            original.Queue
+        });
 
     // Both the actual provider request and its retained transcript use the SAME detached
     // values. Caller/adapter mutation cannot later redefine what was originally sent.

@@ -346,6 +346,8 @@ public sealed partial class TaskExecutionCoordinator
             if (left.Id != right.Id || left.TaskId != right.TaskId || left.ExecutionId != right.ExecutionId
                 || left.Sequence != right.Sequence || left.Summary != right.Summary || left.Inference != right.Inference
                 || left.State != right.State || left.CreatedAt != right.CreatedAt || left.SupersededById != right.SupersededById
+                || left.Instruction != right.Instruction || left.ContextId != right.ContextId
+                || left.ReceivedRevision != right.ReceivedRevision || left.Application != right.Application
                 || !left.AffectedActionIds.SequenceEqual(right.AffectedActionIds)
                 || !(left.RequiredPermissionScopes ?? []).SequenceEqual(right.RequiredPermissionScopes ?? [], StringComparer.Ordinal))
                 throw new InvalidOperationException("The canonical steering intent changed during original settlement.");
@@ -386,6 +388,9 @@ public sealed partial class TaskExecutionCoordinator
     {
         if (snapshot.RecoveryObservation is not null)
             throw new InvalidOperationException("An unresolved original orchestration cannot be projected as completed.");
+        if (snapshot.Steers.Any(steer => steer.Instruction is not null &&
+            steer.State is SteerInstructionState.Received or SteerInstructionState.WaitingSafeBoundary))
+            throw new InvalidOperationException("Received steering still needs an eligible future model request; the task cannot be marked completed.");
         if (snapshot.Plan.Any(node => node.State != TaskPlanNodeState.Superseded
             && (node.State != TaskPlanNodeState.Completed
                 || node.Acceptance is null && node.InterruptionPolicy != TaskActionInterruptionPolicy.ReadOnlyCancellable)))

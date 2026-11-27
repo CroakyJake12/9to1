@@ -65,7 +65,7 @@ public sealed partial class AssistantsCuiBindings
         Set("TaskPlanRows", _taskPlanRows); Set("TaskSteerRows", _taskSteerRows); Set("TaskQueueRows", _taskQueueRows);
         Set("HasTaskPlan", _taskPlanRows.Count != 0); Set("HasTaskSteers", _taskSteerRows.Count != 0);
         Set("HasTaskQueue", _taskQueueRows.Count != 0);
-        Set("TaskFollowUpResult", _taskFollowUpDecision is { } result ? DescribeFollowUp(result) : "");
+        Set("TaskFollowUpResult", _taskFollowUpDecision is { } result ? DescribeFollowUp(result, actual) : "");
         Set("HasTaskFollowUpResult", _taskFollowUpDecision is not null);
     }
 
@@ -77,11 +77,20 @@ public sealed partial class AssistantsCuiBindings
         return path is "Id" or "Summary" or "Status";
     }
 
-    private static string DescribeFollowUp(FollowUpDecision actual) => actual.Mode == TaskFollowUpMode.Queue
-        ? "Follow-up queued: " + actual.QueuedTask?.Summary
-        : actual.RequiresApproval ? "Steering saved; new permission is required."
-        : actual.WaitingForSafeBoundary ? "Steering saved; waiting for the current action to reach a safe stopping point."
-        : "Steering applied: " + actual.Steer?.Summary;
+    private static string DescribeFollowUp(FollowUpDecision actual, TaskExecutionSnapshot? current)
+    {
+        if (actual.Mode == TaskFollowUpMode.Queue) return "Follow-up queued: " + actual.QueuedTask?.Summary;
+        var steer = current is not null && SameTask(current, actual.Snapshot) && current.PersistenceRevision >= actual.Snapshot.PersistenceRevision
+            ? current.Steers.SingleOrDefault(item => item.Id == actual.Steer?.Id) ?? actual.Steer : actual.Steer;
+        return steer?.State switch
+        {
+            SteerInstructionState.Applied => "Steering applied: " + steer.Summary,
+            SteerInstructionState.Blocked => "Steering saved; new permission is required.",
+            SteerInstructionState.WaitingSafeBoundary => "Steering saved; waiting for the current action to reach a safe stopping point.",
+            SteerInstructionState.Superseded => "Steering replaced: " + steer.Summary,
+            _ => "Steering received: " + steer?.Summary
+        };
+    }
 
     private static string ExecutionState(TaskExecutionLifecycle state) => state switch
     {
@@ -101,7 +110,7 @@ public sealed partial class AssistantsCuiBindings
     {
         SteerInstructionState.Pending => "Pending", SteerInstructionState.WaitingSafeBoundary => "Waiting for a safe stopping point",
         SteerInstructionState.Applied => "Applied", SteerInstructionState.Superseded => "Replaced",
-        SteerInstructionState.Blocked => "Blocked", _ => "Unknown state"
+        SteerInstructionState.Blocked => "Blocked", SteerInstructionState.Received => "Received", _ => "Unknown state"
     };
     private static string QueueState(QueuedFollowUpState state) => state switch
     {

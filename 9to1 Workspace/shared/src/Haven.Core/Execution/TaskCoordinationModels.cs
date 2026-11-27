@@ -57,7 +57,8 @@ public enum SteerInstructionState
     WaitingSafeBoundary = 1,
     Applied = 2,
     Superseded = 3,
-    Blocked = 4
+    Blocked = 4,
+    Received = 5
 }
 
 public enum QueuedFollowUpState
@@ -100,7 +101,21 @@ public sealed record SteerInstruction(
     IReadOnlyList<Guid> AffectedActionIds,
     DateTimeOffset CreatedAt,
     Guid? SupersededById = null,
-    IReadOnlyList<string>? RequiredPermissionScopes = null);
+    IReadOnlyList<string>? RequiredPermissionScopes = null)
+{
+    /// <summary>Exact user-authored input. Null means a legacy display-only record; never infer input from Summary.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Instruction { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ContextId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReceivedRevision { get; init; }
+    /// <summary>Observation of the exact future response registration CAS, never a permission or replay grant.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SteerInstructionApplication? Application { get; init; }
+}
+
+public sealed record SteerInstructionApplication(Guid ResponseActionId, Guid AttemptId, DateTimeOffset AppliedAt);
 
 public sealed record QueuedFollowUpTask(
     Guid TaskId,

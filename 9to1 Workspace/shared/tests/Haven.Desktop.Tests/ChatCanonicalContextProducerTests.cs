@@ -915,6 +915,11 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         private async Task<TaskRunAttemptAdmission> OpenAsync(ProviderExecutionContext? context, CancellationToken token)
         {
             var exact = context ?? throw new InvalidOperationException("Missing canonical context");
+            if (MultipleSteeringResponses && exact.AttemptId is { } attemptId)
+            {
+                var same = await coordinator.TryGetIssuedAttemptAsync(exact.TaskId, exact.ExecutionId, attemptId, token);
+                if (same is not null) return same;
+            }
             var admission = await coordinator.StartAttemptAsync(exact.TaskId, exact.ExecutionId,
                 new TaskRunRouteCandidate("synthetic-route", 1, "synthetic", model.Name, null, false, ["Text"]), token);
             await runtime.RegisterOriginalAttemptAsync(admission, token);
@@ -923,7 +928,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         }
         public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken token)
         {
-            Assert.Same(request, Assert.Single(capture.Chat).Request); ChatRequest = request;
+            Assert.Same(request, (MultipleSteeringResponses ? capture.Chat.Last() : Assert.Single(capture.Chat)).Request); ChatRequest = request;
             var admission = await OpenAsync(request.ExecutionContext, token);
             await BindActualResponseAsync(request, admission, token);
             var original = runtime.StartOriginalFrameAsync(admission, _ => { Frames++; return Task.FromResult("actual controlled reply"); }, token);
@@ -934,7 +939,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         { CompatibilityCompletions++; throw new InvalidOperationException("No unowned canonical compatibility call"); }
         public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken token)
         {
-            Assert.Same(request, Assert.Single(capture.Tools).Request); ToolRequest = request;
+            Assert.Same(request, (MultipleSteeringResponses ? capture.Tools.Last() : Assert.Single(capture.Tools)).Request); ToolRequest = request;
             var admission = await OpenAsync(request.ExecutionContext, token);
             await BindActualResponseAsync(request, admission, token);
             if (BeforeToolResponse is not null) await BeforeToolResponse(admission);

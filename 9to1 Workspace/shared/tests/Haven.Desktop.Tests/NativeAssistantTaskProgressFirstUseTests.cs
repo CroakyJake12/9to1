@@ -46,13 +46,15 @@ public sealed partial class AssistantOriginalMemoryTests
                 input.Text = "First review the introduction.";
                 await ClickCanonicalCaptureControl(window, surface, "assistant-steer", () =>
                     controller.Snapshot.Work?.CanonicalTask?.Steers.Count == 1 &&
-                    surface.Bindings.TryGetValue("TaskFollowUpResult", out var result) && Equals(result, "Steering applied: First review the introduction.") &&
+                    surface.Bindings.TryGetValue("TaskFollowUpResult", out var result) && Equals(result, "Steering received: First review the introduction.") &&
                     surface.Bindings.IsActionAvailable("assistants.task.queue") == true);
                 await FlushNativeMemoryUi(window);
-                AssertTaskText(window, "Steering applied: First review the introduction.");
+                AssertTaskText(window, "Steering received: First review the introduction.");
                 var steered = controller.Snapshot.Work!.CanonicalTask!;
                 steerId = Assert.Single(steered.Steers).Id;
-                Assert.Equal(SteerInstructionState.Applied, steered.Steers[0].State);
+                Assert.Equal(SteerInstructionState.Received, steered.Steers[0].State);
+                Assert.Equal("First review the introduction.", steered.Steers[0].Instruction);
+                Assert.Null(steered.Steers[0].Application);
                 Assert.True(steered.PersistenceRevision > begun.PersistenceRevision);
                 input.Text = "Then review the conclusion.";
                 await ClickCanonicalCaptureControl(window, surface, "assistant-queue", () =>
