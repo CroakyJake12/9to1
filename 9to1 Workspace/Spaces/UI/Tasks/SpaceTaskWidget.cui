@@ -219,7 +219,7 @@
                   </Container>
                 </If>
                 <Else>
-                  <Container Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+                  <Container Type="Vertical Stack" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
                     <Text text="No plan steps are recorded for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
                   </Container>
                 </Else>
