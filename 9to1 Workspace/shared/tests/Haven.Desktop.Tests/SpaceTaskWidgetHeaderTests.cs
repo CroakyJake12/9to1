@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
@@ -111,6 +112,14 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             window.Show(); PumpHeader(window);
             widget.OriginalComposer.Source.Draft = "Keep this unsent correction";
+            var permissionTrigger = HeaderButton(root, "task-permission-review-trigger");
+            var permissionCard = OverviewControl(root, "space-task-authored-container-34");
+            Assert.True(widget.TryGetValue("HasPermissionReview", out var initialReview) && initialReview is true);
+            Assert.True(widget.TryGetValue("CanReviewPermission", out var initialReviewAction) && initialReviewAction is true);
+            Assert.True(permissionCard.IsVisible);
+            Assert.True(permissionTrigger.IsEffectivelyVisible);
+            Assert.Same(window, TopLevel.GetTopLevel(permissionTrigger));
+            Assert.Contains(permissionTrigger, window.GetVisualDescendants());
             var stop = HeaderButton(root, "space-task-stop");
             Assert.True(stop.IsEffectivelyEnabled);
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, stop));
@@ -130,7 +139,16 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.False(HeaderButton(root, "space-task-resume").IsVisible);
             Assert.False(HeaderButton(root, "space-task-pause").IsVisible);
             Assert.Null(await rig.Tasks.ReadOriginalTaskPermissionReviewAsync(initial.TaskId, initial.ExecutionId, token));
-            Assert.False(HeaderButton(root, "task-permission-review-trigger").IsEffectivelyVisible);
+            Assert.True(widget.TryGetValue("HasPermissionReview", out var hasReview));
+            Assert.False(Assert.IsType<bool>(hasReview));
+            Assert.True(widget.TryGetValue("CanReviewPermission", out var canReview));
+            Assert.False(Assert.IsType<bool>(canReview));
+            Assert.False(permissionCard.IsVisible);
+            // CUI retains the authored child while removing its hidden card from layout.
+            // A detached descendant can report IsEffectivelyVisible=true; the actual
+            // mounted tree and current binding establish that this request is withdrawn.
+            Assert.Null(TopLevel.GetTopLevel(permissionTrigger));
+            Assert.DoesNotContain(permissionTrigger, window.GetVisualDescendants());
             Assert.Equal(0, rig.Client.Dispatches);
             await Assert.ThrowsAsync<InvalidOperationException>(() => widget.DispatchAsync("task.resume-original", null, token).AsTask());
         }
