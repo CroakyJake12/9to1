@@ -68,8 +68,8 @@ public sealed class CuiThemeScope
         var name = string.IsNullOrWhiteSpace(themeName) || themeName.Equals("user_preference", StringComparison.OrdinalIgnoreCase) ||
             themeName.Equals("Default", StringComparison.OrdinalIgnoreCase) ? CuiThemeCatalog.Name(globalDefault) : themeName.Trim();
         if (catalog.TryResolve(name, out var resolved) && resolved is not null)
-            return new(resolved, name, null, false, preference?.Current.Accessibility ?? CuiAccessibilitySettings.Default, Appearance: preference?.Current.Appearance, Accent: preference?.Current.Accent);
-        return new(catalog.Resolve("Professional"), name, $"CUI theme '{name}' is unavailable; using Professional.", true, preference?.Current.Accessibility ?? CuiAccessibilitySettings.Default, Appearance: preference?.Current.Appearance, Accent: preference?.Current.Accent);
+            return new(resolved, name, null, false, preference?.Current.Accessibility ?? CuiThemeResourceApplier.PublishedAccessibility, Appearance: preference?.Current.Appearance, Accent: preference?.Current.Accent);
+        return new(catalog.Resolve("Professional"), name, $"CUI theme '{name}' is unavailable; using Professional.", true, preference?.Current.Accessibility ?? CuiThemeResourceApplier.PublishedAccessibility, Appearance: preference?.Current.Appearance, Accent: preference?.Current.Accent);
     }
 }
 

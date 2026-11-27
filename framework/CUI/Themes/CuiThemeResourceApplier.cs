@@ -18,6 +18,21 @@ public static class CuiThemeResourceApplier
 {
     public static event EventHandler? PaletteChanged;
 
+    private const string PublishedAccessibilityKey = "CuiPublishedAccessibilitySettings";
+
+    /// <summary>The complete immutable accessibility input of the currently published
+    /// application palette. This observes the existing resource owner, not a preference store.</summary>
+    public static CuiAccessibilitySettings PublishedAccessibility
+    {
+        get
+        {
+            var application = Application.Current;
+            return application is not null && application.Resources.TryGetResource(
+                PublishedAccessibilityKey, application.ActualThemeVariant, out var value) &&
+                value is CuiAccessibilitySettings settings ? settings : CuiAccessibilitySettings.Default;
+        }
+    }
+
     /// <summary>
     /// Applies the given palette to Avalonia Application.Current.Resources.
     /// Sets all semantic brushes, corner radii, motion scale, and accent gradients.
@@ -51,6 +66,9 @@ public static class CuiThemeResourceApplier
                 if (custom is not null)
                     CuiCustomThemeResourceApplier.ApplyToResources(application.Resources, custom, settings);
                 application.Resources["CuiEffectiveThemeName"] = custom?.Name ?? CuiThemeCatalog.Name(palette.Theme);
+                // Publish the same validated input after all palette/custom resources,
+                // within the existing batch and before its owner is reattached.
+                application.Resources[PublishedAccessibilityKey] = settings;
             }
         }
         finally

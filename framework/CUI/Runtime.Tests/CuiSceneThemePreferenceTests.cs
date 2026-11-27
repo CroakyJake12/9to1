@@ -26,6 +26,158 @@ public sealed class CuiSceneThemePreferenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Published_accessibility_reaches_retained_scene_and_authored_controls_while_explicit_preference_and_retirement_win(bool guarded)
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch<bool>(async () =>
+        {
+            var previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+            var previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+            var previousAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
+            var initial = new CuiAccessibilitySettings
+            {
+                DisplayScale = 1.75, ReduceMotion = true, HighContrast = false,
+                Brightness = 68, ColourContrast = 72,
+                InterfaceFontFamilyOverride = "Noto Sans", CodeFontFamilyOverride = "Fira Code"
+            };
+            var changed = initial with
+            {
+                DisplayScale = 2, ReduceMotion = false, HighContrast = true,
+                Brightness = 39, ColourContrast = 31,
+                InterfaceFontFamilyOverride = "Arial", CodeFontFamilyOverride = "Consolas"
+            };
+            var explicitSettings = new CuiAccessibilitySettings
+            {
+                DisplayScale = 1.25, ReduceMotion = false, HighContrast = false,
+                Brightness = 46, ColourContrast = 55,
+                InterfaceFontFamilyOverride = "Verdana", CodeFontFamilyOverride = "Courier New"
+            };
+            var explicitSource = new Source("Professional", "explicit-accessibility-profile");
+            explicitSource.Current = explicitSource.Current with { Accessibility = explicitSettings };
+            using var explicitPreference = new CuiThemePreferenceContext(explicitSource);
+            using var host = new CuiSceneHost(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+            using var explicitHost = new CuiSceneHost(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+            Window? window = null;
+            CuiNativeScene ActualScene(CuiThemePreferenceContext? preference)
+            {
+                var bindings = new CuiViewModel();
+                return new("app.spaces", "Accessibility inheritance", "Spaces", new CuiRichParser().Parse("""
+                    <Container Type="Vertical Stack">
+                      <Text ID="scaled" FontSize="18" Text="Scaled interface" />
+                      <Input ID="draft" Type="Text" Width="200" MinHeight="36" Value="Original draft" />
+                      <Theme Name="Professional"><Button ID="fixed" FontSize="16" Content="Authored theme" /></Theme>
+                    </Container>
+                    """), bindings, bindings, new Ready())
+                    { ThemePreference = preference, IsPublicationCurrent = guarded ? () => true : null };
+            }
+            void AssertAccessibility(Control control, CuiAccessibilitySettings expected)
+            {
+                Assert.Equal(expected.DisplayScale, Resource<double>(control, "CuiDisplayScale"));
+                Assert.Equal(expected.HighContrast, Resource<bool>(control, "CuiHighContrast"));
+                Assert.Equal(expected.ReduceMotion, Resource<bool>(control, "CuiReduceMotion"));
+                Assert.Equal(CuiTypography.ResolveInterfaceFontFamily(expected.InterfaceFontFamilyOverride),
+                    Resource<string>(control, "CuiFontFamilyInterface"));
+                Assert.Equal(CuiTypography.ResolveCodeFontFamily(expected.CodeFontFamilyOverride),
+                    Resource<string>(control, "CuiFontFamilyCode"));
+                var theme = Resource<CuiTheme>(control, "CuiTheme");
+                Assert.Equal(expected.EffectiveMotionScale(CuiThemeCatalog.Resolve(theme).MotionDurationScale),
+                    Resource<double>(control, "CuiMotionDurationScale"));
+            }
+            try
+            {
+                CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Glow, accessibility: initial, appearanceOverride: CuiAppearance.Dark);
+                Assert.Same(initial, CuiThemeResourceApplier.PublishedAccessibility);
+                await host.ShowAsync(ActualScene(null)).WaitAsync(Bound);
+                await explicitHost.ShowAsync(ActualScene(explicitPreference)).WaitAsync(Bound);
+                window = new Window
+                {
+                    Width = 1000, Height = 850,
+                    Content = new StackPanel { Children = { host, explicitHost } }
+                };
+                window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                var input = host.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "draft");
+                var label = host.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "scaled");
+                var fixedScope = host.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "fixed");
+                var explicitInput = explicitHost.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "draft");
+                var explicitLabel = explicitHost.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "scaled");
+                foreach (var control in new Control[] { host, input, label, fixedScope }) AssertAccessibility(control, initial);
+                foreach (var control in new Control[] { explicitHost, explicitInput, explicitLabel }) AssertAccessibility(control, explicitSettings);
+                Assert.Equal(350d, input.Width); Assert.Equal(63d, input.MinHeight);
+                Assert.Equal(31.5d, label.FontSize); Assert.Equal(28d, fixedScope.FontSize);
+                Assert.Equal(250d, explicitInput.Width); Assert.Equal(22.5d, explicitLabel.FontSize);
+                Assert.Equal("Professional", Resource<string>(fixedScope, "CuiEffectiveThemeName"));
+                var adjusted = CuiAccessibilityPalette.Resolve(
+                    CuiSurfacePaletteCatalog.For("Spaces", CuiAppearance.Dark, CuiTheme.Glow, null, "app.spaces"), initial);
+                Assert.Equal(adjusted.Panel, Resource<ISolidColorBrush>(host, "CuiPanelBrush").Color);
+                Assert.Equal(Resource<ISolidColorBrush>(host, "CuiPanelBrush").Color,
+                    Resource<ISolidColorBrush>(input, "CuiPanelBrush").Color);
+
+                input.Text = "A preserved unsaved edit";
+                Assert.True(input.Focus()); input.SelectionStart = 2; input.SelectionEnd = 11;
+                var originalRoot = host.Content;
+                var originalExplicitRoot = explicitHost.Content;
+                // A settings-only publication must invalidate both scene and control scopes.
+                CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Glow, accessibility: changed, appearanceOverride: CuiAppearance.Dark);
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                Assert.Same(changed, CuiThemeResourceApplier.PublishedAccessibility);
+                Assert.Same(originalRoot, host.Content); Assert.Same(originalExplicitRoot, explicitHost.Content);
+                foreach (var control in new Control[] { host, input, label, fixedScope }) AssertAccessibility(control, changed);
+                foreach (var control in new Control[] { explicitHost, explicitInput, explicitLabel }) AssertAccessibility(control, explicitSettings);
+                Assert.Equal(400d, input.Width); Assert.Equal(72d, input.MinHeight);
+                Assert.Equal(36d, label.FontSize); Assert.Equal(32d, fixedScope.FontSize);
+                Assert.Equal(250d, explicitInput.Width); Assert.Equal(22.5d, explicitLabel.FontSize);
+                Assert.Equal(Colors.Black, Resource<ISolidColorBrush>(host, "CuiPanelBrush").Color);
+                Assert.Equal(Colors.White, Resource<ISolidColorBrush>(input, "CuiTextBrush").Color);
+                Assert.Equal("A preserved unsaved edit", input.Text);
+                Assert.Equal("preserved", input.SelectedText);
+                Assert.True(input.IsKeyboardFocusWithin);
+
+                Assert.Throws<ArgumentOutOfRangeException>(() => CuiThemeResourceApplier.Apply(
+                    CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Glow),
+                    changed with { DisplayScale = double.NaN }));
+                Assert.Same(changed, CuiThemeResourceApplier.PublishedAccessibility);
+
+                var retiredInherited = Assert.Single(host.Resources.MergedDictionaries);
+                var retiredExplicit = Assert.Single(explicitHost.Resources.MergedDictionaries);
+                if (guarded)
+                {
+                    await host.CloseOriginalAsync().WaitAsync(Bound);
+                    await explicitHost.CloseOriginalAsync().WaitAsync(Bound);
+                }
+                else { host.Dispose(); explicitHost.Dispose(); }
+                CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Glow,
+                    accessibility: changed with { DisplayScale = 3 }, appearanceOverride: CuiAppearance.Dark);
+                explicitSource.Current = explicitSource.Current with
+                    { Accessibility = explicitSettings with { DisplayScale = 2.5 } };
+                explicitSource.Change("Bubble", CuiAppearance.Bright);
+                Assert.Equal(2.5, explicitPreference.Current.Accessibility.DisplayScale); // Borrowed owner remains live.
+                Assert.Equal(2d, Resource<double>(retiredInherited, "CuiDisplayScale"));
+                Assert.Equal(1.25, Resource<double>(retiredExplicit, "CuiDisplayScale"));
+                return true;
+            }
+            finally
+            {
+                try
+                {
+                    window?.Close();
+                    if (guarded)
+                    {
+                        await host.CloseOriginalAsync().WaitAsync(Bound);
+                        await explicitHost.CloseOriginalAsync().WaitAsync(Bound);
+                    }
+                }
+                finally
+                {
+                    CuiThemeScopeApplier.ApplyGlobalTheme(previousTheme, accessibility: previousAccessibility,
+                        appearanceOverride: previousAppearance);
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Scene_and_popup_follow_home_preference_preserving_draft_focus_and_explicit_scope(bool guarded)
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
