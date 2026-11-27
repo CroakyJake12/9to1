@@ -118,6 +118,54 @@ public sealed class ChatConversationToolsTests
         Assert.Equal(before, rig.State());
     });
 
+    [Fact]
+    public Task Direct_permissions_command_closes_the_current_card_before_reopening_the_original_options_owner() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
+        var before = rig.State();
+        var input = rig.Scene.Input;
+        await rig.OpenAsync("options");
+        var originalPanel = Assert.IsAssignableFrom<Control>(rig.Scene.ComposerView.OptionsPopup?.Child);
+        await rig.ClickComposerAsync(Find<Button>(originalPanel, "options-close"));
+        await rig.OpenAsync("pinned");
+        var previous = rig.CurrentPopup();
+        var previousClosed = false;
+        var replacementAlreadyOpen = false;
+        previous.Closed += (_, _) =>
+        {
+            previousClosed = true;
+            replacementAlreadyOpen = rig.Scene.ComposerView.OptionsPopup?.IsOpen == true;
+        };
+
+        // Exercise the direct command entry point also used outside the floating
+        // bubble, including its original permissions expansion and owner refresh.
+        await rig.Scene.ComposerView.Bindings.DispatchAsync("composer.permissions", null, token).AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(10), token);
+        await rig.SettleAsync();
+
+        Assert.True(previousClosed);
+        Assert.False(replacementAlreadyOpen, "The previous card must close before the original options owner opens its popup.");
+        Assert.False(previous.IsOpen);
+        Assert.Null(rig.Scene.ToolsView.ActivePopup);
+        var options = Assert.IsType<Popup>(rig.Scene.ComposerView.OptionsPopup);
+        Assert.Same(originalPanel, options.Child);
+        rig.AssertOnlyPopup(options);
+        rig.AssertPanelFits(originalPanel);
+        Assert.True(rig.Scene.ComposerView.Bindings.TryGetValue("Composer.PermissionsExpanded", out var expanded));
+        Assert.True(Assert.IsType<bool>(expanded));
+        Assert.Same(rig.OptionsOwner, rig.Scene.ComposerSource.ConversationActions);
+        Assert.Equal(2, rig.OptionsOwner.Refreshes);
+        Assert.Equal(0, rig.OptionsOwner.TemporaryWrites);
+        Assert.True(Find<Button>(originalPanel, "options-close").IsFocused);
+        Assert.Same(input, rig.Scene.Input);
+        Assert.Equal(before, rig.State());
+
+        await rig.ClickComposerAsync(Find<Button>(originalPanel, "options-close"));
+        Assert.False(options.IsOpen);
+        Assert.True(rig.Bubble("options").IsFocused, "A direct command still returns focus to the visible options bubble.");
+        Assert.Equal(before, rig.State());
+    });
+
     [Theory]
     [InlineData("pinned")]
     [InlineData("options")]
