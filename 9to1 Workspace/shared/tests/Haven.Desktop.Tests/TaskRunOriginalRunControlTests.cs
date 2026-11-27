@@ -11,7 +11,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     public async Task Actual_pause_waits_for_held_original_provider_disposal_and_retains_faulted_cleanup_as_same_run_inspection()
     {
         var token = TestContext.Current.CancellationToken;
-        await using var rig = new Rig();
+        await using var rig = new Rig(originalResponseRegistration: true);
         await rig.RunAsync(false);
         var original = rig.Service.CurrentCanonicalTask!;
         var required = Assert.Single(rig.Stream, value => value.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
@@ -32,6 +32,10 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             await rig.Client.NextDisposeEntered.Task.WaitAsync(token);
             Assert.True(Assert.Single(rig.Capture.ApprovedRunningOriginals).IsCompletedSuccessfully);
+            // The held-close positive control retains the same issued response owner.
+            // An unregistered provider response correctly enters inspection instead.
+            Assert.NotNull(rig.Capture.ApprovedResponseRequest);
+            Assert.NotNull(rig.Capture.ApprovedResponseAcknowledgment);
             var running = rig.Service.CurrentCanonicalTask!;
             Assert.Equal(TaskExecutionLifecycle.Running, running.State);
             Assert.Equal(TaskRunAttemptState.Running, Assert.Single(running.Attempts).State);
