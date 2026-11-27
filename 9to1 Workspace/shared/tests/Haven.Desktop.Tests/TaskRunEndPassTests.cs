@@ -16,8 +16,19 @@ public sealed partial class ChatCloudPermissionCallerTests
         var required = Assert.Single(rig.Stream, value => value.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
         await rig.Tasks.PauseOriginalRunAsync(initial.TaskId, initial.ExecutionId, token);
         await rig.Owner.ApproveOriginalAsync(required.Id, token);
-        var queued = await rig.Tasks.SubmitFollowUpAsync(initial.TaskId, "keep this queued instruction",
-            TaskFollowUpMode.Queue, null, null, token);
+        // This is an already persisted legacy queue row, not a claim that the
+        // currently unavailable canonical Queue command accepted new full input.
+        var beforeQueue = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
+        var existingQueue = new QueuedFollowUpTask(Guid.NewGuid(), beforeQueue.TaskId, beforeQueue.ExecutionId,
+            "keep this queued instruction", 1, 0, QueuedFollowUpState.Queued, null,
+            beforeQueue.UpdatedAt, beforeQueue.UpdatedAt);
+        await rig.TaskRows.UpsertAsync(beforeQueue with
+        {
+            Queue = [existingQueue],
+            PersistenceRevision = beforeQueue.PersistenceRevision + 1
+        }, token);
+        var queued = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
+        Assert.Null(Assert.Single(queued.Queue).Input);
         var controls = await rig.Tasks.GetOriginalRunControlAvailabilityAsync(initial.TaskId, initial.ExecutionId, token);
         Assert.True(controls.CanResumeUnstartedOriginal);
         Assert.True(controls.CanEndPass);
@@ -31,7 +42,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.False(ending.IsCompleted);
             var beforeAck = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
             Assert.Equal(TaskExecutionLifecycle.Suspended, beforeAck.State);
-            Assert.Equal(queued.Snapshot.Queue, beforeAck.Queue);
+            Assert.Equal(queued.Queue, beforeAck.Queue);
             var pending = await rig.Tasks.GetOriginalRunControlAvailabilityAsync(initial.TaskId, initial.ExecutionId, token);
             Assert.False(pending.CanEndPass);
             Assert.False(pending.CanResumeUnstartedOriginal);
@@ -46,7 +57,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             var terminal = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
             Assert.Equal(initial.TaskId, terminal.TaskId);
             Assert.Equal(initial.ExecutionId, terminal.ExecutionId);
-            Assert.Equal(queued.Snapshot.Queue, terminal.Queue);
+            Assert.Equal(queued.Queue, terminal.Queue);
             Assert.Equal("ORIGINAL_PASS_ENDED_BY_USER", terminal.RecoveryObservation?.ReasonCode);
             Assert.Contains(terminal.RecoveryHistory, observation => observation.ObservationId == initial.RecoveryObservation!.ObservationId);
             Assert.Equal(QueuedFollowUpState.Queued, Assert.Single(terminal.Queue).State);

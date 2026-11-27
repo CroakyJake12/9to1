@@ -594,8 +594,19 @@ public sealed partial class ChatCloudPermissionCallerTests
             var current = (await tasks.GetAsync(observation.TaskId, token))!;
             var candidate = await authority.CaptureSelectedRouteAsync(current, provider.Model, [ToolCapability.Text], [], token);
             await using var scope = await source.AcquireOriginalAsync(current.OwnerBinding!, candidate, token);
-            var issued = await tasks.StartAttemptAsync(current.TaskId, current.ExecutionId, candidate, token);
-            await runtime.RegisterOriginalAttemptAsync(issued, token);
+            TaskRunAttemptAdmission issued;
+            if (observation.AttemptId is { } sameAttempt)
+            {
+                // A later response belongs to this SAME live issuer-owned attempt.
+                // A stale/missing original is a refusal, never permission to restart it.
+                issued = await tasks.GetIssuedAttemptAsync(observation.TaskId, observation.ExecutionId, sameAttempt, token)
+                    ?? throw new InvalidOperationException("The exact continued response attempt is unavailable.");
+            }
+            else
+            {
+                issued = await tasks.StartAttemptAsync(current.TaskId, current.ExecutionId, candidate, token);
+                await runtime.RegisterOriginalAttemptAsync(issued, token);
+            }
             var actualRunning = tasks.MarkAttemptRunningAsync(current.TaskId, current.ExecutionId, issued.AttemptId, token);
             ApprovedRunningOriginals.Add(actualRunning);
             var running = await actualRunning.ConfigureAwait(false);

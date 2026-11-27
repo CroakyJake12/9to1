@@ -94,6 +94,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             var conversationWrites = f.Rig.Conversations.Writes;
             var eventCount = f.Rig.Events.Observed.Count;
             var inFlightRequest = Assert.IsType<OllamaChatRequest>(f.Rig.Capture.ApprovedResponseRequest);
+            var inFlightAcknowledgment = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(f.Rig.Capture.ApprovedResponseAcknowledgment);
+            var attempt = Assert.Single(before.Attempts);
 
             Assert.True(bindings.IsActionAvailable("composer.steer"));
             // The native handler observes this exact service Task's acknowledged pre-effect
@@ -133,13 +135,27 @@ public sealed partial class ChatCloudPermissionCallerTests
 
             f.ProviderDisposal.TrySetResult();
             await f.Producer.WaitAsync(TimeSpan.FromSeconds(10), f.Token);
-            await f.InitialSend.WaitAsync(TimeSpan.FromSeconds(10), f.Token);
+            await f.Resumed.WaitAsync(TimeSpan.FromSeconds(10), f.Token);
             var completed = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(before.TaskId, completed.TaskId);
+            Assert.Equal(before.ExecutionId, completed.ExecutionId);
             Assert.Equal(TaskExecutionLifecycle.Completed, completed.State);
-            Assert.Equal(SteerInstructionState.Applied, Assert.Single(completed.Steers).State);
+            Assert.Equal(attempt.Id, Assert.Single(completed.Attempts).Id);
+            var applied = Assert.Single(completed.Steers);
+            Assert.Equal(SteerInstructionState.Applied, applied.State);
             Assert.Equal(2, f.Rig.Client.Dispatches);
             var futureRequest = Assert.IsType<OllamaChatRequest>(f.Rig.Capture.ApprovedResponseRequest);
+            var futureAcknowledgment = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(f.Rig.Capture.ApprovedResponseAcknowledgment);
             Assert.NotSame(inFlightRequest, futureRequest);
+            Assert.NotSame(inFlightAcknowledgment, futureAcknowledgment);
+            Assert.Same(inFlightAcknowledgment.OriginalAdmission, futureAcknowledgment.OriginalAdmission);
+            Assert.Same(futureRequest, futureAcknowledgment.OriginalRequest);
+            Assert.Equal(before.TaskId, futureAcknowledgment.AcknowledgedSnapshot.TaskId);
+            Assert.Equal(before.ExecutionId, futureAcknowledgment.AcknowledgedSnapshot.ExecutionId);
+            Assert.Equal(attempt.Id, futureRequest.ExecutionContext?.AttemptId);
+            Assert.True(futureAcknowledgment.OriginalRegistration.IsCompletedSuccessfully);
+            Assert.Equal(SteerInstructionState.Applied, Assert.Single(futureAcknowledgment.AcknowledgedSnapshot.Steers).State);
+            Assert.Equal(futureAcknowledgment.ActualActionId, applied.Application?.ResponseActionId);
             Assert.Contains(futureRequest.Messages, value => value.Role == "user" && value.Content == valid);
             Assert.Single(f.Rig.Conversations.Messages, value => value.Role == MessageRole.User);
         });
@@ -155,7 +171,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Exception sourceFailure = new IOException("Controlled actual repository source failed.");
             if (replayRefusal)
             {
-                var refused = f.Sessions.SubmitObservedOriginalTaskFollowUpAsync(f.Lease, new string('x', 32_769),
+                var refused = f.Sessions.SubmitObservedResumedTaskFollowUpAsync(f.Lease, f.ResumeLease, new string('x', 32_769),
                     TaskFollowUpMode.Steer, f.Token);
                 sourceFailure = await Assert.ThrowsAsync<ArgumentException>(() => refused);
                 Assert.True(f.Sessions.IsAcknowledgedObservedTaskFollowUpInputRefusal(refused));
@@ -211,15 +227,16 @@ public sealed partial class ChatCloudPermissionCallerTests
             page.OriginalTaskComposer.Input.SelectionLength);
 
     private sealed class NativeFollowUpTestOwner(Rig rig, ChatSessionService sessions, NewChatPage page,
-        TaskRunOriginalInitialChatObservationLease lease, Task producer, Task initialSend,
-        TaskCompletionSource providerDisposal, UserPreferencesService preferences, Guid? spaceId)
+        TaskRunOriginalInitialChatObservationLease lease, TaskRunOriginalResumeObservationLease resumeLease,
+        Task producer, Task resumed, TaskCompletionSource providerDisposal, UserPreferencesService preferences, Guid? spaceId)
     {
         internal Rig Rig { get; } = rig;
         internal ChatSessionService Sessions { get; } = sessions;
         internal NewChatPage Page { get; } = page;
         internal TaskRunOriginalInitialChatObservationLease Lease { get; } = lease;
+        internal TaskRunOriginalResumeObservationLease ResumeLease { get; } = resumeLease;
         internal Task Producer { get; } = producer;
-        internal Task InitialSend { get; } = initialSend;
+        internal Task Resumed { get; } = resumed;
         internal TaskCompletionSource ProviderDisposal { get; } = providerDisposal;
         internal UserPreferencesService Preferences { get; } = preferences;
         internal Guid? SpaceId { get; } = spaceId;
@@ -233,8 +250,6 @@ public sealed partial class ChatCloudPermissionCallerTests
         var timeout = TimeSpan.FromSeconds(10);
         var failures = new List<Exception>();
         var rig = new Rig(temporary: false, originalResponseRegistration: true);
-        rig.Capture.AskDuringCapture = false;
-        rig.Client.RunApprovedOwnedFrame = true;
         var offered = rig.Provider.Model.Model with
         {
             Name = rig.Provider.Model.Key,
@@ -242,12 +257,11 @@ public sealed partial class ChatCloudPermissionCallerTests
         };
         rig.Client.AvailableModels = [offered];
         var providerDisposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Client.OriginalDispose = providerDisposal.Task;
         var directory = Directory.CreateTempSubdirectory("native-task-followup-readiness-").FullName;
         var drafts = new NativeComposerDraftStore();
         NewChatPage? page = null;
         Window? window = null;
-        Task? producer = null, initialSend = null;
+        Task? producer = null, initialSend = null, resumed = null;
         NativeFollowUpTestOwner? owner = null;
         try
         {
@@ -281,15 +295,50 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.OriginalTaskComposer.InitializeAsync().WaitAsync(timeout, token);
             await page.SubmitOriginalInstructionAsync("Keep the actual original task active for follow-up input.");
             initialSend = (Task)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
-            var first = await Task.WhenAny(rig.Client.DisposeEntered.Task, initialSend).WaitAsync(timeout, token);
-            if (ReferenceEquals(first, initialSend)) await initialSend; // Do not mask an original send failure with a held-provider timeout.
-            await rig.Client.DisposeEntered.Task.WaitAsync(timeout, token);
+            await initialSend.WaitAsync(timeout, token);
+            var waiting = Assert.IsType<ChatCanonicalPermissionWaitingObservation>(page.CanonicalPermissionWaiting);
             var lease = NativeComposerIssuedLease(page);
-            producer = InitialHostedProducer(lease);
             Assert.True(sessions.IsIssuedOriginalTaskObservation(lease));
-            Assert.True(sessions.CanSubmitObservedOriginalTaskFollowUp(lease, TaskFollowUpMode.Steer));
-            Assert.False(sessions.CanSubmitObservedOriginalTaskFollowUp(lease, TaskFollowUpMode.Queue));
-            owner = new(rig, sessions, page, lease, producer, initialSend, providerDisposal, preferences, spaceId);
+            var initial = (await rig.Tasks.GetByContextAsync(page.ConversationId, token))!;
+            Assert.Equal(0, rig.Client.Dispatches);
+            await rig.Owner.ApproveOriginalAsync(waiting.PermissionRequest.Id, token);
+            var bindings = page.OriginalTaskComposer.Bindings;
+            await bindings.DispatchAsync("composer.refresh-task-controls", null, token);
+            Assert.True(bindings.IsActionAvailable("composer.resume"));
+
+            // Permission cleanup cannot stand in for a provider invocation. Hold the
+            // actual approved continuation's own disposal and prove its response binding.
+            rig.Client.RunApprovedOwnedFrame = true;
+            rig.Client.OriginalDispose = providerDisposal.Task;
+            var responseDisposalEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Client.NextDisposeEntered = responseDisposalEntered;
+            resumed = bindings.DispatchAsync("composer.resume", null, token).AsTask();
+            var first = await Task.WhenAny(responseDisposalEntered.Task, resumed).WaitAsync(timeout, token);
+            if (ReferenceEquals(first, resumed)) await resumed; // Preserve a real Resume failure instead of masking it with a timeout.
+            await responseDisposalEntered.Task.WaitAsync(timeout, token);
+            var resumeLease = NativeComposerIssuedResumeLease(page);
+            producer = ActualHostedProducer(resumeLease);
+            Assert.True(sessions.IsIssuedObservedTaskComposerResume(lease, resumeLease));
+            Assert.True(sessions.CanSubmitObservedResumedTaskFollowUp(lease, resumeLease, TaskFollowUpMode.Steer));
+            Assert.False(sessions.CanSubmitObservedResumedTaskFollowUp(lease, resumeLease, TaskFollowUpMode.Queue));
+            var current = (await rig.Tasks.GetByContextAsync(page.ConversationId, token))!;
+            Assert.Equal(initial.TaskId, current.TaskId);
+            Assert.Equal(initial.ExecutionId, current.ExecutionId);
+            Assert.Equal(TaskExecutionLifecycle.Running, current.State);
+            Assert.Single(current.Attempts);
+            var request = Assert.IsType<OllamaChatRequest>(rig.Capture.ApprovedResponseRequest);
+            var acknowledgment = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(rig.Capture.ApprovedResponseAcknowledgment);
+            Assert.Equal(current.TaskId, request.ExecutionContext?.TaskId);
+            Assert.Equal(current.ExecutionId, request.ExecutionContext?.ExecutionId);
+            Assert.Equal(current.TaskId, acknowledgment.AcknowledgedSnapshot.TaskId);
+            Assert.Equal(current.ExecutionId, acknowledgment.AcknowledgedSnapshot.ExecutionId);
+            Assert.Same(request, acknowledgment.OriginalRequest);
+            Assert.Equal(Assert.Single(current.Attempts).Id, acknowledgment.OriginalAdmission.AttemptId);
+            Assert.True(acknowledgment.OriginalRegistration.IsCompletedSuccessfully);
+            Assert.Equal(TaskPlanNodeState.Running, Assert.Single(current.Plan, node => node.ActionId == acknowledgment.ActualActionId).State);
+            Assert.Equal(1, rig.Client.Dispatches);
+            Assert.False(producer.IsCompleted);
+            owner = new(rig, sessions, page, lease, resumeLease, producer, resumed, providerDisposal, preferences, spaceId);
             await assertions(owner);
         }
         catch (Exception primary) { failures.Add(primary); }
@@ -302,6 +351,9 @@ public sealed partial class ChatCloudPermissionCallerTests
                 catch (Exception cleanup) { failures.Add(cleanup); }
             if (initialSend is not null)
                 try { await initialSend.WaitAsync(timeout); }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            if (resumed is not null)
+                try { await resumed.WaitAsync(timeout); }
                 catch (Exception cleanup) { failures.Add(cleanup); }
             if (page is not null)
             {

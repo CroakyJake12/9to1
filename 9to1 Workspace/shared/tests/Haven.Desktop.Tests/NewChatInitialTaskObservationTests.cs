@@ -1442,6 +1442,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             producer = ActualHostedProducer(lease);
             Assert.True(rig.Service.IsIssuedObservedTaskComposerResume(NativeComposerIssuedLease(page), lease));
             var initial = (await rig.Tasks.GetByContextAsync(page.ConversationId, token))!;
+            var originalAttempt = Assert.Single(initial.Attempts);
+            var inFlightRequest = Assert.IsType<OllamaChatRequest>(rig.Capture.ApprovedResponseRequest);
+            var inFlightAcknowledgment = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(rig.Capture.ApprovedResponseAcknowledgment);
+            Assert.True(inFlightAcknowledgment.OriginalRegistration.IsCompletedSuccessfully);
             page.SetDraft("accepted continued instruction");
             Assert.False(bindings.IsActionAvailable("composer.queue"));
             Assert.True(bindings.IsActionAvailable("composer.steer"));
@@ -1470,6 +1474,27 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Single(rig.Conversations.Messages, value => value.Role == MessageRole.User);
             release.SetResult(false);
             await producer.WaitAsync(TimeSpan.FromSeconds(10));
+            var completed = (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!;
+            Assert.Equal(initial.TaskId, completed.TaskId);
+            Assert.Equal(initial.ExecutionId, completed.ExecutionId);
+            Assert.Equal(TaskExecutionLifecycle.Completed, completed.State);
+            Assert.Equal(originalAttempt.Id, Assert.Single(completed.Attempts).Id);
+            var applied = Assert.Single(completed.Steers);
+            Assert.Equal(SteerInstructionState.Applied, applied.State);
+            var futureRequest = Assert.IsType<OllamaChatRequest>(rig.Capture.ApprovedResponseRequest);
+            var futureAcknowledgment = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(rig.Capture.ApprovedResponseAcknowledgment);
+            Assert.NotSame(inFlightRequest, futureRequest);
+            Assert.NotSame(inFlightAcknowledgment, futureAcknowledgment);
+            Assert.Same(inFlightAcknowledgment.OriginalAdmission, futureAcknowledgment.OriginalAdmission);
+            Assert.Same(futureRequest, futureAcknowledgment.OriginalRequest);
+            Assert.Equal(initial.TaskId, futureAcknowledgment.AcknowledgedSnapshot.TaskId);
+            Assert.Equal(initial.ExecutionId, futureAcknowledgment.AcknowledgedSnapshot.ExecutionId);
+            Assert.Equal(originalAttempt.Id, futureRequest.ExecutionContext?.AttemptId);
+            Assert.True(futureAcknowledgment.OriginalRegistration.IsCompletedSuccessfully);
+            Assert.Equal(SteerInstructionState.Applied, Assert.Single(futureAcknowledgment.AcknowledgedSnapshot.Steers).State);
+            Assert.Equal(futureAcknowledgment.ActualActionId, applied.Application?.ResponseActionId);
+            Assert.Contains(futureRequest.Messages, value => value.Role == "user" && value.Content == received.Instruction);
+            Assert.Equal(2, rig.Client.Dispatches);
         }
         finally
         {
