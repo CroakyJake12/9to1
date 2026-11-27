@@ -729,11 +729,12 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
                     executionEvents: actualEvents, taskCoordinator: coordinator, taskToolOwner: owner, taskProviderContextCapture: capture)
             };
         }
-        public async Task RunAsync(string prompt, GenerationOptions? options = null)
+        public async Task RunAsync(string prompt, GenerationOptions? options = null,
+            IReadOnlyCollection<ToolCapability>? explicitCapabilities = null)
         {
             await foreach (var _ in Service.SendAsync(Conversation, prompt, Model, EffortLevel.Medium, [], "controlled", "",
                 DuoMode.Solo, WorkspaceRoot, null, null, null, default, generationOptions: options,
-                taskExecutionIntent: TaskRunExecutionIntent.CanonicalAgenticTask)) { Events.Add(_); }
+                explicitCapabilities: explicitCapabilities, taskExecutionIntent: TaskRunExecutionIntent.CanonicalAgenticTask)) { Events.Add(_); }
         }
     }
 

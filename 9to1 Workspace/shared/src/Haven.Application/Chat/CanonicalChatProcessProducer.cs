@@ -58,6 +58,9 @@ internal sealed class CanonicalChatProcessProducer : IAsyncEnumerable<ChatStream
     internal Task? ActualStop { get { lock (_gate) return _stop; } }
     internal Task? ActualClose { get { lock (_gate) return _close; } }
     internal Task? ActualDispose { get { lock (_gate) return _dispose; } }
+    /// <summary>Denial-only observation of this exact owner's admitted Pause/Stop.
+    /// It suppresses new business stages after their current raw source settles.</summary>
+    internal bool HasRequestedOriginalRunWithdrawal { get { lock (_gate) return _runWithdrawalRequested; } }
     /// <summary>Current private source observation only, never command/resume authority.
     /// An admission, completed frame or saved Running row alone cannot satisfy this.</summary>
     internal bool HasLiveOriginalSource

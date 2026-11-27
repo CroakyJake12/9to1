@@ -759,9 +759,12 @@ public sealed partial class ChatSessionService(
             };
         }
 
+        bool HasRequestedOriginalRunWithdrawal() =>
+            originalCustody?.OriginalProcessProducer?.HasRequestedOriginalRunWithdrawal == true;
+
         async Task<bool> HasReceivedSteeringAsync()
         {
-            if (!canonicalIntent || canonicalTask is null) return false;
+            if (!canonicalIntent || canonicalTask is null || HasRequestedOriginalRunWithdrawal()) return false;
             cancellationToken.ThrowIfCancellationRequested();
             _ = await ProviderContextAsync(null).ConfigureAwait(false);
             return taskCoordinator!.HasReceivedOriginalSteering(originalCustody!, canonicalTask!);
@@ -1881,7 +1884,13 @@ public sealed partial class ChatSessionService(
 
                 if (response is null)
                     throw new InvalidOperationException("Ollama returned no tool response.");
-                if (await HasReceivedSteeringAsync().ConfigureAwait(false))
+                // The SAME Pause/Stop owner may have withdrawn during the actual response.
+                // Its acquired response and cleanup have settled above; acquire no later
+                // steering read, tool effect or completion stage after that withdrawal.
+                if (HasRequestedOriginalRunWithdrawal()) yield break;
+                var receivedSteering = await HasReceivedSteeringAsync().ConfigureAwait(false);
+                if (HasRequestedOriginalRunWithdrawal()) yield break;
+                if (receivedSteering)
                 {
                     // The owned response has its real terminal ACK. Its uninvoked tool
                     // proposals are not effects and are not replayed after a newer steer.
@@ -2121,7 +2130,10 @@ public sealed partial class ChatSessionService(
                     }
                 }
 
-                if (!await HasReceivedSteeringAsync().ConfigureAwait(false)) break;
+                if (HasRequestedOriginalRunWithdrawal()) yield break;
+                var receivedSteering = await HasReceivedSteeringAsync().ConfigureAwait(false);
+                if (HasRequestedOriginalRunWithdrawal()) yield break;
+                if (!receivedSteering) break;
                 // A received correction after this stream was captured belongs to a new
                 // response action in the SAME run. It cannot rewrite the in-flight request
                 // or turn a later unrelated conversation submission into its consumer.
@@ -2134,6 +2146,7 @@ public sealed partial class ChatSessionService(
             }
         }
 
+        if (HasRequestedOriginalRunWithdrawal()) yield break;
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken), cancellationToken)).ConfigureAwait(false);
         var assistantMetadata = toolActivities.Count == 0 ? null : JsonSerializer.Serialize(new { toolActivities });

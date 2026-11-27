@@ -605,8 +605,10 @@ public sealed partial class ChatCloudPermissionCallerTests
                 var response = tasks.TryGetOriginalResponseActionSource(request)
                     ?? throw new InvalidOperationException("The same Chat producer did not issue this response request.");
                 ApprovedResponseRequest = request;
+                // Registration borrows finite source-callback custody, not the native
+                // effect fence. The actual frame below retains the central permission fence.
                 ApprovedResponseAcknowledgment = await response.BindOriginalResponseAsync(request, issued, running,
-                    callback => scope.RunOriginalInvocation(() => { callback(); return true; }),
+                    callback => callback(),
                     source => ApprovedResponseSources.Add(source), token).ConfigureAwait(false);
             }
             var actual = scope.RunOriginalInvocation(() => runtime.StartOriginalFrameAsync(issued, _ =>

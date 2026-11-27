@@ -152,9 +152,11 @@ public sealed partial class ChatCanonicalContextProducerTests
         }
         await WithResponseOwnersAsync(h, [], async () =>
         {
-            var run = h.RunAsync("original tool work");
+            var run = h.RunAsync("original tool work", explicitCapabilities: [ToolCapability.Tools]);
             try
             {
+                var reached = await Task.WhenAny(firstEntered.Task, run).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                if (ReferenceEquals(reached, run)) await run;
                 await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                 var first = Assert.Single(h.Capture.Tools).Request;
                 var frozen = JsonSerializer.Serialize(first);
@@ -197,7 +199,7 @@ public sealed partial class ChatCanonicalContextProducerTests
                 Assert.All(finished.Plan, node => { Assert.Null(node.OriginalToolIntent); Assert.Null(node.Acceptance); });
                 Assert.Equal(0, h.ToolOwner.Preparations);
                 Assert.Equal(0, h.Workspace.Effects);
-                await h.RunAsync("unrelated later tool turn");
+                await h.RunAsync("unrelated later tool turn", explicitCapabilities: [ToolCapability.Tools]);
                 var later = h.Capture.Tools[3].Request;
                 Assert.NotEqual(task.TaskId, later.ExecutionContext!.TaskId);
                 Assert.DoesNotContain(later.Messages, message => message.Content == firstInstruction || message.Content == secondInstruction);
