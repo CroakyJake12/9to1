@@ -102,7 +102,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         await using var rig = new Rig(temporary: false);
         await rig.RunAsync(tools: false);
         var initial = rig.Service.CurrentCanonicalTask!;
-        await rig.Tasks.SubmitFollowUpAsync(initial.TaskId, "retained queued instruction", TaskFollowUpMode.Queue, null, null, token);
+        var recordedQueue = await RecordPriorQueuedFollowUpAsync(rig, initial, "retained queued instruction", token);
         var widget = await CreateHeaderWidgetAsync(rig);
         using var loader = CreateHeaderLoader();
         var root = LoadHeaderDocument(loader, widget);
@@ -123,7 +123,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(TaskExecutionLifecycle.Cancelled, stopped.State);
             Assert.Equal(initial.TaskId, stopped.TaskId); Assert.Equal(initial.ExecutionId, stopped.ExecutionId);
             Assert.Equal(initial.PromptSummary, stopped.PromptSummary);
-            Assert.Contains(stopped.Queue, item => item.Summary == "retained queued instruction");
+            Assert.Equal(recordedQueue, Assert.Single(stopped.Queue));
             Assert.Equal("Keep this unsent correction", widget.OriginalComposer.Source.Draft);
             Assert.Equal("Stopped", HeaderState(root));
             Assert.False(stop.IsEffectivelyEnabled);
@@ -211,7 +211,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         await using var rig = new Rig(temporary: false);
         await rig.RunAsync(tools: false);
         var initial = rig.Service.CurrentCanonicalTask!;
-        await rig.Tasks.SubmitFollowUpAsync(initial.TaskId, "Keep this queued instruction", TaskFollowUpMode.Queue, null, null, token);
+        var recordedQueue = await RecordPriorQueuedFollowUpAsync(rig, initial, "Keep this queued instruction", token);
         var widget = await CreateHeaderWidgetAsync(rig);
         var composer = widget.OriginalComposer;
         using var loader = CreateOverviewLoader(widget);
@@ -269,6 +269,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(before.TaskId, after.TaskId); Assert.Equal(before.ExecutionId, after.ExecutionId);
             Assert.Equal(before.ContextId, after.ContextId);
             Assert.Equal(before.Queue.Select(item => item.Summary), after.Queue.Select(item => item.Summary));
+            Assert.Equal(recordedQueue, Assert.Single(after.Queue));
             Assert.Equal(0, rig.Client.Dispatches);
             Assert.Single(rig.Conversations.Messages, message => message.Role == MessageRole.User);
         }
@@ -354,6 +355,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         var token = TestContext.Current.CancellationToken;
         var rig = new Rig(temporary: false);
         SpaceTaskWidgetPage? widget = null;
+        RemediationRequest? originalRequest = null;
         var held = new TaskCompletionSource<RemediationRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var exact = new IOException("controlled original permission metadata failure");
         var injected = false;
@@ -365,9 +367,13 @@ public sealed partial class ChatCloudPermissionCallerTests
             widget = await CreateHeaderWidgetAsync(rig);
             var expected = new ProviderExecutionContext(task.TaskId, task.ContextId, task.ExecutionId,
                 task.Attempts.LastOrDefault()?.Id, task.PersistenceRevision);
+            originalRequest = rig.RemediationRows.Rows[request.Id];
             rig.RemediationRows.OriginalRead = held.Task;
             var review = rig.Owner.ReviewOriginalAsync(request.Id, token, expected);
             await rig.RemediationRows.OriginalReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            // This actual review already owns held.Task. Later Stop preflight reads
+            // must observe the real stored request independently, not join this gate.
+            rig.RemediationRows.OriginalRead = null;
             Assert.False(review.IsCompleted);
 
             // Stop the real task while this independently acquired owner read is held.
@@ -387,7 +393,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             }
             else
             {
-                held.SetResult(rig.RemediationRows.Rows[request.Id]);
+                held.SetResult(originalRequest);
                 Assert.Null(await review.WaitAsync(TimeSpan.FromSeconds(10), token));
                 Assert.Null(await rig.Tasks.ReadOriginalTaskPermissionReviewAsync(task.TaskId, task.ExecutionId, token));
                 Assert.True(widget.TryGetValue("CanReviewPermission", out var canReview));
@@ -398,7 +404,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         finally
         {
             rig.RemediationRows.OriginalRead = null;
-            held.TrySetResult(null);
+            held.TrySetResult(originalRequest);
             Exception? pageFailure = null;
             if (widget is not null)
             {
@@ -656,9 +662,10 @@ public sealed partial class ChatCloudPermissionCallerTests
                 Assert.True(widget.TryGetValue(binding, out var status));
                 Assert.DoesNotContain("1 records", Assert.IsType<string>(status), StringComparison.Ordinal);
             }
-            foreach (var id in new[] { "space-task-action-log-rows", "space-task-outputs-rows" })
-                Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, id)).OfType<TextBlock>(),
-                    text => text.Text is "Private cached action" or "Private saved result" or "Private cached output" or "Private saved output");
+            // Empty Repeat items are retired from the authored tree. Inspect all
+            // retained nodes rather than require a removed row container to exist.
+            Assert.DoesNotContain(AuthoredCuiControls.Enumerate(root).OfType<TextBlock>(),
+                text => text.Text is "Private cached action" or "Private saved result" or "Private cached output" or "Private saved output");
         }
         try
         {
@@ -744,6 +751,24 @@ public sealed partial class ChatCloudPermissionCallerTests
             }
             window.Content = null; window.Close();
         }
+    }
+
+    private static async Task<QueuedFollowUpTask> RecordPriorQueuedFollowUpAsync(Rig rig,
+        TaskExecutionSnapshot snapshot, string summary, CancellationToken token)
+    {
+        // Explicit legacy fixture history: reopening/Stop must preserve already saved
+        // rows even while no original next-task consumer is composed. This does not
+        // submit a new Queue command or manufacture executable queued input.
+        Assert.Empty(snapshot.Queue);
+        var recorded = new QueuedFollowUpTask(Guid.NewGuid(), snapshot.TaskId, snapshot.ExecutionId, summary,
+            1, 0, QueuedFollowUpState.Queued, null, snapshot.UpdatedAt, snapshot.UpdatedAt) { Input = null };
+        var expectedRevision = checked(snapshot.PersistenceRevision + 1);
+        await rig.TaskRows.UpsertAsync(snapshot with { Queue = [recorded], PersistenceRevision = expectedRevision }, token);
+        var persisted = Assert.IsType<TaskExecutionSnapshot>(await rig.Tasks.GetAsync(snapshot.TaskId, token));
+        Assert.Equal(expectedRevision, persisted.PersistenceRevision);
+        Assert.Equal(snapshot.TaskId, persisted.TaskId); Assert.Equal(snapshot.ExecutionId, persisted.ExecutionId);
+        Assert.Equal(recorded, Assert.Single(persisted.Queue));
+        return recorded;
     }
 
     private static ExecutionEvent HistoryEntry(TaskExecutionSnapshot task, string name, ExecutionActionType kind, string? detail = null) =>
