@@ -4,6 +4,10 @@
     <Action name="Work" command="chat.header.work" parameter="{Binding Header.Target}" />
     <Action name="Summary" command="chat.header.summary" parameter="{Binding Header.Target}" />
     <Action name="Latest" command="chat.header.latest" parameter="{Binding Header.Target}" />
+    <Action name="PauseTask" command="chat.header.task-pause" parameter="{Binding Header.TaskTarget}" />
+    <Action name="StopTask" command="chat.header.task-stop" parameter="{Binding Header.TaskTarget}" />
+    <Action name="ResumeTask" command="chat.header.task-resume" parameter="{Binding Header.TaskTarget}" />
+    <Action name="EndPass" command="chat.header.task-end-pass" parameter="{Binding Header.TaskTarget}" />
     <Action name="ClosePanel" command="chat.header.close-panel" parameter="{Binding Header.Target}" />
   </Actions>
   <Container id="chat-conversation-header" Type="Vertical Stack" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="8">
@@ -21,6 +25,12 @@
         <Button id="chat-conversation-summary" Content="Summary" Action="Summary" Selected="{Binding Header.SummaryVisible}" MinHeight="30" Padding="9 5" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="View saved conversation summaries" />
         <Button id="chat-conversation-latest" Content="Latest ↓" Action="Latest" IsVisible="{Binding Header.ShowLatest}" MinHeight="30" Padding="9 5" AccessibleName="Return to latest message" />
       </Container>
+    </Container>
+    <Container id="chat-conversation-task-controls" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">
+      <Button id="chat-conversation-task-pause" Content="{Binding Header.PauseLabel}" Action="PauseTask" IsVisible="{Binding Header.PauseVisible}" Interactive="{Binding Header.CanPauseTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="Pause this task at its supported boundary" />
+      <Button id="chat-conversation-task-resume" Content="{Binding Header.ResumeLabel}" Action="ResumeTask" IsVisible="{Binding Header.ResumeVisible}" Interactive="{Binding Header.CanResumeTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="Resume this same task from its acknowledged continuation" />
+      <Button id="chat-conversation-task-stop" Content="{Binding Header.StopLabel}" Action="StopTask" Interactive="{Binding Header.CanStopTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="Stop this task" />
+      <Button id="chat-conversation-task-end-pass" Content="{Binding Header.EndPassLabel}" Action="EndPass" IsVisible="{Binding Header.EndPassVisible}" Interactive="{Binding Header.CanEndPass}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="End this acknowledged paused pass" />
     </Container>
     <Text id="chat-conversation-header-notice" Text="{Binding Header.Notice}" IsVisible="{Binding Header.HasNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
     <Container id="chat-conversation-inspector" Type="Vertical Stack" CellGap="6" Padding="12" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding Header.PanelVisible}">

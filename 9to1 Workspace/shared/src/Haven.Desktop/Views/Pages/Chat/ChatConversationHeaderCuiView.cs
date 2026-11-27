@@ -14,7 +14,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>Read-only presentation over the current conversation. Actions carry an issued
 /// context token and Temporary returns the original owner's task; this is not another chat store.</summary>
-internal sealed class ChatConversationHeaderBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
+internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, INotifyPropertyChanged
 {
     private sealed record IssuedTarget(object Context);
@@ -46,6 +46,7 @@ internal sealed class ChatConversationHeaderBindings : ICuiWritableBindingContex
         var nextModel = string.IsNullOrWhiteSpace(model) ? "No model selected" : "Model: " + model;
         if (!changed && _title == nextTitle && _model == nextModel) return;
         _title = nextTitle; _model = nextModel;
+        RefreshTaskControls(false);
         Refresh();
     }
 
@@ -114,7 +115,7 @@ internal sealed class ChatConversationHeaderBindings : ICuiWritableBindingContex
             "Header.HasSummaries" => _summaries.Count > 0,
             "Header.ShowLatest" => _showLatest,
             "Header.Notice" => _notice, "Header.HasNotice" => _notice.Length > 0,
-            _ => null
+            _ => TaskControlValue(path)
         };
         return value is not null;
     }
@@ -125,12 +126,17 @@ internal sealed class ChatConversationHeaderBindings : ICuiWritableBindingContex
         "chat.header.temporary" => !_busy && _temporaryAvailable && ToggleTemporary is not null,
         "chat.header.work" or "chat.header.summary" or "chat.header.close-panel" => true,
         "chat.header.latest" => _showLatest && ReturnToLatest is not null,
-        _ => false
+        _ => TaskControlAvailable(command)
     });
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (_retired) throw new InvalidOperationException("This conversation header has retired.");
+        if (IsTaskControl(command))
+        {
+            await DispatchTaskControlAsync(command, parameter, cancellationToken);
+            return;
+        }
         if (parameter is not IssuedTarget issued || !ReferenceEquals(issued, _target) ||
             IsCurrentContext?.Invoke(issued.Context) == false)
         {

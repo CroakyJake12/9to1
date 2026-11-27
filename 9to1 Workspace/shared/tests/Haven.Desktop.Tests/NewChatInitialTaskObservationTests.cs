@@ -1154,8 +1154,10 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task Native_task_pause_waits_for_its_actual_owner_ack_and_preserves_the_same_draft_and_run()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_task_pause_waits_for_its_actual_owner_ack_and_preserves_the_same_draft_and_run(bool throughAuthoredHeader)
     {
         var token = TestContext.Current.CancellationToken;
         await using var rig = new Rig(temporary: false);
@@ -1171,6 +1173,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         Directory.CreateDirectory(directory);
         var drafts = new NativeComposerDraftStore();
         var page = CreateNativeComposerPage(rig, directory, drafts);
+        var window = new Window { Width = 900, Height = 720, Content = page };
         Task? pausing = null, producer = null, resuming = null;
         var invalidation = new TaskCompletionSource<TaskRunActivityInvalidation>(TaskCreationOptions.RunContinuationsAsynchronously);
         var listenerFailure = new IOException("actual activity subscriber failure must not change Pause or cleanup");
@@ -1178,6 +1181,8 @@ public sealed partial class ChatCloudPermissionCallerTests
         try
         {
             await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10));
+            window.Show();
+            await ChatConversationPresentationTests.PumpAsync(window);
             page.ConfigureTaskMode();
             page.SelectModel(offered);
             await page.SubmitOriginalInstructionAsync("Review this same task");
@@ -1186,6 +1191,16 @@ public sealed partial class ChatCloudPermissionCallerTests
             var waiting = Assert.IsType<ChatCanonicalPermissionWaitingObservation>(page.CanonicalPermissionWaiting);
             await rig.Owner.ApproveOriginalAsync(waiting.PermissionRequest.Id, token);
             var bindings = page.OriginalTaskComposer.Bindings;
+            var header = Assert.Single(page.GetVisualDescendants().OfType<ChatConversationHeaderCuiView>());
+            Task DispatchTaskControl(string command)
+            {
+                if (!throughAuthoredHeader) return bindings.DispatchAsync("composer." + command, null, token).AsTask();
+                var button = ChatConversationPresentationTests.Find<Button>(header, "chat-conversation-task-" + command);
+                Assert.True(button.IsEffectivelyVisible);
+                Assert.True(button.IsEffectivelyEnabled);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return header.CaptureOriginalActionSettlement();
+            }
             await bindings.DispatchAsync("composer.refresh-task-controls", null, token);
             Assert.True(bindings.IsActionAvailable("composer.resume"));
             rig.Client.RunApprovedOwnedFrame = true;
@@ -1195,7 +1210,7 @@ public sealed partial class ChatCloudPermissionCallerTests
                 withdrawalRegistration = actualToken.Register(() => withdrawal.TrySetResult());
                 providerEntered.TrySetResult(); return providerRelease.Task;
             };
-            resuming = bindings.DispatchAsync("composer.resume", null, token).AsTask();
+            resuming = DispatchTaskControl("resume");
             await providerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             var lease = NativeComposerIssuedLease(page);
             producer = ActualHostedProducer(NativeComposerIssuedResumeLease(page));
@@ -1215,7 +1230,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.True((await rig.Tasks.ObserveOriginalRunActivityAsync(initial.TaskId, initial.ExecutionId, token)).IsLive);
             Assert.True(bindings.IsActionAvailable("composer.pause"));
             Assert.False(bindings.IsActionAvailable("composer.resume"));
-            pausing = bindings.DispatchAsync("composer.pause", null).AsTask();
+            pausing = DispatchTaskControl("pause");
             Assert.False(pausing.IsCompleted);
             Assert.Null(page.CanonicalTaskPauseAcknowledgement);
             Assert.False(bindings.IsActionAvailable("composer.end-pass"));
@@ -1251,7 +1266,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.True(controls.CanEndPass);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Service.EndObservedTaskComposerPassAsync(copied, controls, token));
             Assert.True(bindings.IsActionAvailable("composer.end-pass"));
-            await bindings.DispatchAsync("composer.end-pass", null);
+            await DispatchTaskControl("end-pass");
             var ended = Assert.IsType<TaskRunOriginalRunControlResult>(page.CanonicalTaskEndPassAcknowledgement);
             Assert.Equal(TaskRunOriginalRunControlKind.EndPass, ended.Kind);
             Assert.Equal(TaskRunOriginalRunControlDisposition.EndedAfterOriginalPause, ended.Disposition);
@@ -1277,6 +1292,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync());
             if (producer is not null) _ = await Record.ExceptionAsync(() => producer);
             if (activityChanged is not null) rig.Tasks.RunActivityInvalidated -= activityChanged;
+            window.Content = null; window.Close();
             withdrawalRegistration.Dispose();
             Directory.Delete(directory, true);
         }

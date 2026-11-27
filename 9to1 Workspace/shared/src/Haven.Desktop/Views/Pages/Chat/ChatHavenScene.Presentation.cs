@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Threading;
 using Haven.Core;
 using Haven.UI;
@@ -27,6 +28,8 @@ internal sealed partial class ChatHavenScene
         ConversationBody = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationBody");
         HeaderView = new ChatConversationHeaderCuiView(_headerBindings);
         _headerBindings.ReturnToLatest = ScrollToEnd;
+        _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
+        ComposerView.Bindings.PropertyChanged += OnComposerTaskPresentationChanged;
         _headerInitialization = HeaderView.InitializeAsync();
         _nativeResolver.Register(HeaderHost, HeaderView);
         // This is the same overflow owner that receives native wheel/touch input. Reading its
@@ -47,6 +50,9 @@ internal sealed partial class ChatHavenScene
     internal void SetConversationSummaries(IReadOnlyList<ConversationContextEntry> entries) =>
         _headerBindings.SetSummaries(entries);
 
+    private void OnComposerTaskPresentationChanged(object? sender, PropertyChangedEventArgs args) =>
+        _headerBindings.RefreshTaskControls();
+
     private void RefreshHeaderActivities() => _headerBindings.SetActivities(_presentedActivities.Values);
     private void OnTranscriptInvalidated(object? sender, EventArgs args) => RefreshTranscriptPosition();
     internal void RefreshTranscriptPosition() => _headerBindings.SetReadingEarlier(!IsFollowingLatest);
@@ -57,6 +63,7 @@ internal sealed partial class ChatHavenScene
         {
             if (_headerClose is not null) return _headerClose;
             ConversationViewport.Invalidated -= OnTranscriptInvalidated;
+            ComposerView.Bindings.PropertyChanged -= OnComposerTaskPresentationChanged;
             return _headerClose = HeaderView.CloseAsync();
         }
     }
