@@ -68,7 +68,7 @@ public sealed class ChatConversationToolsTests
             {
                 // Remove the outside-focus exemption so the unchecked old close
                 // would restore its opener after the replacement takes focus.
-                // The first null focus may restore the Window\'s remembered element;
+                // The first null focus may restore the Window's remembered element;
                 // the second clears that restored scope through the same supported API.
                 focus.Focus(null);
                 focus.Focus(null);

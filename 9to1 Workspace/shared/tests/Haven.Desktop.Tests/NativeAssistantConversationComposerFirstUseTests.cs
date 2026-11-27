@@ -279,7 +279,7 @@ public sealed partial class AssistantOriginalMemoryTests
                     AssertOriginalNavigationLane(window, surface);
                     Assert.Equal("Assistant", ChromeText(window, "assistant-space-home-name").Text);
                     Assert.Equal("space-assistant", ChromeText(window, "assistant-space-home-icon").Text);
-                    Assert.Equal(900, (int)ChromeText(window, "assistant-space-home-name").FontWeight.Weight);
+                    Assert.Equal(900, (int)ChromeText(window, "assistant-space-home-name").FontWeight);
 
                     await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
                     var binding = controller.Snapshot.ConversationBinding;
@@ -289,11 +289,11 @@ public sealed partial class AssistantOriginalMemoryTests
                     var selection = input.SelectedText;
                     var selected = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), control =>
                         HasComposerId(control, "assistant-navigation-name") && control.Text == original.Definition.Configuration.Name);
-                    Assert.Equal(800, (int)selected.FontWeight.Weight);
+                    Assert.Equal(800, (int)selected.FontWeight);
                     Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, selected.TextTrimming);
                     var other = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), control =>
                         HasComposerId(control, "assistant-navigation-name") && control.Text == "Another retained identity");
-                    Assert.Equal(700, (int)other.FontWeight.Weight);
+                    Assert.Equal(700, (int)other.FontWeight);
 
                     foreach (var width in new[] { 1440, 1000, 999, 760, 759, 400 })
                     {
