@@ -61,7 +61,7 @@ internal sealed partial class ChatHavenScene
         public bool CanSubmit => ActiveTask is { } task ? task.CanSubmit : CanSend || CanQueue;
         public ValueTask SetPreferredSendMode(TaskFollowUpMode mode) => ActiveTask is { } task ? task.SetPreferredSendMode(mode) :
             ValueTask.FromException(new InvalidOperationException("This conversation has no active task preference owner."));
-        public ValueTask Queue() => ActiveTask is { CanQueue: true } task ? task.Queue() : _scene.HandleComposerSendAsync();
+        public ValueTask Queue() => ActiveTask is { } task ? task.Queue() : _scene.HandleComposerSendAsync();
         public ValueTask Submit(bool alternate) => ActiveTask is { } task ? task.Submit(alternate) : _scene.HandleComposerSendAsync();
         public ValueTask Pause() => ActiveTask is { CanPause: true } task ? task.Pause() :
             ValueTask.FromException(new InvalidOperationException("This task has no supported original pause operation."));

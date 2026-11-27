@@ -395,7 +395,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         {
             "composer.refresh-task-controls" => _source.CanRefreshTaskControls,
             "composer.submit" => _source.CanSubmit,
-            "composer.prefer-steer" or "composer.prefer-queue" => _source.HasSendModePreference,
+            "composer.prefer-steer" => _source.HasSendModePreference && _source.HasSteerAction,
+            "composer.prefer-queue" => _source.HasSendModePreference && _source.HasQueueAction,
             "composer.send" => !_source.IsSending && _source.HasPendingMessage && _source.CanSend,
             "composer.queue" => _source.HasPendingMessage && _source.CanQueue,
             "composer.voice" => _source.CanEnterVoice,
@@ -436,9 +437,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 request.Key == Avalonia.Input.Key.Enter && (request.Modifiers is CuiInputSubmitModifiers.None or CuiInputSubmitModifiers.Control or CuiInputSubmitModifiers.Alt) &&
                 _source.CanSubmit:
                 return _source.Submit(request.Alt);
-            case "composer.prefer-steer" when _source.HasSendModePreference:
+            case "composer.prefer-steer" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Steer);
-            case "composer.prefer-queue" when _source.HasSendModePreference:
+            case "composer.prefer-queue" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Queue);
             case "composer.send" when IsActionAvailable(command) == true:
                 return _source.Send();

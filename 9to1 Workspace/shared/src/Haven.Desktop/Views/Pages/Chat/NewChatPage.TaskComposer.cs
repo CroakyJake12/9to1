@@ -129,13 +129,23 @@ public sealed partial class NewChatPage
             original.ThrowRetained();
         }
     }
-    private bool CanSubmitNativeTaskFollowUp()
+    private bool HasNativeTaskFollowUpAction(TaskFollowUpMode mode)
+    {
+        var resumed = LiveNativeTaskResume();
+        var current = CurrentTaskComposerPresentation(requireLive: resumed is null);
+        if (current is null) return false;
+        return resumed is null
+            ? current.Owner.CanSubmitFollowUp &&
+                _sessions.CanSubmitObservedOriginalTaskFollowUp(current.Owner.ComposerIdentity, mode)
+            : resumed.Observer.CanUseComposerLease(lease => ReferenceEquals(lease, resumed.Lease) &&
+                _sessions.CanSubmitObservedResumedTaskFollowUp(current.Owner.ComposerIdentity, lease, mode));
+    }
+    private bool CanSubmitNativeTaskFollowUp(TaskFollowUpMode mode)
     {
         var resumed = LiveNativeTaskResume();
         if (_safetyLocked || !_isSending && resumed is null || string.IsNullOrWhiteSpace(_composerInput.Text) ||
-            _pendingAttachmentIds.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0) return false;
-        var current = CurrentTaskComposerPresentation(requireLive: resumed is null);
-        if (current is null || resumed is null && !current.Owner.CanSubmitFollowUp) return false;
+            _pendingAttachmentIds.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0 ||
+            !HasNativeTaskFollowUpAction(mode)) return false;
         var target = CaptureOriginalConversationTarget();
         lock (_originalSendGate)
             return !_nativeTaskEndPassAdmissions.Contains(target) && !_nativeTaskPauseAdmissions.Contains(target) && !_nativeTaskFollowUpAdmissions.Contains(target) &&
@@ -301,7 +311,7 @@ public sealed partial class NewChatPage
     private Task AdmitNativeTaskFollowUpAsync(TaskFollowUpMode mode)
     {
         DemandOriginalChatCurrent();
-        if (!CanSubmitNativeTaskFollowUp()) throw new InvalidOperationException("This task cannot receive the current follow-up. The draft is retained.");
+        if (!CanSubmitNativeTaskFollowUp(mode)) throw new InvalidOperationException("This task cannot receive the current follow-up. The draft is retained.");
         var resumed = LiveNativeTaskResume();
         var current = CurrentTaskComposerPresentation(requireLive: resumed is null) ?? throw new InvalidOperationException("The actual task observation is unavailable.");
         var target = CaptureOriginalConversationTarget();
@@ -329,21 +339,39 @@ public sealed partial class NewChatPage
                     var actual = resumed is null ? current.Owner.AcquireActualFollowUp(text, mode, original.Token)
                         : resumed.Observer.AcquireActualComposerCommand(lease =>
                             _sessions.SubmitObservedResumedTaskFollowUpAsync(current.Owner.ComposerIdentity, lease, text, mode, original.Token));
-                    var reply = await original.AwaitAsync(actual).ConfigureAwait(false);
-                    // Retain the real owner ACK before any publication or draft-write failure.
-                    lock (_originalSendGate) _nativeTaskFollowUpAcks[target] = (revision, text, reply);
-                    if (original.IsPublicationCurrent)
-                        await original.AwaitAsync(RetireCommittedSendDraftAsync(acceptedDraft)).ConfigureAwait(false);
-                    if (!original.IsPublicationCurrent) return;
-                    await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
+                    var terminal = await original.ObserveTerminalAsync(actual).ConfigureAwait(false);
+                    if (terminal.Succeeded)
                     {
-                        if (Volatile.Read(ref _originalComposerRevision) == revision && _composerInput.Text == text)
-                            ClearOriginalComposerDraft();
-                        SetProjectionStatus(reply.Mode == TaskFollowUpMode.Steer
-                            ? $"Task instruction recorded: {reply.Steer?.State}."
-                            : $"Task follow-up recorded: {reply.QueuedTask?.State}.");
-                        _scene.ComposerView.RefreshSurface();
-                    })).GetTask()).ConfigureAwait(false);
+                        var reply = terminal.Value ?? throw new InvalidDataException("The original follow-up returned no acknowledgement.");
+                        // Retain the real owner ACK before any publication or draft-write failure.
+                        lock (_originalSendGate) _nativeTaskFollowUpAcks[target] = (revision, text, reply);
+                        if (original.IsPublicationCurrent)
+                            await original.AwaitAsync(RetireCommittedSendDraftAsync(acceptedDraft)).ConfigureAwait(false);
+                        if (original.IsPublicationCurrent)
+                            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
+                            {
+                                if (Volatile.Read(ref _originalComposerRevision) == revision && _composerInput.Text == text)
+                                    ClearOriginalComposerDraft();
+                                SetProjectionStatus(reply.Mode == TaskFollowUpMode.Steer
+                                    ? $"Task instruction recorded: {reply.Steer?.State}."
+                                    : $"Task follow-up recorded: {reply.QueuedTask?.State}.");
+                                _scene.ComposerView.RefreshSurface();
+                            })).GetTask()).ConfigureAwait(false);
+                    }
+                    else if (_sessions.IsAcknowledgedObservedTaskFollowUpInputRefusal(actual))
+                    {
+                        // The SAME service task proves that this input was refused before
+                        // effects. Its draft stays owned; an alias or generic fault cannot
+                        // qualify, and every other terminal cause remains blocking below.
+                        if (original.IsPublicationCurrent)
+                            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
+                                SetProjectionStatus(terminal.Causes.Single().Message))).GetTask()).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        foreach (var cause in terminal.Causes) original.Retain(cause);
+                        original.ThrowRetained();
+                    }
                 }
                 catch (Exception error) { original.Retain(error); throw; }
                 finally
@@ -742,10 +770,10 @@ public sealed partial class NewChatPage
         public bool IsRunning => page._isSending || page.LiveNativeTaskResume() is not null;
         public bool CanRefreshControls => page.CanRefreshNativeComposerTaskControls();
         public ValueTask RefreshControls() => new(page.RefreshNativeComposerTaskControlsAsync());
-        public bool HasSteerAction => page.CurrentTaskComposerPresentation()?.Owner.CanSubmitFollowUp == true || page.LiveNativeTaskResume() is not null;
-        public bool HasQueueAction => HasSteerAction;
-        public bool CanSteer => page.CanSubmitNativeTaskFollowUp();
-        public bool CanQueue => page.CanSubmitNativeTaskFollowUp();
+        public bool HasSteerAction => page.HasNativeTaskFollowUpAction(TaskFollowUpMode.Steer);
+        public bool HasQueueAction => page.HasNativeTaskFollowUpAction(TaskFollowUpMode.Queue);
+        public bool CanSteer => page.CanSubmitNativeTaskFollowUp(TaskFollowUpMode.Steer);
+        public bool CanQueue => page.CanSubmitNativeTaskFollowUp(TaskFollowUpMode.Queue);
         public bool CanStop => page.CanStopNativeComposerTask();
         public bool CanPause => !IsPassPaused && page.CanPauseNativeComposerTask();
         public bool IsPassPaused
