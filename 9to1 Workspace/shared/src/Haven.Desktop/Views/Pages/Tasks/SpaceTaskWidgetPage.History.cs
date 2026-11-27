@@ -76,26 +76,27 @@ public sealed partial class SpaceTaskWidgetPage
     private IReadOnlyList<IReadOnlyDictionary<string, object?>> HistoryRows(TaskHistoryPanel panel) =>
         IsHistoryPublished(panel) ? panel.Rows : [];
 
+    private void WithholdTaskHistoryPublications()
+    {
+        _actionLog.PublishedGeneration = _outputs.PublishedGeneration = -1;
+        _actionLog.Failed = _outputs.Failed = false;
+        _actionLog.Status = _outputs.Status = "";
+    }
+
     private Task WithholdTaskHistoryForActivationAsync(DesktopOriginalWorkLifetime.Original original, long generation)
     {
         var retained = _actionLog.Page is not null || _outputs.Page is not null ||
             _actionLog.Rows.Count != 0 || _outputs.Rows.Count != 0;
-        void Withhold()
-        {
-            _actionLog.PublishedGeneration = _outputs.PublishedGeneration = -1;
-            _actionLog.Failed = _outputs.Failed = false;
-            _actionLog.Status = _outputs.Status = "";
-        }
         // Keep observed pages privately for a later authorized read, but never let a
         // failed reactivation leave the earlier principal's published history mounted.
-        if (!retained) { Withhold(); return Task.CompletedTask; }
+        if (!retained) { WithholdTaskHistoryPublications(); return Task.CompletedTask; }
         if (Dispatcher.UIThread.CheckAccess())
         {
             original.DemandPublication(); DemandCurrent(generation);
-            Withhold(); NotifyOriginal(original, generation);
+            WithholdTaskHistoryPublications(); NotifyOriginal(original, generation);
             return Task.CompletedTask;
         }
-        return PublishTaskHistoryAsync(original, generation, Withhold);
+        return PublishTaskHistoryAsync(original, generation, WithholdTaskHistoryPublications);
     }
 
     private ValueTask DispatchTaskHistoryAsync(string command, CancellationToken callerToken)
@@ -147,7 +148,9 @@ public sealed partial class SpaceTaskWidgetPage
         {
             await PublishTaskHistoryAsync(original, generation, () =>
             {
-                panel.PublishedGeneration = -1; panel.Failed = false; panel.Status = "";
+                // Both detail sections share this task principal. Revalidation of one
+                // view must not leave its sibling's old public observation available.
+                WithholdTaskHistoryPublications();
                 if (cached is null) { panel.Page = null; panel.Rows = []; }
             }).ConfigureAwait(false);
             if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
@@ -196,7 +199,8 @@ public sealed partial class SpaceTaskWidgetPage
                 {
                     await PublishTaskHistoryAsync(original, generation, () =>
                     {
-                        panel.Page = null; panel.Rows = []; panel.PublishedGeneration = -1; panel.Failed = true;
+                        WithholdTaskHistoryPublications();
+                        panel.Page = null; panel.Rows = []; panel.Failed = true;
                         panel.Status = (results ? "Tool results" : "Action Log") + " could not be loaded. Try Refresh.";
                     }).ConfigureAwait(false);
                 }

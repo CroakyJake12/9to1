@@ -625,9 +625,11 @@ public sealed partial class ChatCloudPermissionCallerTests
         await rig.RunAsync(tools: false);
         var task = rig.Service.CurrentCanonicalTask!;
         var recorded = HistoryEntry(task, "Private cached action", ExecutionActionType.ToolResult, "Private saved result");
+        var savedOutput = HistoryEntry(task, "Private cached output", ExecutionActionType.ToolResult, "Private saved output");
         var events = new TaskHistoryEvents
         {
-            Read = (_, _, _, _, _, _) => Task.FromResult(new TaskExecutionEventPage([new(1, recorded)], null))
+            Read = (_, _, filter, _, _, _) => Task.FromResult(new TaskExecutionEventPage(
+                [new(1, filter == TaskExecutionEventFilter.ToolResults ? savedOutput : recorded)], null))
         };
         var widget = await CreateHeaderWidgetAsync(rig, new ExecutionTraceService(events, events));
         using var loader = CreateOverviewLoader(widget);
@@ -637,6 +639,27 @@ public sealed partial class ChatCloudPermissionCallerTests
         var originalConversation = rig.Conversations.Current;
         var held = new TaskCompletionSource<TaskExecutionSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? exactDenial = null;
+        void AssertHistoryWithheld()
+        {
+            PumpHeader(window);
+            foreach (var binding in new[] { "ActionLogRows", "OutputsRows" })
+            {
+                Assert.True(widget.TryGetValue(binding, out var rows));
+                Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(rows));
+            }
+            Assert.True(widget.TryGetValue("TaskHistoryDetails", out var details));
+            var detailText = Assert.IsType<string>(details);
+            Assert.DoesNotContain(recorded.EventId.ToString("D"), detailText, StringComparison.Ordinal);
+            Assert.DoesNotContain(savedOutput.EventId.ToString("D"), detailText, StringComparison.Ordinal);
+            foreach (var binding in new[] { "ActionLogStatus", "OutputsStatus" })
+            {
+                Assert.True(widget.TryGetValue(binding, out var status));
+                Assert.DoesNotContain("1 records", Assert.IsType<string>(status), StringComparison.Ordinal);
+            }
+            foreach (var id in new[] { "space-task-action-log-rows", "space-task-outputs-rows" })
+                Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, id)).OfType<TextBlock>(),
+                    text => text.Text is "Private cached action" or "Private saved result" or "Private cached output" or "Private saved output");
+        }
         try
         {
             window.Show(); PumpHeader(window);
@@ -647,6 +670,18 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
                 text => text.Text == "Private cached action");
             Assert.Single(events.Reads);
+            var outputs = HeaderButton(root, "space-task-tab-outputs");
+            outputs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, outputs));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-outputs-rows")).OfType<TextBlock>(),
+                text => text.Text == "Private saved output");
+            actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
+                text => text.Text == "Private cached action");
+            Assert.Equal(2, events.Reads.Count); // Successful re-entry reuses the cached event page.
 
             if (reactivate) widget.Deactivate();
             else
@@ -674,16 +709,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             {
                 await rig.TaskRows.OverrideReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
                 Assert.False(pending.IsCompleted);
-                PumpHeader(window);
-                Assert.True(widget.TryGetValue("ActionLogRows", out var duringRows));
-                Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(duringRows));
-                Assert.True(widget.TryGetValue("TaskHistoryDetails", out var duringDetails));
-                Assert.DoesNotContain(recorded.EventId.ToString("D"), Assert.IsType<string>(duringDetails), StringComparison.Ordinal);
-                Assert.True(widget.TryGetValue("ActionLogStatus", out var duringStatus));
-                Assert.DoesNotContain("1 records", Assert.IsType<string>(duringStatus), StringComparison.Ordinal);
-                Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
-                    text => text.Text is "Private cached action" or "Private saved result");
-                Assert.Single(events.Reads); // Reauthorization never substitutes another event query.
+                AssertHistoryWithheld();
+                Assert.Equal(2, events.Reads.Count); // Reauthorization never substitutes another event query.
             }
 
             rig.TaskRows.OverrideRead = null;
@@ -694,16 +721,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             if (changeMembership) Assert.IsType<InvalidOperationException>(exactDenial);
             else Assert.IsType<UnauthorizedAccessException>(exactDenial);
             Assert.All(Leaves(failure!), cause => Assert.Same(exactDenial, cause));
-            PumpHeader(window);
-            Assert.True(widget.TryGetValue("ActionLogRows", out var deniedRows));
-            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(deniedRows));
-            Assert.True(widget.TryGetValue("TaskHistoryDetails", out var deniedDetails));
-            Assert.DoesNotContain(recorded.EventId.ToString("D"), Assert.IsType<string>(deniedDetails), StringComparison.Ordinal);
-            Assert.True(widget.TryGetValue("ActionLogStatus", out var deniedStatus));
-            Assert.DoesNotContain("1 records", Assert.IsType<string>(deniedStatus), StringComparison.Ordinal);
-            Assert.DoesNotContain(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
-                text => text.Text is "Private cached action" or "Private saved result");
-            Assert.Single(events.Reads);
+            AssertHistoryWithheld();
+            Assert.Equal(2, events.Reads.Count);
             Assert.Equal(0, rig.Client.Dispatches);
         }
         finally
