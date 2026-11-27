@@ -9,6 +9,7 @@
 
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using System.Reflection;
 using Avalonia.Data;
 using Avalonia.Threading;
@@ -119,7 +120,9 @@ public sealed class ProductionMarkdownViewTests
             Assert.Same(parent, legacy.Parent);
             Assert.Equal(document.Markdown, legacy.Markdown);
             var initial = legacy.GetVisualDescendants().OfType<Control>().ToArray();
-            Assert.Contains(initial.OfType<TextBlock>(), text => text.Text == "Original heading");
+            // Legacy headings are authored as Run inlines, not TextBlock.Text.
+            Assert.Contains(initial.OfType<TextBlock>(), text =>
+                text.Inlines?.OfType<Run>().SingleOrDefault()?.Text == "Original heading");
             Assert.Contains(initial.OfType<HyperlinkButton>(), link => link.NavigateUri == new Uri("https://example.invalid/docs"));
             Assert.Contains(initial.OfType<SelectableTextBlock>(), text => text.Text?.Contains('⁄') == true);
             var content = legacy.Content;
@@ -137,7 +140,8 @@ public sealed class ProductionMarkdownViewTests
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.Same(legacy, parent.Children[0]);
             Assert.Equal(document.Markdown, legacy.Markdown);
-            Assert.Contains(Descendants(legacy).OfType<TextBlock>(), text => text.Text == "Updated through the same binding");
+            Assert.Contains(Descendants(legacy).OfType<TextBlock>(), text =>
+                text.Inlines?.OfType<Run>().SingleOrDefault()?.Text == "Updated through the same binding");
         }
         finally { window.Close(); }
     }
