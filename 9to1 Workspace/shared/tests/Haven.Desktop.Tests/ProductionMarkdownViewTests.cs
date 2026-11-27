@@ -7,7 +7,12 @@
  * Maintenance: Preserve the layer boundary, nullability annotations, cancellation flow, and existing public signatures when changing this file.
  */
 
+using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Data;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Haven.Desktop.Controls;
@@ -76,6 +81,118 @@ public sealed class ProductionMarkdownViewTests
         Assert.Equal(MarkdownCodeAction.AskToRun, request!.Action);
         Assert.Equal("powershell", request.Language);
         Assert.Contains("Write-Output test", request.Code);
+    }
+
+    [AvaloniaFact]
+    public async Task Owned_legacy_renderer_keeps_declared_binding_parent_links_and_math_across_window_layouts()
+    {
+        // Exercise the retained public CLR name as an external/dynamic caller could.
+        // The owned Markdown binding must not be replaced with DataContext.Content.
+        var type = typeof(ProductionMarkdownView).Assembly.GetType("Haven.Desktop.Controls.MarkdownView", throwOnError: true)!;
+        var legacy = Assert.IsType<MarkdownView>(Activator.CreateInstance(type));
+        var document = new LegacyDocument
+        {
+            Markdown = "# Original heading\n\n[Docs](https://example.invalid/docs)\n\n$$\\frac{1}{2}$$",
+            Content = "Unrelated Content must not replace the declared Markdown binding."
+        };
+        legacy.DataContext = document;
+        using var binding = legacy.Bind(MarkdownView.MarkdownProperty, new Binding(nameof(LegacyDocument.Markdown)));
+        var noise = new TextBlock { Text = "Unrelated layout" };
+        var parent = new StackPanel(); parent.Children.Add(legacy); parent.Children.Add(noise);
+        var window = new Window { Width = 720, Height = 480, Content = parent };
+        var application = Avalonia.Application.Current!;
+        var previousLifetime = application.ApplicationLifetime;
+        var lifetime = new ClassicDesktopStyleApplicationLifetime { MainWindow = window, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            application.ApplicationLifetime = lifetime;
+            window.Show();
+            // The retired window bootstrap polled every 100ms before subscribing to
+            // LayoutUpdated. Let real dispatcher work settle; do not invoke its private
+            // methods or assert source text. The old code reparents this actual control.
+            await Task.Delay(250, timeout.Token);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(legacy, parent.Children[0]);
+            Assert.Same(parent, legacy.Parent);
+            Assert.Equal(document.Markdown, legacy.Markdown);
+            var initial = legacy.GetVisualDescendants().OfType<Control>().ToArray();
+            Assert.Contains(initial.OfType<TextBlock>(), text => text.Text == "Original heading");
+            Assert.Contains(initial.OfType<HyperlinkButton>(), link => link.NavigateUri == new Uri("https://example.invalid/docs"));
+            Assert.Contains(initial.OfType<SelectableTextBlock>(), text => text.Text?.Contains('⁄') == true);
+            var content = legacy.Content;
+
+            for (var index = 0; index < 12; index++)
+            {
+                window.Width = 680 + index * 5;
+                noise.Text = $"Unrelated layout {index}";
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.Same(legacy, parent.Children[0]);
+                Assert.Same(content, legacy.Content);
+                Assert.Equal(document.Markdown, legacy.Markdown);
+            }
+            document.Markdown = "# Updated through the same binding";
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.Same(legacy, parent.Children[0]);
+            Assert.Equal(document.Markdown, legacy.Markdown);
+            Assert.Contains(Descendants(legacy).OfType<TextBlock>(), text => text.Text == "Updated through the same binding");
+        }
+        finally
+        {
+            application.ApplicationLifetime = previousLifetime;
+            lifetime.MainWindow = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Maintained_renderer_keeps_authored_text_and_code_actions_across_unrelated_layout()
+    {
+        var view = new ProductionMarkdownView
+        {
+            Text = "```text\nOriginal code\n```",
+            DataContext = new LegacyDocument { Content = "Unrelated data context" }
+        };
+        var parent = new StackPanel(); parent.Children.Add(view);
+        var window = new Window { Width = 720, Height = 480, Content = parent };
+        var requests = new List<MarkdownCodeActionRequest>();
+        view.CodeActionRequested += requests.Add;
+        try
+        {
+            window.Show();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var action = Descendants(view).OfType<Button>().Single(button => Equals(button.Content, "Ask to run"));
+            for (var index = 0; index < 12; index++)
+            {
+                window.Width = 680 + index * 5;
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Assert.Same(view, parent.Children[0]);
+                Assert.Same(action, Descendants(view).OfType<Button>().Single(button => Equals(button.Content, "Ask to run")));
+                Assert.Equal("```text\nOriginal code\n```", view.Text);
+            }
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Original code", Assert.Single(requests).Code);
+            view.Text = "```text\nChanged code\n```";
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(requests); // A detached code action cannot target new text.
+            var next = Descendants(view).OfType<Button>().Single(button => Equals(button.Content, "Ask to run"));
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, requests.Count);
+            Assert.Equal("Changed code", requests[1].Code);
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class LegacyDocument : INotifyPropertyChanged
+    {
+        private string? _markdown;
+        public string? Markdown
+        {
+            get => _markdown;
+            set { _markdown = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Markdown))); }
+        }
+        public string Content { get; init; } = "";
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     /// <summary>
