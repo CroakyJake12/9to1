@@ -8,6 +8,7 @@ using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Tasks;
+using Haven.Desktop.HavenUI.Backend;
 using HavenOS.Apps.Spaces.Tasks;
 using Xunit;
 
@@ -25,7 +26,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         var user = Assert.Single(rig.Conversations.Messages, message => message.Role == MessageRole.User);
         var request = Assert.Single(rig.Stream, item => item.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
         var widget = await CreateHeaderWidgetAsync(rig);
-        using var loader = new CuiControlLoader();
+        using var loader = CreateHeaderLoader();
         var root = LoadHeaderDocument(loader, widget);
         var window = new Window { Width = 420, Height = 720, Content = root };
         var heldActor = new TaskCompletionSource<AuthenticatedResourceActor?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -103,7 +104,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         var initial = rig.Service.CurrentCanonicalTask!;
         await rig.Tasks.SubmitFollowUpAsync(initial.TaskId, "retained queued instruction", TaskFollowUpMode.Queue, null, null, token);
         var widget = await CreateHeaderWidgetAsync(rig);
-        using var loader = new CuiControlLoader();
+        using var loader = CreateHeaderLoader();
         var root = LoadHeaderDocument(loader, widget);
         var window = new Window { Width = 420, Height = 720, Content = root };
         try
@@ -147,7 +148,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         await rig.RunAsync(tools: false);
         var initial = rig.Service.CurrentCanonicalTask!;
         var widget = await CreateHeaderWidgetAsync(rig);
-        using var loader = new CuiControlLoader();
+        using var loader = CreateHeaderLoader();
         var root = LoadHeaderDocument(loader, widget);
         var window = new Window { Width = 600, Height = 720, Content = root };
         var heldActor = new TaskCompletionSource<AuthenticatedResourceActor?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,6 +222,13 @@ public sealed partial class ChatCloudPermissionCallerTests
 
     // Load the actual authored document against its actual widget command owner.
     // This is source/control verification; the readiness probe above grants no native readiness.
+    private static CuiControlLoader CreateHeaderLoader()
+    {
+        var controls = new CuiControlRegistry();
+        controls.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        return new CuiControlLoader(controls);
+    }
+
     private static Control LoadHeaderDocument(CuiControlLoader loader, SpaceTaskWidgetPage widget)
     {
         loader.SetBindingContext(widget); loader.SetActionDispatcher(widget);

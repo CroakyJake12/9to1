@@ -115,7 +115,7 @@
                     Width="26" Height="44" Padding="4" CornerRadius="13"
                     HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
                     accessible-name="Previous action" tooltip="Previous action · Browse without activating">
-              <Image Source="avares://Haven/Assets/chevron-left.svg" Width="14" Height="14" />
+              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="180" Width="14" Height="14" />
             </Button>
             <Button id="send-button" action="shelf.activate" IsVisible="{Binding Shelf.HasFront}"
                     IsEnabled="{Binding Shelf.CanActivate}" Opacity="{Binding Shelf.FrontOpacity}"

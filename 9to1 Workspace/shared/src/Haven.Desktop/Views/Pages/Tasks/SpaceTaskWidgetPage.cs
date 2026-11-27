@@ -7,6 +7,7 @@ using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
+using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Chat;
 using HavenOS.Apps.Dev;
@@ -107,6 +108,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _composerView = ChatComposerCuiView.CreateDeferred(new TaskComposerSource(this));
         var controls = new CuiControlRegistry();
+        controls.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
         controls.BindAuthoredControl("task-composer-mount", _ => _composerView);
         _host = new CuiSceneHost(controls);
         AutomationProperties.SetAutomationId(this, "SpaceCanonicalTaskWidget");
