@@ -119,6 +119,7 @@
     <Compile Include="ChatAddMenuNativePopupTests.cs;ChatThemeAdaptationTests.cs;GoPageResponsiveTests.cs" />
     <Compile Include="ChatAddMenuAtlasTests.cs;ChatAddMenuSearchTests.cs" />
     <Compile Include="ChatConversationPresentationTests.cs;ChatHavenSceneTests.cs;ChatTranscriptScrollPolicyTests.cs" />
+    <Compile Include="ChatConversationToolsTests.cs" />
     <Compile Include="ChatConversationTaskHeaderTests.cs;SpaceTaskWidgetHeaderTests.cs" />
     <Compile Include="ChatCanonicalContextProducerTests.cs;ChatCanonicalContextProducerTests.ResponseOriginalAction.cs;ChatCanonicalContextProducerTests.Steering.cs" />
     <Compile Include="HavenScenePointerInvalidationTests.cs" />

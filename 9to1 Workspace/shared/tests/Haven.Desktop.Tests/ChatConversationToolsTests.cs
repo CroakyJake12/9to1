@@ -1,0 +1,466 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Skia;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
+using Haven.Core;
+using Haven.Desktop.HavenUI.Backend;
+using Haven.Desktop.Views.Pages.Chat;
+using Haven.UI;
+using HavenContainer = Haven.UI.Components.Container;
+
+namespace Haven.Desktop.Tests;
+
+public sealed class ChatConversationToolsTests
+{
+    [Theory]
+    [InlineData(1440, 900, 1d, false)]
+    [InlineData(720, 650, 1d, false)]
+    [InlineData(400, 650, 1d, false)]
+    [InlineData(720, 900, 1.75d, false)]
+    [InlineData(900, 650, 1d, true)]
+    public Task Three_tools_and_their_scrolling_overlay_fit_without_resizing_the_conversation(
+        int width, int height, double scale, bool shortWorkspace) => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(width, height, scale, token);
+        if (shortWorkspace)
+        {
+            // Choose the actual transcript height after the real header and draft
+            // have measured, instead of assuming a fixed composer height.
+            rig.Window.Height = rig.Window.ClientSize.Height - rig.Scene.ConversationViewport.Bounds.Height + 120;
+            await rig.SettleAsync();
+            Assert.InRange(rig.Scene.ConversationViewport.Bounds.Height, 1, 149);
+        }
+        var before = rig.State();
+        var bubbles = new[] { "pinned", "options", "advanced" }.Select(rig.Bubble).ToArray();
+        Assert.All(bubbles, bubble =>
+        {
+            Assert.True(bubble.IsEffectivelyVisible && bubble.IsEffectivelyEnabled);
+            Assert.True(bubble.Bounds.Width >= 36 * scale - .5 && bubble.Bounds.Height >= 36 * scale - .5);
+            AssertInside(rig.RectInWindow(bubble), new Rect(rig.Window.ClientSize), "conversation bubble");
+        });
+
+        await rig.OpenAsync("pinned");
+        var popup = Assert.IsType<Popup>(rig.Scene.ToolsView.ActivePopup);
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        rig.AssertOnlyPopup(popup);
+        rig.AssertPanelFits(panel);
+        Assert.Contains(panel.GetVisualDescendants().OfType<ScrollViewer>(),
+            scroll => scroll.IsEffectivelyVisible && scroll.Extent.Height > scroll.Viewport.Height + 1);
+        Assert.Equal(before, rig.State());
+
+        var scroll = panel.GetVisualDescendants().OfType<ScrollViewer>()
+            .First(item => item.IsEffectivelyVisible && item.Extent.Height > item.Viewport.Height + 1);
+        scroll.Offset = new Vector(0, Math.Min(100, scroll.Extent.Height - scroll.Viewport.Height));
+        await rig.SettleAsync();
+        Assert.True(scroll.Offset.Y > 0);
+        Assert.Equal(before, rig.State());
+
+        await rig.OpenAsync("advanced");
+        Assert.Same(popup, rig.Scene.ToolsView.ActivePopup);
+        rig.AssertOnlyPopup(popup);
+        rig.AssertPanelFits(panel);
+        await rig.ClickToolsAsync(Find<Button>(panel, "chat-conversation-graph"));
+        rig.AssertOnlyPopup(popup);
+        rig.AssertPanelFits(panel);
+        Assert.Equal(before, rig.State());
+
+        await rig.OpenAsync("options");
+        Assert.Null(rig.Scene.ToolsView.ActivePopup);
+        var options = Assert.IsType<Popup>(rig.Scene.ComposerView.OptionsPopup);
+        rig.AssertOnlyPopup(options);
+        rig.AssertPanelFits(Assert.IsAssignableFrom<Control>(options.Child));
+        Assert.Equal(before, rig.State());
+
+        var overlappingReplacement = false;
+        options.Closed += (_, _) => overlappingReplacement |= rig.Scene.ToolsView.ActivePopup?.IsOpen == true;
+        await rig.OpenAsync("pinned");
+        Assert.False(overlappingReplacement, "The original options popup must close before its replacement opens.");
+        Assert.False(options.IsOpen);
+        rig.AssertOnlyPopup(Assert.IsType<Popup>(rig.Scene.ToolsView.ActivePopup));
+        Assert.Equal(before, rig.State());
+    });
+
+    [Fact]
+    public Task Floating_options_reuse_the_original_composer_panel_and_conversation_owner() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
+        var before = rig.State();
+        var originalComposer = rig.Scene.ComposerView;
+        var originalInput = rig.Scene.Input;
+        Assert.Same(rig.OptionsOwner, rig.Scene.ComposerSource.ConversationActions);
+
+        await rig.OpenAsync("options");
+        var panel = Assert.IsAssignableFrom<Control>(rig.Scene.ComposerView.OptionsPopup?.Child);
+        Assert.Equal(1, rig.OptionsOwner.Refreshes);
+        await rig.ClickComposerAsync(Find<Button>(panel, "options-temporary"));
+        Assert.Equal(1, rig.OptionsOwner.TemporaryWrites);
+        Assert.True(rig.OptionsOwner.Current.IsTemporary);
+        Assert.Equal(before, rig.State());
+
+        await rig.OpenAsync("options");
+        Assert.Same(panel, rig.Scene.ComposerView.OptionsPopup?.Child);
+        Assert.Equal(2, rig.OptionsOwner.Refreshes);
+        Assert.Same(originalComposer, rig.Scene.ComposerView);
+        Assert.Same(originalInput, rig.Scene.Input);
+        Assert.Same(rig.OptionsOwner, rig.Scene.ComposerSource.ConversationActions);
+        Assert.Equal(before, rig.State());
+    });
+
+    [Theory]
+    [InlineData("pinned")]
+    [InlineData("options")]
+    [InlineData("advanced")]
+    public Task Actual_outside_pointer_preserves_the_clicked_input_focus_and_close_controls_restore_the_opener(
+        string bubble) => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
+        var opener = rig.Bubble(bubble);
+        await rig.OpenAsync(bubble);
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        Assert.True(popup.IsUsingOverlayLayer);
+        Assert.True(popup.OverlayDismissEventPassThrough);
+        using (var frame = rig.Window.CaptureRenderedFrame()) Assert.NotNull(frame);
+        var point = rig.Input.TranslatePoint(new Point(rig.Input.Bounds.Width / 2, rig.Input.Bounds.Height / 2), rig.Window);
+        Assert.NotNull(point);
+        Assert.False(rig.RectInWindow(panel).Contains(point.Value));
+        rig.Window.MouseMove(point.Value);
+        rig.Window.MouseDown(point.Value, MouseButton.Left);
+        rig.Window.MouseUp(point.Value, MouseButton.Left);
+        await rig.SettleAsync();
+        Assert.False(popup.IsOpen);
+        Assert.True(rig.Input.IsFocused, "Passed-through input focus must survive the popup's Closed callback.");
+        Assert.False(opener.IsFocused);
+
+        await rig.OpenAsync(bubble);
+        popup = rig.CurrentPopup();
+        panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        var close = Find<Button>(panel, bubble == "options" ? "options-close" : "chat-tools-close");
+        if (bubble == "options") await rig.ClickComposerAsync(close);
+        else await rig.ClickToolsAsync(close);
+        Assert.False(popup.IsOpen);
+        Assert.True(opener.IsFocused, "Explicit X close returns focus to the opening bubble.");
+
+        await rig.OpenAsync(bubble);
+        popup = rig.CurrentPopup();
+        panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        Assert.True(Find<Button>(panel, bubble == "options" ? "options-close" : "chat-tools-close").Focus());
+        var top = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(panel));
+        top.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        top.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        await rig.SettleAsync();
+        Assert.False(popup.IsOpen);
+        Assert.True(opener.IsFocused, "Escape returns focus to the opening bubble.");
+    });
+
+    [Fact]
+    public Task Live_interface_scale_keeps_all_three_tools_reachable_and_the_panel_bounded() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1100, 900, 1, token);
+        await rig.OpenAsync("pinned");
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        var input = rig.Scene.Input;
+        var draft = input.Text;
+        var selected = input.SelectedText;
+        CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+            accessibility: new() { DisplayScale = 2 }, appearanceOverride: CuiAppearance.Dark);
+        await rig.SettleAsync();
+        Assert.Same(popup, rig.CurrentPopup());
+        Assert.Equal(2d, rig.Scene.ToolsView.InterfaceScale);
+        rig.AssertPanelFits(panel);
+        foreach (var key in new[] { "pinned", "options", "advanced" })
+        {
+            var bubble = rig.Bubble(key);
+            Assert.True(bubble.IsEffectivelyVisible && bubble.Bounds.Width >= 72 && bubble.Bounds.Height >= 72);
+            AssertInside(rig.RectInWindow(bubble), new Rect(rig.Window.ClientSize), key);
+        }
+        Assert.Same(input, rig.Scene.Input);
+        Assert.Equal(draft, input.Text);
+        Assert.Equal(selected, input.SelectedText);
+    });
+
+    [Fact]
+    public async Task Scoped_summary_clears_records_while_pin_survives_progress_and_conversation_return()
+    {
+        var originalContext = new object();
+        var context = originalContext;
+        var bindings = new ChatConversationHeaderBindings { IsCurrentContext = value => ReferenceEquals(value, context) };
+        bindings.UpdateConversation(context, "Current conversation", "Model");
+        TaskExecutionSnapshot? observed = RecordedTask(Guid.NewGuid(), 3);
+        bindings.BindScopedTaskSummary(() => observed);
+        var target = Value<object>(bindings, "Header.Target");
+        Assert.True(Value<bool>(bindings, "Tools.HasTask"));
+        Assert.Equal(3, Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.PlanRows").Count);
+        Assert.Equal("Recorded delegated review",
+            Assert.Single(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.DelegatedRows"))["Title"]);
+        Assert.False(Value<bool>(bindings, "Tools.CanOpenTaskWorkspace"));
+
+        await bindings.DispatchAsync("chat.tools.pinned", target, TestContext.Current.CancellationToken);
+        await bindings.DispatchAsync("chat.tools.pin", target, TestContext.Current.CancellationToken);
+        Assert.True(Value<bool>(bindings, "Tools.SummaryPinned"));
+        var prior = Assert.IsType<TaskExecutionSnapshot>(observed);
+        observed = prior with
+        {
+            PersistenceRevision = prior.PersistenceRevision + 1,
+            Plan = prior.Plan.Select(node => node with { State = TaskPlanNodeState.Completed }).ToArray()
+        };
+        bindings.RefreshScopedTaskSummary();
+        Assert.True(Value<bool>(bindings, "Tools.SummaryPinned"));
+        Assert.Equal("pinned", bindings.PanelKey);
+        Assert.All(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.PlanRows"),
+            row => Assert.Equal("Completed", row["State"]));
+
+        observed = null; // The real page owner supplies null for an unlinked/foreign observation.
+        bindings.RefreshScopedTaskSummary();
+        Assert.False(Value<bool>(bindings, "Tools.HasTask"));
+        Assert.True(Value<bool>(bindings, "Tools.NoPlan"));
+        Assert.Empty(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.PlanRows"));
+        Assert.Empty(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.DelegatedRows"));
+        Assert.Equal("Current conversation", Value<string>(bindings, "Tools.SummaryTitle"));
+
+        context = new object();
+        bindings.UpdateConversation(context, "New unlinked conversation", "Model");
+        Assert.True(Value<bool>(bindings, "Tools.SummaryPinned"));
+        Assert.Equal("pinned", bindings.PanelKey);
+        await bindings.DispatchAsync("chat.tools.pinned", target, TestContext.Current.CancellationToken);
+        Assert.Equal("pinned", bindings.PanelKey); // The stale opener cannot toggle the new conversation's card.
+        Assert.Equal("New unlinked conversation", Value<string>(bindings, "Tools.SummaryTitle"));
+        await bindings.DispatchAsync("chat.tools.close", Value<object>(bindings, "Header.Target"), TestContext.Current.CancellationToken);
+        Assert.Null(bindings.PanelKey);
+        Assert.True(Value<bool>(bindings, "Tools.SummaryPinned"));
+
+        context = originalContext;
+        bindings.UpdateConversation(context, "Current conversation", "Model");
+        Assert.Equal("pinned", bindings.PanelKey);
+        Assert.True(Value<bool>(bindings, "Tools.SummaryPinned"));
+        Assert.False(Value<bool>(bindings, "Tools.HasTask"));
+        Assert.Empty(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.PlanRows"));
+        Assert.Empty(Value<IReadOnlyList<Dictionary<string, object?>>>(bindings, "Tools.DelegatedRows"));
+        Assert.Equal("Current conversation", Value<string>(bindings, "Tools.SummaryTitle"));
+        var returnedTarget = Value<object>(bindings, "Header.Target");
+        Assert.NotSame(target, returnedTarget);
+        await bindings.DispatchAsync("chat.tools.pin", returnedTarget, TestContext.Current.CancellationToken);
+        await bindings.DispatchAsync("chat.tools.close", returnedTarget, TestContext.Current.CancellationToken);
+        context = new object();
+        bindings.UpdateConversation(context, "Another conversation", "Model");
+        Assert.False(Value<bool>(bindings, "Tools.SummaryPinned"));
+        Assert.Null(bindings.PanelKey);
+    }
+
+    private static T Value<T>(ChatConversationHeaderBindings bindings, string path)
+    {
+        Assert.True(bindings.TryGetValue(path, out var value));
+        return Assert.IsAssignableFrom<T>(value);
+    }
+
+    private static TaskExecutionSnapshot RecordedTask(Guid context, int count)
+    {
+        var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+        var plan = ids.Select((id, index) => new TaskPlanNode(id, index == 0 ? null : ids[index - 1],
+            $"Recorded step {index + 1}", index == 0 ? TaskPlanNodeState.Running : TaskPlanNodeState.Pending,
+            TaskActionInterruptionPolicy.ReadOnlyCancellable, 1)).ToArray();
+        var time = new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+        var taskId = Guid.NewGuid();
+        var executionId = Guid.NewGuid();
+        return new(taskId, context, executionId, "The already recorded task", TaskExecutionLifecycle.Running,
+            TaskExecutionDurability.PersistedPlan, 1, plan, [], [], [], null, time, time)
+        {
+            PersistenceRevision = 1,
+            Delegations =
+            [
+                new(Guid.NewGuid(), taskId, executionId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+                    "recorded-child-request", new string('a', 64), "Recorded delegated review", [],
+                    TaskRunDelegationState.ChildLinked, time, time, 2) { ObservedChildState = TaskExecutionLifecycle.Running }
+            ]
+        };
+    }
+
+    private static T Find<T>(Control owner, string id) where T : Control =>
+        Assert.Single(AuthoredCuiControls.Enumerate(owner).OfType<T>(), item =>
+            item.Name == id || AutomationProperties.GetAutomationId(item) == id);
+
+    private static void AssertInside(Rect actual, Rect allowed, string label) =>
+        Assert.True(actual.Width > 0 && actual.Height > 0 &&
+            actual.Left >= allowed.Left - .5 && actual.Top >= allowed.Top - .5 &&
+            actual.Right <= allowed.Right + .5 && actual.Bottom <= allowed.Bottom + .5,
+            $"{label}: actual {actual} must fit inside {allowed}.");
+
+    private static async Task WithRealRenderer(Func<CancellationToken, Task> verify)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(ToolsRenderApplication));
+        await session.Dispatch(async () => { await verify(token); return true; }, token);
+    }
+
+    public sealed class ToolsRenderApplication : Avalonia.Application
+    {
+        public override void Initialize() => CuiNativeHost.InitialisePrimitiveTheme(this);
+        public static AppBuilder BuildAvaloniaApp() => CuiNativeHost.ConfigureFonts(
+            AppBuilder.Configure<ToolsRenderApplication>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }));
+    }
+
+    private sealed class ConversationOwner : IChatComposerConversationActions
+    {
+        public ChatComposerConversationOptions Current { get; private set; } =
+            new(false, true, "Existing conversation", true, "Existing full history", "Local storage");
+        internal int Refreshes, TemporaryWrites;
+        public ValueTask RefreshAsync() { Refreshes++; return ValueTask.CompletedTask; }
+        public ValueTask SetTemporary(bool temporary)
+        {
+            TemporaryWrites++;
+            Current = Current with { IsTemporary = temporary };
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask CompactContext() => ValueTask.CompletedTask;
+    }
+
+    private sealed record WorkspaceState(HavenRect Transcript, HavenRect Footer, HavenRect Composer,
+        double Scroll, string Draft, int SelectionStart, int SelectionLength);
+
+    private sealed class ToolsRig : IAsyncDisposable
+    {
+        internal readonly ChatHavenScene Scene;
+        internal readonly HavenSceneControl Host;
+        internal readonly Window Window;
+        internal readonly ConversationOwner OptionsOwner = new();
+        private readonly HavenContainer _footer;
+        private readonly CuiTheme _previousTheme;
+        private readonly CuiAppearance _previousAppearance;
+        private readonly CancellationToken _token;
+        private Task? _close;
+        internal TextBox Input => Assert.Single(Scene.ComposerView.GetVisualDescendants().OfType<TextBox>(),
+            item => AutomationProperties.GetName(item) == "Message");
+
+        private ToolsRig(int width, int height, double scale, CancellationToken token)
+        {
+            _token = token;
+            _previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+            _previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+                accessibility: new() { DisplayScale = scale }, appearanceOverride: CuiAppearance.Dark);
+            var resolver = new ChatGenUiNativeControlResolver();
+            Scene = new ChatHavenScene(resolver);
+            Host = new HavenSceneControl(new HavenDesktopImageResolver(), resolver) { Root = Scene.Root };
+            Window = new Window { Width = width, Height = height, Content = Host, Background = Brushes.Black };
+            _footer = Scene.Root.DescendantsAndSelf().OfType<HavenContainer>().Single(item => item.Name == "Footer");
+            var context = new object();
+            Scene.BindHeaderActions(value => ReferenceEquals(value, context), _ => ValueTask.CompletedTask);
+            Scene.SetConversationHeader(context, "Existing conversation", "Observed model");
+            Scene.ComposerSource.ActionContextIdentity = () => context;
+            Scene.ComposerSource.ConversationActions = OptionsOwner;
+            Scene.SetTemporaryControl(true, false);
+            var task = RecordedTask(Guid.NewGuid(), 40);
+            Scene.BindScopedTaskSummary(() => task);
+            Scene.SyncMessages(Enumerable.Range(0, 12).Select(index => new ChatSceneMessage(Guid.NewGuid(),
+                MessageRole.Assistant, $"Existing reply {index + 1}.\n\n" + new string('x', 100),
+                "Assistant", false, "")).ToArray());
+        }
+
+        internal static async Task<ToolsRig> CreateAsync(int width, int height, double scale, CancellationToken token)
+        {
+            var rig = new ToolsRig(width, height, scale, token);
+            try
+            {
+                rig.Window.Show(); rig.Window.Activate();
+                await Task.WhenAll(rig.Scene.HeaderInitialization, rig.Scene.ComposerInitialization)
+                    .WaitAsync(TimeSpan.FromSeconds(15), token);
+                await rig.SettleAsync();
+                rig.Scene.Input.Text = "Keep this draft and its selected words.";
+                rig.Scene.Input.Focus();
+                rig.Scene.Input.SetSelection(5, 15);
+                await rig.SettleAsync();
+                rig.Scene.ConversationViewport.ScrollY = Math.Min(80, rig.Scene.ConversationViewport.MaxScrollY);
+                await rig.SettleAsync();
+                return rig;
+            }
+            catch
+            {
+                await rig.DisposeAsync();
+                throw;
+            }
+        }
+
+        internal Button Bubble(string key) => Find<Button>(Scene.ToolsView, "chat-tools-" + key);
+        internal WorkspaceState State() => new(Scene.ConversationViewport.Bounds, _footer.Bounds, Scene.ComposerHost.Bounds,
+            Scene.ConversationViewport.ScrollY, Scene.Input.Text, Scene.Input.SelectionStart, Scene.Input.SelectionLength);
+        internal Rect RectInWindow(Control control)
+        {
+            var first = Window.PointToClient(control.PointToScreen(default));
+            var last = Window.PointToClient(control.PointToScreen(new Point(control.Bounds.Width, control.Bounds.Height)));
+            return new Rect(first, last);
+        }
+        internal Popup CurrentPopup()
+        {
+            var values = new[] { Scene.ToolsView.ActivePopup, Scene.ComposerView.OptionsPopup }
+                .Where(popup => popup?.IsOpen == true).ToArray();
+            return Assert.Single(values)!;
+        }
+        internal void AssertOnlyPopup(Popup expected)
+        {
+            Assert.Same(expected, CurrentPopup());
+            Assert.Single(Window.GetVisualDescendants().OfType<OverlayPopupHost>(),
+                host => host.IsEffectivelyVisible && host.Bounds.Width > 0 && host.Bounds.Height > 0);
+        }
+        internal void AssertPanelFits(Control panel)
+        {
+            var workspace = Scene.ToolsView.WorkspaceBounds();
+            Assert.NotNull(workspace);
+            AssertInside(RectInWindow(panel), workspace.Value, "conversation panel");
+        }
+        internal Task OpenAsync(string key) => ClickToolsAsync(Bubble(key));
+        internal async Task ClickToolsAsync(Button button)
+        {
+            Assert.True(button.IsEffectivelyEnabled && button.IsEffectivelyVisible);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Scene.ToolsView.CaptureOriginalActionSettlement()
+                .WaitAsync(TimeSpan.FromSeconds(10), _token);
+            await SettleAsync();
+        }
+        internal async Task ClickComposerAsync(Button button)
+        {
+            Assert.True(button.IsEffectivelyEnabled && button.IsEffectivelyVisible);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Scene.ComposerView.CaptureOriginalActionSettlement()
+                .WaitAsync(TimeSpan.FromSeconds(10), _token);
+            await SettleAsync();
+        }
+        internal async Task SettleAsync()
+        {
+            for (var pass = 0; pass < 4; pass++)
+            {
+                Dispatcher.UIThread.RunJobs(); Window.UpdateLayout();
+                foreach (var popup in new[] { Scene.ToolsView.ActivePopup, Scene.ComposerView.OptionsPopup })
+                    if (popup?.Child is Control child) TopLevel.GetTopLevel(child)?.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Dispatcher.UIThread.InvokeAsync(Window.UpdateLayout, DispatcherPriority.Background);
+            }
+        }
+        public ValueTask DisposeAsync() => new(_close ??= CloseAsync());
+        private async Task CloseAsync()
+        {
+            try
+            {
+                Scene.Dispose();
+                await Task.WhenAll(Scene.JoinHeaderCloseAndReleaseAsync(), Scene.JoinComposerCloseAndReleaseAsync(),
+                    Scene.JoinRecoveryCloseAndReleaseAsync()).WaitAsync(TimeSpan.FromSeconds(15), _token);
+            }
+            finally
+            {
+                Window.Content = null; Window.Close();
+                CuiThemeScopeApplier.ApplyGlobalTheme(_previousTheme, appearanceOverride: _previousAppearance);
+            }
+        }
+    }
+}

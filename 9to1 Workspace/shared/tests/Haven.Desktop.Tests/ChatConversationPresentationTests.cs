@@ -118,9 +118,13 @@ public sealed class ChatConversationPresentationTests
                 Assert.True(temporaryLabel.IsEffectivelyVisible);
                 Assert.True(temporaryLabel.Bounds.Width > 0 && temporaryLabel.Bounds.Height > 0,
                     "Temporary must have a visible measured label beside the native switch.");
-                foreach (var id in new[] { "chat-conversation-temporary-label", "chat-conversation-temporary", "chat-conversation-work", "chat-conversation-summary" })
+                var reachableControls = new[] { "chat-conversation-temporary-label", "chat-conversation-temporary" }
+                    .Select(id => Find<Control>(scene.HeaderView, id))
+                    .Concat(new[] { "chat-tools-pinned", "chat-tools-options", "chat-tools-advanced" }
+                        .Select(id => Find<Control>(scene.ToolsView, id)));
+                foreach (var control in reachableControls)
                 {
-                    var control = Find<Control>(scene.HeaderView, id);
+                    var id = AutomationProperties.GetAutomationId(control) ?? control.Name;
                     var origin = control.TranslatePoint(new Point(0, 0), window)!.Value;
                     Assert.True(origin.X >= 0 && origin.X + control.Bounds.Width <= width + .5, id + " must fit the viewport.");
                     Assert.True(origin.Y >= 0 && origin.Y + control.Bounds.Height <= height + .5, id + " must remain reachable.");
@@ -365,15 +369,19 @@ public sealed class ChatConversationPresentationTests
             var input = scene.Input;
             foreach (var id in new[] { "chat-conversation-work", "chat-conversation-summary" })
             {
-                Find<NativeButton>(scene.HeaderView, id).RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
-                await scene.HeaderView.CaptureOriginalActionSettlement(); await PumpAsync(window);
+                Find<NativeButton>(scene.ToolsView, "chat-tools-advanced").RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+                await scene.ToolsView.CaptureOriginalActionSettlement(); await PumpAsync(window);
+                var panel = Assert.IsAssignableFrom<Control>(scene.ToolsView.ActivePopup?.Child);
+                Find<NativeButton>(panel, id).RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+                await scene.ToolsView.CaptureOriginalActionSettlement(); await PumpAsync(window);
                 Assert.Same(input, scene.Input);
                 Assert.Equal("A draft that must survive panel browsing.", scene.Input.Text);
-                var visibleText = scene.HeaderView.GetVisualDescendants().OfType<NativeText>()
+                var visibleText = panel.GetVisualDescendants().OfType<NativeText>()
                     .Where(item => item.IsEffectivelyVisible).Select(item => item.Text ?? "").ToArray();
                 Assert.Contains(id == "chat-conversation-work" ? "Read source" : "The actual retained summary.", visibleText);
             }
-            var text = scene.HeaderView.GetVisualDescendants().OfType<NativeText>().Select(item => item.Text ?? "").ToArray();
+            var retainedPanel = Assert.IsAssignableFrom<Control>(scene.ToolsView.ActivePopup?.Child);
+            var text = retainedPanel.GetVisualDescendants().OfType<NativeText>().Select(item => item.Text ?? "").ToArray();
             Assert.Contains("The actual retained summary.", text);
             Assert.DoesNotContain("This is not a summary.", text);
             Assert.Single(scene.Messages.Items, item => item.TemplateName == "ChatAssistantMessage");
