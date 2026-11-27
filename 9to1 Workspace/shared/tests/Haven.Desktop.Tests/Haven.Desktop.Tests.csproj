@@ -121,7 +121,7 @@
     <Compile Include="ChatConversationPresentationTests.cs;ChatHavenSceneTests.cs;ChatTranscriptScrollPolicyTests.cs" />
     <Compile Include="ChatConversationToolsTests.cs" />
     <Compile Include="ChatConversationTaskHeaderTests.cs;SpaceTaskWidgetHeaderTests.cs" />
-    <Compile Include="ChatCanonicalContextProducerTests.cs;ChatCanonicalContextProducerTests.ResponseOriginalAction.cs;ChatCanonicalContextProducerTests.Steering.cs" />
+    <Compile Include="ChatCanonicalContextProducerTests.cs;ChatCanonicalContextProducerTests.ResponseOriginalAction.cs;ChatCanonicalContextProducerTests.Steering.cs;ChatCanonicalContextProducerTests.Queue.cs" />
     <Compile Include="HavenScenePointerInvalidationTests.cs" />
     <Compile Include="HuggingFace/*.cs" />
     <!-- Actual Spaces native composer + initial task observation tests share the existing
