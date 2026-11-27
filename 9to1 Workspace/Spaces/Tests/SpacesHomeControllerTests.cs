@@ -1,5 +1,6 @@
 using Haven.Application;
 using Haven.Core;
+using HavenOS.Apps.Spaces.Home;
 using Xunit;
 
 namespace HavenOS.Apps.Spaces.Tests;
@@ -16,11 +17,73 @@ public sealed class SpacesHomeControllerTests
 
         Assert.Equal(8, controller.State.BuiltIns.Count);
         Assert.Contains(controller.State.BuiltIns, item => item.Name == "Chat");
-        Assert.Contains(controller.State.BuiltIns, item => item.Name == "Assistants");
+        Assert.Contains(controller.State.BuiltIns, item => item.Name == "Assistant");
         Assert.Empty(controller.State.CustomSpaces);
         Assert.NotNull(controller.State.Selection);
         Assert.True(controller.State.Selection!.IsBuiltIn);
         Assert.False(controller.State.Selection.CanEdit);
+    }
+
+    [Theory]
+    [InlineData(SpacesDestinationKind.Tasks, "Agent", "spaces.tasks", "space-agent")]
+    [InlineData(SpacesDestinationKind.Agent, "Assistant", "spaces.agent", "space-assistant")]
+    [InlineData(SpacesDestinationKind.Experiences, "Roleplay", "spaces.experiences", "space-roleplay")]
+    public async Task Current_display_names_preserve_registered_identity_store_and_selected_icon(
+        SpacesDestinationKind destination, string name, string scope, string icon)
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var definition = SpacesModel.BuiltIns.Single(item => item.Destination == destination);
+        var id = definition.Scope.RegisteredSpaceId!.Value;
+        var before = await registry.GetAsync(id);
+        Assert.NotNull(before);
+        var controller = new SpacesHomeController(registry);
+        await controller.LoadAsync();
+        await controller.SelectSpaceAsync(id);
+        var row = Assert.Single(controller.State.BuiltIns, item => item.Id == id);
+        Assert.Equal(name, row.Name);
+        Assert.Equal(scope, row.ScopeKey);
+        Assert.Equal(icon, row.IconKey);
+        Assert.Equal(name, controller.State.Selection!.Name);
+        Assert.Equal(id, controller.State.Selection.Id);
+        var bindings = new SpacesHomeCuiBindings(() => controller.State, (_, _, _) => ValueTask.CompletedTask);
+        controller.SetQuery("No matching Space name");
+        bindings.Refresh();
+        Assert.Empty(controller.State.BuiltIns);
+        Assert.True(bindings.TryGetValue("selection.iconSource", out var source));
+        Assert.Equal("icon:" + icon, source);
+        var action = await new SpacesModel(registry).CreateOpenActionAsync(definition.Scope);
+        Assert.Equal(destination, action.Context.Definition.Destination);
+        Assert.Equal(id, action.Context.RegisteredSpace!.Id);
+        var after = await registry.GetAsync(id);
+        Assert.NotNull(after);
+        Assert.Equal(before!.Name, after!.Name);
+        Assert.Equal(before.Kind, after.Kind);
+        Assert.Equal(before.IconKey, after.IconKey);
+        Assert.Equal(before.Revision, after.Revision);
+    }
+
+    [Theory]
+    [InlineData("Agent")]
+    [InlineData("Assistant")]
+    [InlineData("Roleplay")]
+    public async Task Custom_names_and_icons_are_not_reinterpreted_as_built_in_identities(string name)
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var custom = await registry.CreateAsync(name);
+        await registry.UpdateAsync(custom with { IconKey = "tasks" }, custom.Revision);
+        var controller = new SpacesHomeController(registry);
+        await controller.LoadAsync();
+        await controller.SelectSpaceAsync(custom.Id);
+        Assert.Equal(name, controller.State.Selection!.Name);
+        Assert.Equal("tasks", controller.State.Selection.IconKey);
+        Assert.Equal(SpaceScope.ForCustom(custom.Id).Key, Assert.Single(controller.State.CustomSpaces).ScopeKey);
+        var bindings = new SpacesHomeCuiBindings(() => controller.State, (_, _, _) => ValueTask.CompletedTask);
+        controller.SetQuery("No matching Space name");
+        bindings.Refresh();
+        Assert.Empty(controller.State.CustomSpaces);
+        Assert.True(bindings.TryGetValue("selection.iconSource", out var source));
+        Assert.Equal("icon:tasks", source);
+        Assert.Equal(name, (await registry.GetAsync(custom.Id))!.Name);
     }
 
     [Fact]

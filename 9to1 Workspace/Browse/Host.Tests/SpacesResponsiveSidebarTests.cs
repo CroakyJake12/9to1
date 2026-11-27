@@ -23,6 +23,8 @@ public sealed class SpacesResponsiveSidebarTests
     [AvaloniaTheory]
     [InlineData(1200)]
     [InlineData(700)]
+    [InlineData(759)]
+    [InlineData(760)]
     public Task Real_viewport_breakpoints_preserve_workspace_manager_draft_and_source_projections(int initialWidth) =>
         WithWorkspaceAsync(initialWidth, async fixture =>
         {
@@ -63,7 +65,7 @@ public sealed class SpacesResponsiveSidebarTests
                 Assert.Equal(reads, SourceReads(fixture));
             }
 
-            Assert.Equal(initialWidth < 750, page.Controller.State.SidebarCollapsed);
+            Assert.Equal(initialWidth < 760, page.Controller.State.SidebarCollapsed);
             await ResizeAsync(fixture, 1200, 232);
             Assert.False(page.Controller.State.SidebarCollapsed);
             Assert.Equal(1, Grid.GetColumn(header));
@@ -81,7 +83,7 @@ public sealed class SpacesResponsiveSidebarTests
             await ResizeAsync(fixture, 999, 210);
             AssertRetained();
             await ResizeAsync(fixture, 1000, 232);
-            await ResizeAsync(fixture, 749, 0);
+            await ResizeAsync(fixture, 759, 0);
             Assert.True(page.Controller.State.SidebarCollapsed);
             Assert.False(header.IsEffectivelyVisible);
             var selectedRail = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
@@ -92,7 +94,7 @@ public sealed class SpacesResponsiveSidebarTests
             AssertRetained();
 
             // Growing restores only the collapse owned by the responsive presentation.
-            await ResizeAsync(fixture, 750, 210);
+            await ResizeAsync(fixture, 760, 210);
             Assert.False(page.Controller.State.SidebarCollapsed);
             Assert.True(header.IsEffectivelyVisible);
             await ResizeAsync(fixture, 1200, 232);
@@ -161,7 +163,7 @@ public sealed class SpacesResponsiveSidebarTests
             Assert.NotNull(preparation);
             try
             {
-                await ResizeAsync(fixture, 700, 232);
+                await ResizeAsync(fixture, 700, 232, railWidth: 60);
                 Assert.False(page.Controller.State.SidebarCollapsed);
                 Assert.Same(selection, page.Controller.State.Selection);
                 Assert.Same(mounted, page.SpaceWorkspaceContent);
@@ -207,7 +209,7 @@ public sealed class SpacesResponsiveSidebarTests
             window = new Window { Content = root, Width = initialWidth, Height = 900 };
             window.Show();
             var fixture = new Fixture(rig, session, page, window, () => Volatile.Read(ref sidebarReads));
-            await ResizeAsync(fixture, initialWidth, initialWidth < 750 ? 0 : 232);
+            await ResizeAsync(fixture, initialWidth, initialWidth < 760 ? 0 : initialWidth < 1000 ? 210 : 232);
             await verify(fixture);
         }
         catch (Exception error) { failures.Add(error); }
@@ -246,11 +248,21 @@ public sealed class SpacesResponsiveSidebarTests
          Volatile.Read(ref fixture.Rig.ModelReads), Volatile.Read(ref fixture.Rig.ConversationWrites),
          fixture.SidebarReads());
 
-    private static async Task ResizeAsync(Fixture fixture, double width, double contextWidth)
+    private static async Task ResizeAsync(Fixture fixture, double width, double contextWidth, double? railWidth = null)
     {
         fixture.Window.Width = width;
+        var expectedRailWidth = railWidth ?? (width < 760 ? 48 : 60);
         await PumpUntilAsync(fixture.Window, () => Math.Abs(fixture.Page.Bounds.Width - width) < 0.1 &&
-            Math.Abs(ContextColumn(fixture).ActualWidth - contextWidth) < 0.1);
+            Math.Abs(ContextColumn(fixture).ActualWidth - contextWidth) < 0.1 &&
+            Math.Abs(Authored<CuiContainerControl>(fixture.Page, "spaces-sidebar").Bounds.Width - expectedRailWidth) < 0.1);
+        var rail = Authored<CuiContainerControl>(fixture.Page, "spaces-sidebar");
+        foreach (var button in rail.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        {
+            Assert.True(button.Bounds.Width >= 44 && button.Bounds.Height >= 44);
+            var origin = button.TranslatePoint(new Point(), rail);
+            Assert.NotNull(origin);
+            Assert.True(origin.Value.X >= 0 && origin.Value.X + button.Bounds.Width <= rail.Bounds.Width + 0.1);
+        }
     }
 
     private static async Task PumpUntilAsync(Window window, Func<bool> ready)

@@ -173,7 +173,20 @@ public sealed class SpacesHomeCuiRenderingTests
 
                 var switcher = await Press("space-switcher");
                 Assert.Equal("Switch Space", AutomationProperties.GetName(switcher));
-                Assert.Equal("Chat", Assert.Single(switcher.GetVisualDescendants().OfType<TextBlock>()).Text);
+                var headingName = Assert.Single(switcher.GetVisualDescendants().OfType<TextBlock>());
+                Assert.Equal("Chat", headingName.Text);
+                Assert.Equal(900, (int)headingName.FontWeight);
+                Assert.Equal(TextTrimming.CharacterEllipsis, headingName.TextTrimming);
+                Assert.Equal(66, switcher.Bounds.Height);
+                Assert.Equal(2, switcher.GetVisualDescendants().OfType<Image>().Count());
+                Assert.Same(Named("space-app-header"), switcher.GetVisualAncestors().First(control => control.Name == "space-app-header"));
+                Assert.DoesNotContain(Named("space-context-header").GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Chat");
+                foreach (var id in new[] { "spaces-sidebar", "space-app-header", "space-context-sidebar" })
+                {
+                    var surface = Named(id);
+                    Assert.True(surface.TryFindResource("CuiChromeMaterial", out var chrome));
+                    Assert.Same(chrome, CuiPropertyPresentation.For(surface).Resolve("Background").Value);
+                }
                 Assert.Equal(("spaces.toggle-space-switcher", (object?)null), Assert.Single(actions));
 
                 state = state with { SpaceSwitcherOpen = true }; bindings.Refresh();
@@ -182,6 +195,13 @@ public sealed class SpacesHomeCuiRenderingTests
                     .Where(button => button.Name is "space-switcher-builtin-row" or "space-switcher-custom-row")
                     .ToArray();
                 Assert.Equal(3, choices.Length);
+                Assert.All(choices, choice =>
+                {
+                    Assert.True(choice.Bounds.Height >= 44);
+                    Assert.Single(choice.GetVisualDescendants().OfType<Image>());
+                });
+                Assert.Equal(800, (int)Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
+                Assert.Equal(700, (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
                 Assert.Equal(new[] { "Open Chat", "Open Study", "Open Recipes" },
                     choices.Select(AutomationProperties.GetName));
 
@@ -572,6 +592,48 @@ public sealed class SpacesHomeCuiRenderingTests
             finally { window?.Close(); loader.Dispose(); await loader.WhenActionsIdleAsync(); }
             return true;
         }, lifetime.Token);
+    }
+
+    [Fact]
+    public async Task Standalone_registry_renders_core_space_icons_and_preserves_generic_custom_icons()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(SpacesTestApp));
+        await session.Dispatch(() =>
+        {
+            using var loader = new CuiControlLoader(SpacesHomeCuiDocument.CreateControlRegistry());
+            string[] keys = ["chat", "study", "agent", "assistant", "shopping", "research", "translate", "roleplay", "browse", "settings"];
+            var markup = "<Cui><Page><Container Type='Horizontal Stack'>" +
+                string.Concat(keys.Select(key => $"<Image id='{key}' Source='icon:space-{key}' Width='24' Height='24'/>")) +
+                "<Image id='custom' Source='icon:tasks' Width='24' Height='24'/><Image id='unknown' Source='icon:unknown' Width='24' Height='24'/>" +
+                "</Container></Page></Cui>";
+            var (tree, diagnostics) = loader.LoadMarkup(markup);
+            Assert.Empty(diagnostics);
+            var root = Assert.IsAssignableFrom<Control>(tree);
+            var window = new Window { Content = root, Width = 600, Height = 100 };
+            try
+            {
+                window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                GeometryDrawing Drawing(string id) => Assert.IsType<GeometryDrawing>(Assert.IsType<DrawingImage>(
+                    Assert.Single(root.GetVisualDescendants().OfType<Image>(), icon => icon.Name == id).Source).Drawing);
+                var unknown = Drawing("unknown");
+                foreach (var key in keys)
+                {
+                    var drawing = Drawing(key);
+                    Assert.NotNull(drawing.Geometry);
+                    Assert.NotNull(drawing.Pen);
+                    Assert.NotEqual(unknown.Geometry!.Bounds, drawing.Geometry.Bounds);
+                }
+                var agent = Drawing("agent");
+                Assert.True(agent.Geometry!.StrokeContains(agent.Pen!, new Point(2, 8)));
+                Assert.False(agent.Geometry.StrokeContains(agent.Pen!, new Point(5, 8)));
+                Assert.True(agent.Geometry.StrokeContains(agent.Pen!, new Point(13.3, 6)));
+                var custom = Drawing("custom");
+                Assert.False(custom.Geometry!.StrokeContains(custom.Pen!, new Point(2, 8)));
+                Assert.True(custom.Geometry.StrokeContains(custom.Pen!, new Point(5, 6.5)));
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
     }
 
     private static string ReadAuthoredSource()

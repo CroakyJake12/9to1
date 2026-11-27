@@ -8,17 +8,17 @@ using Haven.Desktop.HavenUI.Backend;
 namespace Haven.Desktop.Views.Pages.Spaces;
 
 /// <summary>
-/// Desktop-only packaged-SVG icon family for the authored Spaces rail (the 70px icon rail in
+/// Desktop-only packaged-SVG icon family for the authored Spaces rail (the responsive icon rail in
 /// <c>SpacesHome.cui</c>). It composes with the shared canonical browser catalog: known rail
-/// icon keys are decoded from strict, filled, rounded packaged SVG assets painted with the live
+/// icon keys are decoded from strict packaged SVG assets with filled outline geometry painted with the live
 /// scoped semantic <c>CuiTextBrush</c>; every other source falls through to the existing catalog,
 /// so custom/extension Space icons and non-rail glyphs keep their honest current behavior.
 ///
 /// The resolver is a *registration adapter*: it exists because the Spaces project must not
 /// reference Haven.Desktop, and the packaged assets live in the desktop assembly. Hosts that
 /// render the Spaces Home surface call <see cref="Register"/> on their control registry; the
-/// authored <c>SpacesHome.cui</c> document and <see cref="SpacesHomeCuiBindings"/> mapping are
-/// unchanged and shared with standalone.
+/// authored <c>SpacesHome.cui</c> document and <see cref="SpacesHomeCuiBindings"/> mapping remain
+/// shared with standalone, whose vector catalog recognises the same protected Space keys.
 /// </summary>
 public static class SpacesRailPackagedIcons
 {
@@ -32,7 +32,7 @@ public static class SpacesRailPackagedIcons
     private const string SvgExtension = ".svg";
 
     /// <summary>
-    /// Symbolic icon keys that resolve to a filled, rounded packaged SVG asset on the Spaces
+    /// Symbolic icon keys that resolve to a packaged SVG asset on the Spaces
     /// rail. Keys mirror the real first-party Spaces destinations (<see cref="SpacesAppSurface"/>)
     /// plus the rail's static tool icons (create/manage/expand) and the custom-space fallback.
     /// </summary>
@@ -53,10 +53,21 @@ public static class SpacesRailPackagedIcons
             ["translate"] = "spaces-rail-translate",
             ["experiences"] = "spaces-rail-experiences",
             ["unknown"] = "spaces-rail-unknown",
+            // Protected presentation keys keep custom Spaces' original generic icons unchanged.
+            ["space-chat"] = "spaces-rail-core-chat",
+            ["space-study"] = "spaces-rail-core-study",
+            ["space-agent"] = "spaces-rail-core-agent",
+            ["space-assistant"] = "spaces-rail-core-assistant",
+            ["space-shopping"] = "spaces-rail-core-shopping",
+            ["space-research"] = "spaces-rail-core-research",
+            ["space-translate"] = "spaces-rail-core-translate",
+            ["space-roleplay"] = "spaces-rail-core-roleplay",
+            ["space-browse"] = "spaces-rail-core-browse",
+            ["space-settings"] = "spaces-rail-core-settings",
         };
 
     /// <summary>
-    /// Composes the filled-rounded Spaces rail SVG resolver ahead of the shared canonical catalog.
+    /// Composes the Spaces rail SVG resolver ahead of the shared canonical catalog.
     /// Call once on the Spaces Home control registry before any Image source is resolved.
     /// </summary>
     public static void Register(CuiControlRegistry registry)

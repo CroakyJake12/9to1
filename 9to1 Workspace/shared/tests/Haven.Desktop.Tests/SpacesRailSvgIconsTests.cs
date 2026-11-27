@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
@@ -24,7 +25,7 @@ using Xunit;
 namespace Haven.Desktop.Tests;
 
 /// <summary>
-/// Source-level and rendered proof for the authored Spaces rail's filled, rounded, packaged-SVG
+/// Source-level and rendered proof for the authored Spaces rail's outlined, packaged-SVG
 /// icon family. These tests run against the ACTUAL <c>SpacesHome.cui</c> document, the real
 /// <see cref="SpacesHomeCuiBindings"/> projection and a control registry registered through
 /// <see cref="SpacesRailPackagedIcons.Register"/> so the packaged assets are wired into the same
@@ -39,10 +40,20 @@ public sealed class SpacesRailSvgIconsTests
         "spaces-rail-home", "spaces-rail-chat", "spaces-rail-book", "spaces-rail-tasks",
         "spaces-rail-agents", "spaces-rail-cart", "spaces-rail-search", "spaces-rail-translate",
         "spaces-rail-experiences", "spaces-rail-unknown",
+        "spaces-rail-core-chat",
+        "spaces-rail-core-study",
+        "spaces-rail-core-agent",
+        "spaces-rail-core-assistant",
+        "spaces-rail-core-shopping",
+        "spaces-rail-core-research",
+        "spaces-rail-core-translate",
+        "spaces-rail-core-roleplay",
+        "spaces-rail-core-browse",
+        "spaces-rail-core-settings",
     ];
 
     [AvaloniaFact]
-    public void Every_rail_asset_is_a_strict_filled_rounded_svg_resolving_to_an_image()
+    public void Every_rail_asset_is_a_strict_filled_svg_resolving_to_an_image()
     {
         foreach (var asset in RailAssets)
         {
@@ -61,7 +72,8 @@ public sealed class SpacesRailSvgIconsTests
         using var mounted = NewTarget();
         var target = mounted.Target;
         string[] keys = ["plus", "manage-spaces", "settings", "chevron-right", "home", "chat", "book", "tasks",
-            "agents", "cart", "search", "translate", "experiences", "unknown"];
+            "agents", "cart", "search", "translate", "experiences", "unknown",
+            "space-chat", "space-study", "space-agent", "space-assistant", "space-shopping", "space-research", "space-translate", "space-roleplay", "space-browse", "space-settings"];
         foreach (var key in keys)
         {
             var image = SpacesRailPackagedIcons.Resolve("icon:" + key, target);
@@ -71,7 +83,7 @@ public sealed class SpacesRailSvgIconsTests
         }
 
         // Distinct authorship: plus is two rounded bars, home is three painted pieces, and the
-        // grid/toolbox manager is four rounded tiles.
+        // legacy manager keeps its four custom-compatible rounded tiles.
         Assert.Equal(2, GroupOf(SpacesRailPackagedIcons.Resolve("icon:plus", target)!).Children.Count);
         Assert.Equal(4, GroupOf(SpacesRailPackagedIcons.Resolve("icon:manage-spaces", target)!).Children.Count);
         Assert.Equal(3, GroupOf(SpacesRailPackagedIcons.Resolve("icon:home", target)!).Children.Count);
@@ -79,6 +91,84 @@ public sealed class SpacesRailSvgIconsTests
         var book = GroupOf(SpacesRailPackagedIcons.Resolve("icon:book", target)!).GetBounds();
         Assert.NotEqual(chat, book);
     }
+
+    [Fact]
+    public Task Agent_asset_paints_an_outline_monitor_click_rays_and_hollow_pointer() => WithRealIconRenderer(() =>
+    {
+        using var mounted = NewTarget();
+        var group = GroupOf(SpacesRailPackagedIcons.Resolve("icon:space-agent", mounted.Target)!);
+        Assert.True(Paints(group, new Point(2, 8))); // Monitor frame.
+        Assert.False(Paints(group, new Point(5, 8))); // Transparent display interior.
+        Assert.True(Paints(group, new Point(11, 18))); // Monitor stand.
+        Assert.True(Paints(group, new Point(13.3, 6))); // Click ray.
+        Assert.True(Paints(group, new Point(21.5, 17.9))); // Pointer tip edge.
+        Assert.False(Paints(group, new Point(16, 15.7))); // Hollow pointer interior.
+        Assert.All(group.Children.OfType<GeometryDrawing>(), drawing => Assert.Null(drawing.Pen));
+        // A custom Space that chose the original tasks key keeps its original clipboard glyph.
+        var custom = GroupOf(SpacesRailPackagedIcons.Resolve("icon:tasks", mounted.Target)!);
+        Assert.False(Paints(custom, new Point(2, 8)));
+        Assert.True(Paints(custom, new Point(7, 8)));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Agent_rail_heading_and_switcher_render_the_same_icon_and_keep_the_tasks_route() => WithRealIconRenderer(async () =>
+    {
+        var state = StateWithSelection(new SpacesHomeSelection(
+            SpaceRegistry.TasksSpaceId, "Agent", "Supervise tasks", true, false, false, null,
+            "Default", "Ask", "Conversation", [], [], false, false, false) { IconKey = "space-agent" });
+        state = state with
+        {
+            BuiltIns = [.. state.BuiltIns,
+                new SpacesHomeItem(SpaceRegistry.TasksSpaceId, "Agent", "Supervise tasks", "spaces.tasks", true, null, 2, 1, false) { IconKey = "space-agent" }],
+            SpaceSwitcherOpen = true
+        };
+        var actions = new List<(string Command, object? Parameter)>();
+        var bindings = new SpacesHomeCuiBindings(() => state,
+            (command, parameter, _) => { actions.Add((command, parameter)); return ValueTask.CompletedTask; });
+        using var loader = new CuiControlLoader(BuildRegistry());
+        loader.SetBindingContext(bindings);
+        loader.SetActionDispatcher(bindings);
+        Window? window = null;
+        try
+        {
+            var (tree, diagnostics) = loader.LoadMarkup(ReadAuthoredSource());
+            Assert.Empty(diagnostics);
+            var root = Assert.IsAssignableFrom<Control>(tree);
+            loader.WireBindings(root);
+            window = new Window { Content = root, Width = 1280, Height = 900 };
+            window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var rail = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "first-party-space-open" && AutomationProperties.GetName(button) == "Open Agent");
+            var choice = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "space-switcher-builtin-row" && AutomationProperties.GetName(button) == "Open Agent");
+            var heading = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-switcher");
+            var headingIcon = Assert.Single(heading.GetVisualDescendants().OfType<Image>(), icon => icon.Name == "space-heading-icon");
+            foreach (var icon in new[] { Assert.Single(rail.GetVisualDescendants().OfType<Image>()),
+                headingIcon, Assert.Single(choice.GetVisualDescendants().OfType<Image>()) })
+            {
+                var drawing = GroupOf(icon.Source!);
+                Assert.True(Paints(drawing, new Point(2, 8)));
+                Assert.False(Paints(drawing, new Point(5, 8)));
+                Assert.True(Paints(drawing, new Point(13.3, 6)));
+                Assert.True(Paints(drawing, new Point(21.5, 17.9)));
+                Assert.False(Paints(drawing, new Point(16, 15.7)));
+            }
+            Assert.True(ImageViewportInsideButton(headingIcon, heading));
+            Assert.Equal(25, headingIcon.Bounds.Width);
+            Assert.Equal(66, heading.Bounds.Height);
+            Assert.Equal("Agent", Assert.Single(heading.GetVisualDescendants().OfType<TextBlock>()).Text);
+            choice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync();
+            Assert.Equal(("spaces.select", (object?)SpaceRegistry.TasksSpaceId), Assert.Single(actions));
+            Assert.NotEqual(SpaceRegistry.AgentSpaceId, Assert.Single(actions).Parameter);
+            actions.Clear();
+            heading.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync();
+            Assert.Equal(("spaces.toggle-space-switcher", (object?)null), Assert.Single(actions));
+        }
+        finally { window?.Close(); }
+    });
 
     [AvaloniaFact]
     public void Custom_extension_and_non_rail_keys_fall_through_to_the_shared_catalog()
@@ -142,7 +232,7 @@ public sealed class SpacesRailSvgIconsTests
             for (var pass = 0; pass < 3; pass++) { window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
 
             var rail = Assert.Single(root.GetVisualDescendants().OfType<Control>(), c => c.Name == "spaces-sidebar");
-            Assert.Equal(70, rail.Bounds.Width);
+            Assert.Equal(60, rail.Bounds.Width);
 
             var manageIcon = RailImage(rail, "manage-spaces-icon");
             Assert.NotNull(GroupOf(manageIcon.Source!));
@@ -176,11 +266,11 @@ public sealed class SpacesRailSvgIconsTests
             // Bound selected state and preserved navigation dispatch.
             Assert.True(CuiPropertyPresentation.For(firstParty[0]).Resolve("Selected").Value as bool? == true);
             Assert.False(CuiPropertyPresentation.For(firstParty[1]).Resolve("Selected").Value as bool? == true);
-            // The top rail control is a viewing/managing action, never an immediate creation. It
+            // The bottom rail control is a viewing/managing action, never an immediate creation. It
             // opens the SAME canonical management presentation; explicit creation lives inside it.
             actions.Clear();
             var manageButton = Assert.Single(rail.GetVisualDescendants().OfType<Button>(), b => b.Name == "manage-spaces");
-            Assert.Equal("Manage Spaces", AutomationProperties.GetName(manageButton));
+            Assert.Equal("Browse Spaces", AutomationProperties.GetName(manageButton));
             manageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
             await loader.WhenActionsIdleAsync();
             Assert.Equal(("spaces.manage", (object?)null), Assert.Single(actions));
@@ -297,6 +387,25 @@ public sealed class SpacesRailSvgIconsTests
         Assert.True(group.Children.Count > 0);
         return group;
     }
+
+    // Filled outline holes need the real Skia geometry implementation. The normal
+    // desktop headless stub approximates paths and ignores their nonzero fill rule.
+    private static async Task WithRealIconRenderer(Func<Task> verify)
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(IconRenderApplication));
+        await session.Dispatch(async () => { await verify(); return true; }, CancellationToken.None);
+    }
+
+    public sealed class IconRenderApplication : Avalonia.Application
+    {
+        public override void Initialize() => CuiNativeHost.InitialisePrimitiveTheme(this);
+        public static AppBuilder BuildAvaloniaApp() => CuiNativeHost.ConfigureFonts(
+            AppBuilder.Configure<IconRenderApplication>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }));
+    }
+
+    private static bool Paints(DrawingGroup group, Point point) =>
+        group.Children.OfType<GeometryDrawing>().Any(drawing => drawing.Geometry?.FillContains(point) == true);
 
     private static Image RailImage(Control rail, string name) =>
         Assert.Single(rail.GetVisualDescendants().OfType<Image>(), i => i.Name == name);

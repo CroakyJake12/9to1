@@ -10,20 +10,20 @@ public sealed class SpacesAppSurfaceTests
     [Fact]
     public void Built_in_descriptors_have_independent_stable_scopes()
     {
-        // "Assistants" replaces the older "Agent" destination label per the 13 October 2026
-        // Spaces companion (SPUI-154-159, OWNER-CONFIRMED), which makes Assistants a Space
-        // with a permanent Main conversation per Assistant, Teams and owned Specialist
-        // launch. The registered SpaceID and SpaceKind deliberately stay Agent-nominated:
-        // SpaceID must survive a rename and SpaceKind numeric values must never be
-        // renumbered. This expectation was corrected to the effective source; the previous
-        // literal "Agent" label asserted superseded placement guidance.
+        // v6 changes presentation only: the Tasks destination displays Agent, while
+        // the pre-existing Agent identity still owns Assistant data and routing.
         Assert.Equal(
-            ["Chat", "Study", "Tasks", "Assistants", "Shopping", "Research", "Translate", "Experiences"],
+            ["Chat", "Study", "Agent", "Assistant", "Shopping", "Research", "Translate", "Roleplay"],
             SpacesModel.BuiltIns.Select(definition => definition.Label));
         Assert.Equal(8, SpacesModel.BuiltIns.Select(definition => definition.Scope.Key).Distinct().Count());
         Assert.Equal(SpaceRegistry.ChatSpaceId, SpacesModel.BuiltIns[0].Scope.RegisteredSpaceId);
         Assert.Equal(SpaceRegistry.TasksSpaceId, SpacesModel.BuiltIns[2].Scope.RegisteredSpaceId);
         Assert.NotEqual(SpaceRegistry.AgentSpaceId, SpaceRegistry.TasksSpaceId);
+        Assert.Equal(SpaceScope.Tasks, SpacesModel.BuiltIns.Single(item => item.Label == "Agent").Scope);
+        Assert.Equal(SpacesDestinationKind.Tasks, SpacesModel.BuiltIns.Single(item => item.Label == "Agent").Destination);
+        Assert.Equal(SpaceScope.Agent, SpacesModel.BuiltIns.Single(item => item.Label == "Assistant").Scope);
+        Assert.Equal(SpacesDestinationKind.Agent, SpacesModel.BuiltIns.Single(item => item.Label == "Assistant").Destination);
+        Assert.Equal(SpaceScope.Experiences, SpacesModel.BuiltIns.Single(item => item.Label == "Roleplay").Scope);
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class SpacesAppSurfaceTests
         var sidebar = await model.GetSidebarDestinationsAsync();
 
         Assert.Equal(
-            ["Chat", "Study", "Tasks", "Assistants", "Shopping", "Research", "Translate", "Experiences", "Recipes"],
+            ["Chat", "Study", "Agent", "Assistant", "Shopping", "Research", "Translate", "Roleplay", "Recipes"],
             sidebar.Select(item => item.Label));
         var recipes = Assert.Single(sidebar, item => item.Label == "Recipes");
         Assert.Equal(SpacesDestinationKind.Custom, recipes.Destination);

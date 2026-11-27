@@ -11,10 +11,18 @@ public sealed partial class SpacesHomePage
     private bool _sidebarAutoCollapsed;
     private bool _sidebarResizePending;
 
-    private string ResponsiveSidebarColumns => WorkspaceOwnsContextualNavigation || _controller.State.SidebarCollapsed
-        ? "60 0 1fr" : _sidebarViewportWidth < 1000 ? "60 210 1fr" : "60 232 1fr";
+    private string ResponsiveSidebarColumns
+    {
+        get
+        {
+            var railWidth = _sidebarViewportWidth < 760 ? 48 : 60;
+            var sidebarWidth = WorkspaceOwnsContextualNavigation || _controller.State.SidebarCollapsed
+                ? 0 : _sidebarViewportWidth < 1000 ? 210 : 232;
+            return $"{railWidth} {sidebarWidth} 1fr";
+        }
+    }
 
-    private static int SidebarWidthBand(double width) => width < 750 ? 0 : width < 1000 ? 1 : 2;
+    private static int SidebarWidthBand(double width) => width < 760 ? 0 : width < 1000 ? 1 : 2;
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
@@ -75,8 +83,8 @@ public sealed partial class SpacesHomePage
             }
             _sidebarResizePending = false;
             var previousColumns = ResponsiveSidebarColumns;
-            var wasCompact = _sidebarViewportWidth < 750;
-            var compact = width < 750;
+            var wasCompact = _sidebarViewportWidth < 760;
+            var compact = width < 760;
             _sidebarViewportWidth = width;
             toggle = false;
             if (compact != wasCompact)

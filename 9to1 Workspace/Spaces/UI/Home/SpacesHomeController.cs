@@ -130,6 +130,8 @@ public sealed record SpacesHomeSelection(
     bool CanEditExtensions,
     bool CanEditGraph)
 {
+    // The selected record keeps its icon when a management filter hides its rail row.
+    public string? IconKey { get; init; }
     public bool CanEditDetails { get; init; }
     public IReadOnlyList<SpacesHomeFileSource> FileSources { get; init; } = [];
 }
@@ -878,7 +880,7 @@ public sealed class SpacesHomeController
             registeredSpace?.ParentSpaceId ?? def.ParentSpaceId,
             registeredSpace?.Position ?? def.Position,
             registeredSpace?.Revision ?? def.Revision,
-            !def.IsBuiltIn) { IconKey = registeredSpace?.IconKey ?? def.IconKey };
+            !def.IsBuiltIn) { IconKey = def.IsBuiltIn ? def.IconKey : registeredSpace?.IconKey ?? def.IconKey };
     }
 
     private static SpacesHomeItem ToHomeItem(SpaceDefinition space) =>
@@ -960,9 +962,13 @@ public sealed class SpacesHomeController
             .ToArray();
 
         var hasEditor = _extensionEditorHost is not null;
+        // Presentation names follow the current catalog without migrating stable registry records.
+        var presentation = space.IsBuiltIn
+            ? SpacesModel.BuiltIns.FirstOrDefault(definition => definition.Scope.RegisteredSpaceId == space.Id)
+            : null;
         return new SpacesHomeSelection(
             space.Id,
-            space.Name,
+            presentation?.Label ?? space.Name,
             space.Description,
             space.IsBuiltIn,
             !space.IsBuiltIn,
@@ -977,6 +983,7 @@ public sealed class SpacesHomeController
             space.IsBuiltIn && hasEditor,
             !space.IsBuiltIn && hasEditor)
         {
+            IconKey = presentation?.IconKey ?? space.IconKey,
             FileSources = space.Files.Select(file => new SpacesHomeFileSource(file.Path, file.DisplayName,
                 file.Permission == SpaceFilePermission.ReadWrite ? "Read and write requested · access checked when used" : "Read-only requested · access checked when used")).ToArray(),
             CanEditDetails = !space.IsBuiltIn && space.Origin == SpaceOrigin.UserCreated && !space.IsArchived &&

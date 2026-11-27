@@ -25,10 +25,9 @@ public sealed record SpaceScope
 
     public static SpaceScope Tasks { get; } = new("spaces.tasks", SpaceRegistry.TasksSpaceId);
 
-    // Scope key stays "spaces.agent" and the registered ID stays AgentSpaceId so existing
-        // persisted Space records and preferences keep resolving; only the product name is
-        // "Assistants" (SPUI-154ff). See SpaceRegistry.BuiltIns for the full rationale.
-        public static SpaceScope Agent { get; } = new("spaces.agent", SpaceRegistry.AgentSpaceId);
+    // This stable scope owns Assistant data. The v6 Agent display name belongs to
+    // Tasks above; presentation names never remap stored scopes or registered IDs.
+    public static SpaceScope Agent { get; } = new("spaces.agent", SpaceRegistry.AgentSpaceId);
 
     public static SpaceScope Shopping { get; } = new("spaces.shopping", SpaceRegistry.ShoppingSpaceId);
 
@@ -179,27 +178,27 @@ public sealed class SpacesModel
             SpacesDestinationKind.Chat,
             "Chat",
             "Start a general conversation inside the Chat Space.",
-            "chat",
+            "space-chat",
             true),
         new(
             SpaceScope.Study,
             SpacesDestinationKind.Study,
             "Study",
             "Open the Study product with its configured Space scope.",
-            "book",
+            "space-study",
             true),
         new(
             SpaceScope.Tasks,
             SpacesDestinationKind.Tasks,
-            "Tasks",
+            "Agent",
             "Plan and supervise individual work items and runs.",
-            "tasks",
+            "space-agent",
             true),
-        new(SpaceScope.Agent, SpacesDestinationKind.Agent, "Assistants", "Open persistent Assistants with their Main conversations, Teams and owned Specialists.", "agents", true),
-        new(SpaceScope.Shopping, SpacesDestinationKind.Shopping, "Shopping", "Compare products while preserving source provenance.", "cart", true),
-        new(SpaceScope.Research, SpacesDestinationKind.Research, "Research", "Manage source-backed research plans, findings and outputs.", "search", true),
-        new(SpaceScope.Translate, SpacesDestinationKind.Translate, "Translate", "Translate through the normal Space conversation and context.", "translate", true),
-        new(SpaceScope.Experiences, SpacesDestinationKind.Experiences, "Experiences", "Run stateful interactive experiences.", "experiences", true)
+        new(SpaceScope.Agent, SpacesDestinationKind.Agent, "Assistant", "Open persistent Assistants with their Main conversations, Teams and owned Specialists.", "space-assistant", true),
+        new(SpaceScope.Shopping, SpacesDestinationKind.Shopping, "Shopping", "Compare products while preserving source provenance.", "space-shopping", true),
+        new(SpaceScope.Research, SpacesDestinationKind.Research, "Research", "Manage source-backed research plans, findings and outputs.", "space-research", true),
+        new(SpaceScope.Translate, SpacesDestinationKind.Translate, "Translate", "Translate through the normal Space conversation and context.", "space-translate", true),
+        new(SpaceScope.Experiences, SpacesDestinationKind.Experiences, "Roleplay", "Run stateful interactive experiences.", "space-roleplay", true)
     ];
 
     private readonly SpaceRegistry _spaces;
