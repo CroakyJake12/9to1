@@ -81,15 +81,24 @@ public sealed partial class TaskExecutionCoordinator
             var original = TryGetOriginalRunControlSource(task);
             if (original is null || original.TryReadOriginalPublishedPermission() is not { } published) return null;
             var publication = await stage.Await(() => published.Publication).ConfigureAwait(false);
-            var review = await stage.Await(() => published.Owner.ReviewOriginalAsync(publication.Id, token)).ConfigureAwait(false);
+            var expected = new ProviderExecutionContext(task.TaskId, task.ContextId, task.ExecutionId,
+                task.Attempts.LastOrDefault()?.Id, task.PersistenceRevision);
+            var review = await stage.Await(() => published.Owner.ReviewOriginalAsync(publication.Id, token, expected)).ConfigureAwait(false);
+            if (review is null) return null; // The successful read observed an obsolete revision; no live review was issued.
             if (review.Request.Id != publication.Id || review.Request.ExecutionId != task.ExecutionId || review.Owner != task.OwnerBinding)
                 throw new UnauthorizedAccessException("The actual permission review belongs to a different original Task/Run.");
             var current = await stage.Await(() => ReadAuthorizedTaskObservationAsync(taskId, token)).ConfigureAwait(false);
-            if (current.Snapshot is not { } fresh || !current.HasCurrentCommandIdentity || fresh.OwnerBinding != task.OwnerBinding ||
-                fresh.ContextId != task.ContextId || fresh.ExecutionId != task.ExecutionId || !ReferenceEquals(TryGetOriginalRunControlSource(fresh), original))
-                throw new UnauthorizedAccessException("The original task owner changed during permission review.");
-            if (fresh.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed)
-                return null;
+            if (current.Disposition != TaskObservationDisposition.Authorized || current.Snapshot is not { } fresh)
+                throw new UnauthorizedAccessException("The current principal can no longer review this original task.");
+            if (fresh.TaskId != task.TaskId)
+                throw new InvalidDataException("The permission observation returned a different task.");
+            if (fresh.OwnerBinding != task.OwnerBinding || fresh.ContextId != task.ContextId ||
+                fresh.ExecutionId != task.ExecutionId || fresh.PersistenceRevision != task.PersistenceRevision ||
+                fresh.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed ||
+                !ReferenceEquals(TryGetOriginalRunControlSource(fresh), original))
+                return null; // A concrete owner/revision withdrawal is a read outcome, never a permission grant.
+            if (!current.HasCurrentCommandIdentity)
+                throw new UnauthorizedAccessException("The original task command identity changed during permission review.");
             var issued = new TaskRunOriginalTaskPermissionReview(this, original, published.Owner, fresh, review);
             _issuedPermissionReviews.Add(issued, new object());
             return issued;

@@ -346,6 +346,79 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Task_permission_review_joins_held_metadata_after_stop_and_preserves_original_faults(bool failOriginalRead)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var rig = new Rig(temporary: false);
+        SpaceTaskWidgetPage? widget = null;
+        var held = new TaskCompletionSource<RemediationRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exact = new IOException("controlled original permission metadata failure");
+        var injected = false;
+        try
+        {
+            await rig.RunAsync(tools: false);
+            var task = rig.Service.CurrentCanonicalTask!;
+            var request = Assert.Single(rig.Stream, item => item.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
+            widget = await CreateHeaderWidgetAsync(rig);
+            var expected = new ProviderExecutionContext(task.TaskId, task.ContextId, task.ExecutionId,
+                task.Attempts.LastOrDefault()?.Id, task.PersistenceRevision);
+            rig.RemediationRows.OriginalRead = held.Task;
+            var review = rig.Owner.ReviewOriginalAsync(request.Id, token, expected);
+            await rig.RemediationRows.OriginalReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(review.IsCompleted);
+
+            // Stop the real task while this independently acquired owner read is held.
+            // Completing the read must not turn that recorded Stop into a failed owner.
+            await widget.DispatchAsync("task.stop", null, token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), token);
+            var stopped = (await rig.Tasks.GetAsync(task.TaskId, token))!;
+            Assert.Equal(TaskExecutionLifecycle.Cancelled, stopped.State);
+            Assert.Equal(task.TaskId, stopped.TaskId); Assert.Equal(task.ExecutionId, stopped.ExecutionId);
+            Assert.Equal(TaskRunOriginalRunControlKind.Stop, widget.AcknowledgedOriginalRunControl!.Kind);
+            Assert.False(review.IsCompleted);
+            if (failOriginalRead)
+            {
+                held.SetException(exact); injected = true;
+                var failure = await Record.ExceptionAsync(() => review.WaitAsync(TimeSpan.FromSeconds(10), token));
+                Assert.NotNull(failure);
+                Assert.All(Leaves(failure!), cause => Assert.Same(exact, cause));
+            }
+            else
+            {
+                held.SetResult(rig.RemediationRows.Rows[request.Id]);
+                Assert.Null(await review.WaitAsync(TimeSpan.FromSeconds(10), token));
+                Assert.Null(await rig.Tasks.ReadOriginalTaskPermissionReviewAsync(task.TaskId, task.ExecutionId, token));
+                Assert.True(widget.TryGetValue("CanReviewPermission", out var canReview));
+                Assert.Equal(false, canReview);
+            }
+            Assert.Equal(0, rig.Client.Dispatches);
+        }
+        finally
+        {
+            rig.RemediationRows.OriginalRead = null;
+            held.TrySetResult(null);
+            Exception? pageFailure = null;
+            if (widget is not null)
+            {
+                widget.RequestRetirement();
+                pageFailure = await Record.ExceptionAsync(() => widget.CloseAndDrainAsync());
+            }
+            var ownerFailure = await Record.ExceptionAsync(() => rig.DisposeAsync().AsTask());
+            if (injected)
+            {
+                if (pageFailure is not null) Assert.All(Leaves(pageFailure), cause => Assert.Same(exact, cause));
+                Assert.NotNull(ownerFailure);
+                Assert.All(Leaves(ownerFailure!), cause => Assert.Same(exact, cause));
+            }
+            else
+            {
+                Assert.Null(pageFailure); Assert.Null(ownerFailure);
+            }
+        }
+    }
+
     [AvaloniaFact]
     public async Task Task_history_selection_revalidates_the_actual_owner_and_rejects_foreign_pages_and_cursors()
     {
