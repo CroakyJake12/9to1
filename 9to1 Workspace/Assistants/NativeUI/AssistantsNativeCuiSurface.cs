@@ -1,11 +1,15 @@
+using System.ComponentModel;
 using System.Runtime.ExceptionServices;
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
+using Haven.UI;
 using HavenOS.Apps.Assistants.Contracts;
 using HavenOS.Apps.Assistants.Core;
 using HavenOS.Apps.Assistants.Migration;
@@ -45,6 +49,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     private AssistantsCuiBindings? _bindings;
     private CuiSceneHost? _sceneHost;
     private AssistantWorkspaceKeyboard? _workspaceKeyboard;
+    private SpaceChromeLease? _spaceChrome;
     private CuiControlRegistry? _registry;
     private Guid? _savedPromptConversation;
     private string _savedPrompt = "";
@@ -93,12 +98,12 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             _migrationBindings = new(_migration is not null, _migrationUnavailableReason, DispatchMigrationAsync, PublishSynchronous, () => !IsRetiring);
             _memoryBindings = new(_memoryManagement is not null, _memoryUnavailableReason, DispatchMemoryAsync, PublishSynchronous, () => !IsRetiring);
             _miniComputerBindings = new(_miniComputerManagement is not null, _miniComputerUnavailableReason, DispatchMiniComputerAsync, PublishSynchronous, () => !IsRetiring);
-            _registry = new();
+            _registry = CreateChromeRegistry();
             var home = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
             var configuration = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
             var conversation = OwnScene(new CuiSceneHost(CreateConversationRegistry()));
             _richConversationScene = conversation; DemandCurrent();
-            var workRegistry = CreateAvatarRegistry();
+            var workRegistry = CreateChromeRegistry();
             workRegistry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
             var work = OwnScene(new CuiSceneHost(workRegistry)); DemandCurrent();
             _registry.RegisterObjectRenderer("AssistantsHome", _ => home);
@@ -165,11 +170,153 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                     var availability = await SourceAsync(() => _scenes[index].ShowAsync(scene, token));
                     if (availability.State != CuiSceneAvailabilityState.Ready)
                         throw new UnauthorizedAccessException(availability.Message);
-                    if (definitions[index] == AssistantsCuiScene.Work)
+                    if (definitions[index] == AssistantsCuiScene.Shell)
+                    {
                         _workspaceKeyboard = new(_scenes[index], Bindings);
+                        _spaceChrome?.RefreshViewport();
+                    }
                 }
                 PublishSynchronous(() => ApplySnapshot(_controller.Snapshot));
             }, actual => _initialization = actual);
+        }
+    }
+
+    internal static CuiControlRegistry CreateChromeRegistry()
+    {
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        registry.RegisterObjectRenderer("AssistantAvatar", _ => new AssistantAvatarIcon());
+        registry.RegisterObjectRenderer("AssistantChromeIcon", _ => new AssistantChromeIcon());
+        return registry;
+    }
+
+    // Portable rasterisation of the SAME canonical line catalogue used by Assistant
+    // avatars. Chrome has no portrait badge and occupies the authored icon bounds.
+    private sealed class AssistantChromeIcon : TextBlock
+    {
+        internal AssistantChromeIcon() => IsHitTestVisible = false;
+        protected override Size MeasureOverride(Size availableSize) => new(24, 24);
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == TextProperty) InvalidateVisual();
+        }
+        protected override void RenderTextLayout(DrawingContext context, Point origin)
+        {
+            var size = Math.Min(Bounds.Width, Bounds.Height);
+            if (size <= 0 || !double.IsFinite(size)) return;
+            var source = HavenIconCatalog.Resolve(Text);
+            var box = source.ViewBox ?? new HavenRect(0, 0, 24, 24);
+            var scale = size / Math.Max(box.Width, box.Height);
+            var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            Point Map(HavenPoint point) => new(center.X + (point.X - box.X - box.Width / 2) * scale,
+                center.Y + (point.Y - box.Y - box.Height / 2) * scale);
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.SetFillRule(source.Path.FillRule == HavenFillRule.NonZero ? FillRule.NonZero : FillRule.EvenOdd);
+                foreach (var figure in source.Path.Figures)
+                {
+                    path.BeginFigure(Map(figure.Start), false);
+                    foreach (var segment in figure.Segments)
+                        switch (segment)
+                        {
+                            case HavenLineSegment line: path.LineTo(Map(line.End), true); break;
+                            case HavenQuadraticBezierSegment quadratic:
+                                path.QuadraticBezierTo(Map(quadratic.Control), Map(quadratic.End), true); break;
+                            case HavenCubicBezierSegment cubic:
+                                path.CubicBezierTo(Map(cubic.Control1), Map(cubic.Control2), Map(cubic.End), true); break;
+                            case HavenArcSegment arc:
+                                path.ArcTo(Map(arc.End), new Size(arc.Radius.Width * scale, arc.Radius.Height * scale),
+                                    arc.RotationDegrees, arc.IsLargeArc,
+                                    arc.SweepDirection == HavenSweepDirection.Clockwise ? SweepDirection.Clockwise : SweepDirection.CounterClockwise, true); break;
+                            default: throw new InvalidOperationException("The canonical icon contains an unsupported path segment.");
+                        }
+                    path.EndFigure(figure.Closed);
+                }
+            }
+            context.DrawGeometry(null, new Pen(Foreground, Math.Max(1, 1.7 * scale)), geometry);
+        }
+    }
+
+    /// <summary>Borrow the exact mounted Spaces host's presentation only. The lease owns
+    /// its size/presentation subscriptions and becomes unusable when that mount is withdrawn.</summary>
+    public IDisposable BindOriginalSpaceChrome(Control viewport, INotifyPropertyChanged presentationChanges,
+        Func<(string Name, string IconKey)> readPresentation, Func<bool> isMounted,
+        Func<bool> canBrowse, Func<CancellationToken, ValueTask> browse)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(viewport); ArgumentNullException.ThrowIfNull(presentationChanges);
+        ArgumentNullException.ThrowIfNull(readPresentation); ArgumentNullException.ThrowIfNull(isMounted);
+        ArgumentNullException.ThrowIfNull(canBrowse); ArgumentNullException.ThrowIfNull(browse);
+        DemandCurrent();
+        if (_spaceChrome is not null) throw new InvalidOperationException("Withdraw the previous Assistant Space chrome lease first.");
+        var actual = new SpaceChromeLease(this, viewport, presentationChanges, readPresentation, isMounted, canBrowse, browse);
+        _spaceChrome = actual; // Retain before a resource/layout callback can publish.
+        actual.Attach();
+        return actual;
+    }
+
+    private sealed class SpaceChromeLease(AssistantsNativeCuiSurface owner, Control viewport,
+        INotifyPropertyChanged presentationChanges, Func<(string Name, string IconKey)> readPresentation,
+        Func<bool> isMounted, Func<bool> canBrowse, Func<CancellationToken, ValueTask> browse)
+        : IDisposable, AssistantsCuiBindings.ISpaceNavigationTarget
+    {
+        private bool _disposed;
+        private bool IsCurrent => !_disposed && !owner.IsRetiring && ReferenceEquals(owner._spaceChrome, this) && isMounted();
+        public bool CanBrowse => IsCurrent && canBrowse();
+        internal void Attach()
+        {
+            viewport.SizeChanged += OnViewportChanged;
+            presentationChanges.PropertyChanged += OnPresentationChanged;
+            if (IsCurrent)
+                owner.PublishSynchronous(() => owner.Bindings.SetSpaceNavigationTarget(this));
+            RefreshPresentation();
+            RefreshViewport();
+        }
+        private void OnViewportChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (ReferenceEquals(sender, viewport)) RefreshViewport();
+        }
+        private void OnPresentationChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (ReferenceEquals(sender, presentationChanges) &&
+                (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is "selection.name" or "selection.iconSource"))
+                RefreshPresentation();
+        }
+        private void RefreshPresentation()
+        {
+            if (!IsCurrent) return;
+            var actual = readPresentation();
+            owner.PublishSynchronous(() =>
+            {
+                if (IsCurrent) owner.Bindings.SetSpaceNavigationPresentation(this, actual.Name, actual.IconKey);
+            });
+        }
+        internal void RefreshViewport()
+        {
+            if (IsCurrent)
+                owner.PublishSynchronous(() => owner._workspaceKeyboard?.SetSpaceViewportWidth(viewport.Bounds.Width));
+        }
+        internal ValueTask BrowseAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return CanBrowse ? browse(token) : ValueTask.CompletedTask;
+        }
+        public void Dispose()
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (_disposed) return;
+            _disposed = true;
+            viewport.SizeChanged -= OnViewportChanged;
+            presentationChanges.PropertyChanged -= OnPresentationChanged;
+            if (!ReferenceEquals(owner._spaceChrome, this)) return;
+            owner._spaceChrome = null;
+            if (!owner.IsRetiring)
+                owner.PublishSynchronous(() =>
+                {
+                    owner.Bindings.SetSpaceNavigationTarget(null);
+                    owner._workspaceKeyboard?.SetSpaceViewportWidth(null);
+                });
         }
     }
 
@@ -318,6 +465,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         DemandCurrent();
         switch (command)
         {
+            case "assistants.spaces.browse":
+                if (_spaceChrome is { } chrome && ReferenceEquals(parameter, chrome))
+                    await SourceAsync(() => chrome.BrowseAsync(token).AsTask());
+                break;
             case "assistants.project.newtask": await BeginProjectSelectionAsync(false, token); break;
             case "assistants.resources.add": await BeginConfigurationProjectPreferenceAsync(null, token); break;
             case "assistants.configuration.capabilities.read": await ReadConfigurationCapabilitiesAsync(token); break;
@@ -350,7 +501,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 if (await PrepareNavigationAsync(token))
                 { PublishSynchronous(Bindings.ShowLegacyMigration); await LoadMigrationListAsync(null, token); }
                 break;
-            case "assistants.home": if (await PrepareNavigationAsync(token)) PublishSynchronous(Bindings.ShowHome); break;
+            case "assistants.home":
+                if (await PrepareNavigationAsync(token))
+                    PublishSynchronous(() => { Bindings.ShowHome(); Bindings.DismissAssistantNavigationAfterOpen(); });
+                break;
             case "assistants.create.start": if (await PrepareNavigationAsync(token)) PublishSynchronous(() => Bindings.EditConfiguration(null)); break;
             case "assistants.configuration.open":
             case "assistants.resources.open":
@@ -376,8 +530,8 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 await SourceAsync(() => _controller.OpenAssistantAsync(assistant.Identity, token));
                 PublishSynchronous(() =>
                 {
-                    Bindings.DismissAssistantNavigationAfterOpen();
                     Bindings.ShowWork();
+                    Bindings.DismissAssistantNavigationAfterOpen();
                 });
                 if (_controller.Snapshot.ConversationBinding is not null) await RefreshOriginalConversationModelsAsync(token);
                 break;
@@ -765,6 +919,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         var retireWorkspace = Dispatcher.UIThread.InvokeAsync(() =>
         {
             using var physical = EnterPhysical();
+            _spaceChrome?.Dispose();
             _workspaceKeyboard?.Dispose(); _workspaceKeyboard = null;
         }).GetTask();
         await JoinAsync(retireWorkspace); ThrowFailures();

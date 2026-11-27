@@ -8,6 +8,11 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
+using Haven.Application;
+using Haven.Desktop.Views.Pages.Assistants;
+using Haven.Desktop.Views.Pages.Spaces;
+using HavenOS.Apps.Spaces;
 using Haven.Core;
 using HavenOS.Apps.Assistants.Contracts;
 using HavenOS.Apps.Assistants.NativeUI;
@@ -251,15 +256,302 @@ public sealed partial class AssistantOriginalMemoryTests
         });
     });
 
+    [AvaloniaFact]
+    public async Task Assistant_shared_sidebar_keeps_original_routes_drafts_and_workspace_at_each_viewport()
+    {
+        var priorTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+        var priorAppearance = CuiThemeScopeApplier.DetectAppearance();
+        var priorAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
+        try
+        {
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+                accessibility: new CuiAccessibilitySettings { DisplayScale = 1 }, appearanceOverride: CuiAppearance.Dark);
+            await RunAsync(async rig =>
+            {
+                var original = await rig.CreateAsync(new AssistantConfiguration
+                { Name = "A deliberately long Assistant identity whose complete name stays available" });
+                await rig.CreateAsync(new AssistantConfiguration { Name = "Another retained identity" });
+                await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
+                {
+                    window.Width = 1440; window.Height = 960;
+                    await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                    var sidebar = OriginalViewportControl(window, "assistant-navigation");
+                    AssertOriginalNavigationLane(window, surface);
+                    Assert.Equal("Assistant", ChromeText(window, "assistant-space-home-name").Text);
+                    Assert.Equal("space-assistant", ChromeText(window, "assistant-space-home-icon").Text);
+                    Assert.Equal(900, (int)ChromeText(window, "assistant-space-home-name").FontWeight.Weight);
+
+                    await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+                    var binding = controller.Snapshot.ConversationBinding;
+                    var input = AssertOriginalComposer(window);
+                    const string draft = "Preserve this original Assistant draft during navigation.";
+                    input.Text = draft; input.SelectionStart = 9; input.SelectionEnd = 13;
+                    var selection = input.SelectedText;
+                    var selected = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), control =>
+                        HasComposerId(control, "assistant-navigation-name") && control.Text == original.Definition.Configuration.Name);
+                    Assert.Equal(800, (int)selected.FontWeight.Weight);
+                    Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, selected.TextTrimming);
+                    var other = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), control =>
+                        HasComposerId(control, "assistant-navigation-name") && control.Text == "Another retained identity");
+                    Assert.Equal(700, (int)other.FontWeight.Weight);
+
+                    foreach (var width in new[] { 1440, 1000, 999, 760, 759, 400 })
+                    {
+                        window.Width = width;
+                        await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                        AssertOriginalNavigationLane(window, surface);
+                        AssertOriginalViewportChrome(window);
+                        AssertRetained();
+                        if (width >= 760)
+                        {
+                            Assert.Same(sidebar, OriginalViewportControl(window, "assistant-navigation"));
+                            Assert.Equal(66d, OriginalViewportControl(window, "assistant-space-heading").Bounds.Height);
+                            continue;
+                        }
+                        Assert.False(sidebar.IsEffectivelyVisible);
+                        await ClickAssistantChromePointer(window, "assistant-navigation-toggle");
+                        Assert.True(sidebar.IsEffectivelyVisible);
+                        Assert.True(OriginalComposerButton(window, "assistant-navigation-close").IsFocused);
+                        Assert.False(ChromeFlag(surface, "ShowAssistantWorkspace"));
+                        AssertOriginalViewportControl(window, sidebar);
+                        AssertRetained();
+                        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                        await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                        Assert.False(sidebar.IsEffectivelyVisible);
+                        Assert.True(OriginalComposerButton(window, "assistant-navigation-toggle").IsFocused);
+                        await ClickAssistantChromePointer(window, "assistant-workspace-toggle");
+                        Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
+                        Assert.False(sidebar.IsEffectivelyVisible);
+                        AssertRetained();
+                        await ClickAssistantChromePointer(window, "assistant-workspace-close");
+                        Assert.False(ChromeFlag(surface, "ShowAssistantWorkspace"));
+                    }
+
+                    window.Width = 1440;
+                    await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                    await ClickAssistantChromePointer(window, "assistant-workspace-toggle");
+                    Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
+                    var retainedSidebar = OriginalViewportControl(window, "assistant-navigation");
+                    await ClickCanonicalCaptureControl(window, surface, "work-home", () => ChromeFlag(surface, "ShowHome"));
+                    Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
+                    Assert.Same(binding, controller.Snapshot.ConversationBinding);
+                    await ClickCanonicalCaptureControl(window, surface, "assistant-navigation-create", () => ChromeFlag(surface, "ShowConfiguration"));
+                    Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
+                    await ClickCanonicalCaptureControl(window, surface, "configuration-back", () => ChromeFlag(surface, "ShowWork"));
+                    Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
+                    AssertRetained();
+                    await ClickAssistantChromePointer(window, "assistant-workspace-close");
+
+                    // Actual global accessibility publication, at unchanged physical width.
+                    var shell = OriginalViewportControl(window, "assistant-shell-layout");
+                    var fixedWidth = shell.Bounds.Width;
+                    CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+                        accessibility: new CuiAccessibilitySettings { DisplayScale = 1.5 }, appearanceOverride: CuiAppearance.Dark);
+                    await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                    Assert.Equal(fixedWidth, shell.Bounds.Width);
+                    Assert.Equal(1.5d, CuiInterfaceScale.For(shell));
+                    Assert.Equal(348d, retainedSidebar.Bounds.Width);
+                    Assert.Equal(99d, OriginalViewportControl(window, "assistant-space-heading").Bounds.Height);
+                    Assert.Equal(37.5d, ChromeText(window, "assistant-space-home-icon").Bounds.Width);
+                    Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
+                    AssertRetained();
+                    Assert.Empty(controller.Snapshot.Models);
+                    Assert.Null(controller.Snapshot.Conversation!.CanonicalTask);
+
+                    void AssertRetained()
+                    {
+                        Assert.Same(binding, controller.Snapshot.ConversationBinding);
+                        Assert.Same(input, AssertOriginalComposer(window));
+                        Assert.Equal(draft, input.Text); Assert.Equal(draft, surface.Bindings.Prompt);
+                        Assert.Equal(selection, input.SelectedText);
+                        Assert.Equal(original.Conversation.Id, controller.Snapshot.Conversation!.Conversation.Id);
+                    }
+                });
+            });
+        }
+        finally
+        {
+            CuiThemeScopeApplier.ApplyGlobalTheme(priorTheme, accessibility: priorAccessibility, appearanceOverride: priorAppearance);
+        }
+    }
+
+    [AvaloniaFact]
+    public Task Assistant_production_bridge_uses_exact_Spaces_host_width_and_withdraws_stale_browse_targets() => RunAsync(async rig =>
+    {
+        var original = await rig.CreateAsync(new AssistantConfiguration { Name = "Mounted bridge identity" });
+        await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
+        {
+            window.Width = 1000; window.Height = 960;
+            await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+            var binding = controller.Snapshot.ConversationBinding;
+            var input = AssertOriginalComposer(window);
+            input.Text = "Keep the exact mounted Assistant conversation draft.";
+            var draft = input.Text;
+            var hostActions = new AssistantChromeActionHost();
+            var registry = new SpaceRegistry(new AssistantChromeSettings());
+            var configured = await registry.CreateAsync("My Assistant space", cancellationToken: Token);
+            configured = await registry.UpdateAsync(configured with { IconKey = "space-shopping" }, configured.Revision, Token);
+            await registry.SetCurrentSpaceIdAsync(configured.Id, Token);
+            var spaces = new SpacesHomePage(registry, hostActions, SpacesHomePage.ImmediateReadinessInstance);
+            var owner = new ContentControl();
+            var replacement = new Border();
+            var current = true;
+            using var bridge = new AssistantSpacesChromeBridge(owner, surface, () => current);
+            var errors = new List<Exception>();
+            try
+            {
+                window.Content = null; owner.Content = surface;
+                window.Content = spaces;
+                await spaces.ActivateAsync(Token);
+                // The fixture explicitly collapses the generic sidebar through its owner.
+                // Production uses NativeAssistantsDesktopPage's existing owned-sidebar rule.
+                if (ChromeFlag(spaces, "spaces.sidebarExpanded"))
+                    await spaces.DispatchAsync("spaces.toggle-sidebar", null, Token);
+                bridge.Attach();
+                Assert.True(spaces.TryMountSpaceWorkspace(owner));
+                await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                Assert.True(surface.Bindings.TryGetValue("SpaceNavigationTarget", out var firstTarget));
+                Assert.NotNull(firstTarget);
+                Assert.Equal(configured.Name, ChromeText(window, "assistant-space-browse-name").Text);
+                Assert.Equal(configured.IconKey, ChromeText(window, "assistant-space-browse-icon").Text);
+                Assert.Equal(configured.Name + " · Browse Spaces", AutomationProperties.GetName(OriginalComposerButton(window, "assistant-space-browse")));
+
+                foreach (var width in new[] { 1000, 999, 760, 759, 400, 1440 })
+                {
+                    window.Width = width;
+                    await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                    Assert.Equal((double)width, spaces.Bounds.Width);
+                    var shell = Assert.IsType<CuiContainerControl>(OriginalViewportControl(window, "assistant-shell-layout"));
+                    var grid = Assert.IsType<Grid>(shell.Layout);
+                    var expected = width < 760 ? 0 : width < 1000 ? 210 : 232;
+                    Assert.Equal(expected * CuiInterfaceScale.For(shell), grid.ColumnDefinitions[0].ActualWidth);
+                    Assert.True(shell.Bounds.Width < spaces.Bounds.Width,
+                        "The bridge regression requires a real rail outside the Assistant layout.");
+                    Assert.Same(binding, controller.Snapshot.ConversationBinding);
+                    Assert.Equal(draft, input.Text);
+                }
+
+                // The real host publisher refreshes configured presentation without replacing
+                // this exact Assistant surface, conversation or mounted chrome lease.
+                configured = await registry.UpdateAsync(configured with { Name = "Renamed Assistant workspace", IconKey = "space-roleplay" }, configured.Revision, Token);
+                await spaces.Controller.LoadAsync(Token);
+                await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                Assert.Equal(configured.Name, ChromeText(window, "assistant-space-browse-name").Text);
+                Assert.Equal(configured.IconKey, ChromeText(window, "assistant-space-browse-icon").Text);
+                Assert.True(surface.Bindings.TryGetValue("SpaceNavigationTarget", out var refreshedTarget));
+                Assert.Same(firstTarget, refreshedTarget);
+                Assert.Same(binding, controller.Snapshot.ConversationBinding);
+                Assert.Equal(draft, input.Text);
+
+                await ClickAssistantChromePointer(window, "assistant-space-browse");
+                Assert.True(spaces.Controller.State.IsManaging);
+                Assert.Same(owner, spaces.SpaceWorkspaceContent);
+                Assert.Equal(configured.Id, Assert.Single(spaces.Controller.State.CustomSpaces).Id);
+                await spaces.DispatchAsync("spaces.manage", null, Token);
+                await FlushNativeMemoryUi(window);
+                Assert.False(spaces.Controller.State.IsManaging);
+                Assert.Same(owner, spaces.SpaceWorkspaceContent);
+                Assert.Same(input, AssertOriginalComposer(window));
+
+                Assert.True(spaces.TryMountSpaceWorkspace(replacement));
+                await FlushNativeMemoryUi(window);
+                Assert.False(ChromeFlag(surface, "HasSpaceNavigation"));
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, Token);
+                Assert.False(spaces.Controller.State.IsManaging);
+                window.Width = 999;
+                await FlushNativeMemoryUi(window);
+                Assert.False(ChromeFlag(surface, "HasSpaceNavigation"));
+                Assert.True(spaces.TryMountSpaceWorkspace(owner));
+                await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                Assert.True(surface.Bindings.TryGetValue("SpaceNavigationTarget", out var nextTarget));
+                Assert.NotNull(nextTarget); Assert.NotSame(firstTarget, nextTarget);
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, Token);
+                Assert.False(spaces.Controller.State.IsManaging);
+
+                current = false;
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", nextTarget, Token);
+                Assert.False(spaces.Controller.State.IsManaging);
+                bridge.Dispose();
+                configured = await registry.UpdateAsync(configured with { Name = "Detached metadata" }, configured.Revision, Token);
+                await spaces.Controller.LoadAsync(Token);
+                window.Width = 1100;
+                await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+                Assert.False(ChromeFlag(surface, "HasSpaceNavigation"));
+                Assert.Equal("Assistant", ChromeText(window, "assistant-space-home-name").Text);
+                Assert.Equal("space-assistant", ChromeText(window, "assistant-space-home-icon").Text);
+                Assert.True(surface.Bindings.TryGetValue("SpaceHeadingName", out var detachedName));
+                Assert.Equal("Assistant", detachedName);
+                Assert.Same(binding, controller.Snapshot.ConversationBinding);
+                Assert.Equal(draft, input.Text);
+                Assert.Equal(0, hostActions.Calls);
+            }
+            catch (Exception error) { errors.Add(error); }
+            finally
+            {
+                try
+                {
+                    bridge.Dispose();
+                    if (ReferenceEquals(spaces.SpaceWorkspaceContent, owner)) spaces.ClearSpaceWorkspace(owner);
+                    else if (ReferenceEquals(spaces.SpaceWorkspaceContent, replacement)) spaces.ClearSpaceWorkspace(replacement);
+                    window.Content = null; owner.Content = null; window.Content = surface;
+                }
+                catch (Exception error) { errors.Add(error); }
+                try { await spaces.CloseAndDrainAsync(); }
+                catch (Exception error) { errors.Add(error); }
+            }
+            if (errors.Count != 0) throw new AggregateException("Assistant host bridge and original cleanup failures.", errors);
+        });
+    });
+
+    private static bool ChromeFlag(AssistantsNativeCuiSurface surface, string key) =>
+        surface.Bindings.TryGetValue(key, out var value) && value is true;
+    private static bool ChromeFlag(SpacesHomePage page, string key) =>
+        page.TryGetValue(key, out var value) && value is true;
+    private static TextBlock ChromeText(Window window, string id) => Assert.Single(
+        window.GetVisualDescendants().OfType<TextBlock>(), control => control.IsEffectivelyVisible && HasComposerId(control, id));
+
+    private static async Task ClickAssistantChromePointer(Window window, string id)
+    {
+        var button = OriginalComposerButton(window, id);
+        Assert.True(button.IsEffectivelyEnabled);
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)
+            ?? throw new InvalidOperationException("The actual Assistant chrome control is detached.");
+        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+        Assert.Contains(button, hit.GetSelfAndVisualAncestors());
+        window.MouseMove(point); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+        await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
+    }
+
+    private sealed class AssistantChromeSettings : IVersionedSettingsStore
+    {
+        private readonly Dictionary<string, object> _values = [];
+        public Task<T?> GetAsync<T>(string key, CancellationToken token) where T : class =>
+            Task.FromResult(_values.TryGetValue(key, out var value) ? value as T : null);
+        public Task SetAsync<T>(string key, T value, CancellationToken token) where T : class
+        { _values[key] = value; return Task.CompletedTask; }
+        public Task RemoveAsync(string key, CancellationToken token)
+        { _values.Remove(key); return Task.CompletedTask; }
+        public Task<SettingsExportManifest> ExportAsync(CancellationToken token) => throw new NotSupportedException();
+        public Task<SettingsImportResult> ImportAsync(SettingsExportManifest manifest, CancellationToken token) => throw new NotSupportedException();
+    }
+
+    private sealed class AssistantChromeActionHost : ISpacesActionHost
+    {
+        internal int Calls { get; private set; }
+        public Task ExecuteAsync(SpacesAction action, CancellationToken cancellationToken = default)
+        { Calls++; throw new InvalidOperationException("Chrome cannot invent a second Assistant route or resource action."); }
+    }
+
     private static void AssertOriginalNavigationLane(Window window, AssistantsNativeCuiSurface surface)
     {
-        var layout = Assert.IsType<CuiContainerControl>(OriginalViewportControl(window, "assistant-work-layout"));
+        var layout = Assert.IsType<CuiContainerControl>(OriginalViewportControl(window, "assistant-shell-layout"));
         var grid = Assert.IsType<Grid>(layout.Layout);
-        var expected = layout.Bounds.Width > 750 ? 218d : 0d;
+        var expected = (layout.Bounds.Width < 760 ? 0d : layout.Bounds.Width < 1000 ? 210d : 232d) * CuiInterfaceScale.For(layout);
         object? Field(object? owner, string name) => owner?.GetType().GetField(name,
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(owner);
         var keyboard = Field(surface, "_workspaceKeyboard");
-        var ownedLayout = Field(keyboard, "_layout") as Control;
+        var ownedLayout = Field(keyboard, "_shellLayout") as Control;
         var work = Field(keyboard, "_work") as ContentControl;
         var stored = CuiPropertyPresentation.TryGetExisting(layout, out var properties)
             ? properties!.Resolve("ColumnSizes") : null;

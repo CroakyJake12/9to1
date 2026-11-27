@@ -1,12 +1,80 @@
 <Cui id="assistants" version="1">
-  <Page id="assistants-shell" AccessibleName="Assistants">
-    <Container Type="Grid">
-      <Object id="assistants-home" Type="AssistantsHome" Active="{Binding ShowHome}" />
-      <Object id="assistants-configuration" Type="AssistantConfiguration" Active="{Binding ShowConfiguration}" />
-      <Object id="assistants-legacy-migration" Type="AssistantLegacyMigration" Active="{Binding ShowLegacyMigration}" />
-      <Object id="assistants-memory" Type="AssistantMemory" Active="{Binding ShowMemory}" />
-      <Object id="assistants-mini-computer" Type="AssistantMiniComputer" Active="{Binding ShowMiniComputer}" />
-      <Object id="assistants-work" Type="AssistantWork" Active="{Binding ShowWork}" />
+  <Actions>
+    <Action name="OpenAssistant" command="assistants.open" parameter="{Binding assistant}" />
+    <Action name="BrowseSpaces" command="assistants.spaces.browse" parameter="{Binding SpaceNavigationTarget}" />
+    <Action name="OpenAssistantNavigation" command="assistants.navigation.open" parameter="{Binding AssistantNavigationTarget}" />
+    <Action name="CloseAssistantNavigation" command="assistants.navigation.close" parameter="{Binding AssistantNavigationTarget}" />
+    <Action name="ToggleAssistantWorkspace" command="assistants.workspace.toggle" parameter="{Binding WorkspaceAssistantIdentity}" />
+  </Actions>
+  <Page id="assistants-shell" AccessibleName="Assistant" Background="{Resource CuiWorkspaceBrush}">
+    <Container id="assistant-shell-layout" Type="Grid" ColumnSizes="0 1fr">
+      <!-- This is the one retained contextual sidebar for every Assistant route. -->
+      <Container id="assistant-navigation" Column="0" Type="Grid" RowSizes="66 Auto 1fr Auto" Padding="14,0,14,16" Background="{Resource CuiChromeMaterial}" AccessibleName="Assistant navigation" Layer="2" Active="{Binding ShowAssistantNavigation}">
+        <Container id="assistant-space-heading" Row="0" Type="Grid" Height="66">
+          <If Condition="{Binding HasSpaceNavigation}">
+            <Button id="assistant-space-browse" action="BrowseSpaces" AccessibleName="{Binding SpaceHeadingAccessibleName}" Tooltip="Browse Spaces" Interactive="{Binding CanBrowseSpaces}" Height="66" MinHeight="44" Padding="7,0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
+              <Container id="assistant-space-browse-content" Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
+                <Object Type="AssistantChromeIcon" id="assistant-space-browse-icon" Text="{Binding SpaceHeadingIcon}" Width="25" Height="25" VerticalAlignment="Center" />
+                <Text id="assistant-space-browse-name" Column="1" Text="{Binding SpaceHeadingName}" FontSize="22" FontWeight="900" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Object Type="AssistantChromeIcon" id="assistant-space-browse-chevron" Column="2" Text="chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </If>
+          <Else>
+            <Button id="assistant-space-home" action="assistants.home" AccessibleName="Assistant · All assistants" Tooltip="All assistants" Interactive="{Binding CanOpenAssistantHome}" Height="66" MinHeight="44" Padding="7,0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
+              <Container id="assistant-space-home-content" Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
+                <Object Type="AssistantChromeIcon" id="assistant-space-home-icon" Text="space-assistant" Width="25" Height="25" VerticalAlignment="Center" />
+                <Text id="assistant-space-home-name" Column="1" Text="Assistant" FontSize="22" FontWeight="900" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Object Type="AssistantChromeIcon" id="assistant-space-home-chevron" Column="2" Text="chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Else>
+        </Container>
+        <Container id="assistant-navigation-commands" Row="1" Type="Vertical Stack" CellGap="0">
+          <Button id="assistant-navigation-close" action="CloseAssistantNavigation" Active="{Binding ShowAssistantNavigationClose}" AccessibleName="Close assistants" Tooltip="Close assistants" HorizontalAlignment="Right" Width="44" Height="44" Padding="10" Chromeless="True">
+            <Object Type="AssistantChromeIcon" id="assistant-navigation-close-icon" Text="close" Width="18" Height="18" />
+          </Button>
+          <Button id="work-home" action="assistants.home" Interactive="{Binding CanOpenAssistantHome}" AccessibleName="All assistants" Selected="{Binding AssistantHomeSelected}" AccentRole="Primary" HorizontalContentAlignment="Stretch" Padding="10" MinHeight="44" CornerRadius="14" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0">
+            <Container id="assistant-home-row" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
+              <Object Type="AssistantChromeIcon" id="assistant-home-row-icon" Text="space-assistant" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text id="assistant-home-row-label" Column="1" Text="All assistants" FontSize="14" FontWeight="{Binding AssistantHomeNavigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="assistant-navigation-create" action="assistants.create.start" Interactive="{Binding CanCreate}" AccessibleName="Create an Assistant" HorizontalContentAlignment="Stretch" Padding="10" MinHeight="44" CornerRadius="14" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0">
+            <Container id="assistant-create-row" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
+              <Object Type="AssistantChromeIcon" id="assistant-create-row-icon" Text="plus" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text id="assistant-create-row-label" Column="1" Text="Create Assistant" FontSize="14" FontWeight="700" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Container id="assistant-navigation-divider" Type="Vertical Stack" Height="1" Margin="8,13" Background="{Resource CuiLineBrush}" />
+          <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="11" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
+        </Container>
+        <Container id="assistant-navigation-list" Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" CellGap="0" AccessibleName="Your Assistants">
+          <Repeat id="assistant-navigation-identities" Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">
+            <Button id="assistant-navigation-identity" action="OpenAssistant" AccessibleName="{Binding assistant.Name}" AccessibleDescription="{Binding assistant.ActivityLabel}" Tooltip="{Binding assistant.Name}" Interactive="{Binding assistant.CanOpen}" Selected="{Binding assistant.IsSelected}" AccentRole="Primary" HorizontalContentAlignment="Stretch" Padding="10,8" MinHeight="52" CornerRadius="14" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0">
+              <Container id="assistant-navigation-identity-content" Type="Grid" ColumnSizes="29 1fr" CellGap="11">
+                <Object id="assistant-navigation-avatar" Type="AssistantAvatar" Text="{Binding assistant.AvatarKey}" Width="29" Height="29" AccessibleName="{Binding assistant.AvatarLabel}" />
+                <Text id="assistant-navigation-name" Column="1" Text="{Binding assistant.Name}" FontSize="14" FontWeight="{Binding assistant.NavigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Repeat>
+        </Container>
+        <Container id="assistant-navigation-footer" Row="3" Type="Vertical Stack" CellGap="6" Active="{Binding ShowAssistantNavigationClose}">
+          <Button id="assistant-navigation-to-workspace" action="ToggleAssistantWorkspace" Active="{Binding CanToggleAssistantWorkspace}" Interactive="{Binding CanToggleAssistantWorkspace}" MinHeight="44" FontWeight="700">Show workspace</Button>
+        </Container>
+      </Container>
+      <Container id="assistant-shell-main" Column="1" Type="Grid" RowSizes="Auto 1fr" Layer="0">
+        <Button id="assistant-shell-navigation-toggle" Row="0" action="OpenAssistantNavigation" Active="{Binding ShowShellNavigationToggle}" Interactive="{Binding CanOpenAssistantNavigation}" AccessibleName="Show assistants" HorizontalAlignment="Left" MinHeight="44" Padding="12,8" FontWeight="700" Chromeless="True">Assistant</Button>
+        <Container id="assistant-shell-content" Row="1" Type="Grid">
+          <Object id="assistants-home" Type="AssistantsHome" Active="{Binding ShowHome}" />
+          <Object id="assistants-configuration" Type="AssistantConfiguration" Active="{Binding ShowConfiguration}" />
+          <Object id="assistants-legacy-migration" Type="AssistantLegacyMigration" Active="{Binding ShowLegacyMigration}" />
+          <Object id="assistants-memory" Type="AssistantMemory" Active="{Binding ShowMemory}" />
+          <Object id="assistants-mini-computer" Type="AssistantMiniComputer" Active="{Binding ShowMiniComputer}" />
+          <Object id="assistants-work" Type="AssistantWork" Active="{Binding ShowWork}" />
+        </Container>
+      </Container>
+      <Container id="assistant-navigation-backdrop" Column="1" Type="Vertical Stack" Active="False" Background="#80000000" Layer="1" />
     </Container>
   </Page>
 </Cui>

@@ -37,18 +37,20 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
             var main = new AssistantConversationSummary(Guid.NewGuid(), "Main", DateTimeOffset.UtcNow, false, null) { IsMain = true };
             bindings.ApplySnapshot(AssistantsWorkspaceSnapshot.Empty with
             { Revision = 1, SelectedAssistant = assistant, Conversations = [main] });
-            var registry = AssistantsNativeCuiSurface.CreateAvatarRegistry();
+            var registry = AssistantsNativeCuiSurface.CreateChromeRegistry();
             var composer = new TextBox { Text = "Unsent draft" };
             registry.RegisterObjectRenderer("AssistantConversation", _ => composer);
             using var loader = new CuiControlLoader(registry);
             loader.SetBindingContext(bindings); loader.SetActionDispatcher(bindings);
-            var window = new Window { Width = 1038, Height = 660 };
+            var window = new Window { Width = 1052, Height = 660 };
             try
             {
                 var (tree, diagnostics) = loader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Work));
                 Assert.Empty(diagnostics);
-                var root = Assert.IsAssignableFrom<Control>(tree);
-                loader.WireBindings(root);
+                var work = Assert.IsAssignableFrom<Control>(tree);
+                loader.WireBindings(work);
+                await using var shell = new AuthoredAssistantShell(work, bindings);
+                var root = shell.Root;
                 using var keyboard = new AssistantWorkspaceKeyboard(root, bindings);
                 window.Content = root; window.Show();
                 Button FindButton(string name) => Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.Name == name);
@@ -73,17 +75,19 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 var navigation = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-navigation");
                 var layout = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-work-layout");
                 var grid = Assert.IsType<Grid>(layout.Layout);
-                AssertOwnedWorkColumn(pane, 2);
-                Assert.Equal(218, grid.ColumnDefinitions[0].ActualWidth); Assert.Equal(360, grid.ColumnDefinitions[2].ActualWidth);
-                Assert.Equal(218, navigation.Bounds.Width);
+                var shellLayout = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-shell-layout");
+                var navigationGrid = Assert.IsType<Grid>(shellLayout.Layout);
+                AssertOwnedWorkColumn(pane, 1);
+                Assert.Equal(232, navigationGrid.ColumnDefinitions[0].ActualWidth); Assert.Equal(360, grid.ColumnDefinitions[1].ActualWidth);
+                Assert.Equal(232, navigation.Bounds.Width);
                 Assert.True(primary.Bounds.Width >= 460);
                 Assert.True(primary.IsEffectivelyEnabled);
 
                 window.Width = 940;
                 await Layout();
-                AssertOwnedWorkColumn(pane, 1);
-                Assert.Equal(218, grid.ColumnDefinitions[0].ActualWidth); Assert.Equal(0, grid.ColumnDefinitions[2].ActualWidth);
-                Assert.True(navigation.IsEffectivelyVisible); Assert.Equal(218, navigation.Bounds.Width);
+                AssertOwnedWorkColumn(pane, 0);
+                Assert.Equal(210, navigationGrid.ColumnDefinitions[0].ActualWidth); Assert.Equal(0, grid.ColumnDefinitions[1].ActualWidth);
+                Assert.True(navigation.IsEffectivelyVisible); Assert.Equal(210, navigation.Bounds.Width);
                 Assert.True(navigation.IsEffectivelyEnabled); Assert.False(bindings.IsAssistantNavigationOpen);
                 Assert.False(primary.IsEffectivelyEnabled); Assert.True(close.IsFocused);
                 var home = FindButton("work-home"); Assert.True(home.Focus());
@@ -94,9 +98,9 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
 
                 window.Width = 500;
                 await Layout();
-                AssertOwnedWorkColumn(pane, 1);
+                AssertOwnedWorkColumn(pane, 0);
                 Assert.Equal(360, pane.Bounds.Width); Assert.False(navigation.IsEffectivelyVisible);
-                Assert.Equal(0, grid.ColumnDefinitions[0].ActualWidth); Assert.Equal(0, grid.ColumnDefinitions[2].ActualWidth);
+                Assert.Equal(0, navigationGrid.ColumnDefinitions[0].ActualWidth); Assert.Equal(0, grid.ColumnDefinitions[1].ActualWidth);
                 Assert.Equal(window.ClientSize.Width, primary.Bounds.Width);
                 Assert.False(primary.IsEffectivelyEnabled); Assert.False(primary.IsHitTestVisible);
                 Assert.Same(window, TopLevel.GetTopLevel(composer));
@@ -139,9 +143,9 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 Assert.Null(bindings.VisibleWorkspaceIdentity); Assert.True(toggle.IsFocused);
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await loader.WhenActionsIdleAsync(); await Layout();
-                window.Width = 1038;
+                window.Width = 1052;
                 await Layout();
-                AssertOwnedWorkColumn(pane, 2); Assert.True(primary.IsEffectivelyEnabled);
+                AssertOwnedWorkColumn(pane, 1); Assert.True(primary.IsEffectivelyEnabled);
                 Assert.True(close.IsFocused); Assert.Equal("Unsent draft", composer.Text);
 
                 window.Width = 500; await Layout(); Assert.False(primary.IsEffectivelyEnabled);
@@ -191,7 +195,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
             Assert.Empty(conversationDiagnostics);
             var conversation = Assert.IsAssignableFrom<Control>(conversationTree); conversationLoader.WireBindings(conversation);
             var composer = Assert.Single(conversation.GetVisualDescendants().OfType<TextBox>(), value => value.Name == "conversation-draft");
-            var registry = AssistantsNativeCuiSurface.CreateAvatarRegistry();
+            var registry = AssistantsNativeCuiSurface.CreateChromeRegistry();
             registry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
             using var loader = new CuiControlLoader(registry);
             loader.SetBindingContext(bindings); loader.SetActionDispatcher(bindings);
@@ -200,12 +204,14 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
             {
                 var (tree, diagnostics) = loader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Work));
                 Assert.Empty(diagnostics);
-                var root = Assert.IsAssignableFrom<Control>(tree);
-                loader.WireBindings(root);
+                var work = Assert.IsAssignableFrom<Control>(tree);
+                loader.WireBindings(work);
+                await using var shell = new AuthoredAssistantShell(work, bindings);
+                var root = shell.Root;
                 // Match the native scene's retained ContentControl root before its template exists.
                 var workHost = new ContentControl { Content = root };
                 using var keyboard = new AssistantWorkspaceKeyboard(workHost, bindings);
-                var workLayout = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-work-layout");
+                var workLayout = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-shell-layout");
                 Assert.True(CuiPropertyPresentation.TryGetExisting(workLayout, out var initialLayoutProperties));
                 Assert.Equal(CuiPropertyLevel.Overlay, initialLayoutProperties!.Resolve("ColumnSizes").Level);
                 window.Content = workHost; window.Show();
@@ -219,7 +225,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 async Task Click(string id)
                 {
                     Assert.IsType<Button>(Visible(id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await loader.WhenActionsIdleAsync(); await Layout();
+                    await loader.WhenActionsIdleAsync(); await shell.Loader.WhenActionsIdleAsync(); await Layout();
                 }
                 void InViewport(Control control)
                 {
@@ -230,13 +236,13 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 }
                 await Layout();
                 var workGrid = Assert.IsType<Grid>(workLayout.Layout);
-                Assert.Equal(0, workGrid.ColumnDefinitions[0].ActualWidth);
-                // The real surface mounts Work while Home is selected, then opens it later at
-                // the same width. Its first frame must already reserve the canonical nav lane.
+                Assert.Equal(210, workGrid.ColumnDefinitions[0].ActualWidth);
+                // The same retained Shell owns this lane on Home and Work. Opening the
+                // original Work route must preserve that already mounted navigation.
                 bindings.ShowWork();
-                Assert.Equal(218, workGrid.ColumnDefinitions[0].Width.Value);
+                Assert.Equal(210, workGrid.ColumnDefinitions[0].Width.Value);
                 await Layout();
-                Assert.Equal(218, workGrid.ColumnDefinitions[0].ActualWidth);
+                Assert.Equal(210, workGrid.ColumnDefinitions[0].ActualWidth);
                 Assert.True(composer.Focus());
                 composer.CaretIndex = 24; composer.SelectionStart = 12; composer.SelectionEnd = 24;
                 var caret = composer.CaretIndex;
@@ -263,7 +269,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 Assert.False(Assert.IsType<bool>(otherProperties!.Resolve("Selected").Value));
                 Assert.True(selected.IsEffectivelyEnabled); // Opening this selected Assistant still routes to its protected Main.
                 Assert.Equal(other.Configuration.Name, ToolTip.GetTip(otherButton));
-                Assert.Equal(218, navigation.Bounds.Width); AssertOwnedWorkColumn(navigation, 0);
+                Assert.Equal(210, navigation.Bounds.Width); AssertOwnedWorkColumn(navigation, 0);
                 Assert.False(bindings.IsAssistantNavigationOpen); Assert.Null(bindings.VisibleWorkspaceIdentity);
                 Assert.Null(Visible("assistant-navigation-toggle")); Assert.Null(Visible("assistant-navigation-close"));
                 Assert.Null(Visible("assistant-navigation-to-workspace")); Assert.Null(Visible("assistant-navigation-home"));
@@ -282,7 +288,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 window.Width = 360; window.Height = 640; await Layout();
                 await Click("assistant-navigation-toggle");
                 Assert.Same(navigation, Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-navigation"));
-                Assert.Equal(230, navigation.Bounds.Width); AssertOwnedWorkColumn(navigation, 1);
+                Assert.Equal(232, navigation.Bounds.Width); AssertOwnedWorkColumn(navigation, 1);
                 Assert.Equal(window.ClientSize.Width, primary.Bounds.Width);
                 Assert.True(bindings.IsAssistantNavigationOpen); Assert.Null(bindings.VisibleWorkspaceIdentity);
                 Assert.False(primary.IsEffectivelyEnabled); Assert.False(primary.IsHitTestVisible);
@@ -294,7 +300,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                     Assert.True(navigation.IsKeyboardFocusWithin);
                 }
                 scroll.ScrollToEnd(); await Layout(); InViewport(close); Retained();
-                var backdrop = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-workspace-backdrop");
+                var backdrop = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), c => c.Name == "assistant-navigation-backdrop");
                 var outside = backdrop.TranslatePoint(new Point(backdrop.Bounds.Width - 20, 210), window)!.Value;
                 var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(outside));
                 Assert.Contains(backdrop, hit.GetSelfAndVisualAncestors()); // Exposed right strip of the left drawer.
@@ -318,7 +324,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
 
                 window.Width = 940; await Layout();
                 Assert.True(home.IsFocused); Assert.Null(Visible("assistant-navigation-toggle"));
-                Assert.Equal(218, navigation.Bounds.Width); Assert.True(primary.IsEffectivelyEnabled);
+                Assert.Equal(210, navigation.Bounds.Width); Assert.True(primary.IsEffectivelyEnabled);
                 Assert.Same(selected, root.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == "OpenAssistant" && AutomationProperties.GetName(b) == assistant.Configuration.Name));
                 Assert.True(selected.Focus()); window.Width = 500; await Layout();
                 await Click("assistant-navigation-toggle"); scroll.ScrollToHome(); await Layout(); Assert.True(otherButton.Focus());
@@ -333,7 +339,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                 window.Width = 500; await Layout(); await Click("assistant-navigation-toggle");
                 scroll.ScrollToHome(); await Layout(); Assert.True(otherButton.Focus()); Retained();
                 var currentRow = Assert.Single(Rows(bindings, "Assistants").Cast<AssistantsCuiBindings.AssistantRow>(), row => row.Identity == other.Identity);
-                otherButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await loader.WhenActionsIdleAsync();
+                otherButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await shell.Loader.WhenActionsIdleAsync();
                 var invoked = Assert.Single(calls); Assert.Equal("assistants.open", invoked.Command); Assert.Same(currentRow, invoked.Parameter);
                 Assert.Equal(assistant.Identity.DefinitionId, currentRow.Identity.DefinitionId);
                 Assert.NotEqual(assistant.Identity.NamespaceId, currentRow.Identity.NamespaceId);
@@ -349,7 +355,7 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
                     new(targetConversation.Id, null, targetDraft, "[]", now), null);
                 bindings.ApplySnapshot(snapshot with { Revision = 3, SelectedAssistant = other,
                     ConversationBinding = targetBinding, Conversation = targetData });
-                bindings.DismissAssistantNavigationAfterOpen(); bindings.ShowWork(); await Layout();
+                bindings.ShowWork(); bindings.DismissAssistantNavigationAfterOpen(); await Layout();
                 Assert.True(Visible("assistant-navigation-toggle")!.IsFocused);
                 Assert.False(bindings.IsAssistantNavigationOpen); Assert.Null(bindings.VisibleWorkspaceIdentity);
                 Assert.Same(composer, Assert.Single(conversation.GetVisualDescendants().OfType<TextBox>(), value => value.Name == "conversation-draft"));
@@ -556,13 +562,15 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
             var (conversationTree, conversationDiagnostics) = conversationLoader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Conversation));
             Assert.Empty(conversationDiagnostics);
             var conversation = Assert.IsAssignableFrom<Control>(conversationTree); conversationLoader.WireBindings(conversation);
-            var registry = AssistantsNativeCuiSurface.CreateAvatarRegistry(); registry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
+            var registry = AssistantsNativeCuiSurface.CreateChromeRegistry(); registry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
             using var loader = new CuiControlLoader(registry); loader.SetBindingContext(bindings); loader.SetActionDispatcher(bindings);
             var window = new Window { Width = 1000, Height = 800 };
             try
             {
                 var (tree, diagnostics) = loader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Work));
-                Assert.Empty(diagnostics); var root = Assert.IsAssignableFrom<Control>(tree); loader.WireBindings(root);
+                Assert.Empty(diagnostics); var work = Assert.IsAssignableFrom<Control>(tree); loader.WireBindings(work);
+                await using var shell = new AuthoredAssistantShell(work, bindings);
+                var root = shell.Root;
                 using var keyboard = new AssistantWorkspaceKeyboard(root, bindings);
                 window.Content = root; window.Show(); window.UpdateLayout();
                 Assert.Null(bindings.VisibleWorkspaceIdentity);
@@ -637,14 +645,16 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
             var (conversationTree, conversationDiagnostics) = conversationLoader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Conversation));
             Assert.Empty(conversationDiagnostics);
             var conversation = Assert.IsAssignableFrom<Control>(conversationTree); conversationLoader.WireBindings(conversation);
-            var registry = AssistantsNativeCuiSurface.CreateAvatarRegistry();
+            var registry = AssistantsNativeCuiSurface.CreateChromeRegistry();
             registry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
             using var loader = new CuiControlLoader(registry); loader.SetBindingContext(bindings); loader.SetActionDispatcher(bindings);
             var window = new Window { Width = width, Height = height };
             try
             {
                 var (tree, diagnostics) = loader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Work));
-                Assert.Empty(diagnostics); var root = Assert.IsAssignableFrom<Control>(tree); loader.WireBindings(root);
+                Assert.Empty(diagnostics); var work = Assert.IsAssignableFrom<Control>(tree); loader.WireBindings(work);
+                await using var shell = new AuthoredAssistantShell(work, bindings);
+                var root = shell.Root;
                 using var keyboard = new AssistantWorkspaceKeyboard(root, bindings);
                 window.Content = root; window.Show();
                 async Task Layout()
@@ -756,6 +766,36 @@ public sealed class AssistantsCuiRepeatedConfigurationRoutingTests
         var old = Assert.Single(Rows(bindings, "ConfigurationCapabilityRows")); Assert.True(bindings.TryGetItemValue(old, "Id", out _));
         Assert.True(bindings.TrySetValue("DraftMemoryEnabled", true));
         Assert.Empty(Rows(bindings, "ConfigurationCapabilityRows")); Assert.False(bindings.TryGetItemValue(old, "Id", out _));
+    }
+
+    // These routing fixtures keep their original Work/conversation objects and command
+    // recorder. Only the actual authored retained Shell now owns their navigation lane.
+    private sealed class AuthoredAssistantShell : IAsyncDisposable
+    {
+        internal CuiControlLoader Loader { get; }
+        internal Control Root { get; }
+        internal AuthoredAssistantShell(Control work, AssistantsCuiBindings bindings)
+        {
+            var registry = AssistantsNativeCuiSurface.CreateChromeRegistry();
+            registry.RegisterObjectRenderer("AssistantWork", _ => work);
+            foreach (var scene in new[] { "AssistantsHome", "AssistantConfiguration", "AssistantLegacyMigration", "AssistantMemory", "AssistantMiniComputer" })
+                registry.RegisterObjectRenderer(scene, _ => new Panel());
+            Loader = new CuiControlLoader(registry);
+            try
+            {
+                Loader.SetBindingContext(bindings); Loader.SetActionDispatcher(bindings);
+                var (tree, diagnostics) = Loader.LoadMarkup(AssistantsCuiScenes.ReadSource(AssistantsCuiScene.Shell));
+                Assert.Empty(diagnostics);
+                Root = Assert.IsAssignableFrom<Control>(tree);
+                Loader.WireBindings(Root);
+            }
+            catch { Loader.Dispose(); throw; }
+        }
+        public async ValueTask DisposeAsync()
+        {
+            Loader.Dispose();
+            await Loader.WhenActionsIdleAsync();
+        }
     }
 
     private static void AssertOwnedWorkColumn(Control control, int expected)

@@ -39,9 +39,10 @@ public sealed partial class AssistantsCuiBindings
                     "ActivityLabel" => row.ActivityLabel,
                     "CanOpen" => row.CanOpen,
                     "IsSelected" => row.Identity == _snapshot.SelectedAssistant?.Identity,
+                    "NavigationWeight" => row.Identity == _snapshot.SelectedAssistant?.Identity ? "800" : "700",
                     _ => null
                 };
-                return path is "Id" or "Name" or "Description" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "IsSelected";
+                return path is "Id" or "Name" or "Description" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "IsSelected" or "NavigationWeight";
             case ConversationRow row when ContainsOriginalRow(row, "RecentConversations", "SelectedConversations"):
                 value = path switch
                 {
@@ -180,6 +181,9 @@ public sealed partial class AssistantsCuiBindings
 
     private bool IsCurrentOriginalRepeatAction(string command, object? item) => Current && (command switch
     {
+        "assistants.spaces.browse" => _spaceNavigationTarget is { CanBrowse: true } space && ReferenceEquals(item, space),
+        "assistants.navigation.open" or "assistants.navigation.close" =>
+            CurrentNavigationTarget is { } navigation && ReferenceEquals(item, navigation),
         "assistants.conversation.find.show" => CurrentConversationSearchRow(item) is not null,
         "assistants.branch.create" => CurrentBranchMessage(item) is not null,
         "assistants.branch.switch" => CurrentConversationBranchRow(item) is not null,

@@ -1,9 +1,12 @@
 #if !ANDROID
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Spaces;
 using HavenOS.Apps.Assistants.Contracts;
 using HavenOS.Apps.Assistants.Migration;
 using HavenOS.Apps.Assistants.Memory;
@@ -42,6 +45,7 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
     private readonly string? _miniComputerUnavailableReason;
     private readonly IAssistantGeneratedUiHost? _generatedUiHost;
     private AssistantsNativeCuiSurface? _surface;
+    private AssistantSpacesChromeBridge? _spaceChromeBridge;
     private CuiSceneAvailability? _lastAvailability;
     private Task? _initialization;
     private Task<bool>? _preparation;
@@ -161,7 +165,14 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             await original.AwaitAsync(Acquire(original, () => actualSurface.InitializeAsync(token)));
             await RequireReadyAsync(original, token);
             DemandPublication(actualSurface); original.DemandPublication();
-            Acquire(original, () => { Content = actualSurface; DemandPublication(actualSurface); return true; });
+            Acquire(original, () =>
+            {
+                Content = actualSurface; DemandPublication(actualSurface);
+                _spaceChromeBridge = new(this, actualSurface, () =>
+                    !_work.IsRetiring && !_window.IsCancellationRequested && ReferenceEquals(_surface, actualSurface));
+                _spaceChromeBridge.Attach();
+                return true;
+            });
         }, actual => _initialization = actual);
     }
 
@@ -334,6 +345,14 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
         return sources.RunToOriginalSettlementAsync(async () =>
         {
             await sources.AwaitAsync(_construction.Task);
+            await sources.AwaitAsync(sources.Invoke(() => Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
+                {
+                    _spaceChromeBridge?.Dispose(); _spaceChromeBridge = null;
+                    return true;
+                });
+            }).GetTask()));
             if (_attachmentPicker is { } picker)
                 await sources.AwaitAsync(sources.Invoke(picker.CloseAndDrainOriginalAsync));
             if (_surface is { } surface)
@@ -377,5 +396,80 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
     }
     private sealed class OriginalReadiness(NativeAssistantsDesktopPage page) : ICuiSceneReadiness
     { public ValueTask<CuiSceneAvailability> CheckAsync(CancellationToken token) => new(page.CheckReadyAsync(token)); }
+}
+
+/// <summary>Exact mounted-page bridge to the existing Spaces owner. It observes only
+/// attachment and that host's presentation/bounds; it neither owns nor replaces either route.</summary>
+internal sealed class AssistantSpacesChromeBridge(Control page, AssistantsNativeCuiSurface surface,
+    Func<bool> isPageCurrent) : IDisposable
+{
+    private SpacesHomePage? _host;
+    private IDisposable? _lease;
+    private bool _attached, _disposed;
+
+    internal void Attach()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed) throw new ObjectDisposedException(nameof(AssistantSpacesChromeBridge));
+        if (_attached) return;
+        _attached = true;
+        page.AttachedToVisualTree += OnAttached;
+        page.DetachedFromVisualTree += OnDetached;
+        BindCurrentHost();
+    }
+
+    private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e) => BindCurrentHost();
+    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => WithdrawHost();
+
+    private bool IsExactMount => !_disposed && isPageCurrent() && _host is { } host &&
+        ReferenceEquals(host.SpaceWorkspaceContent, page) && page.GetVisualAncestors().Contains(host);
+
+    private void BindCurrentHost()
+    {
+        WithdrawHost();
+        if (_disposed || !isPageCurrent() || surface.IsRetiring) return;
+        var host = page.GetVisualAncestors().OfType<SpacesHomePage>().FirstOrDefault(candidate =>
+            ReferenceEquals(candidate.SpaceWorkspaceContent, page));
+        if (host is null) return;
+        _host = host;
+        _lease = surface.BindOriginalSpaceChrome(host, (System.ComponentModel.INotifyPropertyChanged)host,
+            () => ReadPresentation(host), () => IsExactMount,
+            () => IsExactMount && host.IsActionAvailable("spaces.manage") == true,
+            token => IsExactMount && host.IsActionAvailable("spaces.manage") == true
+                ? host.DispatchAsync("spaces.manage", null, token) : ValueTask.CompletedTask);
+    }
+
+    private (string Name, string IconKey) ReadPresentation(SpacesHomePage host)
+    {
+        if (!IsExactMount || !host.TryGetValue("selection.name", out var rawName) ||
+            rawName is not string name || string.IsNullOrWhiteSpace(name)) return ("Assistant", "space-assistant");
+        // Borrow the exact common chrome observation, including its existing unknown-icon
+        // fallback. This adapter neither normalizes nor writes the user's Space metadata.
+        var iconKey = host.TryGetValue("selection.iconSource", out var rawIcon) &&
+            rawIcon is string icon && icon.StartsWith("icon:", StringComparison.Ordinal) && icon.Length > 5
+                ? icon[5..] : "space-assistant";
+        return (name, iconKey);
+    }
+
+    private void WithdrawHost()
+    {
+        _host = null;
+        var lease = _lease; _lease = null;
+        lease?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed) return;
+        _disposed = true;
+        if (_attached)
+        {
+            page.AttachedToVisualTree -= OnAttached;
+            page.DetachedFromVisualTree -= OnDetached;
+            _attached = false;
+        }
+        WithdrawHost();
+    }
 }
 #endif

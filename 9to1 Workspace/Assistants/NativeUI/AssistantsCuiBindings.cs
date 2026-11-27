@@ -297,7 +297,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.conversation.archive.toggle" => _route == "work" && _snapshot.SelectedAssistant is { } activeAssistant &&
             _openAssistantWorkspaces.Contains(activeAssistant.Identity) && !Busy && !_streaming && HasSecondaryConversationArchiveOwner,
         "assistants.workspace.close" => VisibleWorkspaceIdentity is not null,
-        "assistants.navigation.open" => _compactWork && WorkRouteIdentity is not null && !IsAssistantNavigationOpen,
+        "assistants.navigation.open" => _compactWork && CurrentNavigationTarget is not null && !IsAssistantNavigationOpen,
+        "assistants.spaces.browse" => _spaceNavigationTarget?.CanBrowse == true,
         "assistants.navigation.close" => IsAssistantNavigationOpen,
         "assistants.workspace.toggle" => _route == "work" && _snapshot.SelectedAssistant is not null,
         "assistants.project.newtask" => CanNewConversation && !_projectBusy,
@@ -362,37 +363,45 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (!IsCurrentOriginalRepeatAction(command, parameter)) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true)
             return ValueTask.FromException(new InvalidOperationException("This Assistant action is unavailable."));
+        if (command == "assistants.spaces.browse" && !ReferenceEquals(parameter, _spaceNavigationTarget))
+            return ValueTask.CompletedTask;
         if (command is "assistants.workspace.toggle" or "assistants.workspace.close"
             or "assistants.navigation.open" or "assistants.navigation.close")
         {
-            if (parameter is AssistantIdentity identity && identity == WorkRouteIdentity)
+            var target = CurrentNavigationTarget;
+            var navigationCommand = command is "assistants.navigation.open" or "assistants.navigation.close";
+            var identity = WorkRouteIdentity;
+            if (target is not null && (navigationCommand ? ReferenceEquals(parameter, target) :
+                parameter is AssistantIdentity actual && actual == identity))
                 _publish(() =>
                 {
-                    if (cancellationToken.IsCancellationRequested ||
-                        IsActionAvailable(command) != true || WorkRouteIdentity != identity) return;
+                    if (cancellationToken.IsCancellationRequested || IsActionAvailable(command) != true ||
+                        !ReferenceEquals(CurrentNavigationTarget, target) ||
+                        !navigationCommand && WorkRouteIdentity != identity) return;
                     var focus = AssistantWorkFocus.WorkspaceToggle;
                     switch (command)
                     {
                         case "assistants.workspace.toggle":
-                            _compactNavigationIdentity = null;
-                            if (_openAssistantWorkspaces.Add(identity)) focus = AssistantWorkFocus.WorkspaceClose;
-                            else _openAssistantWorkspaces.Remove(identity);
+                            _compactNavigationTarget = null;
+                            if (identity is not { } workspaceIdentity) return;
+                            if (_openAssistantWorkspaces.Add(workspaceIdentity)) focus = AssistantWorkFocus.WorkspaceClose;
+                            else _openAssistantWorkspaces.Remove(workspaceIdentity);
                             break;
                         case "assistants.workspace.close":
-                            _openAssistantWorkspaces.Remove(identity);
+                            if (identity is { } closedIdentity) _openAssistantWorkspaces.Remove(closedIdentity);
                             break;
                         case "assistants.navigation.open":
-                            _openAssistantWorkspaces.Remove(identity);
-                            _compactNavigationIdentity = identity;
+                            if (identity is { } navigationIdentity) _openAssistantWorkspaces.Remove(navigationIdentity);
+                            _compactNavigationTarget = target;
                             focus = AssistantWorkFocus.NavigationClose;
                             break;
                         case "assistants.navigation.close":
-                            _compactNavigationIdentity = null;
+                            _compactNavigationTarget = null;
                             focus = AssistantWorkFocus.NavigationToggle;
                             break;
                     }
                     PublishAssistantWorkspace();
-                    WorkDisclosureChanged?.Invoke(identity, focus);
+                    WorkDisclosureChanged?.Invoke(target, focus);
                 });
             return ValueTask.CompletedTask;
         }
@@ -423,11 +432,39 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
 
     internal enum AssistantWorkFocus { WorkspaceToggle, WorkspaceClose, NavigationToggle, NavigationClose, Home }
     private bool _compactWork;
-    private AssistantIdentity? _compactNavigationIdentity;
-    internal event Action<AssistantIdentity, AssistantWorkFocus>? WorkDisclosureChanged;
+    private NavigationTarget? _navigationTarget;
+    private NavigationTarget? _compactNavigationTarget;
+    private ISpaceNavigationTarget? _spaceNavigationTarget;
+    private string _spaceHeadingName = "Assistant", _spaceHeadingIcon = "space-assistant";
+    internal event Action<NavigationTarget, AssistantWorkFocus>? WorkDisclosureChanged;
 
-    internal bool IsAssistantNavigationOpen => _compactWork && WorkRouteIdentity is { } identity &&
-        _compactNavigationIdentity == identity;
+    // A disclosure belongs to this exact route/identity presentation, including Home
+    // before any Assistant is selected. It grants no conversation or resource authority.
+    internal sealed record NavigationTarget(string Route, AssistantIdentity? Identity);
+    internal NavigationTarget? CurrentNavigationTarget => HasAssistantNavigationRoute && _navigationTarget is { } target &&
+        target.Route == _route && target.Identity == _snapshot.SelectedAssistant?.Identity ? target : null;
+    internal bool HasAssistantNavigationRoute => Current && !_unavailable && !_snapshot.IsRetiring;
+    internal interface ISpaceNavigationTarget { bool CanBrowse { get; } }
+    internal void SetSpaceNavigationTarget(ISpaceNavigationTarget? target)
+    {
+        if (ReferenceEquals(_spaceNavigationTarget, target)) return;
+        _spaceNavigationTarget = target;
+        if (target is null) { _spaceHeadingName = "Assistant"; _spaceHeadingIcon = "space-assistant"; }
+        PublishAssistantWorkspace();
+    }
+
+    internal void SetSpaceNavigationPresentation(ISpaceNavigationTarget target, string name, string iconKey)
+    {
+        if (!ReferenceEquals(_spaceNavigationTarget, target)) return;
+        _spaceHeadingName = name; _spaceHeadingIcon = iconKey;
+        Set("SpaceHeadingName", name);
+        Set("SpaceHeadingIcon", iconKey);
+        Set("SpaceHeadingAccessibleName", $"{name} · Browse Spaces");
+        Set("CanBrowseSpaces", target.CanBrowse);
+    }
+
+    internal bool IsAssistantNavigationOpen => _compactWork && CurrentNavigationTarget is { } target &&
+        ReferenceEquals(_compactNavigationTarget, target);
     internal AssistantIdentity? VisibleWorkspaceIdentity => WorkRouteIdentity is { } identity &&
         _openAssistantWorkspaces.Contains(identity) ? identity : null;
     internal bool HasAssistantWorkRoute => _route == "work" && Current && !_unavailable && !_snapshot.IsRetiring;
@@ -437,38 +474,55 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     {
         if (_compactWork == compact) return;
         _compactWork = compact;
-        if (!compact) _compactNavigationIdentity = null;
+        if (!compact) _compactNavigationTarget = null;
         // The retained native layout restores focus only if the old focused control becomes hidden.
         PublishAssistantWorkspace();
     }
 
     internal void DismissAssistantNavigationAfterOpen()
     {
-        if (_compactNavigationIdentity is not null)
+        if (_compactNavigationTarget is not null)
         {
-            _compactNavigationIdentity = null;
+            _compactNavigationTarget = null;
             PublishAssistantWorkspace();
         }
         // A successful original open may first publish a null selection, which already hides the drawer.
         // Restore focus for the newly acknowledged identity through the same disclosure owner.
-        if (_compactWork && WorkRouteIdentity is { } identity)
-            WorkDisclosureChanged?.Invoke(identity, VisibleWorkspaceIdentity is not null
+        if (_compactWork && CurrentNavigationTarget is { } target)
+            WorkDisclosureChanged?.Invoke(target, VisibleWorkspaceIdentity is not null
                 ? AssistantWorkFocus.WorkspaceClose : AssistantWorkFocus.NavigationToggle);
     }
 
     private void PublishAssistantWorkspace()
     {
-        if (_compactNavigationIdentity != WorkRouteIdentity) _compactNavigationIdentity = null;
+        var closedOldNavigation = false;
+        if (_navigationTarget is not { } current || current.Route != _route ||
+            current.Identity != _snapshot.SelectedAssistant?.Identity)
+        {
+            closedOldNavigation = _compactNavigationTarget is not null;
+            _navigationTarget = new(_route, _snapshot.SelectedAssistant?.Identity);
+            _compactNavigationTarget = null;
+        }
         var identity = WorkRouteIdentity;
         var canToggle = IsActionAvailable("assistants.workspace.toggle") == true;
         var open = VisibleWorkspaceIdentity is not null;
         var navigation = IsAssistantNavigationOpen;
         Set("WorkspaceAssistantIdentity", identity);
+        Set("AssistantNavigationTarget", CurrentNavigationTarget);
+        Set("SpaceNavigationTarget", _spaceNavigationTarget);
+        Set("HasSpaceNavigation", _spaceNavigationTarget is not null);
+        Set("SpaceHeadingName", _spaceHeadingName);
+        Set("SpaceHeadingIcon", _spaceHeadingIcon);
+        Set("SpaceHeadingAccessibleName", $"{_spaceHeadingName} · Browse Spaces");
+        Set("CanBrowseSpaces", IsActionAvailable("assistants.spaces.browse") == true);
         Set("CanToggleAssistantWorkspace", canToggle);
         Set("CanOpenAssistantNavigation", IsActionAvailable("assistants.navigation.open") == true);
         Set("CanOpenAssistantHome", IsActionAvailable("assistants.home") == true);
-        Set("ShowAssistantNavigationToggle", _compactWork && canToggle);
-        Set("ShowAssistantHomeShortcut", !_compactWork);
+        Set("ShowAssistantNavigationToggle", _compactWork && HasAssistantWorkRoute);
+        Set("ShowShellNavigationToggle", _compactWork && HasAssistantNavigationRoute && !HasAssistantWorkRoute);
+        Set("ShowAssistantNavigationClose", _compactWork && navigation);
+        Set("AssistantHomeSelected", _route == "home");
+        Set("AssistantHomeNavigationWeight", _route == "home" ? "800" : "700");
         // The left list persists on wide layouts; only an explicitly open compact drawer replaces Workspace.
         // Publish the old panel inactive before publishing the replacement active.
         if (navigation)
@@ -476,13 +530,15 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             Set("ShowAssistantWorkspace", false);
             Set("ShowAssistantWorkPane", false);
         }
-        Set("ShowAssistantNavigation", HasAssistantWorkRoute && (!_compactWork || navigation));
+        Set("ShowAssistantNavigation", HasAssistantNavigationRoute && (!_compactWork || navigation));
         if (!navigation)
         {
             Set("ShowAssistantWorkspace", open);
             Set("ShowAssistantWorkPane", open);
         }
         Set("AssistantWorkspaceToggleLabel", open ? "Close workspace" : "Workspace");
+        if (closedOldNavigation && _compactWork && CurrentNavigationTarget is { } next)
+            WorkDisclosureChanged?.Invoke(next, open ? AssistantWorkFocus.WorkspaceClose : AssistantWorkFocus.NavigationToggle);
     }
 
     // Editing the draft changes only composer scalars. Keep unrelated source-issued rows
