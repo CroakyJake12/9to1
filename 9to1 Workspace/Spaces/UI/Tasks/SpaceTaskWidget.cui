@@ -108,7 +108,7 @@
             <Else>
               <Text text="Goal" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding GoalView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding GoalView}" />
           </Container>
         </Button>
         <Button id="space-task-tab-plan" action="ShowPlan" Selected="{Binding PlanView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Plan" tooltip="Review plan for this same task">
@@ -119,7 +119,7 @@
             <Else>
               <Text text="Plan" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding PlanView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding PlanView}" />
           </Container>
         </Button>
         <Button id="space-task-tab-checkpoints" action="ShowCheckpoints" Selected="{Binding CheckpointsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Checkpoints" tooltip="Review checkpoints for this same task">
@@ -130,7 +130,7 @@
             <Else>
               <Text text="Checkpoints" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding CheckpointsView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding CheckpointsView}" />
           </Container>
         </Button>
         <Button id="space-task-tab-action-log" action="ShowActionLog" Selected="{Binding ActionLogView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Action Log" tooltip="Review action log for this same task">
@@ -141,7 +141,7 @@
             <Else>
               <Text text="Action Log" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding ActionLogView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding ActionLogView}" />
           </Container>
         </Button>
         <Button id="space-task-tab-assumptions" action="ShowAssumptions" Selected="{Binding AssumptionsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Assumptions" tooltip="Review assumptions for this same task">
@@ -152,7 +152,7 @@
             <Else>
               <Text text="Assumptions" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding AssumptionsView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding AssumptionsView}" />
           </Container>
         </Button>
         <Button id="space-task-tab-outputs" action="ShowOutputs" Selected="{Binding OutputsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Outputs" tooltip="Review outputs for this same task">
@@ -163,7 +163,7 @@
             <Else>
               <Text text="Outputs" foreground="{Resource CuiTextSoftBrush}" />
             </Else>
-            <Container Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding OutputsView}" />
+            <Container Type="Vertical Stack" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding OutputsView}" />
           </Container>
         </Button>
       </Container>
