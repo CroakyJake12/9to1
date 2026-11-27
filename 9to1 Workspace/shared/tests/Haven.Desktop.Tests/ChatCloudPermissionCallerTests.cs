@@ -782,7 +782,8 @@ public sealed partial class ChatCloudPermissionCallerTests
                 TerminalWriteEntered.TrySetResult();
                 return CommitHeldFollowUpAsync(value, before.PersistenceRevision, terminal.Task);
             }
-            if (value.Queue.Count > (before?.Queue.Count ?? 0) && HeldFollowUpWrite is { } held)
+            if ((value.Queue.Count > (before?.Queue.Count ?? 0) || value.Steers.Count > (before?.Steers.Count ?? 0)) &&
+                HeldFollowUpWrite is { } held)
             {
                 FollowUpWriteEntered.TrySetResult();
                 return CommitHeldFollowUpAsync(value, before?.PersistenceRevision ?? 0, held.Task);

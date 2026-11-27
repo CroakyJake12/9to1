@@ -983,7 +983,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     [InlineData(true)]
     public async Task Native_task_followup_held_ack_then_retirement_retires_only_the_accepted_draft(bool newerTyping)
     {
-        await using var rig = new Rig(temporary: false);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
         rig.Capture.AskDuringCapture = false;
         rig.Client.RunApprovedOwnedFrame = true;
         var offered = rig.Provider.Model.Model with { Name = rig.Provider.Model.Key,
@@ -1011,14 +1011,14 @@ public sealed partial class ChatCloudPermissionCallerTests
             var initial = (await rig.Tasks.GetByContextAsync(page.ConversationId, TestContext.Current.CancellationToken))!;
             page.SetDraft("accepted follow-up");
             var bindings = page.OriginalTaskComposer.Bindings;
-            Assert.True(bindings.IsActionAvailable("composer.queue"));
+            Assert.False(bindings.IsActionAvailable("composer.queue"));
             Assert.True(bindings.IsActionAvailable("composer.steer"));
             Assert.False(bindings.IsActionAvailable("composer.send"));
             rig.TaskRows.HeldFollowUpWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            command = bindings.DispatchAsync("composer.queue", null).AsTask();
+            command = bindings.DispatchAsync("composer.steer", null).AsTask();
             await rig.TaskRows.FollowUpWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(command.IsCompleted);
-            Assert.False(bindings.IsActionAvailable("composer.queue"));
+            Assert.False(bindings.IsActionAvailable("composer.steer"));
             if (newerTyping) page.SetDraft("newer unsent draft");
             page.RequestRetirement();
             close = page.CloseAndDrainAsync();
@@ -1030,7 +1030,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             var actual = (await rig.Tasks.GetByContextAsync(initial.ContextId, TestContext.Current.CancellationToken))!;
             Assert.Equal(initial.TaskId, actual.TaskId);
             Assert.Equal(initial.ExecutionId, actual.ExecutionId);
-            Assert.Equal("accepted follow-up", Assert.Single(actual.Queue).Summary);
+            Assert.Empty(actual.Queue);
+            var received = Assert.Single(actual.Steers);
+            Assert.Equal("accepted follow-up", received.Instruction);
+            Assert.Equal(SteerInstructionState.Received, received.State);
             Assert.Equal(newerTyping ? "newer unsent draft" : "", drafts.Last?.Content ?? "");
             Assert.Equal(1, rig.Conversations.Messages.Count(message => message.Role == MessageRole.User));
             Assert.False(providerDisposal.Task.IsCanceled);
@@ -1160,7 +1163,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     public async Task Native_task_pause_waits_for_its_actual_owner_ack_and_preserves_the_same_draft_and_run(bool throughAuthoredHeader)
     {
         var token = TestContext.Current.CancellationToken;
-        await using var rig = new Rig(temporary: false);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
         var offered = rig.Provider.Model.Model with { Name = rig.Provider.Model.Key,
             Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
         rig.Client.AvailableModels = [offered];
@@ -1220,8 +1223,17 @@ public sealed partial class ChatCloudPermissionCallerTests
             var copied = (TaskRunOriginalInitialChatObservationLease)typeof(object)
                 .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(lease, null)!;
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Service.PauseObservedTaskComposerAsync(copied, token));
-            page.SetDraft("queued instruction to preserve");
-            await bindings.DispatchAsync("composer.queue", null);
+            page.SetDraft("received instruction to preserve");
+            var beforeQueueRefusal = (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!;
+            Assert.False(bindings.Source.HasQueueAction);
+            Assert.False(bindings.Source.CanQueue);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => bindings.DispatchAsync("composer.queue", null).AsTask());
+            Assert.Equal("received instruction to preserve", page.OriginalTaskComposer.Input.Text);
+            Assert.Null(page.CanonicalTaskFollowUp);
+            Assert.Equal(beforeQueueRefusal.PersistenceRevision,
+                (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!.PersistenceRevision);
+            await bindings.DispatchAsync("composer.steer", null);
+            Assert.Equal(SteerInstructionState.Received, page.CanonicalTaskFollowUp?.Steer?.State);
             page.SetDraft("Preserve this unsent instruction");
             activityChanged = (_, hint) =>
             {
@@ -1275,8 +1287,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(TaskExecutionLifecycle.Cancelled, ended.State);
             var terminal = (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!;
             Assert.Equal(initial.TaskId, terminal.TaskId); Assert.Equal(initial.ExecutionId, terminal.ExecutionId);
-            Assert.Equal("queued instruction to preserve", Assert.Single(terminal.Queue).Summary);
-            Assert.Equal(QueuedFollowUpState.Queued, terminal.Queue[0].State);
+            Assert.Empty(terminal.Queue);
+            var retainedSteer = Assert.Single(terminal.Steers);
+            Assert.Equal("received instruction to preserve", retainedSteer.Instruction);
+            Assert.Equal(SteerInstructionState.Received, retainedSteer.State);
             Assert.Equal("Preserve this unsent instruction", page.OriginalTaskComposer.Input.Text);
             Assert.False(bindings.IsActionAvailable("composer.resume"));
             Assert.False(bindings.IsActionAvailable("composer.end-pass"));
@@ -1301,10 +1315,10 @@ public sealed partial class ChatCloudPermissionCallerTests
     }
 
     [AvaloniaFact]
-    public async Task Native_issued_continuation_accepts_live_queue_and_keyboard_stop_uses_its_real_pause_owner()
+    public async Task Native_issued_continuation_accepts_live_steer_and_keyboard_stop_uses_its_real_pause_owner()
     {
         var token = TestContext.Current.CancellationToken;
-        await using var rig = new Rig(temporary: false);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
         var offered = rig.Provider.Model.Model with { Name = rig.Provider.Model.Key,
             Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
         rig.Client.AvailableModels = [offered];
@@ -1346,12 +1360,15 @@ public sealed partial class ChatCloudPermissionCallerTests
             page.SetDraft("live continued follow-up");
             Assert.False(resumed.IsCompleted);
             Assert.True(page.IsSending);
-            Assert.True(bindings.IsActionAvailable("composer.queue"));
+            Assert.False(bindings.Source.HasQueueAction);
+            Assert.False(bindings.Source.CanQueue);
+            Assert.False(bindings.IsActionAvailable("composer.queue"));
             Assert.True(bindings.IsActionAvailable("composer.steer"));
             Assert.True(bindings.IsActionAvailable("composer.pause"));
             Assert.False(bindings.IsActionAvailable("composer.send"));
-            await bindings.DispatchAsync("composer.queue", null);
-            Assert.Equal("live continued follow-up", page.CanonicalTaskFollowUp?.QueuedTask?.Summary);
+            await bindings.DispatchAsync("composer.steer", null);
+            Assert.Equal("live continued follow-up", page.CanonicalTaskFollowUp?.Steer?.Summary);
+            Assert.Equal(SteerInstructionState.Received, page.CanonicalTaskFollowUp?.Steer?.State);
             Assert.Null(page.CanonicalPermissionWaiting);
             page.SetDraft("retain this draft while pausing");
             Assert.True(page.TryStopResponse()); // Keyboard/public Stop is the same real resumable pause.
@@ -1368,7 +1385,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             var same = (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!;
             Assert.False((await rig.Tasks.ObserveOriginalRunActivityAsync(same.TaskId, same.ExecutionId, token)).IsLive);
             Assert.Equal(initial.TaskId, same.TaskId); Assert.Equal(initial.ExecutionId, same.ExecutionId);
-            Assert.Equal("live continued follow-up", Assert.Single(same.Queue).Summary);
+            Assert.Empty(same.Queue);
+            var received = Assert.Single(same.Steers);
+            Assert.Equal("live continued follow-up", received.Instruction);
+            Assert.Equal(SteerInstructionState.Received, received.State);
             Assert.Equal("retain this draft while pausing", page.OriginalTaskComposer.Input.Text);
             Assert.Single(rig.Conversations.Messages, value => value.Role == MessageRole.User);
             await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
@@ -1391,7 +1411,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     public async Task Native_resumed_followup_held_ack_then_retirement_preserves_its_actual_acceptance_and_newer_draft(bool newerTyping)
     {
         var token = TestContext.Current.CancellationToken;
-        await using var rig = new Rig(temporary: false);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
         var offered = rig.Provider.Model.Model with { Name = rig.Provider.Model.Key,
             Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
         rig.Client.AvailableModels = [offered];
@@ -1423,9 +1443,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.True(rig.Service.IsIssuedObservedTaskComposerResume(NativeComposerIssuedLease(page), lease));
             var initial = (await rig.Tasks.GetByContextAsync(page.ConversationId, token))!;
             page.SetDraft("accepted continued instruction");
-            Assert.True(bindings.IsActionAvailable("composer.queue"));
+            Assert.False(bindings.IsActionAvailable("composer.queue"));
+            Assert.True(bindings.IsActionAvailable("composer.steer"));
             rig.TaskRows.HeldFollowUpWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            command = bindings.DispatchAsync("composer.queue", null).AsTask();
+            command = bindings.DispatchAsync("composer.steer", null).AsTask();
             await rig.TaskRows.FollowUpWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(command.IsCompleted);
             if (newerTyping) page.SetDraft("newer continued draft");
@@ -1441,7 +1462,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(TaskRunOriginalResumeObservationDisposition.ObservationDetached, (await lease.WaitAsync()).Disposition);
             var actual = (await rig.Tasks.GetByContextAsync(initial.ContextId, token))!;
             Assert.Equal(initial.TaskId, actual.TaskId); Assert.Equal(initial.ExecutionId, actual.ExecutionId);
-            Assert.Equal("accepted continued instruction", Assert.Single(actual.Queue).Summary);
+            Assert.Empty(actual.Queue);
+            var received = Assert.Single(actual.Steers);
+            Assert.Equal("accepted continued instruction", received.Instruction);
+            Assert.Equal(SteerInstructionState.Received, received.State);
             Assert.Equal(newerTyping ? "newer continued draft" : "", drafts.Last?.Content ?? "");
             Assert.Single(rig.Conversations.Messages, value => value.Role == MessageRole.User);
             release.SetResult(false);

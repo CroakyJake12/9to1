@@ -1,0 +1,330 @@
+using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Chat;
+using Haven.Infrastructure;
+using HavenOS.Home.Core;
+using Xunit;
+
+namespace Haven.Desktop.Tests;
+
+public sealed partial class ChatCloudPermissionCallerTests
+{
+    [AvaloniaFact]
+    public async Task Native_task_queue_unavailable_preserves_draft_selection_and_saved_preference_without_generic_send()
+    {
+        await WithNativeTaskFollowUpOwnerAsync(storedQueuePreference: true, async f =>
+        {
+            var bindings = f.Page.OriginalTaskComposer.Bindings;
+            var source = bindings.Source;
+            const string instruction = "Keep this full queued instruction in the same composer.";
+            f.Page.SetDraft(instruction);
+            f.Page.OriginalTaskComposer.Input.SetSelection(5, 25);
+            var selection = NativeFollowUpSelection(f.Page);
+            Assert.Equal(20, selection.Length);
+            var before = (await f.Rig.Tasks.GetByContextAsync(f.Page.ConversationId, f.Token))!;
+            var conversationWrites = f.Rig.Conversations.Writes;
+            var eventCount = f.Rig.Events.Observed.Count;
+
+            Assert.False(f.Rig.Tasks.HasOriginalQueuedTaskInputOwner);
+            Assert.True(source.HasSteerAction);
+            Assert.True(source.CanSteer);
+            Assert.False(source.HasQueueAction);
+            Assert.False(source.CanQueue);
+            Assert.True(bindings.TryGetValue("Composer.CanQueue", out var canQueue));
+            Assert.Equal(false, canQueue);
+            Assert.False(bindings.IsActionAvailable("composer.queue"));
+            Assert.True(source.HasSendModePreference);
+            Assert.Equal(TaskFollowUpMode.Queue, source.PreferredSendMode);
+            Assert.True(bindings.TryGetValue("Composer.PreferredSendModeLabel", out var label));
+            Assert.Equal("Queue (unavailable)", label);
+            Assert.False(bindings.IsActionAvailable("composer.prefer-queue"));
+            Assert.True(bindings.IsActionAvailable("composer.prefer-steer"));
+            Assert.False(bindings.IsActionAvailable("composer.submit"));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                bindings.DispatchAsync("composer.prefer-queue", null, f.Token).AsTask());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                bindings.DispatchAsync("composer.queue", null, f.Token).AsTask());
+            // These retained source calls must stay on the actual task owner. Neither can
+            // fall back to the ordinary conversation send or silently become a Steer.
+            await Assert.ThrowsAsync<InvalidOperationException>(() => source.Queue().AsTask());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => source.Submit(alternate: false).AsTask());
+
+            Assert.Equal(TaskFollowUpMode.Queue, source.PreferredSendMode);
+            Assert.Equal(SpaceSubmitMode.Queue, f.Preferences.GetSpaceSubmitMode(f.SpaceId!.Value, false));
+            Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+            Assert.Null(f.Page.CanonicalTaskFollowUp);
+            var unchanged = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(before.PersistenceRevision, unchanged.PersistenceRevision);
+            Assert.Empty(unchanged.Queue);
+            Assert.Empty(unchanged.Steers);
+            Assert.Equal(conversationWrites, f.Rig.Conversations.Writes);
+            Assert.Equal(eventCount, f.Rig.Events.Observed.Count);
+            Assert.Equal(1, f.Rig.Client.Dispatches);
+            Assert.Single(f.Rig.Conversations.Messages, value => value.Role == MessageRole.User);
+
+            // An explicit supported preference change is still allowed and preserves input.
+            await bindings.DispatchAsync("composer.prefer-steer", null, f.Token);
+            Assert.Equal(TaskFollowUpMode.Steer, source.PreferredSendMode);
+            Assert.Equal(SpaceSubmitMode.Steer, f.Preferences.GetSpaceSubmitMode(f.SpaceId.Value, false));
+            Assert.True(bindings.IsActionAvailable("composer.submit"));
+            Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+        });
+    }
+
+    [AvaloniaFact]
+    public async Task Native_task_oversized_steer_is_refused_before_effect_and_allows_later_valid_input()
+    {
+        await WithNativeTaskFollowUpOwnerAsync(storedQueuePreference: false, async f =>
+        {
+            var bindings = f.Page.OriginalTaskComposer.Bindings;
+            var oversized = new string('x', 32_769);
+            f.Page.SetDraft(oversized);
+            f.Page.OriginalTaskComposer.Input.SetSelection(33, 89);
+            var selection = NativeFollowUpSelection(f.Page);
+            Assert.Equal(56, selection.Length);
+            var before = (await f.Rig.Tasks.GetByContextAsync(f.Page.ConversationId, f.Token))!;
+            var conversationWrites = f.Rig.Conversations.Writes;
+            var eventCount = f.Rig.Events.Observed.Count;
+            var inFlightRequest = Assert.IsType<OllamaChatRequest>(f.Rig.Capture.ApprovedResponseRequest);
+
+            Assert.True(bindings.IsActionAvailable("composer.steer"));
+            // The native handler observes this exact service Task's acknowledged pre-effect
+            // refusal. A handled refusal is not an accepted-input acknowledgement.
+            await bindings.DispatchAsync("composer.steer", null, f.Token);
+            Assert.Null(f.Page.CanonicalTaskFollowUp);
+            Assert.Equal(oversized, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+            Assert.Contains("at most", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
+            Assert.Contains("draft has not been submitted", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
+            Assert.True(bindings.IsActionAvailable("composer.steer"));
+            var refused = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(before.PersistenceRevision, refused.PersistenceRevision);
+            Assert.Empty(refused.Steers);
+            Assert.Empty(refused.Queue);
+            Assert.Equal(conversationWrites, f.Rig.Conversations.Writes);
+            Assert.Equal(eventCount, f.Rig.Events.Observed.Count);
+            Assert.Equal(1, f.Rig.Client.Dispatches);
+
+            const string valid = "Use the complete cedar instruction on the next eligible request.";
+            f.Page.SetDraft(valid);
+            await bindings.DispatchAsync("composer.steer", null, f.Token);
+            var accepted = Assert.IsType<FollowUpDecision>(f.Page.CanonicalTaskFollowUp);
+            Assert.Equal(TaskFollowUpMode.Steer, accepted.Mode);
+            Assert.Equal(SteerInstructionState.Received, accepted.Steer!.State);
+            Assert.Null(accepted.Steer.Instruction); // Display receipt does not export private full input.
+            Assert.Equal(string.Empty, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Contains("Received", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
+            var received = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(before.TaskId, received.TaskId);
+            Assert.Equal(before.ExecutionId, received.ExecutionId);
+            Assert.Equal(valid, Assert.Single(received.Steers).Instruction);
+            Assert.Equal(SteerInstructionState.Received, received.Steers[0].State);
+            Assert.DoesNotContain(inFlightRequest.Messages, value => value.Content == valid);
+
+            f.ProviderDisposal.TrySetResult();
+            await f.Producer.WaitAsync(TimeSpan.FromSeconds(10), f.Token);
+            await f.InitialSend.WaitAsync(TimeSpan.FromSeconds(10), f.Token);
+            var completed = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(TaskExecutionLifecycle.Completed, completed.State);
+            Assert.Equal(SteerInstructionState.Applied, Assert.Single(completed.Steers).State);
+            Assert.Equal(2, f.Rig.Client.Dispatches);
+            var futureRequest = Assert.IsType<OllamaChatRequest>(f.Rig.Capture.ApprovedResponseRequest);
+            Assert.NotSame(inFlightRequest, futureRequest);
+            Assert.Contains(futureRequest.Messages, value => value.Role == "user" && value.Content == valid);
+            Assert.Single(f.Rig.Conversations.Messages, value => value.Role == MessageRole.User);
+        });
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_task_source_failure_retains_original_cause_through_close_even_when_replaying_a_saved_refusal(bool replayRefusal)
+    {
+        await WithNativeTaskFollowUpOwnerAsync(storedQueuePreference: false, async f =>
+        {
+            Exception sourceFailure = new IOException("Controlled actual repository source failed.");
+            if (replayRefusal)
+            {
+                var refused = f.Sessions.SubmitObservedOriginalTaskFollowUpAsync(f.Lease, new string('x', 32_769),
+                    TaskFollowUpMode.Steer, f.Token);
+                sourceFailure = await Assert.ThrowsAsync<ArgumentException>(() => refused);
+                Assert.True(f.Sessions.IsAcknowledgedObservedTaskFollowUpInputRefusal(refused));
+                Assert.False(f.Sessions.IsAcknowledgedObservedTaskFollowUpInputRefusal(
+                    Task.FromException<FollowUpDecision>(sourceFailure)));
+            }
+            var bindings = f.Page.OriginalTaskComposer.Bindings;
+            const string instruction = "Keep this valid draft after the actual source fails.";
+            f.Page.SetDraft(instruction);
+            f.Page.OriginalTaskComposer.Input.SetSelection(2, 15);
+            var selection = NativeFollowUpSelection(f.Page);
+            var before = (await f.Rig.Tasks.GetByContextAsync(f.Page.ConversationId, f.Token))!;
+            var conversationWrites = f.Rig.Conversations.Writes;
+            var eventCount = f.Rig.Events.Observed.Count;
+            var originalRead = Task.FromException<TaskExecutionSnapshot?>(sourceFailure);
+            f.Rig.TaskRows.OverrideRead = originalRead;
+            f.ExpectedCloseCause = sourceFailure;
+
+            var actualCommand = bindings.DispatchAsync("composer.steer", null, f.Token).AsTask();
+            var commandFailure = await Record.ExceptionAsync(() => actualCommand.WaitAsync(TimeSpan.FromSeconds(10), f.Token));
+            AssertOnlyNativeFollowUpCause(commandFailure, sourceFailure);
+            Assert.True(f.Rig.TaskRows.OverrideReadEntered.Task.IsCompletedSuccessfully);
+            Assert.Same(originalRead, f.Rig.TaskRows.OverrideRead);
+            Assert.False(f.Sessions.IsAcknowledgedObservedTaskFollowUpInputRefusal(actualCommand));
+            Assert.Null(f.Page.CanonicalTaskFollowUp);
+            Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+            f.Rig.TaskRows.OverrideRead = null;
+            var unchanged = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
+            Assert.Equal(before.PersistenceRevision, unchanged.PersistenceRevision);
+            Assert.Empty(unchanged.Steers);
+            Assert.Empty(unchanged.Queue);
+            Assert.Equal(conversationWrites, f.Rig.Conversations.Writes);
+            Assert.Equal(eventCount, f.Rig.Events.Observed.Count);
+            Assert.Equal(1, f.Rig.Client.Dispatches);
+            // Fixture cleanup must observe this SAME cause from the page's original close.
+            // Any additional cleanup cause fails the test; matching exception text is irrelevant.
+        });
+    }
+
+    private static void AssertOnlyNativeFollowUpCause(Exception? observed, Exception exact)
+    {
+        Assert.NotNull(observed);
+        var causes = Leaves(observed).ToArray();
+        Assert.NotEmpty(causes);
+        if (causes.Any(actual => !ReferenceEquals(actual, exact)))
+            throw new AggregateException("Unexpected native source or cleanup causes remain retained.", observed);
+        Assert.Contains(causes, actual => ReferenceEquals(actual, exact));
+    }
+
+    private static (int Caret, int Start, int Length) NativeFollowUpSelection(NewChatPage page) =>
+        (page.OriginalTaskComposer.Input.CaretIndex, page.OriginalTaskComposer.Input.SelectionStart,
+            page.OriginalTaskComposer.Input.SelectionLength);
+
+    private sealed class NativeFollowUpTestOwner(Rig rig, ChatSessionService sessions, NewChatPage page,
+        TaskRunOriginalInitialChatObservationLease lease, Task producer, Task initialSend,
+        TaskCompletionSource providerDisposal, UserPreferencesService preferences, Guid? spaceId)
+    {
+        internal Rig Rig { get; } = rig;
+        internal ChatSessionService Sessions { get; } = sessions;
+        internal NewChatPage Page { get; } = page;
+        internal TaskRunOriginalInitialChatObservationLease Lease { get; } = lease;
+        internal Task Producer { get; } = producer;
+        internal Task InitialSend { get; } = initialSend;
+        internal TaskCompletionSource ProviderDisposal { get; } = providerDisposal;
+        internal UserPreferencesService Preferences { get; } = preferences;
+        internal Guid? SpaceId { get; } = spaceId;
+        internal CancellationToken Token => TestContext.Current.CancellationToken;
+        internal Exception? ExpectedCloseCause;
+    }
+
+    private static async Task WithNativeTaskFollowUpOwnerAsync(bool storedQueuePreference, Func<NativeFollowUpTestOwner, Task> assertions)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(10);
+        var failures = new List<Exception>();
+        var rig = new Rig(temporary: false, originalResponseRegistration: true);
+        rig.Capture.AskDuringCapture = false;
+        rig.Client.RunApprovedOwnedFrame = true;
+        var offered = rig.Provider.Model.Model with
+        {
+            Name = rig.Provider.Model.Key,
+            Capabilities = new HashSet<ToolCapability> { ToolCapability.Text }
+        };
+        rig.Client.AvailableModels = [offered];
+        var providerDisposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Client.OriginalDispose = providerDisposal.Task;
+        var directory = Directory.CreateTempSubdirectory("native-task-followup-readiness-").FullName;
+        var drafts = new NativeComposerDraftStore();
+        NewChatPage? page = null;
+        Window? window = null;
+        Task? producer = null, initialSend = null;
+        NativeFollowUpTestOwner? owner = null;
+        try
+        {
+            var paths = NativeComposerProxy<IAppPaths>((name, _) => name == "get_DataDirectory" ? directory : Path.Combine(directory, name));
+            var preferences = new UserPreferencesService(paths);
+            ChatSessionService sessions = rig.Service;
+            IOllamaClient client = rig.Client;
+            Guid? spaceId = null;
+            if (storedQueuePreference)
+            {
+                var registry = new SpaceRegistry(new VersionedAtomicSettingsStore(paths));
+                var space = await registry.CreateAsync("Task follow-up preference", cancellationToken: token);
+                spaceId = space.Id;
+                preferences.SetSpaceSubmitMode(space.Id, SpaceSubmitMode.Queue);
+                var guarded = new CompiledComposerGuardedClient(rig.Client, rig.Provider);
+                client = guarded;
+                sessions = new ChatSessionService(rig.Conversations, guarded, new CapabilityPreflightService(), new Safety(),
+                    new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()),
+                    taskCoordinator: rig.Tasks, taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture,
+                    taskCloudPermissionRemediation: rig.Owner);
+                sessions.BindOriginalSpacePolicySource(new CompiledComposerSpacePolicySource(registry));
+            }
+            page = CreateNativeComposerPage(rig, directory, drafts, modelClient: client, sessions: sessions, preferences: preferences);
+            await page.OriginalInitialization.WaitAsync(timeout, token);
+            page.ConfigureTaskMode();
+            if (spaceId is { } actualSpace) await page.AssignSpaceAsync(actualSpace).WaitAsync(timeout, token);
+            page.SelectModel(offered);
+            window = new Window { Width = 1000, Height = 760, Content = page };
+            window.Show();
+            await ChatConversationPresentationTests.PumpAsync(window);
+            await page.OriginalTaskComposer.InitializeAsync().WaitAsync(timeout, token);
+            await page.SubmitOriginalInstructionAsync("Keep the actual original task active for follow-up input.");
+            initialSend = (Task)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var first = await Task.WhenAny(rig.Client.DisposeEntered.Task, initialSend).WaitAsync(timeout, token);
+            if (ReferenceEquals(first, initialSend)) await initialSend; // Do not mask an original send failure with a held-provider timeout.
+            await rig.Client.DisposeEntered.Task.WaitAsync(timeout, token);
+            var lease = NativeComposerIssuedLease(page);
+            producer = InitialHostedProducer(lease);
+            Assert.True(sessions.IsIssuedOriginalTaskObservation(lease));
+            Assert.True(sessions.CanSubmitObservedOriginalTaskFollowUp(lease, TaskFollowUpMode.Steer));
+            Assert.False(sessions.CanSubmitObservedOriginalTaskFollowUp(lease, TaskFollowUpMode.Queue));
+            owner = new(rig, sessions, page, lease, producer, initialSend, providerDisposal, preferences, spaceId);
+            await assertions(owner);
+        }
+        catch (Exception primary) { failures.Add(primary); }
+        finally
+        {
+            rig.TaskRows.OverrideRead = null;
+            providerDisposal.TrySetResult();
+            if (producer is not null)
+                try { await producer.WaitAsync(timeout); }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            if (initialSend is not null)
+                try { await initialSend.WaitAsync(timeout); }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            if (page is not null)
+            {
+                try
+                {
+                    page.RequestRetirement();
+                    var close = page.CloseAndDrainAsync();
+                    var closeFailure = await Record.ExceptionAsync(() => close.WaitAsync(timeout));
+                    Assert.Same(close, page.CloseAndDrainAsync());
+                    if (owner?.ExpectedCloseCause is { } exact)
+                    {
+                        AssertOnlyNativeFollowUpCause(closeFailure, exact);
+                    }
+                    else if (closeFailure is not null) failures.Add(closeFailure);
+                }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            }
+            if (window is not null)
+                try { window.Content = null; window.Close(); }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            try { await rig.DisposeAsync(); }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+            try { Directory.Delete(directory, true); }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+        }
+        if (failures.Count != 0)
+            throw new AggregateException("Native follow-up assertions and original cleanup failures remain retained.", failures);
+    }
+}
