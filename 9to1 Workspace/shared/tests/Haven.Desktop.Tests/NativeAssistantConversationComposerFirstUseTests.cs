@@ -311,8 +311,11 @@ public sealed partial class AssistantOriginalMemoryTests
                                 Assert.Equal(66d, OriginalViewportControl(window, "assistant-space-heading").Bounds.Height);
                                 continue;
                             }
-                            Assert.False(sidebar.IsEffectivelyVisible);
+                            AssertNavigationClosed();
                             await ClickAssistantChromePointer(window, "assistant-navigation-toggle");
+                            Assert.True(surface.Bindings.TryGetValue("ShowAssistantNavigation", out var opened) && opened is true);
+                            Assert.Same(sidebar, OriginalViewportControl(window, "assistant-navigation"));
+                            Assert.Same(window, TopLevel.GetTopLevel(sidebar));
                             Assert.True(sidebar.IsEffectivelyVisible);
                             Assert.True(OriginalComposerButton(window, "assistant-navigation-close").IsFocused);
                             Assert.False(ChromeFlag(surface, "ShowAssistantWorkspace"));
@@ -321,11 +324,11 @@ public sealed partial class AssistantOriginalMemoryTests
                             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
                             window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
                             await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
-                            Assert.False(sidebar.IsEffectivelyVisible);
+                            AssertNavigationClosed();
                             Assert.True(OriginalComposerButton(window, "assistant-navigation-toggle").IsFocused);
                             await ClickAssistantChromePointer(window, "assistant-workspace-toggle");
                             Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
-                            Assert.False(sidebar.IsEffectivelyVisible);
+                            AssertNavigationClosed();
                             AssertRetained();
                             await ClickAssistantChromePointer(window, "assistant-workspace-close");
                             Assert.False(ChromeFlag(surface, "ShowAssistantWorkspace"));
@@ -366,6 +369,18 @@ public sealed partial class AssistantOriginalMemoryTests
                     await SaveOriginalAssistantChromeDraftAsync(rig, window, surface, binding, input, draft, errors);
                     if (errors.Count != 0)
                         throw new AggregateException("Assistant chrome assertions and original draft save failures remain retained.", errors);
+
+                    void AssertNavigationClosed()
+                    {
+                        Assert.True(surface.Bindings.TryGetValue("ShowAssistantNavigation", out var shown));
+                        Assert.False(Assert.IsType<bool>(shown),
+                            $"The source still publishes the drawer open; retained visibility={sidebar.IsVisible}, effective={sidebar.IsEffectivelyVisible}.");
+                        // The authored sidebar is retained after its cell leaves native layout.
+                        // Its detached native flag is not evidence of a rendered drawer.
+                        Assert.Null(TopLevel.GetTopLevel(sidebar));
+                        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control =>
+                            control.IsEffectivelyVisible && HasComposerId(control, "assistant-navigation"));
+                    }
 
                     void AssertRetained()
                     {
