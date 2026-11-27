@@ -145,12 +145,35 @@ public sealed partial class TaskExecutionCoordinator
             throw new InvalidOperationException("The SAME original run has not acknowledged suspension after its actual cleanup.");
         if (kind == TaskRunOriginalRunControlKind.Stop)
         {
-            // Cancellation is a task outcome only at a genuine fully closed no-attempt boundary.
-            // Invoked/accepted/unknown work stays suspended for source-owned recovery.
-            if (!HasOriginalNeverStartedBinding(original, current) || original.AttemptAdmissionInvoked
-                || original.OriginalProviderInvocationInvoked || current.Attempts.Count != 0 || current.Plan.Count != 0
-                || current.CheckpointId is not null || current.LastCheckpointActionId is not null)
+            // Keep the existing exact never-started boundary. Invoked work additionally
+            // needs the SAME private settled response/tool evidence used by End Pass;
+            // a public ReadOnly label, completed status or copied receipt is insufficient.
+            var neverStarted = HasOriginalNeverStartedBinding(original, current) && !original.AttemptAdmissionInvoked
+                && !original.OriginalProviderInvocationInvoked && current.Attempts.Count == 0 && current.Plan.Count == 0
+                && current.CheckpointId is null && current.LastCheckpointActionId is null;
+            HashSet<Guid> cancelledNodes = [];
+            if (!neverStarted && !HasOriginalSettledPassBoundary(original, current, out cancelledNodes))
                 throw new InvalidOperationException("The stop request completed, but invoked or accepted work needs original inspection before a cancelled task outcome.");
+            OriginalPassEndingAdmission ending;
+            lock (_runControlGate)
+            lock (_invocationAdmissionGate)
+            {
+                if (IsOriginalPassEnding(original) || HasPendingOriginalContinuation(original, current.TaskId)
+                    || !ReferenceEquals(TryGetOriginalRunControlSource(current), original)
+                    || !_originalRunControls.TryGetValue(original, out var controls)
+                    || !controls.Requests.TryGetValue(TaskRunOriginalRunControlKind.Stop, out var sameStop)
+                    || !ReferenceEquals(sameStop, request) || !ReferenceEquals(request.Stage, stage)
+                    || !ReferenceEquals(request.Driver, stage.ActualDriver) || !ReferenceEquals(request.Producer, producer)
+                    || request.OriginalClose is not { IsCompletedSuccessfully: true } || !producer.HasHealthyClosedOriginal)
+                    throw new InvalidOperationException("The original Stop has no unchanged acknowledged close or another continuation was admitted.");
+                ending = new(TaskRunOriginalRunControlKind.Stop, OriginalRunControlContext(current), request.Driver);
+                _endingOriginalPasses.Add(original, ending);
+            }
+            // A failed/unknown terminal write retains this same seal and raw write.
+            // Neither Resume nor another command can infer a completed cancellation.
+            stage.OriginalResultClosed = () => producer.HasHealthyClosedOriginal &&
+                ending.TerminalWrite is null or { IsCompletedSuccessfully: true };
+            stage.OriginalResultJoin = () => (Task?)ending.TerminalWrite ?? producer.CloseAndSuspendOriginalRunProducerAsync();
             await stage.Await(() => ValidateTaskCommandAsync(current, "task:cancel-after-original-close", CancellationToken.None), owningCleanup: true).ConfigureAwait(false);
             var refreshed = await stage.Await(() => repository.GetAsync(taskId, CancellationToken.None), owningCleanup: true).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The current suspended original is unavailable.");
@@ -159,12 +182,20 @@ public sealed partial class TaskExecutionCoordinator
             if (refreshed.State != TaskExecutionLifecycle.Suspended || refreshed.RecoveryObservation?.ObservationId != original.ObservationId)
                 throw new InvalidOperationException("The original suspension changed before explicit stop acknowledgment.");
             await stage.Await(() => ValidateTaskCommandAsync(refreshed, "task:cancel-after-original-close", CancellationToken.None), owningCleanup: true).ConfigureAwait(false);
-            request.OriginalCancellationWrite = stage.Invoke(() => PersistAsync(refreshed with
-            { State = TaskExecutionLifecycle.Cancelled, UpdatedAt = _time.GetUtcNow() }, CancellationToken.None, owningProcessCleanup: true), owningCleanup: true);
+            request.OriginalCancellationWrite = stage.Invoke(() => ending.TerminalWrite = PersistAsync(refreshed with
+            {
+                State = TaskExecutionLifecycle.Cancelled,
+                RecoveryHistory = refreshed.RecoveryHistory.Append(refreshed.RecoveryObservation!).ToArray(),
+                RecoveryObservation = refreshed.RecoveryObservation! with { ReasonCode = "ORIGINAL_RUN_STOPPED_BY_USER" },
+                Plan = refreshed.Plan.Select(node => cancelledNodes.Contains(node.ActionId)
+                    ? node with { State = TaskPlanNodeState.Cancelled } : node).ToArray(),
+                UpdatedAt = _time.GetUtcNow()
+            }, CancellationToken.None, owningProcessCleanup: true), owningCleanup: true);
             current = await stage.Await(() => request.OriginalCancellationWrite
                 ?? throw new InvalidOperationException("No actual cancellation write was published."), owningCleanup: true).ConfigureAwait(false);
             original.OriginalTerminalObservation = current;
-            return OriginalRunControlResult(kind, TaskRunOriginalRunControlDisposition.CancelledAfterOriginalClose, current, original);
+            return new(kind, TaskRunOriginalRunControlDisposition.CancelledAfterOriginalClose,
+                OriginalRunControlContext(current), current.State, false, false);
         }
         return OriginalRunControlResult(kind, TaskRunOriginalRunControlDisposition.Suspended, current, original);
     }

@@ -7,9 +7,11 @@ public sealed partial class TaskExecutionCoordinator
 {
     // Same live invocation identity, never reconstructed from a public status or task id.
     // Kept sealed after a failed/unknown terminal write; inspection must resolve that write.
-    private readonly ConditionalWeakTable<TaskRunInvocationCustody, EndPassAdmission> _endingOriginalPasses = new();
-    private sealed class EndPassAdmission(ProviderExecutionContext observed, Task<TaskRunOriginalRunControlResult> driver)
+    private readonly ConditionalWeakTable<TaskRunInvocationCustody, OriginalPassEndingAdmission> _endingOriginalPasses = new();
+    private sealed class OriginalPassEndingAdmission(TaskRunOriginalRunControlKind kind,
+        ProviderExecutionContext observed, Task<TaskRunOriginalRunControlResult> driver)
     {
+        internal readonly TaskRunOriginalRunControlKind Kind = kind;
         internal readonly ProviderExecutionContext Observed = observed;
         internal readonly Task<TaskRunOriginalRunControlResult> Driver = driver;
         internal Task<TaskExecutionSnapshot>? TerminalWrite;
@@ -19,7 +21,7 @@ public sealed partial class TaskExecutionCoordinator
     private void DemandOriginalPassMayResume(TaskRunInvocationCustody original)
     {
         if (IsOriginalPassEnding(original))
-            throw new InvalidOperationException("This original pass has admitted its terminal End Pass operation; it cannot resume.");
+            throw new InvalidOperationException("This original pass has admitted its terminal operation; it cannot resume.");
     }
     private void DemandOriginalPassMayReceiveSteer(TaskExecutionSnapshot snapshot)
     {
@@ -43,7 +45,17 @@ public sealed partial class TaskExecutionCoordinator
         out HashSet<Guid> cancelledNodes)
     {
         cancelledNodes = [];
-        if (IsOriginalPassEnding(original) || !HasAcknowledgedOriginalPause(original) ||
+        return HasAcknowledgedOriginalPause(original) &&
+            HasOriginalSettledPassBoundary(original, current, out cancelledNodes);
+    }
+
+    // Shared owner proof only. Callers independently establish the SAME Pause or Stop
+    // command and seal continuation admission before attempting a terminal CAS.
+    private bool HasOriginalSettledPassBoundary(TaskRunInvocationCustody original, TaskExecutionSnapshot current,
+        out HashSet<Guid> cancelledNodes)
+    {
+        cancelledNodes = [];
+        if (IsOriginalPassEnding(original) ||
             current.State != TaskExecutionLifecycle.Suspended || current.ParentDelegation is not null ||
             original.OriginalProcessProducer is not { HasHealthyClosedOriginal: true } || !original.OwnedCleanupTerminal ||
             !original.ResourcesDisposed || original.OriginalDispose is not { IsCompletedSuccessfully: true } ||
@@ -124,18 +136,19 @@ public sealed partial class TaskExecutionCoordinator
         await ValidateOriginalProcessCommandAsync(current, "task:end-paused-original", token).ConfigureAwait(false);
         var original = TryGetOriginalRunControlSource(current)
             ?? throw new InvalidOperationException("The SAME original paused pass is unavailable.");
-        EndPassAdmission? prior;
+        OriginalPassEndingAdmission? prior;
         lock (_invocationAdmissionGate) _endingOriginalPasses.TryGetValue(original, out prior);
         if (prior is not null)
         {
-            if (prior.Observed != observed) throw new InvalidOperationException("Another revision owns the original End Pass operation.");
+            if (prior.Kind != TaskRunOriginalRunControlKind.EndPass || prior.Observed != observed)
+                throw new InvalidOperationException("Another original terminal operation or revision owns this pass.");
             return await stage.Await(() => prior.Driver, owningCleanup: true).ConfigureAwait(false);
         }
         if (OriginalRunControlContext(current) != observed || !HasOriginalEndPassBoundary(original, current, out var cancelledNodes))
             throw new InvalidOperationException("The same paused pass changed, is still settling, or requires inspection before End Pass.");
         var producer = original.OriginalProcessProducer!;
         producer.DemandExternalOriginalJoin();
-        EndPassAdmission admitted;
+        OriginalPassEndingAdmission admitted;
         lock (_runControlGate)
         lock (_invocationAdmissionGate)
         {
@@ -143,7 +156,7 @@ public sealed partial class TaskExecutionCoordinator
                 !ReferenceEquals(TryGetOriginalRunControlSource(current), original) ||
                 HasPendingOriginalContinuation(original, current.TaskId) || !HasAcknowledgedOriginalPause(original))
                 throw new InvalidOperationException("The original paused pass admitted another control or continuation.");
-            admitted = new(observed, stage.ActualDriver as Task<TaskRunOriginalRunControlResult>
+            admitted = new(TaskRunOriginalRunControlKind.EndPass, observed, stage.ActualDriver as Task<TaskRunOriginalRunControlResult>
                 ?? throw new InvalidOperationException("The actual End Pass driver was not published."));
             _endingOriginalPasses.Add(original, admitted); // Atomically excludes private continuation admission/claim.
         }

@@ -266,8 +266,12 @@ public sealed partial class ChatCanonicalContextProducerTests
         });
     }
 
-    [Fact]
-    public async Task Explicit_stop_of_held_original_keeps_received_steering_unapplied_and_starts_no_next_request()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TaskActionInterruptionPolicy.ReadOnlyCancellable)]
+    [InlineData(TaskActionInterruptionPolicy.AtomicCommit)]
+    public async Task Explicit_stop_of_held_original_keeps_received_steering_unapplied_and_starts_no_next_request(
+        TaskActionInterruptionPolicy? unobservedActionPolicy)
     {
         var h = Harness.Create(temporary: true);
         h.Provider.BindResponse = true; h.Provider.MultipleSteeringResponses = true;
@@ -287,29 +291,61 @@ public sealed partial class ChatCanonicalContextProducerTests
                 var task = h.Service.CurrentCanonicalTask!;
                 var received = await h.Coordinator.SubmitFollowUpAsync(task.TaskId, "retained correction before Stop",
                     TaskFollowUpMode.Steer, null, null, TestContext.Current.CancellationToken);
+                TaskPlanNode? unobserved = null;
+                if (unobservedActionPolicy is { } policy)
+                {
+                    // A current-attempt ledger admission has no physical completion witness.
+                    // Even a read-only label must not let Stop invent that missing outcome.
+                    var action = Guid.NewGuid();
+                    var admitted = await h.Coordinator.RegisterActionAsync(task.TaskId, action, null,
+                        "Unobserved original action", policy, null, [], TestContext.Current.CancellationToken,
+                        expectedAttemptId: h.Provider.ResponseAdmission!.AttemptId);
+                    unobserved = Assert.Single(admitted.Plan, node => node.ActionId == action);
+                }
                 stop = h.Coordinator.StopOriginalRunAsync(task.TaskId, task.ExecutionId, TestContext.Current.CancellationToken);
                 await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                Assert.False(stop.IsCompleted);
                 release.TrySetResult();
-                var runFailure = await Record.ExceptionAsync(() => run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-                if (runFailure is not null)
+                // The real response and Dispose close successfully. A withdrawal must not
+                // create a new cancellation error by starting later steering/completion work.
+                await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                if (unobserved is null)
                 {
-                    Assert.All(OriginalCauses(runFailure), cause => Assert.IsAssignableFrom<OperationCanceledException>(cause));
-                    known.AddRange(OriginalCauses(runFailure));
+                    var stopped = await stop.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                    Assert.Equal(TaskRunOriginalRunControlDisposition.CancelledAfterOriginalClose, stopped.Disposition);
+                    Assert.Equal(TaskExecutionLifecycle.Cancelled, stopped.State);
+                    Assert.False(stopped.RequiresInspection);
+                    Assert.False(stopped.CanResumeUnstartedOriginal);
+                    Assert.False(stopped.CanResumeOriginalToolCheckpoint);
                 }
-                // The existing Stop owner deliberately retains invoked work for review;
-                // this test must not fabricate a Cancelled outcome or a completed task.
-                var stopFailure = await Record.ExceptionAsync(() => stop.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-                Assert.NotNull(stopFailure);
-                Assert.Contains(OriginalCauses(stopFailure!), cause => cause is InvalidOperationException
-                    && cause.Message == "The stop request completed, but invoked or accepted work needs original inspection before a cancelled task outcome.");
-                known.AddRange(OriginalCauses(stopFailure!));
+                else
+                {
+                    var stopFailure = await Record.ExceptionAsync(() => stop.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                    Assert.NotNull(stopFailure);
+                    var causes = OriginalCauses(stopFailure!).Where(cause => cause is not AggregateException).ToArray();
+                    Assert.NotEmpty(causes);
+                    Assert.All(causes, cause =>
+                    {
+                        Assert.IsType<InvalidOperationException>(cause);
+                        Assert.Equal("The stop request completed, but invoked or accepted work needs original inspection before a cancelled task outcome.", cause.Message);
+                    });
+                    known.AddRange(causes);
+                }
                 var current = (await h.Coordinator.GetAsync(task.TaskId, TestContext.Current.CancellationToken))!;
                 var retained = Assert.Single(current.Steers, steer => steer.Id == received.Steer!.Id);
                 Assert.Equal(SteerInstructionState.Received, retained.State);
                 Assert.Null(retained.Application);
                 Assert.Null(retained.Instruction);
                 Assert.True(retained.OriginalInputOnly);
-                Assert.Equal(TaskExecutionLifecycle.Suspended, current.State);
+                Assert.Equal(unobserved is null ? TaskExecutionLifecycle.Cancelled : TaskExecutionLifecycle.Suspended, current.State);
+                var response = Assert.Single(current.Plan, node => node.ActionId == h.Provider.ResponseAck!.ActualActionId);
+                Assert.Equal(TaskPlanNodeState.Completed, response.State);
+                if (unobserved is null)
+                {
+                    Assert.Equal("ORIGINAL_RUN_STOPPED_BY_USER", current.RecoveryObservation!.ReasonCode);
+                    Assert.Contains(current.RecoveryHistory, history => history.ObservationId == current.RecoveryObservation.ObservationId);
+                }
+                else Assert.Equal(unobserved, Assert.Single(current.Plan, node => node.ActionId == unobserved.ActionId));
                 Assert.Single(h.Capture.Chat);
                 Assert.Equal(1, h.Provider.Frames);
                 Assert.Equal(0, h.Workspace.Effects);
@@ -320,7 +356,8 @@ public sealed partial class ChatCanonicalContextProducerTests
                 foreach (var pending in new Task?[] { run, stop }.OfType<Task>())
                 {
                     var failure = await Record.ExceptionAsync(() => JoinIndependentFixtureCleanupAsync(pending, TimeSpan.FromSeconds(5)));
-                    if (failure is not null && OriginalCauses(failure).Any(cause => !known.Any(expected => ReferenceEquals(expected, cause))))
+                    if (failure is not null && OriginalCauses(failure).Where(cause => cause is not AggregateException)
+                        .Any(cause => !known.Any(expected => ReferenceEquals(expected, cause))))
                         throw failure;
                 }
             }
