@@ -436,6 +436,53 @@ public sealed partial class AssistantOriginalMemoryTests
             var current = true;
             using var bridge = new AssistantSpacesChromeBridge(owner, surface, () => current);
             var errors = new List<Exception>();
+            async Task AwaitNativeManagerPresentationAsync(bool managing, Func<Task> action)
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void ObserveOriginalPresentation()
+                {
+                    try
+                    {
+                        if (surface.IsRetiring || !ReferenceEquals(spaces.SpaceWorkspaceContent, owner))
+                        {
+                            published.TrySetException(new InvalidOperationException("The original Assistant workspace owner changed during manager navigation."));
+                            return;
+                        }
+                        var composerVisible = ReferenceEquals(TopLevel.GetTopLevel(input), window) && input.IsEffectivelyVisible;
+                        var returnVisible = window.GetVisualDescendants().OfType<Button>().Any(button =>
+                            button.IsEffectivelyVisible && HasComposerId(button, "manage-return"));
+                        if (spaces.Controller.State.IsManaging == managing &&
+                            (managing ? returnVisible && !composerVisible : !returnVisible && composerVisible))
+                            published.TrySetResult();
+                    }
+                    catch (Exception failure) { published.TrySetException(failure); }
+                }
+                void OnNativeLayout(object? sender, EventArgs args) => ObserveOriginalPresentation();
+                void OnOriginalInputAttachment(object? sender, VisualTreeAttachmentEventArgs args) => ObserveOriginalPresentation();
+
+                // The command's controller receipt precedes the retained page observer.
+                // Wait for the same input's real presentation, including attached-but-hidden entry.
+                window.LayoutUpdated += OnNativeLayout;
+                input.AttachedToVisualTree += OnOriginalInputAttachment;
+                input.DetachedFromVisualTree += OnOriginalInputAttachment;
+                try
+                {
+                    ObserveOriginalPresentation();
+                    publicationToken.ThrowIfCancellationRequested();
+                    await action();
+                    ObserveOriginalPresentation();
+                    var remaining = TimeSpan.FromSeconds(15) - timer.Elapsed;
+                    if (remaining <= TimeSpan.Zero) throw new TimeoutException("The original Space manager presentation did not settle.");
+                    await published.Task.WaitAsync(remaining, publicationToken);
+                }
+                finally
+                {
+                    window.LayoutUpdated -= OnNativeLayout;
+                    input.AttachedToVisualTree -= OnOriginalInputAttachment;
+                    input.DetachedFromVisualTree -= OnOriginalInputAttachment;
+                }
+            }
             try
             {
                 window.Content = null; owner.Content = surface;
@@ -504,11 +551,12 @@ public sealed partial class AssistantOriginalMemoryTests
                 Assert.Same(binding, controller.Snapshot.ConversationBinding);
                 Assert.Equal(draft, input.Text);
 
-                await ClickAssistantChromePointer(window, "assistant-space-browse");
+                await AwaitNativeManagerPresentationAsync(true, () => ClickAssistantChromePointer(window, "assistant-space-browse"));
                 Assert.True(spaces.Controller.State.IsManaging);
                 Assert.Same(owner, spaces.SpaceWorkspaceContent);
                 Assert.Equal(configured.Id, Assert.Single(spaces.Controller.State.CustomSpaces).Id);
-                await spaces.DispatchAsync("spaces.manage", null, rig.OriginalTestCancellation);
+                await AwaitNativeManagerPresentationAsync(false, () =>
+                    spaces.DispatchAsync("spaces.manage", null, rig.OriginalTestCancellation).AsTask());
                 await FlushNativeMemoryUi(window);
                 Assert.False(spaces.Controller.State.IsManaging);
                 Assert.Same(owner, spaces.SpaceWorkspaceContent);
