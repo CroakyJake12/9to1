@@ -1,5 +1,8 @@
 <Cui id="spaces.task-development" version="1">
   <Actions>
+    <Action name="PauseTask" command="task.pause" />
+    <Action name="ResumeTask" command="task.resume-original" />
+    <Action name="StopTask" command="task.stop" />
     <Action name="ReviewTaskPermission" command="task.review-permission" />
     <Action name="AllowTaskPermission" command="task.allow-permission" />
     <Action name="DenyTaskPermission" command="task.deny-permission" />
@@ -7,11 +10,52 @@
   </Actions>
   <Page>
     <Container id="space-task-widget" margin="16" accessible-name="Space task and development workspace" Type="Vertical Stack" CellGap="12">
-      <Text id="space-task-title" text="{Binding Title}" font-size="24" text-wrapping="Wrap" />
+      <Container id="space-task-header" Type="Vertical Stack" CellGap="10" Padding="16"
+                 Background="{Resource CuiPanelBrush}" CornerRadius="20" accessible-name="Task header">
+        <Text text="Agent" font-size="11" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
+        <Text id="space-task-title" text="{Binding Title}" font-size="24" font-weight="Bold" text-wrapping="Wrap" />
+        <Container Type="Wrap" CellGap="8">
+          <Container Type="Horizontal Stack" Padding="10,4" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}">
+            <Text id="space-task-state" text="{Binding HeaderState}" font-weight="SemiBold" text-wrapping="Wrap"
+                  accessible-name="Current task state" />
+          </Container>
+        </Container>
+        <Text text="Review this task's progress and retained work." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+        <Container id="space-task-header-actions" Type="Wrap" CellGap="8" HorizontalAlignment="Right" accessible-name="Task controls">
+          <Button id="space-task-pause" action="PauseTask" IsVisible="{Binding ShowPauseOriginal}"
+                  IsEnabled="{Binding CanPauseOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6"
+                  accessible-name="{Binding PauseLabel}" tooltip="Pause this task at a supported continuation point">
+            <Container Type="Horizontal Stack" CellGap="6">
+              <Image Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
+              <Text text="{Binding PauseLabel}" />
+            </Container>
+          </Button>
+          <Button id="space-task-resume" action="ResumeTask" IsVisible="{Binding ShowResumeOriginal}"
+                  IsEnabled="{Binding CanResumeOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6"
+                  accessible-name="{Binding ResumeLabel}" tooltip="Continue this same task from its supported continuation point">
+            <Container Type="Horizontal Stack" CellGap="6">
+              <Image Source="avares://Haven/Assets/composer-resume.svg" Width="16" Height="16" />
+              <Text text="{Binding ResumeLabel}" />
+            </Container>
+          </Button>
+          <Button id="space-task-stop" action="StopTask" IsVisible="{Binding HasTask}"
+                  IsEnabled="{Binding CanStopOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6"
+                  accessible-name="{Binding StopLabel}" tooltip="Stop this task and retain its recorded work">
+            <Container Type="Horizontal Stack" CellGap="6">
+              <Image Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
+              <Text text="{Binding StopLabel}" />
+            </Container>
+          </Button>
+          <Button id="space-task-refresh" action="task.refresh" content="Refresh task" MinHeight="36" CornerRadius="18"
+                  accessible-name="Refresh this canonical task" />
+        </Container>
+        <Container id="space-task-goal" Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasTask}">
+          <Text text="Goal" font-weight="SemiBold" />
+          <Text text="{Binding Objective}" text-wrapping="Wrap" accessible-name="Saved task objective" />
+        </Container>
+      </Container>
       <Text text="{Binding Identities}" text-wrapping="Wrap" accessible-name="Canonical task and run identities" />
-      <Text text="{Binding Objective}" text-wrapping="Wrap" accessible-name="Saved task objective" />
       <Text text="{Binding Observation}" text-wrapping="Wrap" accessible-name="Execution observation" />
-      <Button id="space-task-refresh" action="task.refresh" content="Refresh task" accessible-name="Refresh this canonical task" />
       <Text text="Plan and accepted work" font-size="18" />
       <Text text="{Binding Plan}" text-wrapping="Wrap" accessible-name="Canonical action graph" />
       <Text text="{Binding Checkpoint}" text-wrapping="Wrap" accessible-name="Acknowledged checkpoint" />

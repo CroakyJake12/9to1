@@ -61,6 +61,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private string _permissionStatus = "";
     private SpaceDeveloperView? _developerView;
     private string _instruction = "", _status = "";
+    // Presentation of the exact admitted control; this conveys no execution authority.
+    private (DesktopOriginalWorkLifetime.Original Owner, string Command)? _runControlHeader;
     private Task? _hostClose, _nativeReadinessClose;
     private NativeCanonicalTaskSceneReadiness? _nativeReadinessOwner;
     private IDisposable? _permissionChanges;
@@ -516,12 +518,56 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         _permissionResponded = false; _permissionStatus = "";
     }
 
+    private string? PendingHeaderRunControl
+    {
+        get
+        {
+            lock (_gate) return _runControlHeader is { } pending &&
+                ReferenceEquals(pending.Owner, _runControlCommand) && pending.Owner.HasLiveWork ? pending.Command : null;
+        }
+    }
+
+    private string TaskHeaderState(ITaskContextObservation? view)
+    {
+        var task = view?.Snapshot;
+        if (task is null) return "No recorded task";
+        var pending = PendingHeaderRunControl;
+        if (pending == "task.pause") return "Pausing…";
+        if (pending == "task.stop") return "Stopping…";
+        if (pending == "task.end-pass") return "Ending pass…";
+        if (pending == "task.resume-original" && task.State == TaskExecutionLifecycle.Suspended) return "Resuming…";
+        if (task.State == TaskExecutionLifecycle.Completed) return "Completed";
+        if (task.State == TaskExecutionLifecycle.Cancelled) return "Stopped";
+        if (task.State == TaskExecutionLifecycle.Failed) return "Failed";
+        if (_composerView.Source.IsPassPaused) return "Paused";
+        if (view?.PermissionReview is { CanRespond: true }) return "Waiting for approval";
+        if (task.State == TaskExecutionLifecycle.Suspended && task.RecoveryObservation is not null) return "Recovery needed";
+        return task.State switch
+        {
+            TaskExecutionLifecycle.Running => "Working",
+            TaskExecutionLifecycle.WaitingSafeBoundary => "Waiting for a safe boundary",
+            TaskExecutionLifecycle.Blocked => "Blocked",
+            TaskExecutionLifecycle.Suspended => "Suspended",
+            _ => "State unavailable"
+        };
+    }
+
     public bool TryGetValue(string path, out object? value)
     {
         var view = _observation; var task = view?.Snapshot;
         value = path switch
         {
             "Title" => view?.Title ?? "Task",
+            "HasTask" => task is not null,
+            "HeaderState" => TaskHeaderState(view),
+            "ShowPauseOriginal" => task is { State: not (TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed) } &&
+                !_composerView.Source.IsPassPaused &&
+                IsActionAvailable("task.resume-original") != true && PendingHeaderRunControl != "task.resume-original",
+            "ShowResumeOriginal" => task is not null && (_composerView.Source.IsPassPaused ||
+                IsActionAvailable("task.resume-original") == true || PendingHeaderRunControl == "task.resume-original"),
+            "PauseLabel" => PendingHeaderRunControl == "task.pause" ? "Pausing…" : "Pause",
+            "ResumeLabel" => PendingHeaderRunControl == "task.resume-original" ? "Resuming…" : "Resume",
+            "StopLabel" => PendingHeaderRunControl == "task.stop" ? "Stopping…" : "Stop",
             "Identities" => task is null ? "No canonical task is recorded." : $"Task {task.TaskId:D}\nRun {task.ExecutionId:D}\nContext {task.ContextId:D}\nSaved revision {task.PersistenceRevision}",
             "Objective" => task?.PromptSummary ?? "Open an existing task conversation; this widget does not start a new task.",
             "Observation" => view?.ExecutionObservation ?? "The original task observation has not been loaded.",
@@ -579,7 +625,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             "Status" => _status,
             _ => null
         };
-        return path is "Title" or "Identities" or "Objective" or "Observation" or "Plan" or "Checkpoint" or "Attempts" or
+        return path is "Title" or "HasTask" or "HeaderState" or "ShowPauseOriginal" or "ShowResumeOriginal" or
+            "PauseLabel" or "ResumeLabel" or "StopLabel" or "Identities" or "Objective" or "Observation" or "Plan" or "Checkpoint" or "Attempts" or
             "Recovery" or "Continuation" or "CanPauseOriginal" or "CanStopOriginal" or "CanResumeOriginal" or
             "HasPermissionReview" or "PermissionOpen" or "PermissionTitle" or "PermissionQuestion" or "PermissionRequester" or
             "PermissionProvider" or "PermissionSensitivity" or "PermissionInputs" or "PermissionAllowedActions" or
@@ -685,7 +732,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                 else if (command is "task.pause" or "task.stop" or "task.resume-original" or "task.end-pass")
                 {
                     var same = captured?.Snapshot ?? throw new InvalidOperationException("No original Task/Run was captured.");
-                    await DispatchOriginalRunControlAsync(original, generation, command, same, scope.Token).ConfigureAwait(false);
+                    await DispatchHeaderRunControlAsync(original, generation, command, same, scope.Token).ConfigureAwait(false);
                 }
                 else if (command == "dev.open")
                 {
@@ -698,6 +745,44 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             finally { if (followUp) ReleaseFollowUpAdmission(instructionVersion); }
         })); }
         catch { if (followUp) ReleaseFollowUpAdmission(instructionVersion); throw; }
+    }
+
+    private async Task DispatchHeaderRunControlAsync(DesktopOriginalWorkLifetime.Original original,
+        long generation, string command, TaskExecutionSnapshot same, CancellationToken token)
+    {
+        lock (_gate)
+            if (_runControlHeader is not { } existingHeader || !existingHeader.Owner.HasLiveWork)
+                _runControlHeader = (original, command);
+        // Acquire the original command before optional presentation. A failed header
+        // notification must not detach, replace or bypass joining this operation.
+        var actual = DispatchOriginalRunControlAsync(original, generation, command, same, token);
+        var settlement = original.AwaitAsync(actual); // Enrol the acquired task before any UI callback.
+        try
+        {
+            await PublishRunControlHeaderAsync(original, generation).ConfigureAwait(false);
+            await settlement.ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+                if (_runControlHeader is { } ownedHeader && ReferenceEquals(ownedHeader.Owner, original))
+                    _runControlHeader = null;
+            await PublishRunControlHeaderAsync(original, generation).ConfigureAwait(false);
+        }
+        original.ThrowRetained();
+    }
+
+    private async Task PublishRunControlHeaderAsync(DesktopOriginalWorkLifetime.Original original, long generation)
+    {
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        try
+        {
+            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (original.IsPublicationCurrent && IsCurrent(generation)) NotifyOriginal(original, generation);
+            }).GetTask()).ConfigureAwait(false);
+        }
+        catch (Exception error) { original.Retain(error); }
     }
 
     private void ReleaseFollowUpAdmission(long version)
