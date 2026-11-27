@@ -12,7 +12,7 @@ public sealed partial class TaskExecutionCoordinator
         OllamaChatRequest request, TaskExecutionSnapshot current)
     {
         var received = CaptureOriginalResponseSteering(original, request, current);
-        return request with { Messages = Array.AsReadOnly(request.Messages.Concat(received.Select(steer =>
+        return received.Count == 0 ? request : request with { Messages = Array.AsReadOnly(request.Messages.Concat(received.Select(steer =>
             new OllamaMessage("user", steer.Instruction!))).ToArray()) };
     }
 
@@ -20,7 +20,7 @@ public sealed partial class TaskExecutionCoordinator
         OllamaToolRequest request, TaskExecutionSnapshot current)
     {
         var received = CaptureOriginalResponseSteering(original, request, current);
-        return request with { Messages = Array.AsReadOnly(request.Messages.Concat(received.Select(steer =>
+        return received.Count == 0 ? request : request with { Messages = Array.AsReadOnly(request.Messages.Concat(received.Select(steer =>
             new OllamaToolTurn("user", steer.Instruction!))).ToArray()) };
     }
 
@@ -28,6 +28,10 @@ public sealed partial class TaskExecutionCoordinator
         object request, TaskExecutionSnapshot current)
     {
         RequireOriginalResponse(original);
+        // An unchanged resumed request keeps its existing original capture/admission path.
+        // Only genuinely received input needs a fresh response and these additional gates.
+        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && steer.Instruction is not null))
+            return [];
         IReadOnlyList<SteerInstruction> captured = [];
         original.Custody.OriginalProcessProducer!.InvokeAdmittedOriginalCallback(() =>
         {
@@ -60,6 +64,8 @@ public sealed partial class TaskExecutionCoordinator
     internal bool HasReceivedOriginalSteering(TaskRunInvocationCustody original, TaskExecutionSnapshot current)
     {
         RequireOriginalInvocation(original);
+        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && steer.Instruction is not null))
+            return false;
         var received = false;
         original.OriginalProcessProducer!.InvokeAdmittedOriginalCallback(() =>
         {
