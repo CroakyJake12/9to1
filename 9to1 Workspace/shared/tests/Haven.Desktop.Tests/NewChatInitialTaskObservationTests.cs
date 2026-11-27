@@ -1211,6 +1211,8 @@ public sealed partial class ChatCloudPermissionCallerTests
                 providerEntered.TrySetResult(); return providerRelease.Task;
             };
             resuming = DispatchTaskControl("resume");
+            var firstResumeObservation = await Task.WhenAny(providerEntered.Task, resuming).WaitAsync(TimeSpan.FromSeconds(10), token);
+            if (ReferenceEquals(firstResumeObservation, resuming)) await resuming; // Preserve an actual Resume failure instead of masking it with a provider timeout.
             await providerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             var lease = NativeComposerIssuedLease(page);
             producer = ActualHostedProducer(NativeComposerIssuedResumeLease(page));
