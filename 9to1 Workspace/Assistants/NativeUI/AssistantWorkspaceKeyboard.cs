@@ -102,6 +102,10 @@ internal sealed class AssistantWorkspaceKeyboard : IDisposable
         _shellMain = shellMain; _main = main; _backdrop = backdrop; _navigationBackdrop = navigationBackdrop;
         backdrop.Tapped += OnBackdropTapped;
         navigationBackdrop.Tapped += OnBackdropTapped;
+        // Dismiss the authored pane before its CUI root can consume Escape for a
+        // keyboard tooltip. More-specific child controls still keep handled keys.
+        shell.KeyDown += OnWorkKeyDown;
+        layout.KeyDown += OnWorkKeyDown;
         shell.SizeChanged += OnLayoutSizeChanged;
         layout.SizeChanged += OnLayoutSizeChanged;
         pane.PropertyChanged += OnPaneChanged;
@@ -315,8 +319,16 @@ internal sealed class AssistantWorkspaceKeyboard : IDisposable
         _work.AttachedToVisualTree -= OnAttached;
         _work.DetachedFromVisualTree -= OnDetached;
         _scaleSubscription?.Dispose(); _scaleSubscription = null;
-        if (_shellLayout is not null) _shellLayout.SizeChanged -= OnLayoutSizeChanged;
-        if (_layout is not null) _layout.SizeChanged -= OnLayoutSizeChanged;
+        if (_shellLayout is not null)
+        {
+            _shellLayout.KeyDown -= OnWorkKeyDown;
+            _shellLayout.SizeChanged -= OnLayoutSizeChanged;
+        }
+        if (_layout is not null)
+        {
+            _layout.KeyDown -= OnWorkKeyDown;
+            _layout.SizeChanged -= OnLayoutSizeChanged;
+        }
         foreach (var panel in new[] { _navigation, _pane })
         {
             if (panel is null) continue;

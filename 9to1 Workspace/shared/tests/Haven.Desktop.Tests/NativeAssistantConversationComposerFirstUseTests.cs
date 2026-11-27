@@ -317,7 +317,10 @@ public sealed partial class AssistantOriginalMemoryTests
                             Assert.Same(sidebar, OriginalViewportControl(window, "assistant-navigation"));
                             Assert.Same(window, TopLevel.GetTopLevel(sidebar));
                             Assert.True(sidebar.IsEffectivelyVisible);
-                            Assert.True(OriginalComposerButton(window, "assistant-navigation-close").IsFocused);
+                            var navigationClose = OriginalComposerButton(window, "assistant-navigation-close");
+                            Assert.True(navigationClose.IsFocused);
+                            Assert.True(ToolTip.GetIsOpen(navigationClose),
+                                "Escape must close the drawer even while its focused close button owns a keyboard tooltip.");
                             Assert.False(ChromeFlag(surface, "ShowAssistantWorkspace"));
                             AssertOriginalViewportControl(window, sidebar);
                             AssertRetained();
@@ -325,6 +328,7 @@ public sealed partial class AssistantOriginalMemoryTests
                             window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
                             await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                             AssertNavigationClosed();
+                            Assert.False(ToolTip.GetIsOpen(navigationClose));
                             Assert.True(OriginalComposerButton(window, "assistant-navigation-toggle").IsFocused);
                             await ClickAssistantChromePointer(window, "assistant-workspace-toggle");
                             Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
