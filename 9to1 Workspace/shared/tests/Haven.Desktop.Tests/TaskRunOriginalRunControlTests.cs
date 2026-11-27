@@ -35,10 +35,17 @@ public sealed partial class ChatCloudPermissionCallerTests
             // The held-close positive control retains the same issued response owner.
             // An unregistered provider response correctly enters inspection instead.
             Assert.NotNull(rig.Capture.ApprovedResponseRequest);
-            Assert.NotNull(rig.Capture.ApprovedResponseAcknowledgment);
-            var running = rig.Service.CurrentCanonicalTask!;
+            var response = Assert.IsType<TaskRunOriginalResponseActionAcknowledgment>(rig.Capture.ApprovedResponseAcknowledgment);
+            // The service retains its last stream presentation until this held provider
+            // returns. The coordinator owns the current admitted response and attempt.
+            var running = Assert.IsType<TaskExecutionSnapshot>(await rig.Tasks.GetAsync(original.TaskId, token));
+            Assert.Equal(original.TaskId, running.TaskId);
+            Assert.Equal(original.ExecutionId, running.ExecutionId);
+            Assert.Equal(original.ContextId, running.ContextId);
             Assert.Equal(TaskExecutionLifecycle.Running, running.State);
             Assert.Equal(TaskRunAttemptState.Running, Assert.Single(running.Attempts).State);
+            Assert.Equal(TaskPlanNodeState.Running, Assert.Single(running.Plan,
+                node => node.ActionId == response.ActualActionId).State);
             pausing = rig.Tasks.PauseOriginalRunAsync(original.TaskId, original.ExecutionId, token);
             Assert.False(pausing.IsCompleted);
             Assert.False(held.Task.IsCompleted);
