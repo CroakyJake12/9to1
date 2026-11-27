@@ -468,20 +468,24 @@ public sealed partial class AssistantOriginalMemoryTests
                 configured = await registry.UpdateAsync(configured with { Name = "Renamed Assistant workspace", IconKey = "space-roleplay" }, configured.Revision, Token);
                 var acknowledgedSpace = configured;
                 var metadataPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                void ObserveActualSpaceHeading(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                void ObserveCurrentSpaceHeading()
                 {
-                    if (ReferenceEquals(sender, surface.Bindings) &&
-                        surface.Bindings.TryGetValue("SpaceHeadingName", out var publishedName) &&
+                    if (surface.Bindings.TryGetValue("SpaceHeadingName", out var publishedName) &&
                         Equals(acknowledgedSpace.Name, publishedName) &&
                         surface.Bindings.TryGetValue("SpaceHeadingIcon", out var publishedIcon) &&
                         Equals(acknowledgedSpace.IconKey, publishedIcon))
                         metadataPublished.TrySetResult();
+                }
+                void ObserveActualSpaceHeading(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                {
+                    if (ReferenceEquals(sender, surface.Bindings)) ObserveCurrentSpaceHeading();
                 }
                 // The controller read owns its snapshot; the retained page observer owns
                 // the later native publication. Observe that publication before asserting it.
                 surface.Bindings.PropertyChanged += ObserveActualSpaceHeading;
                 try
                 {
+                    ObserveCurrentSpaceHeading();
                     await spaces.Controller.LoadAsync(publicationToken);
                     await metadataPublished.Task.WaitAsync(TimeSpan.FromSeconds(15), publicationToken);
                 }
