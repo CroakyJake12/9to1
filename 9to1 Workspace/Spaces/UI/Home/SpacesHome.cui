@@ -124,17 +124,17 @@
               <Container id="space-switcher-list" role="list" accessible-name="Spaces switcher" Type="Vertical Stack" CellGap="4">
                 <Repeat id="space-switcher-builtin" Source="{Binding spaces.builtIns}" As="space" Key="{Binding space.id}">
                   <Button id="space-switcher-builtin-row" HorizontalContentAlignment="Stretch" action="SelectRow" accessible-name="{Binding space.openLabel}" Selected="{Binding space.isSelected}" AccentRole="Primary" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14">
-                    <Container Type="Grid" ColumnSizes="16 1fr" CellGap="11">
-                      <Image Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
-                      <Text Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Container id="space-switcher-builtin-content" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
+                      <Image id="space-switcher-builtin-icon" Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text id="space-switcher-builtin-label" Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                 </Repeat>
                 <Repeat id="space-switcher-custom" Source="{Binding spaces.customSpaces}" As="space" Key="{Binding space.id}">
                   <Button id="space-switcher-custom-row" HorizontalContentAlignment="Stretch" action="SelectRow" accessible-name="{Binding space.openLabel}" Selected="{Binding space.isSelected}" AccentRole="Primary" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14">
-                    <Container Type="Grid" ColumnSizes="16 1fr" CellGap="11">
-                      <Image Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
-                      <Text Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Container id="space-switcher-custom-content" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
+                      <Image id="space-switcher-custom-icon" Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text id="space-switcher-custom-label" Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                 </Repeat>
