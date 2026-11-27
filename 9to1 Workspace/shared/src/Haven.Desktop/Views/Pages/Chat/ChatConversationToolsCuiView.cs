@@ -114,7 +114,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
 
     internal Rect? WorkspaceBounds()
     {
-        if (TopLevel.GetTopLevel(this) is not { } owner || TranslatePoint(default, owner) is not { } origin ||
+        if (TopLevel.GetTopLevel(this) is not { } owner || this.TranslatePoint(default, owner) is not { } origin ||
             _workspaceWidth <= 0 || _workspaceHeight <= 0) return null;
         return new Rect(origin.X + Bounds.Width - _workspaceWidth, origin.Y, _workspaceWidth, _workspaceHeight);
     }
@@ -217,7 +217,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     private void FitPanel()
     {
         if (_popup is not { } popup || _panel is not { } panel || WorkspaceBounds() is not { } workspace ||
-            TopLevel.GetTopLevel(this) is not { } owner || TranslatePoint(default, owner) is not { } origin) return;
+            TopLevel.GetTopLevel(this) is not { } owner || this.TranslatePoint(default, owner) is not { } origin) return;
         var scale = InterfaceScale;
         var gap = 8 * scale;
         var width = Math.Max(1, Math.Min(340 * scale, workspace.Width - (HorizontalBubbles ? 0 : Bounds.Width + gap)));
