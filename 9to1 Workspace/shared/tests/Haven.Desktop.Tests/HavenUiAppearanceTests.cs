@@ -403,6 +403,106 @@ public sealed class HavenUiAppearanceTests
                 appearanceOverride: CuiAppearance.Dark);
     }
 
+    [AvaloniaFact]
+    public void Unified_workspace_static_fallback_stops_frames_but_keeps_palettes_and_fresh_owners_live()
+    {
+        var previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+        var previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+        var previousAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
+        var window = new Window { Width = 640, Height = 360 };
+        using var tide = new TidalBackground(window, HavenUiAppearance.Dark,
+            publishHavenPalette: false, reduceAnimations: () => false);
+        var brush = Assert.IsType<LinearGradientBrush>(window.Background);
+        var writes = new List<string?>();
+        foreach (var stop in brush.GradientStops)
+            stop.PropertyChanged += (_, change) => writes.Add(change.Property.Name);
+
+        try
+        {
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Glow, accessibility: new(),
+                appearanceOverride: CuiAppearance.Dark);
+            window.Show();
+            window.PlatformImpl!.Activated!.Invoke();
+            Assert.True(tide.IsAnimating); // Loading/standalone instances retain active Glow.
+            Assert.True(tide.AdvanceAnimationFrame());
+
+            tide.SetSurface(HavenSurface.Browse);
+            // The native owner chooses a static fallback after its genuine Ready
+            // mount, including any legacy strip exposed by an action-status notice.
+            tide.UseStaticUnifiedWorkspaceFallback();
+            Assert.False(tide.IsAnimating);
+            AssertPalette(HavenUiAppearance.Dark);
+            var staticFrame = TideFrame(brush);
+            writes.Clear();
+            Assert.False(tide.AdvanceAnimationFrame()); // A previously queued tick cannot publish.
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Empty(writes);
+
+            window.PlatformImpl.Deactivated!.Invoke();
+            window.PlatformImpl.Activated!.Invoke();
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional, accessibility: new(),
+                appearanceOverride: CuiAppearance.Dark);
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Glow, accessibility: new(),
+                appearanceOverride: CuiAppearance.Dark);
+            staticFrame = TideFrame(brush);
+            writes.Clear();
+            tide.UseStaticUnifiedWorkspaceFallback(); // Repeated readiness does not restart the tide.
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Empty(writes);
+
+            tide.SetAppearance(HavenUiAppearance.Bright);
+            AssertPalette(HavenUiAppearance.Bright);
+            Assert.NotEmpty(writes);
+            Assert.All(writes, property => Assert.Equal(nameof(GradientStop.Color), property));
+            staticFrame = TideFrame(brush);
+            writes.Clear();
+            tide.SetSurface(HavenSurface.Browse);
+            tide.SetAppearance(HavenUiAppearance.Bright);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Empty(writes);
+
+            tide.Dispose();
+            tide.SetSurface(HavenSurface.Chat);
+            tide.SetAppearance(HavenUiAppearance.Dark);
+            window.PlatformImpl.Deactivated!.Invoke();
+            window.PlatformImpl.Activated!.Invoke();
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Empty(writes);
+
+            // Existing window setup disposes the old tide and creates a new one;
+            // the native-owner policy must not leak into another background owner.
+            using var replacement = new TidalBackground(window, HavenUiAppearance.Dark,
+                publishHavenPalette: false, reduceAnimations: () => false);
+            Assert.NotSame(brush, window.Background);
+            Assert.True(replacement.IsAnimating);
+            Assert.True(replacement.AdvanceAnimationFrame());
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Empty(writes);
+            window.Close();
+            Assert.False(replacement.IsAnimating);
+            Assert.False(replacement.AdvanceAnimationFrame());
+        }
+        finally
+        {
+            tide.Dispose();
+            window.Close();
+            CuiThemeScopeApplier.ApplyGlobalTheme(previousTheme, accessibility: previousAccessibility,
+                appearanceOverride: previousAppearance);
+        }
+
+        void AssertPalette(HavenUiAppearance appearance)
+        {
+            var expected = SurfacePaletteCatalog.For(HavenSurface.Browse, appearance);
+            Assert.Equal([expected.TideBase, expected.TideBase, expected.TideColour, expected.TideColour],
+                brush.GradientStops.Select(stop => stop.Color).ToArray());
+        }
+    }
+
     private static (Color Colour, double Offset)[] TideFrame(LinearGradientBrush brush) =>
         brush.GradientStops.Select(stop => (stop.Color, stop.Offset)).ToArray();
 

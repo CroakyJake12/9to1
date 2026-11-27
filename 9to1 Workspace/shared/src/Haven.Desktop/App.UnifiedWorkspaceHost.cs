@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
@@ -171,6 +172,23 @@ public sealed partial class App
         // when Browse accepts retirement, not when its outer close request is allocated.
         private bool IsCurrent => !_closed && !_startupRetirement && !_appLifetime.IsCancellationRequested &&
             !_windowLifetime.IsCancellationRequested && _chrome?.OriginalClose is null;
+
+        internal bool IsOriginalReadyBrowseMount(MainWindow actualWindow) =>
+            ReferenceEquals(_actualWindow, actualWindow) && IsCurrent && OriginalClose is null
+            && _sceneInitialization is { IsCompletedSuccessfully: true } show
+            && show.Result.State == CuiSceneAvailabilityState.Ready
+            && _workspace is { IsReady: true }
+            && _scene is { Availability: { State: CuiSceneAvailabilityState.Ready } } scene
+            && ReferenceEquals(TopLevel.GetTopLevel(this), actualWindow)
+            && this.IsVisualAncestorOf(scene);
+
+        private void OnOriginalBrowseSceneAttached(object? sender, VisualTreeAttachmentEventArgs args)
+        {
+            if (!ReferenceEquals(sender, _scene) || !ReferenceEquals(args.Root, _actualWindow)
+                || !IsCurrent || OriginalClose is not null) return;
+            using var callback = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
+        }
 
 
         internal static void ShowStartupFailure(Window window, string correlationId, Exception exception,
@@ -538,12 +556,17 @@ public sealed partial class App
                     ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
             _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null;
             _scene = new CuiSceneHost(controlRegistry);
+            _scene.AttachedToVisualTree += OnOriginalBrowseSceneAttached;
             ComposeSharedFrame();
             _sceneInitialization = Track(_scene.ShowAsync(scene, currentToken));
             var ready = await _sceneInitialization;
             RefreshSelectedAppPresentation();
             _workspace.ObserveReadiness(ready);
             if (ready.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(ready.Message);
+            // Only this completed, genuinely mounted Browse owner chooses a static
+            // legacy fallback. It may remain visible in a transient action-status
+            // strip; no opacity inference or change to the CUI material is made.
+            _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
         }
 
         private const string HavenTabLogo = "avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png";
@@ -1564,6 +1587,7 @@ public sealed partial class App
                     _startupRetirement = true; _close = _pendingClose;
                     lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
                     KeyDown -= OnWorkspaceKeyDown;
+                    if (_scene is { } startupScene) startupScene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                     try { _startupCancellation.Cancel(); } catch (Exception error) { AddAppCause(failures, error); }
                     try { _sceneClose = _scene?.CloseOriginalAsync(); } catch (Exception error) { AddAppCause(failures, error); }
                 }
@@ -1603,6 +1627,7 @@ public sealed partial class App
                 foreach (var cause in _acceptedPreparationFailures) AddAppCause(failures, cause);
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
                 KeyDown -= OnWorkspaceKeyDown;
+                if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                 if (_workspace is not null) _workspace.PropertyChanged -= OnSelectedAppPresentationChanged;
                 try { _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null; }
                 catch (Exception error) { AddAppCause(failures, error); }

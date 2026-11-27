@@ -39,6 +39,7 @@ public sealed class TidalBackground : IDisposable
     private HavenUiAppearance _appearance;
     private readonly bool _publishHavenPalette;
     private bool _animationPolicyEnabled;
+    private bool _useStaticUnifiedWorkspaceFallback;
     private bool _unloaded;
     private bool _disposed;
 
@@ -114,7 +115,19 @@ public sealed class TidalBackground : IDisposable
 
     internal bool IsAnimating => _animationTimer.IsEnabled;
 
+    // The mounted native Browse owner deliberately keeps its legacy Window fallback
+    // static, including any exposed action-status strip. Its visible CUI material
+    // keeps its own policy; standalone/loading callers retain the normal Glow tide.
+    // A new window/background setup creates a fresh instance with the normal policy.
+    internal void UseStaticUnifiedWorkspaceFallback()
+    {
+        if (_disposed || _useStaticUnifiedWorkspaceFallback) return;
+        _useStaticUnifiedWorkspaceFallback = true;
+        RefreshAnimationState();
+    }
+
     private bool CanAnimate => !_disposed && !_unloaded && _animationPolicyEnabled
+        && !_useStaticUnifiedWorkspaceFallback
         && _window.IsVisible && _window.IsActive && _window.WindowState != WindowState.Minimized;
 
     /// <summary>Sets the target colors for the given mode.</summary>
@@ -219,8 +232,8 @@ public sealed class TidalBackground : IDisposable
 
     internal bool AdvanceAnimationFrame()
     {
-        // A tick already queued when the window deactivates or closes cannot
-        // publish a future frame into the old owner.
+        // A tick already queued when the window deactivates, closes, or adopts
+        // the native workspace's static fallback cannot publish a future frame.
         if (!CanAnimate)
         {
             _animationTimer.Stop();

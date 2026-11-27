@@ -81,6 +81,25 @@ public sealed partial class MainWindow
             SetupBackground(); Content = actual;
         }));
     }
+#if !ANDROID
+    internal void UseOriginalUnifiedWorkspaceStaticFallback(App.UnifiedWorkspaceHost actual)
+    {
+        ArgumentNullException.ThrowIfNull(actual);
+        Dispatcher.UIThread.VerifyAccess();
+        if (_originalWindowWork.IsRetiring || !ReferenceEquals(Content, actual)
+            || !ReferenceEquals(DataContext, actual)) return;
+        _originalWindowWork.RunSynchronous(original => AcquireOriginalWindowCallback(original, () =>
+        {
+            original.DemandPublication();
+            // Recheck the actual owner inside the SAME synchronous window callback.
+            // A late Ready from an old/different host cannot change its successor.
+            if (!ReferenceEquals(Content, actual) || !ReferenceEquals(DataContext, actual)
+                || !actual.IsOriginalReadyBrowseMount(this)) return;
+            _tidalBackground?.UseStaticUnifiedWorkspaceFallback();
+        }));
+    }
+#endif
+
     private void OnOriginalShellSurfaceChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName != nameof(MainView.CurrentSurface) || _originalWindowWork.IsRetiring) return;
