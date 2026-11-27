@@ -184,7 +184,7 @@ public sealed partial class App
 
         private void OnOriginalBrowseSceneAttached(object? sender, VisualTreeAttachmentEventArgs args)
         {
-            if (!ReferenceEquals(sender, _scene) || !ReferenceEquals(args.Root, _actualWindow)
+            if (!ReferenceEquals(sender, _scene) || !ReferenceEquals(args.RootVisual, _actualWindow)
                 || !IsCurrent || OriginalClose is not null) return;
             using var callback = CloudflareOriginalExecutionGuard.EnterOriginal(this);
             _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
