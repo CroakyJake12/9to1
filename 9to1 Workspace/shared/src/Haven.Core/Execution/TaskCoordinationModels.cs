@@ -103,9 +103,12 @@ public sealed record SteerInstruction(
     Guid? SupersededById = null,
     IReadOnlyList<string>? RequiredPermissionScopes = null)
 {
-    /// <summary>Exact user-authored input. Null means a legacy display-only record; never infer input from Summary.</summary>
+    /// <summary>Exact durable user input, when permitted. Never infer missing input from Summary.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Instruction { get; init; }
+    /// <summary>Receipt only: exact input belongs to the live original invocation and is never persisted here.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OriginalInputOnly { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ContextId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

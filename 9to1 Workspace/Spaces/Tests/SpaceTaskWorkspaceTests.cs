@@ -80,6 +80,28 @@ public sealed class SpaceTaskWorkspaceTests
     }
 
     [Fact]
+    public async Task Steering_status_and_exportable_receipt_omit_private_input_while_the_same_owner_retains_it_without_resuming()
+    {
+        var rig = await Rig.CreateAsync();
+        const string input = "actually password=fictional-private-steering keep the full exact task instruction";
+        var reply = await rig.Service.SubmitFollowUpAsync(rig.Space.Id, rig.Conversation.Id,
+            rig.Snapshot.TaskId, rig.Snapshot.ExecutionId, rig.Snapshot.PersistenceRevision, input, TaskFollowUpMode.Steer);
+        Assert.Equal(SteerInstructionState.Received, reply.Steer!.State);
+        Assert.Null(reply.Steer.Instruction);
+        Assert.Null(Assert.Single(reply.Snapshot.Steers).Instruction);
+        Assert.Null(reply.Steer.Application);
+        Assert.Equal(TaskExecutionLifecycle.Suspended, reply.Snapshot.State);
+        Assert.Equal(input, Assert.Single(rig.Tasks.Current!.Steers).Instruction);
+        Assert.Empty(rig.Tasks.Current.Attempts);
+        var observed = await rig.Service.ReadAsync(rig.Space.Id, rig.Conversation.Id);
+        Assert.Null(Assert.Single(observed.Snapshot!.Steers).Instruction);
+        Assert.Equal(reply.Snapshot.PersistenceRevision, observed.Snapshot.PersistenceRevision);
+        Assert.DoesNotContain("fictional-private-steering", System.Text.Json.JsonSerializer.Serialize(reply), StringComparison.Ordinal);
+        Assert.DoesNotContain("fictional-private-steering", System.Text.Json.JsonSerializer.Serialize(observed), StringComparison.Ordinal);
+        Assert.Equal(1, rig.Tasks.Writes);
+    }
+
+    [Fact]
     public async Task Stale_revision_and_missing_command_owner_do_not_mutate_or_start_a_task()
     {
         var rig = await Rig.CreateAsync();

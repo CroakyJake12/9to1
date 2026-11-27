@@ -219,6 +219,7 @@ public sealed partial class TaskExecutionCoordinator
     {
         lock (_invocationAdmissionGate)
             if (custody.SlotReserved) { custody.SlotReserved = false; _invocationAdmissions--; }
+        custody.RetireOriginalSteeringInput();
     }
 
     private void RequireNoUnresolvedOriginalInvocation(Guid taskId, TaskRunInvocationCustody? completingOriginal = null)

@@ -356,6 +356,9 @@ public sealed partial class TaskExecutionCoordinator(
         var now = _time.GetUtcNow();
         var sequence = snapshot.Steers.Count == 0 ? 1 : snapshot.Steers.Max(item => item.Sequence) + 1;
         var steerId = Guid.NewGuid();
+        // Reserve exact Temporary input in its actual live owner before any node cancellation
+        // or durable write. If the owner is unavailable/full, the submitted draft remains intact.
+        var originalInputOnly = RetainOriginalSteeringInputIfRequired(snapshot, steerId, instruction);
         var steers = snapshot.Steers.ToList();
         var supersededSteers = new List<SteerInstruction>();
         for (var i = 0; i < steers.Count; i++)
@@ -371,7 +374,8 @@ public sealed partial class TaskExecutionCoordinator(
         {
             var blocked = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
                 inference, SteerInstructionState.Blocked, affected, now, RequiredPermissionScopes: scopes)
-            { Instruction = instruction, ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
+            { Instruction = originalInputOnly ? null : instruction, OriginalInputOnly = originalInputOnly ? true : null,
+                ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
             steers.Add(blocked);
             var blockedSnapshot = snapshot with { Steers = steers, State = TaskExecutionLifecycle.Blocked, UpdatedAt = now };
             blockedSnapshot = await PersistAsync(blockedSnapshot, cancellationToken).ConfigureAwait(false);
@@ -412,7 +416,8 @@ public sealed partial class TaskExecutionCoordinator(
         var steerState = waiting ? SteerInstructionState.WaitingSafeBoundary : SteerInstructionState.Received;
         var steer = new SteerInstruction(steerId, taskId, snapshot.ExecutionId, sequence, SensitiveTextRedactor.Redact(instruction, 500),
             inference, steerState, affected, now, RequiredPermissionScopes: scopes)
-        { Instruction = instruction, ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
+        { Instruction = originalInputOnly ? null : instruction, OriginalInputOnly = originalInputOnly ? true : null,
+                ContextId = snapshot.ContextId, ReceivedRevision = checked(snapshot.PersistenceRevision + 1) };
         steers.Add(steer);
         var updated = snapshot with { Steers = steers, Plan = nodes, PlanVersion = version,
             State = waiting ? TaskExecutionLifecycle.WaitingSafeBoundary : snapshot.State, UpdatedAt = now };

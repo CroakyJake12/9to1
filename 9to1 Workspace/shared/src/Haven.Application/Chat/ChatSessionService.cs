@@ -176,7 +176,12 @@ public sealed partial class ChatSessionService(
     public event Action<ChatExecutionSnapshot>? ExecutionChanged;
 
     public ChatExecutionSnapshot? CurrentExecution { get; private set; }
-    public TaskExecutionSnapshot? CurrentCanonicalTask { get; private set; }
+    private TaskExecutionSnapshot? _currentCanonicalTask;
+    public TaskExecutionSnapshot? CurrentCanonicalTask
+    {
+        get => _currentCanonicalTask;
+        private set => _currentCanonicalTask = value is null ? null : TaskExecutionProjection.ForDisplay(value);
+    }
 
     /// <summary>
     /// Retrieves tool availability for the current operation.
@@ -726,7 +731,8 @@ public sealed partial class ChatSessionService(
                 canonicalTask = await taskCoordinator!.BeginOriginalInvocationAsync(
                     originalCustody ?? throw new InvalidOperationException("The actual invocation custody is unavailable."),
                     conversation.Id, execution.OperationId, SummarizePrompt(prompt),
-                    TaskExecutionDurability.PersistedPlan, [], cancellationToken).ConfigureAwait(false);
+                    conversation.IsTemporary ? TaskExecutionDurability.InMemoryContinuation : TaskExecutionDurability.PersistedPlan,
+                    [], cancellationToken).ConfigureAwait(false);
             }
             CurrentCanonicalTask = canonicalTask;
         }

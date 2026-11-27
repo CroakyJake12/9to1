@@ -30,7 +30,7 @@ public sealed partial class TaskExecutionCoordinator
         RequireOriginalResponse(original);
         // An unchanged resumed request keeps its existing original capture/admission path.
         // Only genuinely received input needs a fresh response and these additional gates.
-        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && steer.Instruction is not null))
+        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && HasExactSteeringInput(steer)))
             return [];
         IReadOnlyList<SteerInstruction> captured = [];
         original.Custody.OriginalProcessProducer!.InvokeAdmittedOriginalCallback(() =>
@@ -46,7 +46,7 @@ public sealed partial class TaskExecutionCoordinator
             {
                 if (original.Request is not null || original.SteeringSelection is not null)
                     throw new InvalidOperationException("The original response input has already been captured.");
-                var received = ReceivedOriginalSteering(current);
+                var received = ReceivedOriginalSteering(original.Custody, current);
                 if (original.Custody.CaptureOriginalResponses().Any(prior => !ReferenceEquals(prior, original)
                     && prior.Request is not null && prior.SteeringSelection is { } selected
                     && selected.Any(steer => received.Any(next => next.Id == steer.Id))))
@@ -64,13 +64,13 @@ public sealed partial class TaskExecutionCoordinator
     internal bool HasReceivedOriginalSteering(TaskRunInvocationCustody original, TaskExecutionSnapshot current)
     {
         RequireOriginalInvocation(original);
-        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && steer.Instruction is not null))
+        if (!current.Steers.Any(steer => steer.State == SteerInstructionState.Received && HasExactSteeringInput(steer)))
             return false;
         var received = false;
         original.OriginalProcessProducer!.InvokeAdmittedOriginalCallback(() =>
         {
             DemandOriginalSteeringTask(original, current);
-            received = ReceivedOriginalSteering(current).Count != 0;
+            received = ReceivedOriginalSteering(original, current).Count != 0;
         });
         return received;
     }
@@ -86,12 +86,13 @@ public sealed partial class TaskExecutionCoordinator
         DemandOriginalPassMayReceiveSteer(current);
     }
 
-    private static IReadOnlyList<SteerInstruction> ReceivedOriginalSteering(TaskExecutionSnapshot current)
+    private static IReadOnlyList<SteerInstruction> ReceivedOriginalSteering(TaskRunInvocationCustody original, TaskExecutionSnapshot current)
     {
         // Old records deliberately have no full input. Their redacted/truncated Summary is
         // display history and must never become a freshly submitted model instruction.
         var received = current.Steers.Where(steer => steer.State == SteerInstructionState.Received
-            && steer.Instruction is not null).OrderBy(steer => steer.Sequence).ToArray();
+            && HasExactSteeringInput(steer)).OrderBy(steer => steer.Sequence)
+            .Select(steer => MaterializeOriginalSteeringInput(original, steer)).ToArray();
         if (received.Select(steer => steer.Id).Distinct().Count() != received.Length || received.Any(steer =>
             steer.Id == Guid.Empty || steer.TaskId != current.TaskId || steer.ExecutionId != current.ExecutionId
             || steer.ContextId != current.ContextId || steer.ReceivedRevision is not { } revision || revision < 1
@@ -131,7 +132,7 @@ public sealed partial class TaskExecutionCoordinator
             var index = Array.FindIndex(updated, steer => steer.Id == captured.Id);
             if (index < 0) throw new InvalidOperationException("The captured steering instruction no longer exists on this task.");
             var actual = updated[index];
-            if (!SameSteeringInput(captured, actual) || actual.TaskId != current.TaskId
+            if (!SameSteeringInput(captured, MaterializeOriginalSteeringInput(original.Custody, actual)) || actual.TaskId != current.TaskId
                 || actual.ContextId != current.ContextId || actual.ExecutionId != current.ExecutionId)
                 throw new InvalidOperationException("The received steering changed before original response registration.");
             // A bounded retry of the SAME original response keeps its first application
@@ -152,6 +153,7 @@ public sealed partial class TaskExecutionCoordinator
     private static bool SameSteeringInput(SteerInstruction left, SteerInstruction right) =>
         left.Id == right.Id && left.TaskId == right.TaskId && left.ExecutionId == right.ExecutionId
         && left.ContextId == right.ContextId && left.ReceivedRevision == right.ReceivedRevision
+        && left.OriginalInputOnly == right.OriginalInputOnly
         && left.Sequence == right.Sequence && left.Instruction == right.Instruction && left.Summary == right.Summary
         && left.Inference == right.Inference && left.CreatedAt == right.CreatedAt && left.SupersededById == right.SupersededById
         && left.AffectedActionIds.SequenceEqual(right.AffectedActionIds)

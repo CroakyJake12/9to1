@@ -11,6 +11,71 @@ public sealed class TaskExecutionRepositoryTests : IDisposable
     private readonly TestPaths paths = new();
 
     [Fact]
+    public async Task Exact_full_steering_and_application_observation_survive_SQLite_roundtrip_and_stale_write_refusal()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var coordinator = new TaskExecutionCoordinator(repository, new Sink());
+        var token = CancellationToken.None;
+        var task = await coordinator.BeginAsync(Guid.NewGuid(), Guid.NewGuid(), "stored steering work",
+            TaskExecutionDurability.PersistedPlan, [], token);
+        var input = "  exact user instruction\npassword=fictional-storage-value\n" + new string('x', 1500) + "\nfinal requirement  ";
+        var received = await coordinator.SubmitFollowUpAsync(task.TaskId, input, TaskFollowUpMode.Steer, null, null, token);
+        var independent = new TaskExecutionRepository(new SqliteDatabase(paths));
+        var loaded = Assert.IsType<TaskExecutionSnapshot>(await independent.GetAsync(task.TaskId, token));
+        var steer = Assert.Single(loaded.Steers);
+        Assert.Equal(input, steer.Instruction);
+        Assert.Equal(task.ContextId, steer.ContextId);
+        Assert.Equal(received.Snapshot.PersistenceRevision, steer.ReceivedRevision);
+        Assert.Equal(SteerInstructionState.Received, steer.State);
+        Assert.Null(steer.Application);
+        // This storage-only observation is a fixture value, not an issued response grant.
+        var application = new SteerInstructionApplication(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var applied = loaded with
+        {
+            PersistenceRevision = loaded.PersistenceRevision + 1,
+            Steers = [steer with { State = SteerInstructionState.Applied, Application = application }]
+        };
+        await repository.UpsertAsync(applied, token);
+        await Assert.ThrowsAsync<TaskExecutionRevisionConflictException>(() => independent.UpsertAsync(loaded with
+            { PersistenceRevision = applied.PersistenceRevision }, token));
+        var current = Assert.IsType<TaskExecutionSnapshot>(await independent.GetAsync(task.TaskId, token));
+        var stored = Assert.Single(current.Steers);
+        Assert.Equal(input, stored.Instruction);
+        Assert.Equal(application, stored.Application);
+        Assert.Equal(SteerInstructionState.Applied, stored.State);
+        Assert.Equal(task.ExecutionId, current.ExecutionId);
+    }
+
+    [Fact]
+    public async Task Legacy_steering_payload_keeps_numeric_state_and_never_invents_full_instruction_or_application()
+    {
+        var database = await DatabaseAsync();
+        var repository = new TaskExecutionRepository(database);
+        var task = Snapshot();
+        var legacy = new SteerInstruction(Guid.NewGuid(), task.TaskId, task.ExecutionId, 1, "old truncated display summary",
+            TaskFollowUpInference.Explicit, SteerInstructionState.Applied, [], task.CreatedAt);
+        await repository.UpsertAsync(task with { Steers = [legacy] }, CancellationToken.None);
+        using var payload = JsonDocument.Parse(await PhysicalPayloadAsync(database, task.TaskId));
+        var stored = Assert.Single(payload.RootElement.GetProperty("steers").EnumerateArray());
+        Assert.False(stored.TryGetProperty("instruction", out _));
+        Assert.False(stored.TryGetProperty("originalInputOnly", out _));
+        Assert.False(stored.TryGetProperty("contextId", out _));
+        Assert.False(stored.TryGetProperty("receivedRevision", out _));
+        Assert.False(stored.TryGetProperty("application", out _));
+        Assert.Equal(2, stored.GetProperty("state").GetInt32());
+        var restored = Assert.IsType<TaskExecutionSnapshot>(await repository.GetAsync(task.TaskId, CancellationToken.None));
+        var observed = Assert.Single(restored.Steers);
+        Assert.Equal(legacy.Summary, observed.Summary);
+        Assert.Equal(SteerInstructionState.Applied, observed.State);
+        Assert.Null(observed.Instruction);
+        Assert.Null(observed.OriginalInputOnly);
+        Assert.Null(observed.ContextId);
+        Assert.Null(observed.ReceivedRevision);
+        Assert.Null(observed.Application);
+    }
+
+    [Fact]
     public async Task Task_census_pages_all_canonical_keys_including_older_completed_and_shared_context_tasks_without_duplicates()
     {
         var database = await DatabaseAsync();

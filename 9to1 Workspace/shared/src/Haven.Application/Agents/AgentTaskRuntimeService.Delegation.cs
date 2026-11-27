@@ -157,7 +157,7 @@ public sealed partial class AgentTaskRuntimeService
         var actualAcknowledgment = chat.OriginalDelegationTaskOwner.AcknowledgeCompletedOriginalDelegatedChildAsync(link, actualChat, token);
         lock (original.Gate) original.ParentCompletionAcknowledgments.Add(actualAcknowledgment);
         var acknowledged = await operation.AwaitAsync(() => actualAcknowledgment).ConfigureAwait(false);
-        return new(acknowledged.Parent, acknowledged.Child,
+        return new(TaskExecutionProjection.ForDisplay(acknowledged.Parent), TaskExecutionProjection.ForDisplay(acknowledged.Child),
             acknowledged.Parent.Delegations.Single(value => value.Id == link.Original.Proposed.Id));
     });
 }

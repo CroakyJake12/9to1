@@ -188,7 +188,7 @@ public sealed partial class ChatSessionService
             // Registering this exact response records delivery; it does not change the
             // steering intent frozen into its request. Other state/input changes still
             // invalidate continuation. Null new fields preserve legacy fingerprints.
-            Steers = original.Steers.Select(steer => steer.Instruction is not null && steer.State == SteerInstructionState.Applied
+            Steers = original.Steers.Select(steer => (steer.Instruction is not null || steer.OriginalInputOnly == true) && steer.State == SteerInstructionState.Applied
                 ? steer with { State = SteerInstructionState.Received, Application = null } : steer).ToArray(),
             original.Queue
         });

@@ -347,7 +347,8 @@ public sealed partial class TaskExecutionCoordinator
                 || left.Sequence != right.Sequence || left.Summary != right.Summary || left.Inference != right.Inference
                 || left.State != right.State || left.CreatedAt != right.CreatedAt || left.SupersededById != right.SupersededById
                 || left.Instruction != right.Instruction || left.ContextId != right.ContextId
-                || left.ReceivedRevision != right.ReceivedRevision || left.Application != right.Application
+                || left.ReceivedRevision != right.ReceivedRevision || left.OriginalInputOnly != right.OriginalInputOnly
+                || left.Application != right.Application
                 || !left.AffectedActionIds.SequenceEqual(right.AffectedActionIds)
                 || !(left.RequiredPermissionScopes ?? []).SequenceEqual(right.RequiredPermissionScopes ?? [], StringComparer.Ordinal))
                 throw new InvalidOperationException("The canonical steering intent changed during original settlement.");
@@ -388,7 +389,7 @@ public sealed partial class TaskExecutionCoordinator
     {
         if (snapshot.RecoveryObservation is not null)
             throw new InvalidOperationException("An unresolved original orchestration cannot be projected as completed.");
-        if (snapshot.Steers.Any(steer => steer.Instruction is not null &&
+        if (snapshot.Steers.Any(steer => (steer.Instruction is not null || steer.OriginalInputOnly == true) &&
             steer.State is SteerInstructionState.Received or SteerInstructionState.WaitingSafeBoundary))
             throw new InvalidOperationException("Received steering still needs an eligible future model request; the task cannot be marked completed.");
         if (snapshot.Plan.Any(node => node.State != TaskPlanNodeState.Superseded
@@ -754,13 +755,16 @@ public sealed partial class TaskExecutionCoordinator
     {
         // This is an acknowledged write. Observer exceptions or late cancellation cannot erase it.
         if (SnapshotChanged is { } handlers)
+        {
+            var observation = TaskExecutionProjection.ForDisplay(proposed);
             foreach (EventHandler<TaskExecutionSnapshot> handler in handlers.GetInvocationList())
-                try { handler(this, proposed); }
+                try { handler(this, observation); }
                 catch (Exception observerFailure)
                 {
                     _observationFailures.Enqueue(new TaskObservationFailure(proposed.TaskId, proposed.ExecutionId,
                         proposed.PersistenceRevision, "snapshot-observer", observerFailure));
                 }
+        }
     }
 
     private void ObserveEvent(TaskExecutionSnapshot snapshot, ExecutionEvent executionEvent)

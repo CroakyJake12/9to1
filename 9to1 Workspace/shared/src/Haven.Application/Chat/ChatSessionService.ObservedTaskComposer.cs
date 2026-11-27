@@ -38,7 +38,7 @@ public sealed partial class ChatSessionService
         if (reply.Snapshot.TaskId != context.TaskId || reply.Snapshot.ExecutionId != context.ExecutionId ||
             reply.Snapshot.ContextId != sameObservation.ConversationId)
             throw new InvalidDataException("The actual follow-up reply belongs to a different Task/Run/context.");
-        return reply; // Actual durable ACK, not a statement that a steer was applied.
+        return TaskExecutionProjection.ForDisplay(reply); // Actual durable ACK, not a statement that a steer was applied.
     }
     private bool TryGetLiveResumedTaskComposerRun(TaskRunOriginalInitialChatObservationLease initial,
         TaskRunOriginalResumeObservationLease resume, out TaskRunInvocationCustody? actual)
@@ -91,7 +91,7 @@ public sealed partial class ChatSessionService
         var reply = await coordinator.SubmitFollowUpAsync(context.TaskId, instruction, mode, null, null, commandToken).ConfigureAwait(false);
         if (reply.Snapshot.TaskId != context.TaskId || reply.Snapshot.ExecutionId != context.ExecutionId || reply.Snapshot.ContextId != initial.ConversationId)
             throw new InvalidDataException("The continued follow-up acknowledgement belongs to another Task/Run/context.");
-        return reply;
+        return TaskExecutionProjection.ForDisplay(reply);
     }
     public async Task<TaskRunOriginalRunControlResult> PauseObservedResumedTaskComposerAsync(
         TaskRunOriginalInitialChatObservationLease initial, TaskRunOriginalResumeObservationLease resume, CancellationToken commandToken)

@@ -698,7 +698,8 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         public required Workspace Workspace;
         public required ChatSessionService Service;
         public List<ChatStreamEvent> Events { get; } = [];
-        public static Harness Create(bool temporary, bool tools = false, Func<TaskRunOriginalFrameOwner, ITaskRunRuntimeSettlement>? runtimeOwner = null)
+        public static Harness Create(bool temporary, bool tools = false, Func<TaskRunOriginalFrameOwner, ITaskRunRuntimeSettlement>? runtimeOwner = null,
+            ITaskExecutionRepository? actualTaskRepository = null)
         {
             var fixtureOwner = OriginalFixtureOwner.Value ?? throw new InvalidOperationException("The actual test workspace owner is unavailable.");
             var actualWorkspaceRoot = Path.Combine(Path.GetTempPath(), "astra-task-context-fixture-" + Guid.NewGuid().ToString("N"));
@@ -715,7 +716,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
             var runtime = new TaskRunOriginalFrameOwner((task, run, attempt, token) =>
                 coordinator!.TryGetIssuedAttemptAsync(task, run, attempt, token));
             var taskRepository = new Tasks();
-            coordinator = new TaskExecutionCoordinator(taskRepository, new Sink(), admissionAuthority: authority, runtimeSettlement: runtimeOwner?.Invoke(runtime) ?? runtime);
+            coordinator = new TaskExecutionCoordinator(actualTaskRepository ?? taskRepository, new Sink(), admissionAuthority: authority, runtimeSettlement: runtimeOwner?.Invoke(runtime) ?? runtime);
             var capture = new Capture(); var conversations = new Conversations(); var workspace = new Workspace(); var owner = new ToolsOwner();
             var provider = new Provider(model, coordinator, runtime, capture);
             return new Harness
@@ -928,6 +929,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         }
         public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken token)
         {
+            using var cancellationObservation = OnStreamCancellation is { } onCancellation ? token.Register(onCancellation) : default;
             Assert.Same(request, (MultipleSteeringResponses ? capture.Chat.Last() : Assert.Single(capture.Chat)).Request); ChatRequest = request;
             var admission = await OpenAsync(request.ExecutionContext, token);
             await BindActualResponseAsync(request, admission, token);
@@ -945,8 +947,10 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
             if (BeforeToolResponse is not null) await BeforeToolResponse(admission);
             return await runtime.StartOriginalFrameAsync(admission, _ =>
             {
+                var controlled = ControlledResponse;
                 Frames++;
-                if (ControlledResponse is not null) return ControlledResponse;
+                OnToolFrameEntered?.Invoke(Frames);
+                if (controlled is not null) return controlled;
                 using var json = JsonDocument.Parse("{\"path\":\"actual.txt\",\"content\":\"actual\"}");
                 var args = json.RootElement.EnumerateObject().ToDictionary(value => value.Name, value => value.Value.Clone());
                 return Task.FromResult(new OllamaToolResponse("", [new OllamaToolCall("write_file", args)]));

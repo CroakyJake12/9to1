@@ -156,7 +156,7 @@ public sealed partial class TaskExecutionCoordinator
             throw new InvalidDataException("The task identity or owner changed during the actual observation read.");
         access = await stage.Await(() => authority.AuthorizeObservationAsync(current, principal, token)).ConfigureAwait(false);
         return access == TaskObservationDisposition.Authorized
-            ? new(access, current) { HasCurrentCommandIdentity = authority.HasCurrentCommandIdentity(current, principal) }
+            ? new(access, TaskExecutionProjection.ForDisplay(current)) { HasCurrentCommandIdentity = authority.HasCurrentCommandIdentity(current, principal) }
             : new(access, null);
     }
 

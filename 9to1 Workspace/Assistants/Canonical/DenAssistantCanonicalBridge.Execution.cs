@@ -214,7 +214,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                 throw new AssistantCommandRefusedException("The current Task owner changed; refresh this conversation.");
         }
         await ValidateBindingAsync(binding, token).ConfigureAwait(false);
-        return new AssistantWorkObservation(task, controls, Capabilities()) { RequiresOwnerRenewal = renewal };
+        return new AssistantWorkObservation(task is null ? null : TaskExecutionProjection.ForDisplay(task), controls, Capabilities()) { RequiresOwnerRenewal = renewal };
     });
 
     private async Task<TaskExecutionSnapshot> RequireTaskAsync(AssistantConversationBinding binding, ProviderExecutionContext expected, CancellationToken token)
@@ -238,7 +238,8 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         string instruction, TaskFollowUpMode mode, CancellationToken token = default) => _originals.Admit(async () =>
     {
         var task = await RequireTaskAsync(binding, expectedTask, token).ConfigureAwait(false);
-        return await _originals.Source(() => _tasks.SubmitFollowUpAsync(task.TaskId, instruction, mode, null, null, token)).ConfigureAwait(false);
+        var received = await _originals.Source(() => _tasks.SubmitFollowUpAsync(task.TaskId, instruction, mode, null, null, token)).ConfigureAwait(false);
+        return TaskExecutionProjection.ForDisplay(received);
     });
     public Task<TaskRunOriginalRunControlResult> ControlOriginalRunAsync(AssistantConversationBinding binding,
         ProviderExecutionContext expectedTask, TaskRunOriginalRunControlKind kind, CancellationToken token = default) => _originals.Admit(async () =>

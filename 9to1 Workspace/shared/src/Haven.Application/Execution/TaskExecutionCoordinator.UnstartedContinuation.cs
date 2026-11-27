@@ -280,6 +280,7 @@ public sealed partial class TaskExecutionCoordinator
                     next.OriginalDelegatedNeverStarted = original.OriginalDelegatedNeverStarted;
                     next.OriginalChatOwner = original.OriginalChatOwner;
                     next.OriginalConversation = original.OriginalConversation;
+                    next.TransferOriginalSteeringInput(original);
                     next.OriginalPersistedConversation = original.OriginalPersistedConversation;
                     next.OriginalUserMessage = original.OriginalUserMessage;
                     next.OriginalUserMessagePublished = original.OriginalUserMessagePublished;

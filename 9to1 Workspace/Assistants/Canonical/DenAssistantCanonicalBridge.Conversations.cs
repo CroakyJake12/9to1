@@ -155,7 +155,8 @@ public sealed partial class DenAssistantCanonicalBridge
         var draft = await _originals.Source(() => _production.GetDraftAsync(current.Conversation.Id, branch?.Id, token)).ConfigureAwait(false);
         var task = await _originals.Source(() => _tasks.GetByContextAsync(current.Conversation.Id, token)).ConfigureAwait(false);
         await ValidateBindingAsync(binding, token).ConfigureAwait(false);
-        return new AssistantConversationData(current.Conversation, messages, attachments, branches, draft, task);
+        return new AssistantConversationData(current.Conversation, messages, attachments, branches, draft,
+            task is null ? null : TaskExecutionProjection.ForDisplay(task));
     });
 
     public Task SaveConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId,

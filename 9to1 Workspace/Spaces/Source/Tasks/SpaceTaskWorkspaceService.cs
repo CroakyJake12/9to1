@@ -136,7 +136,7 @@ public sealed class SpaceTaskWorkspaceService(
         var issued = selected ?? new TaskContextSelection(this, current.TaskId, current.ExecutionId, current.ContextId,
             origin, currentConversation is not null, current.OwnerBinding!);
         if (selected is null) _selections.Add(issued, new object());
-        return new(issued, currentConversation, space?.Revision, space?.Name, current,
+        return new(issued, currentConversation, space?.Revision, space?.Name, TaskExecutionProjection.ForDisplay(current),
             TaskExecutionProjection.From(current)) { HasCurrentCommandIdentity = commandIdentity, Activity = activity, PermissionReview = permission };
     }
 
@@ -152,7 +152,7 @@ public sealed class SpaceTaskWorkspaceService(
         var reply = await Join(() => canonical.SubmitFollowUpAsync(selection.TaskId, instruction, mode, null, null, token), originalSourceCallbackScope).ConfigureAwait(false);
         if (reply.Snapshot.TaskId != selection.TaskId || reply.Snapshot.ExecutionId != selection.ExecutionId || reply.Snapshot.ContextId != selection.ContextId)
             throw new InvalidDataException("The actual follow-up belongs to a different Task/Run/context.");
-        return reply;
+        return TaskExecutionProjection.ForDisplay(reply);
     }
 
     /// <summary>The limit is explicit; the returned page is not a completeness claim.</summary>
@@ -264,7 +264,7 @@ public sealed class SpaceTaskWorkspaceService(
                 afterTask.PersistenceRevision == reviewedTask.PersistenceRevision;
             if (!currentIdentity) permission = null;
         }
-        return new(spaceId, currentSpace.Revision, currentConversation!, snapshot,
+        return new(spaceId, currentSpace.Revision, currentConversation!, snapshot is null ? null : TaskExecutionProjection.ForDisplay(snapshot),
             snapshot is null ? null : TaskExecutionProjection.From(snapshot), originalRetained) { HasCurrentCommandIdentity = currentIdentity, Activity = activity,
                 PermissionReview = permission?.CanonicalTaskContext.PersistenceRevision == snapshot?.PersistenceRevision ? permission : null };
     }
@@ -334,7 +334,7 @@ public sealed class SpaceTaskWorkspaceService(
         if (reply.Snapshot.TaskId != expectedTaskId || reply.Snapshot.ContextId != originalConversationId ||
             reply.Snapshot.ExecutionId != expectedExecutionId)
             throw new InvalidDataException("The canonical reply belongs to a different Task/Run.");
-        return reply; // Actual durable reply, before any presentation callback.
+        return TaskExecutionProjection.ForDisplay(reply); // Actual durable reply, before any presentation callback.
     }
 
     private static bool IsTask(Conversation row) => row.Mode == HavenMode.Tasks &&

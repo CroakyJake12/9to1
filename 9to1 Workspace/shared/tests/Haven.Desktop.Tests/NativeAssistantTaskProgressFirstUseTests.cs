@@ -53,7 +53,7 @@ public sealed partial class AssistantOriginalMemoryTests
                 var steered = controller.Snapshot.Work!.CanonicalTask!;
                 steerId = Assert.Single(steered.Steers).Id;
                 Assert.Equal(SteerInstructionState.Received, steered.Steers[0].State);
-                Assert.Equal("First review the introduction.", steered.Steers[0].Instruction);
+                Assert.Null(steered.Steers[0].Instruction); // The general work-status projection contains only its safe summary.
                 Assert.Null(steered.Steers[0].Application);
                 Assert.True(steered.PersistenceRevision > begun.PersistenceRevision);
                 input.Text = "Then review the conclusion.";
