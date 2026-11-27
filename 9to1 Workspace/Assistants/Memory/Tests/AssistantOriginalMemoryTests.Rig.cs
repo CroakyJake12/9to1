@@ -35,6 +35,9 @@ public sealed partial class AssistantOriginalMemoryTests
         Func<Task>? closeConfiguredAttachments = null,
         Func<Rig, IConversationRepository, TaskExecutionCoordinator, ChatSessionService>? configuredChatFactory = null)
     {
+        // Keep the genuine invocation token after dispatcher awaits; the ambient
+        // xUnit TestContext object is not this fixture's lifetime owner.
+        internal CancellationToken OriginalTestCancellation { get; } = TestContext.Current.CancellationToken;
         internal readonly string Root = Path.Combine(Path.GetTempPath(), "assistants-memory-" + Guid.NewGuid().ToString("N"));
         private readonly List<Task> _retained = [];
         private HomeDenStoreEvidenceProvider _den = null!;
@@ -63,19 +66,19 @@ public sealed partial class AssistantOriginalMemoryTests
         {
             Directory.CreateDirectory(Root);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var paths = new Paths(Root); Database = new(paths); await Database.InitializeAsync(Token);
+            var paths = new Paths(Root); Database = new(paths); await Database.InitializeAsync(OriginalTestCancellation);
             if (!OperatingSystem.IsWindows()) foreach (var path in new[] { paths.DatabasePath, paths.DatabasePath + "-wal", paths.DatabasePath + "-shm" })
                 if (File.Exists(path)) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             Knowledge = new(Database, new RetrievalIndexService(Database, new LocalHashEmbeddingService()));
             var state = new FileHomeCoreStateStore(Path.Combine(Root, "home.json")); OriginalStateStore = state;
             var profiles = new HomeLocalProfileIdentity(state, new OperatingSystemPrincipalSource()); Profiles = profiles;
-            var actor = await profiles.GetCurrentAsync(Token) ?? throw new InvalidOperationException("An actual local OS Home profile is required.");
+            var actor = await profiles.GetCurrentAsync(OriginalTestCancellation) ?? throw new InvalidOperationException("An actual local OS Home profile is required.");
             Store = new(Database, paths, profiles);
             OriginalLegacyEvidence = originalLegacyFactory?.Invoke(Store, profiles);
             var evidence = new CanonicalSqliteOriginalStoreEvidenceProvider(Store, AssistantOriginalMemorySource.ResourceKind);
             var catalogueEvidence = new CanonicalSqliteOriginalStoreEvidenceProvider(Store, "canonical.sqlite");
-            _den = create ? await HomeDenStoreEvidenceProvider.CreateAsync(Path.Combine(Root, "den"), profiles, Token)
-                : await HomeDenStoreEvidenceProvider.OpenAsync(Path.Combine(Root, "den"), profiles, Token);
+            _den = create ? await HomeDenStoreEvidenceProvider.CreateAsync(Path.Combine(Root, "den"), profiles, OriginalTestCancellation)
+                : await HomeDenStoreEvidenceProvider.OpenAsync(Path.Combine(Root, "den"), profiles, OriginalTestCancellation);
             var permissions = new HomePermissionTrustService(state, (app, action) =>
                 app == "9to1.home.local-profile" && action == "home.profile.importStore" ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, true) :
                 new HomeCanonicalAssistantMemoryWriteActionPolicy().TryGet(app, action) ??
@@ -86,15 +89,15 @@ public sealed partial class AssistantOriginalMemoryTests
             var ownership = new HomeLocalStoreOwnership(state, profiles, new HomeLocalStoreEvidenceRegistry(originalEvidence), permissions); Ownership = ownership;
             if (create)
             {
-                await ownership.BindNewEmptyAsync(actor, "den", _den.Store.Manifest.DenId, Token);
+                await ownership.BindNewEmptyAsync(actor, "den", _den.Store.Manifest.DenId, OriginalTestCancellation);
                 var chosen = importMemory ? evidence : catalogueEvidence;
                 var setup = new HomeLocalStoreSetupSession(chosen.ResourceKind, Store, profiles, ownership, chosen);
-                var inspected = await setup.InspectAsync(Token);
-                Assert.Equal((await Store.GetStoreIdentityAsync(Token)).StoreId, inspected.StoreId);
+                var inspected = await setup.InspectAsync(OriginalTestCancellation);
+                Assert.Equal((await Store.GetStoreIdentityAsync(OriginalTestCancellation)).StoreId, inspected.StoreId);
                 Assert.False(inspected.IsOwned); Assert.Null(inspected.PendingRequestId);
-                var request = await setup.RequestImportAsync(Token);
-                Assert.True((await permissions.DecideAsync(request.RequestId, HomeApprovalChoice.Accept, cancellationToken: Token)).Succeeded);
-                await setup.CompleteImportAsync(Token);
+                var request = await setup.RequestImportAsync(OriginalTestCancellation);
+                Assert.True((await permissions.DecideAsync(request.RequestId, HomeApprovalChoice.Accept, cancellationToken: OriginalTestCancellation)).Succeeded);
+                await setup.CompleteImportAsync(OriginalTestCancellation);
             }
             var authority = new HomeResourceStoreOwnershipAuthority(ownership, profiles); Authority = authority;
             var home = new HomePersonalDenFactory(_den, authority, profiles); Home = home;
@@ -129,11 +132,11 @@ public sealed partial class AssistantOriginalMemoryTests
         internal async Task<AssistantConversationBinding> CreateAsync(AssistantConfiguration? configuration = null)
         {
             var definition = await Bridge.CreateAsync(ConfiguredIdentityKind.Assistant,
-                configuration ?? new() { Name = "Fictional scoped helper", Memory = new(true) }, Guid.NewGuid(), Token);
-            return await Bridge.CreateConversationAsync(definition.Identity, definition.Revision, Guid.NewGuid(), "Local memory controls", Guid.NewGuid(), Token);
+                configuration ?? new() { Name = "Fictional scoped helper", Memory = new(true) }, Guid.NewGuid(), OriginalTestCancellation);
+            return await Bridge.CreateConversationAsync(definition.Identity, definition.Revision, Guid.NewGuid(), "Local memory controls", Guid.NewGuid(), OriginalTestCancellation);
         }
         internal Task<AssistantOriginalMemoryPreparation> PrepareAsync(AssistantConversationBinding binding) =>
-            Memory.PrepareOriginalAssistantMemoryInputWithinSourceAsync(binding, binding.Definition, Scope, Retain, Token);
+            Memory.PrepareOriginalAssistantMemoryInputWithinSourceAsync(binding, binding.Definition, Scope, Retain, OriginalTestCancellation);
         internal async Task<KnowledgeRecord> AddAsync(AssistantConversationBinding binding, string summary,
             string? scope = null, string? agentId = null, string? app = null, string? project = null,
             KnowledgePrivacyClass privacy = KnowledgePrivacyClass.Private, DateTimeOffset? expires = null, Guid? bankId = null)
@@ -150,14 +153,14 @@ public sealed partial class AssistantOriginalMemoryTests
                 [new("fixture", "Actual canonical fixture source", "conversation", null, null, now, now, null, "User")],
                 Scope: scope, Origin: KnowledgeOrigin.Explicit, IsUserLocked: true, AppId: app, ProjectId: project,
                 AgentId: agentId ?? binding.Definition.Identity.DefinitionId, KnowledgeBankId: bankId);
-            var actual = await Knowledge.UpsertAsync(record, summary, Token); Assert.Equal(record.Id, actual.Id); return actual;
+            var actual = await Knowledge.UpsertAsync(record, summary, OriginalTestCancellation); Assert.Equal(record.Id, actual.Id); return actual;
         }
         private sealed record MemoryTableCapture(string? Type, string? Schema,
             IReadOnlyList<SortedDictionary<string, object?>>? Rows);
         internal async Task<string> CaptureMemoryAsync()
         {
             var captured = new Dictionary<string, MemoryTableCapture>();
-            await using var connection = await Database.OpenAsync(Token);
+            await using var connection = await Database.OpenAsync(OriginalTestCancellation);
             await using var transaction = connection.BeginTransaction(deferred: true);
             foreach (var table in new[] { "knowledge_records", "knowledge_record_details", "knowledge_banks", "retrieval_documents", "retrieval_chunks" })
             {
@@ -167,11 +170,11 @@ public sealed partial class AssistantOriginalMemoryTests
                     inspect.Transaction = transaction;
                     inspect.CommandText = "SELECT type,sql FROM sqlite_schema WHERE name=$name;";
                     inspect.Parameters.AddWithValue("$name", table);
-                    await using var metadata = await inspect.ExecuteReaderAsync(Token);
-                    if (await metadata.ReadAsync(Token))
+                    await using var metadata = await inspect.ExecuteReaderAsync(OriginalTestCancellation);
+                    if (await metadata.ReadAsync(OriginalTestCancellation))
                     {
                         type = metadata.GetString(0); schema = metadata.IsDBNull(1) ? null : metadata.GetString(1);
-                        Assert.False(await metadata.ReadAsync(Token), "The exact fixture schema name has multiple owners.");
+                        Assert.False(await metadata.ReadAsync(OriginalTestCancellation), "The exact fixture schema name has multiple owners.");
                     }
                 }
                 // Genuine absence and an unexpected non-table are distinct captured
@@ -180,8 +183,8 @@ public sealed partial class AssistantOriginalMemoryTests
                 if (type != "table") { captured.Add(table, new(type, schema, null)); continue; }
                 await using var command = connection.CreateCommand(); command.Transaction = transaction;
                 command.CommandText = $"SELECT * FROM {table} ORDER BY id;";
-                await using var reader = await command.ExecuteReaderAsync(Token); var values = new List<SortedDictionary<string, object?>>();
-                while (await reader.ReadAsync(Token))
+                await using var reader = await command.ExecuteReaderAsync(OriginalTestCancellation); var values = new List<SortedDictionary<string, object?>>();
+                while (await reader.ReadAsync(OriginalTestCancellation))
                 {
                     var value = new SortedDictionary<string, object?>(StringComparer.Ordinal);
                     for (var index = 0; index < reader.FieldCount; index++) value.Add(reader.GetName(index), reader.IsDBNull(index) ? null : reader.GetValue(index));
@@ -195,15 +198,15 @@ public sealed partial class AssistantOriginalMemoryTests
         {
             // This fresh fixture simulates an older, incomplete schema without deleting
             // either a table or its rows. A read must not create a replacement table.
-            await using var connection = await Database.OpenAsync(Token); await using var command = connection.CreateCommand();
+            await using var connection = await Database.OpenAsync(OriginalTestCancellation); await using var command = connection.CreateCommand();
             command.CommandText = "ALTER TABLE knowledge_record_details RENAME TO retained_knowledge_record_details;";
-            await command.ExecuteNonQueryAsync(Token);
+            await command.ExecuteNonQueryAsync(OriginalTestCancellation);
         }
         internal async Task<long> CountMemoryTablesAsync()
         {
-            await using var connection = await Database.OpenAsync(Token); await using var command = connection.CreateCommand();
+            await using var connection = await Database.OpenAsync(OriginalTestCancellation); await using var command = connection.CreateCommand();
             command.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('knowledge_records','knowledge_record_details');";
-            return Convert.ToInt64(await command.ExecuteScalarAsync(Token));
+            return Convert.ToInt64(await command.ExecuteScalarAsync(OriginalTestCancellation));
         }
         internal async Task ReopenAsync() { await CloseAsync(); _retained.Clear(); await InitializeAsync(false); }
         internal async Task CloseAsync()

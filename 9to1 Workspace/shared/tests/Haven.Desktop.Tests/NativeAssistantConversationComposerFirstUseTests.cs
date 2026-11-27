@@ -30,19 +30,19 @@ public sealed partial class AssistantOriginalMemoryTests
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
             window.Width = 1320; window.Height = 960;
-            await ClickCanonicalCaptureControl(window, surface, "assistant-create", () => surface.Bindings.Draft is not null);
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-create", () => surface.Bindings.Draft is not null);
             var name = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), value =>
                 AutomationProperties.GetName(value) == "Assistant name");
             name.Text = "Fictional composer helper";
-            await ClickCanonicalCaptureControl(window, surface, "assistant-save", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-save", () =>
                 controller.Snapshot.SelectedAssistant is not null && surface.Bindings.Draft?.IsDirty == false &&
                 // The acknowledged definition precedes the same save's conversation/model setup.
                 surface.Bindings.IsActionAvailable("assistants.configuration.back") == true &&
                 OriginalComposerButton(window, "configuration-back").IsEffectivelyEnabled);
             identity = controller.Snapshot.SelectedAssistant!.Identity;
-            await ClickCanonicalCaptureControl(window, surface, "configuration-back", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "configuration-back", () =>
                 surface.Bindings.TryGetValue("ShowWork", out var shown) && shown is true);
-            await ClickCanonicalCaptureControl(window, surface, "new-conversation", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "new-conversation", () =>
                 controller.Snapshot.ConversationBinding is not null && !controller.Snapshot.IsLoading);
             conversationId = controller.Snapshot.ConversationBinding!.Conversation.Id;
             await FlushNativeMemoryUi(window);
@@ -59,24 +59,24 @@ public sealed partial class AssistantOriginalMemoryTests
                 value.IsEffectivelyVisible && AutomationProperties.GetName(value) == "Model availability help" &&
                 value.Text != null && value.Text.Contains("save a draft", StringComparison.Ordinal));
             var revision = controller.Snapshot.Revision;
-            await ClickCanonicalCaptureControl(window, surface, "conversation-refresh-models", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "conversation-refresh-models", () =>
                 controller.Snapshot.Revision > revision && !controller.Snapshot.IsLoading);
             Assert.Empty(controller.Snapshot.Models); Assert.False(OriginalComposerButton(window, "assistant-send").IsEnabled);
             input.Text = draft; Assert.Equal(draft, surface.Bindings.Prompt);
-            await ClickCanonicalCaptureControl(window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
-            var actual = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, Token);
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
+            var actual = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, rig.OriginalTestCancellation);
             Assert.Equal(draft, actual.Draft!.Content); Assert.Empty(actual.Messages);
-            await ClickCanonicalCaptureControl(window, surface, "conversation-model-settings", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "conversation-model-settings", () =>
                 surface.Bindings.TryGetValue("ShowConfiguration", out var shown) && shown is true);
             Assert.Equal(identity, surface.Bindings.Draft!.Identity);
-            await ClickCanonicalCaptureControl(window, surface, "configuration-back", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "configuration-back", () =>
                 surface.Bindings.TryGetValue("ShowWork", out var shown) && shown is true);
         });
         await rig.ReopenAsync();
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
             window.Width = 1320; window.Height = 960;
-            await OpenActualSavedMemoryConversation(surface, identity!, conversationId, window);
+            await OpenActualSavedMemoryConversation(rig, surface, identity!, conversationId, window);
             Assert.Equal(draft, AssertOriginalComposer(window).Text);
             Assert.Equal(conversationId, controller.Snapshot.ConversationBinding!.Conversation.Id);
             Assert.Empty(controller.Snapshot.Models); Assert.Empty(controller.Snapshot.Conversation!.Messages);
@@ -93,7 +93,7 @@ public sealed partial class AssistantOriginalMemoryTests
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
             window.Width = 1320; window.Height = 960;
-            await OpenActualSavedMemoryConversation(surface, binding.Definition.Identity, binding.Conversation.Id, window);
+            await OpenActualSavedMemoryConversation(rig, surface, binding.Definition.Identity, binding.Conversation.Id, window);
             // Opening the Assistant acquires its protected Main before this helper reopens the seeded Chat.
             var before = controller.Snapshot.Conversations.ToArray();
             var seeded = Assert.Single(before, row => row.ConversationId == binding.Conversation.Id);
@@ -105,7 +105,7 @@ public sealed partial class AssistantOriginalMemoryTests
             Assert.Equal(new[] { binding.Conversation.Id, main.ConversationId }.OrderBy(id => id),
                 before.Select(row => row.ConversationId).OrderBy(id => id));
             Assert.Equal(binding.Conversation.Id, controller.Snapshot.ConversationBinding!.Conversation.Id);
-            await ClickCanonicalCaptureControl(window, surface, "assistant-new-task", () =>
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-new-task", () =>
                 controller.Snapshot.Conversation?.Conversation.Kind == ConversationKind.Task && !controller.Snapshot.IsLoading);
             Assert.True(AssertOriginalComposer(window).IsEnabled);
             Assert.False(OriginalComposerButton(window, "assistant-start-task").IsEnabled);
@@ -143,8 +143,8 @@ public sealed partial class AssistantOriginalMemoryTests
                     "The real Task composer must leave visible transcript space with a long draft.");
                 Assert.Null(controller.Snapshot.Conversation!.CanonicalTask); Assert.Empty(controller.Snapshot.Models);
             }
-            await ClickCanonicalCaptureControl(window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
-            var saved = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, Token);
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
+            var saved = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, rig.OriginalTestCancellation);
             Assert.Equal(draft, saved.Draft!.Content); Assert.Empty(saved.Messages); Assert.Null(saved.CanonicalTask);
         });
     });
@@ -161,13 +161,13 @@ public sealed partial class AssistantOriginalMemoryTests
                 $"Saved viewport entry {index}. " + string.Join(" ", Enumerable.Repeat("Retain this actual conversation history.", 12)),
                 null, null, null, created.AddSeconds(index));
             messages.Add(message);
-            var write = rig.OriginalConversations.AddMessageAsync(message, Token); rig.Retain(write); await write;
+            var write = rig.OriginalConversations.AddMessageAsync(message, rig.OriginalTestCancellation); rig.Retain(write); await write;
         }
         const string draft = "Keep this viewport draft while I review saved history.";
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
             window.Width = 1320; window.Height = 960;
-            await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+            await OpenActualSavedMemoryConversation(rig, surface, original.Definition.Identity, original.Conversation.Id, window);
             var actualBinding = controller.Snapshot.ConversationBinding;
             var input = AssertOriginalComposer(window);
             input.Text = draft;
@@ -221,18 +221,18 @@ public sealed partial class AssistantOriginalMemoryTests
                 var toggleBounds = OriginalViewportBounds(window, toggle);
                 var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(toggleBounds.Center));
                 Assert.Contains(toggle, hit.GetSelfAndVisualAncestors());
-                await ClickCanonicalCaptureControl(window, surface, "assistant-workspace-toggle", WorkspaceOpen);
+                await ClickCanonicalCaptureControl(rig, window, surface, "assistant-workspace-toggle", WorkspaceOpen);
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                 AssertOriginalViewportControl(window, OriginalComposerButton(window, "assistant-workspace-close"));
                 Assert.Same(input, AssertOriginalComposer(window)); AssertRetainedDraft();
-                await ClickCanonicalCaptureControl(window, surface, "assistant-workspace-close", () => !WorkspaceOpen());
+                await ClickCanonicalCaptureControl(rig, window, surface, "assistant-workspace-close", () => !WorkspaceOpen());
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                 AssertOriginalViewportChrome(window); AssertRetainedDraft();
                 Assert.Equal(pinnedFooter, OriginalViewportBounds(window, footer));
             }
 
-            await ClickCanonicalCaptureControl(window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
-            var saved = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, Token);
+            await ClickCanonicalCaptureControl(rig, window, surface, "assistant-save-draft", () => !surface.HasUnsavedChanges);
+            var saved = await rig.Bridge.ReadConversationAsync(controller.Snapshot.ConversationBinding!, rig.OriginalTestCancellation);
             Assert.Equal(draft, saved.Draft!.Content);
             Assert.Equal(messages.Select(message => message.Id), saved.Messages.Select(message => message.Id));
             Assert.Empty(controller.Snapshot.Models); Assert.Null(controller.Snapshot.Conversation!.CanonicalTask);
@@ -250,7 +250,7 @@ public sealed partial class AssistantOriginalMemoryTests
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
             window.Width = 500; window.Height = 650;
-            await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+            await OpenActualSavedMemoryConversation(rig, surface, original.Definition.Identity, original.Conversation.Id, window);
             await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
             AssertOriginalViewportChrome(window);
             Assert.Equal(draft, AssertOriginalComposer(window).Text);
@@ -284,7 +284,7 @@ public sealed partial class AssistantOriginalMemoryTests
                     Assert.Equal("space-assistant", ChromeText(window, "assistant-space-home-icon").Text);
                     Assert.Equal(900, (int)ChromeText(window, "assistant-space-home-name").FontWeight);
 
-                    await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+                    await OpenActualSavedMemoryConversation(rig, surface, original.Definition.Identity, original.Conversation.Id, window);
                     var binding = Assert.IsType<AssistantConversationBinding>(controller.Snapshot.ConversationBinding);
                     var input = AssertOriginalComposer(window);
                     const string draft = "Preserve this original Assistant draft during navigation.";
@@ -346,12 +346,12 @@ public sealed partial class AssistantOriginalMemoryTests
                         await ClickAssistantChromePointer(window, "assistant-workspace-toggle");
                         Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
                         var retainedSidebar = OriginalViewportControl(window, "assistant-navigation");
-                        await ClickCanonicalCaptureControl(window, surface, "work-home", () => ChromeFlag(surface, "ShowHome"));
+                        await ClickCanonicalCaptureControl(rig, window, surface, "work-home", () => ChromeFlag(surface, "ShowHome"));
                         Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
                         Assert.Same(binding, controller.Snapshot.ConversationBinding);
-                        await ClickCanonicalCaptureControl(window, surface, "assistant-navigation-create", () => ChromeFlag(surface, "ShowConfiguration"));
+                        await ClickCanonicalCaptureControl(rig, window, surface, "assistant-navigation-create", () => ChromeFlag(surface, "ShowConfiguration"));
                         Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
-                        await ClickCanonicalCaptureControl(window, surface, "configuration-back", () => ChromeFlag(surface, "ShowWork"));
+                        await ClickCanonicalCaptureControl(rig, window, surface, "configuration-back", () => ChromeFlag(surface, "ShowWork"));
                         Assert.True(ChromeFlag(surface, "ShowAssistantWorkspace"));
                         AssertRetained();
                         await ClickAssistantChromePointer(window, "assistant-workspace-close");
@@ -412,18 +412,18 @@ public sealed partial class AssistantOriginalMemoryTests
         var original = await rig.CreateAsync(new AssistantConfiguration { Name = "Mounted bridge identity" });
         await WithActualMemorySurface(rig, async (window, surface, controller, _) =>
         {
-            var publicationToken = Token;
+            var publicationToken = rig.OriginalTestCancellation;
             window.Width = 1000; window.Height = 960;
-            await OpenActualSavedMemoryConversation(surface, original.Definition.Identity, original.Conversation.Id, window);
+            await OpenActualSavedMemoryConversation(rig, surface, original.Definition.Identity, original.Conversation.Id, window);
             var binding = Assert.IsType<AssistantConversationBinding>(controller.Snapshot.ConversationBinding);
             var input = AssertOriginalComposer(window);
             input.Text = "Keep the exact mounted Assistant conversation draft.";
             var draft = input.Text;
             var hostActions = new AssistantChromeActionHost();
             var registry = new SpaceRegistry(new AssistantChromeSettings());
-            var configured = await registry.CreateAsync("My Assistant space", cancellationToken: Token);
-            configured = await registry.UpdateAsync(configured with { IconKey = "space-shopping" }, configured.Revision, Token);
-            await registry.SetCurrentSpaceIdAsync(configured.Id, Token);
+            var configured = await registry.CreateAsync("My Assistant space", cancellationToken: rig.OriginalTestCancellation);
+            configured = await registry.UpdateAsync(configured with { IconKey = "space-shopping" }, configured.Revision, rig.OriginalTestCancellation);
+            await registry.SetCurrentSpaceIdAsync(configured.Id, rig.OriginalTestCancellation);
             var spaces = new SpacesHomePage(registry, hostActions, SpacesHomePage.ImmediateReadinessInstance);
             var owner = new ContentControl();
             var replacement = new Border();
@@ -434,11 +434,11 @@ public sealed partial class AssistantOriginalMemoryTests
             {
                 window.Content = null; owner.Content = surface;
                 window.Content = spaces;
-                await spaces.ActivateAsync(Token);
+                await spaces.ActivateAsync(rig.OriginalTestCancellation);
                 // The fixture explicitly collapses the generic sidebar through its owner.
                 // Production uses NativeAssistantsDesktopPage's existing owned-sidebar rule.
                 if (ChromeFlag(spaces, "spaces.sidebarExpanded"))
-                    await spaces.DispatchAsync("spaces.toggle-sidebar", null, Token);
+                    await spaces.DispatchAsync("spaces.toggle-sidebar", null, rig.OriginalTestCancellation);
                 bridge.Attach();
                 Assert.True(spaces.TryMountSpaceWorkspace(owner));
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
@@ -465,7 +465,7 @@ public sealed partial class AssistantOriginalMemoryTests
 
                 // The real host publisher refreshes configured presentation without replacing
                 // this exact Assistant surface, conversation or mounted chrome lease.
-                configured = await registry.UpdateAsync(configured with { Name = "Renamed Assistant workspace", IconKey = "space-roleplay" }, configured.Revision, Token);
+                configured = await registry.UpdateAsync(configured with { Name = "Renamed Assistant workspace", IconKey = "space-roleplay" }, configured.Revision, rig.OriginalTestCancellation);
                 var acknowledgedSpace = configured;
                 var metadataPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 void ObserveCurrentSpaceHeading()
@@ -502,7 +502,7 @@ public sealed partial class AssistantOriginalMemoryTests
                 Assert.True(spaces.Controller.State.IsManaging);
                 Assert.Same(owner, spaces.SpaceWorkspaceContent);
                 Assert.Equal(configured.Id, Assert.Single(spaces.Controller.State.CustomSpaces).Id);
-                await spaces.DispatchAsync("spaces.manage", null, Token);
+                await spaces.DispatchAsync("spaces.manage", null, rig.OriginalTestCancellation);
                 await FlushNativeMemoryUi(window);
                 Assert.False(spaces.Controller.State.IsManaging);
                 Assert.Same(owner, spaces.SpaceWorkspaceContent);
@@ -511,7 +511,7 @@ public sealed partial class AssistantOriginalMemoryTests
                 Assert.True(spaces.TryMountSpaceWorkspace(replacement));
                 await FlushNativeMemoryUi(window);
                 Assert.False(ChromeFlag(surface, "HasSpaceNavigation"));
-                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, Token);
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, rig.OriginalTestCancellation);
                 Assert.False(spaces.Controller.State.IsManaging);
                 window.Width = 999;
                 await FlushNativeMemoryUi(window);
@@ -520,15 +520,15 @@ public sealed partial class AssistantOriginalMemoryTests
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                 Assert.True(surface.Bindings.TryGetValue("SpaceNavigationTarget", out var nextTarget));
                 Assert.NotNull(nextTarget); Assert.NotSame(firstTarget, nextTarget);
-                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, Token);
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", firstTarget, rig.OriginalTestCancellation);
                 Assert.False(spaces.Controller.State.IsManaging);
 
                 current = false;
-                await surface.Bindings.DispatchAsync("assistants.spaces.browse", nextTarget, Token);
+                await surface.Bindings.DispatchAsync("assistants.spaces.browse", nextTarget, rig.OriginalTestCancellation);
                 Assert.False(spaces.Controller.State.IsManaging);
                 bridge.Dispose();
-                configured = await registry.UpdateAsync(configured with { Name = "Detached metadata" }, configured.Revision, Token);
-                await spaces.Controller.LoadAsync(Token);
+                configured = await registry.UpdateAsync(configured with { Name = "Detached metadata" }, configured.Revision, rig.OriginalTestCancellation);
+                await spaces.Controller.LoadAsync(rig.OriginalTestCancellation);
                 window.Width = 1100;
                 await FlushNativeMemoryUi(window); await FlushNativeMemoryUi(window);
                 Assert.False(ChromeFlag(surface, "HasSpaceNavigation"));
@@ -578,8 +578,8 @@ public sealed partial class AssistantOriginalMemoryTests
             Assert.Equal(expectedDraft, surface.Bindings.Prompt);
             // Use the actual save owner even after a UI assertion fails. Never clear
             // the unsent buffer or replace an earlier failure with a cleanup outcome.
-            Assert.True(await surface.PrepareToCloseAsync(Token));
-            var saved = await rig.Bridge.ReadConversationAsync(binding, Token);
+            Assert.True(await surface.PrepareToCloseAsync(rig.OriginalTestCancellation));
+            var saved = await rig.Bridge.ReadConversationAsync(binding, rig.OriginalTestCancellation);
             Assert.Equal(binding.Conversation.Id, saved.Conversation.Id);
             Assert.Equal(expectedDraft, saved.Draft?.Content);
             await FlushNativeMemoryUi(window);

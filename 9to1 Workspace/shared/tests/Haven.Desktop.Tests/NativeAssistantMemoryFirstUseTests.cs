@@ -162,9 +162,9 @@ public sealed partial class AssistantOriginalMemoryTests
         try
         {
             surface = new(controller, new MemoryFixtureReadiness(), captureOriginalOwner: original => surface = original, memoryManagement: management);
-            window.Content = surface; await surface.InitializeAsync(Token); await FlushNativeMemoryUi(window);
+            window.Content = surface; await surface.InitializeAsync(rig.OriginalTestCancellation); await FlushNativeMemoryUi(window);
             await body(window, surface, controller, management);
-            Assert.True(await surface.PrepareToCloseAsync(Token));
+            Assert.True(await surface.PrepareToCloseAsync(rig.OriginalTestCancellation));
         }
         catch (Exception cause) { errors.Add(cause); }
         finally
@@ -182,14 +182,19 @@ public sealed partial class AssistantOriginalMemoryTests
         }
         if (errors.Count != 0) throw new AggregateException("Genuine native first-use sources and fixtures retained.", errors);
     }
-    private static async Task OpenActualSavedMemoryConversation(AssistantsNativeCuiSurface surface, AssistantIdentity identity, Guid id, Window window)
+    private static Task OpenActualSavedMemoryConversation(Rig rig, AssistantsNativeCuiSurface surface, AssistantIdentity identity, Guid id, Window window) =>
+        OpenActualSavedMemoryConversation(surface, identity, id, window, rig.OriginalTestCancellation);
+    private static Task OpenActualSavedMemoryConversation(AssistantsNativeCuiSurface surface, AssistantIdentity identity, Guid id, Window window) =>
+        OpenActualSavedMemoryConversation(surface, identity, id, window, Token);
+    private static async Task OpenActualSavedMemoryConversation(AssistantsNativeCuiSurface surface, AssistantIdentity identity, Guid id, Window window,
+        CancellationToken cancellationToken)
     {
         Assert.True(surface.Bindings.TryGetValue("Assistants", out var observed));
         var row = Assert.IsType<AssistantsCuiBindings.AssistantRow[]>(observed).Single(value => value.Identity == identity);
-        await surface.Bindings.DispatchAsync("assistants.open", row, Token); await FlushNativeMemoryUi(window);
+        await surface.Bindings.DispatchAsync("assistants.open", row, cancellationToken); await FlushNativeMemoryUi(window);
         Assert.True(surface.Bindings.TryGetValue("SelectedConversations", out observed));
         var conversation = Assert.IsType<AssistantsCuiBindings.ConversationRow[]>(observed).Single(value => value.Id == id);
-        await surface.Bindings.DispatchAsync("assistants.conversation.open", conversation, Token); await FlushNativeMemoryUi(window);
+        await surface.Bindings.DispatchAsync("assistants.conversation.open", conversation, cancellationToken); await FlushNativeMemoryUi(window);
     }
     private static CheckBox MemoryToggle(Window window, string name) => window.GetVisualDescendants().OfType<CheckBox>()
         .Single(value => AutomationProperties.GetName(value) == name);

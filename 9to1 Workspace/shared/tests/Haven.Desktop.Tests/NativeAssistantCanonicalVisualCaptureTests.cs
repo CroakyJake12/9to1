@@ -256,11 +256,19 @@ public sealed partial class AssistantOriginalMemoryTests
         ISolidColorBrush brush => brush.GetType().FullName + ": " + brush.Color,
         _ => value.GetType().FullName + ": " + value
     };
+    private static Task ClickCanonicalCaptureControl(Rig rig, Window window, AssistantsNativeCuiSurface surface, string id, Func<bool> settled) =>
+        ClickCanonicalCaptureControl(window, surface, id, settled, rig.OriginalTestCancellation);
     private static Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, string id, Func<bool> settled) =>
+        ClickCanonicalCaptureControl(window, surface, id, settled, Token);
+    private static Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, string id, Func<bool> settled,
+        CancellationToken cancellationToken) =>
         ClickCanonicalCaptureControl(window, surface, Assert.Single(window.GetVisualDescendants().OfType<Button>(), button =>
             button.IsEffectivelyVisible && (CuiRuntimeIdentity.GetStableId(button) == "id:" + id ||
-                CuiRuntimeIdentity.GetStableId(button)?.EndsWith("/id:" + id, StringComparison.Ordinal) == true)), settled);
-    private static async Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, Button button, Func<bool> settled)
+                CuiRuntimeIdentity.GetStableId(button)?.EndsWith("/id:" + id, StringComparison.Ordinal) == true)), settled, cancellationToken);
+    private static Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, Button button, Func<bool> settled) =>
+        ClickCanonicalCaptureControl(window, surface, button, settled, Token);
+    private static async Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, Button button, Func<bool> settled,
+        CancellationToken cancellationToken)
     {
         Assert.True(button.IsEnabled); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var timer = Stopwatch.StartNew();
@@ -270,7 +278,7 @@ public sealed partial class AssistantOriginalMemoryTests
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<CuiSceneHost>(), host => host.LastActionFailure is not null);
             if (settled()) return;
             if (surface.IsRetiring) throw new InvalidOperationException("The retained actual capture surface retired before its action settled.");
-            await Task.Delay(10, Token);
+            await Task.Delay(10, cancellationToken);
         }
         throw new TimeoutException("The actual native capture action did not settle.");
         // The maintained genuine fixture independently joins every same original
