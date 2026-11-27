@@ -251,6 +251,161 @@ public sealed class HavenUiAppearanceTests
         }
     }
 
+    [AvaloniaFact]
+    public void Tidal_background_only_schedules_frames_for_its_live_active_visible_window()
+    {
+        var window = new Window { Width = 640, Height = 360 };
+        window.Resources["CuiTheme"] = CuiTheme.Glow;
+        window.Resources["CuiReduceMotion"] = false;
+        window.Resources["CuiHighContrast"] = false;
+        window.Resources["CuiMotionDurationScale"] = 1d;
+        using var tide = new TidalBackground(window, HavenUiAppearance.Dark,
+            publishHavenPalette: false, reduceAnimations: () => false);
+        var brush = Assert.IsType<LinearGradientBrush>(window.Background);
+        var writes = new List<string?>();
+        foreach (var stop in brush.GradientStops)
+            stop.PropertyChanged += (_, change) => writes.Add(change.Property.Name);
+
+        try
+        {
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Empty(writes);
+
+            window.Show();
+            window.PlatformImpl!.Activated!.Invoke();
+            Assert.True(window.IsActive);
+            Assert.True(tide.IsAnimating);
+            Assert.True(tide.AdvanceAnimationFrame());
+            Assert.Equal([nameof(GradientStop.Offset), nameof(GradientStop.Offset)], writes);
+            Assert.Same(brush, window.Background);
+
+            writes.Clear();
+            var inactiveFrame = TideFrame(brush);
+            window.PlatformImpl.Deactivated!.Invoke();
+            Assert.False(window.IsActive);
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame()); // A formerly queued tick is harmless.
+            Assert.Equal(inactiveFrame, TideFrame(brush));
+            Assert.Empty(writes);
+
+            window.PlatformImpl.Activated!.Invoke();
+            Assert.True(tide.IsAnimating);
+            window.WindowState = WindowState.Minimized;
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            window.WindowState = WindowState.Normal;
+            Assert.True(tide.IsAnimating);
+
+            window.Hide();
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            window.Show();
+            window.PlatformImpl.Activated!.Invoke();
+            Assert.True(tide.IsAnimating);
+
+            window.Close();
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(inactiveFrame, TideFrame(brush));
+        }
+        finally
+        {
+            tide.Dispose();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Tidal_background_observes_canonical_motion_policy_and_keeps_static_palettes_current()
+    {
+        var previousTheme = CuiSurfacePaletteCatalog.ActiveTheme;
+        var previousAppearance = CuiThemeScopeApplier.DetectAppearance();
+        var resources = Avalonia.Application.Current!.Resources;
+        var previousAccessibility = new CuiAccessibilitySettings
+        {
+            ReduceMotion = resources.TryGetValue("CuiReduceMotion", out var reduce) && reduce is true,
+            HighContrast = resources.TryGetValue("CuiHighContrast", out var contrast) && contrast is true
+        };
+        var window = new Window { Width = 640, Height = 360 };
+        var legacyReducedMotion = false;
+        using var tide = new TidalBackground(window, HavenUiAppearance.Dark,
+            publishHavenPalette: false, reduceAnimations: () => legacyReducedMotion);
+        var brush = Assert.IsType<LinearGradientBrush>(window.Background);
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated!.Invoke();
+            ApplyPolicy(CuiTheme.Glow);
+            Assert.True(tide.IsAnimating);
+
+            ApplyPolicy(CuiTheme.Professional);
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            ApplyPolicy(CuiTheme.Glow);
+            Assert.True(tide.IsAnimating);
+
+            ApplyPolicy(CuiTheme.Glow, new() { ReduceMotion = true });
+            Assert.False(tide.IsAnimating);
+            tide.SetSurface(HavenSurface.Browse);
+            var expected = SurfacePaletteCatalog.For(HavenSurface.Browse, HavenUiAppearance.Dark);
+            Assert.Equal(expected.TideBase, brush.GradientStops[0].Color);
+            Assert.Equal(expected.TideColour, brush.GradientStops[2].Color);
+            var staticFrame = TideFrame(brush);
+            var writes = 0;
+            foreach (var stop in brush.GradientStops)
+                stop.PropertyChanged += (_, _) => writes++;
+            tide.SetSurface(HavenSurface.Browse);
+            tide.SetAppearance(HavenUiAppearance.Dark);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(staticFrame, TideFrame(brush));
+            Assert.Equal(0, writes);
+
+            ApplyPolicy(CuiTheme.Glow, new() { HighContrast = true });
+            Assert.False(tide.IsAnimating);
+            window.Resources["CuiMotionDurationScale"] = 0d;
+            ApplyPolicy(CuiTheme.Glow);
+            Assert.False(tide.IsAnimating);
+            window.Resources.Remove("CuiMotionDurationScale");
+            ApplyPolicy(CuiTheme.Glow);
+            Assert.True(tide.IsAnimating);
+
+            legacyReducedMotion = true;
+            tide.SetAppearance(HavenUiAppearance.Dark);
+            Assert.False(tide.IsAnimating);
+            legacyReducedMotion = false;
+            tide.SetAppearance(HavenUiAppearance.Dark);
+            Assert.True(tide.IsAnimating);
+            Assert.True(tide.AdvanceAnimationFrame());
+
+            var finalFrame = TideFrame(brush);
+            tide.Dispose();
+            ApplyPolicy(CuiTheme.Professional);
+            ApplyPolicy(CuiTheme.Glow);
+            tide.SetSurface(HavenSurface.Chat);
+            tide.SetAppearance(HavenUiAppearance.Bright);
+            window.PlatformImpl.Deactivated!.Invoke();
+            window.PlatformImpl.Activated!.Invoke();
+            Assert.False(tide.IsAnimating);
+            Assert.False(tide.AdvanceAnimationFrame());
+            Assert.Equal(finalFrame, TideFrame(brush));
+        }
+        finally
+        {
+            tide.Dispose();
+            window.Close();
+            CuiThemeScopeApplier.ApplyGlobalTheme(previousTheme, accessibility: previousAccessibility,
+                appearanceOverride: previousAppearance);
+        }
+
+        static void ApplyPolicy(CuiTheme theme, CuiAccessibilitySettings? accessibility = null) =>
+            CuiThemeScopeApplier.ApplyGlobalTheme(theme, accessibility: accessibility,
+                appearanceOverride: CuiAppearance.Dark);
+    }
+
+    private static (Color Colour, double Offset)[] TideFrame(LinearGradientBrush brush) =>
+        brush.GradientStops.Select(stop => (stop.Color, stop.Offset)).ToArray();
+
     private static void AssertBrush(string key)
     {
         Assert.True(Avalonia.Application.Current!.Resources.TryGetValue(key, out var value));
