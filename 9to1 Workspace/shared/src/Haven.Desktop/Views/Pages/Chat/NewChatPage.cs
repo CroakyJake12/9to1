@@ -2163,10 +2163,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void RefreshMessage(ChatMessage message)
     {
         DemandOriginalChatCurrent();
+        // One exact message refresh owns the display text and generated surfaces from
+        // the same parse; standalone full-transcript callers still parse their own input.
+        var directive = message.Role == MessageRole.Assistant
+            ? GenUiChatDirectiveParser.Parse(message.Content)
+            : new GenUiChatDirectiveParseResult(message.Content, [], null, false);
         DemandOriginalChatCurrent();
-        _scene.UpdateMessage(BuildSceneMessage(message));
+        _scene.UpdateMessage(BuildSceneMessage(message, directive));
         DemandOriginalChatCurrent();
-        if (message.Role == MessageRole.Assistant) RefreshGeneratedContent(message);
+        if (message.Role == MessageRole.Assistant) RefreshGeneratedContent(message, directive);
         PublishProjectionState();
     }
 
@@ -2215,6 +2220,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var directive = message.Role == MessageRole.Assistant
             ? GenUiChatDirectiveParser.Parse(message.Content)
             : new GenUiChatDirectiveParseResult(message.Content, [], null, false);
+        return BuildSceneMessage(message, directive);
+    }
+
+    private ChatSceneMessage BuildSceneMessage(ChatMessage message, GenUiChatDirectiveParseResult directive)
+    {
         var display = directive.DisplayContent;
         if (message.Role == MessageRole.Assistant && string.IsNullOrWhiteSpace(display) && directive.HasDirective && directive.Requests.Count == 0)
             display = "Generating interactive content…";
@@ -2252,6 +2262,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         var directive = GenUiChatDirectiveParser.Parse(message.Content);
+        RefreshGeneratedContent(message, directive);
+    }
+
+    private void RefreshGeneratedContent(ChatMessage message, GenUiChatDirectiveParseResult directive)
+    {
+        DemandOriginalChatCurrent();
         var generated = new List<HavenElement>();
         if (_streamingMessages.Contains(message.Id) && directive.Requests.Count == 0 && (directive.HasDirective || ShouldExpectGeneratedSurface(message)))
         {
