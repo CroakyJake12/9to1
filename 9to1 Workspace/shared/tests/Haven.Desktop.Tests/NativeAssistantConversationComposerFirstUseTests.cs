@@ -366,7 +366,13 @@ public sealed partial class AssistantOriginalMemoryTests
                         Assert.Equal(1.5d, CuiInterfaceScale.For(shell));
                         Assert.Equal(348d, retainedSidebar.Bounds.Width);
                         Assert.Equal(99d, OriginalViewportControl(window, "assistant-space-heading").Bounds.Height);
-                        Assert.Equal(37.5d, ChromeText(window, "assistant-space-home-icon").Bounds.Width);
+                        var scaledIcon = ChromeText(window, "assistant-space-home-icon");
+                        Assert.Equal(37.5d, scaledIcon.Width);
+                        Assert.Equal(37.5d, scaledIcon.Height);
+                        Assert.True(scaledIcon.UseLayoutRounding);
+                        var nativeIconSize = Avalonia.Layout.LayoutHelper.RoundLayoutSizeUp(
+                            new Size(scaledIcon.Width, scaledIcon.Height), Avalonia.Layout.LayoutHelper.GetLayoutScale(scaledIcon));
+                        Assert.Equal(nativeIconSize, scaledIcon.Bounds.Size);
                         Assert.Same(retainedSidebar, OriginalViewportControl(window, "assistant-navigation"));
                         AssertRetained();
                         Assert.Empty(controller.Snapshot.Models);

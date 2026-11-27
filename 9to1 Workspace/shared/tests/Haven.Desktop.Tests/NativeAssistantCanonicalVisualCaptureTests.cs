@@ -270,9 +270,54 @@ public sealed partial class AssistantOriginalMemoryTests
     private static async Task ClickCanonicalCaptureControl(Window window, AssistantsNativeCuiSurface surface, Button button, Func<bool> settled,
         CancellationToken cancellationToken)
     {
-        Assert.True(button.IsEnabled); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var timer = Stopwatch.StartNew();
-        while (timer.Elapsed < TimeSpan.FromSeconds(15))
+        var budget = TimeSpan.FromSeconds(15);
+        var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveOriginalButton()
+        {
+            if (surface.IsRetiring)
+                enabled.TrySetException(new InvalidOperationException("The retained actual capture surface retired before its control became available."));
+            else if (!ReferenceEquals(TopLevel.GetTopLevel(button), window))
+                enabled.TrySetException(new InvalidOperationException("The original capture control is no longer mounted in its window."));
+            else if (button.IsEnabled && button.IsEffectivelyEnabled && button.IsEffectivelyVisible)
+                enabled.TrySetResult();
+        }
+        void OnOriginalAvailabilityChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (ReferenceEquals(sender, button) &&
+                (args.Property == Button.IsEnabledProperty || args.Property == Button.IsEffectivelyEnabledProperty ||
+                 args.Property == Button.IsVisibleProperty))
+                ObserveOriginalButton();
+        }
+        void OnOriginalDetached(object? sender, VisualTreeAttachmentEventArgs args) =>
+            enabled.TrySetException(new InvalidOperationException("The original capture control detached before becoming available."));
+
+        // A route can be visible while its same source still owns model/loading work.
+        // Wait for this retained control's real publication, never a replacement button.
+        button.PropertyChanged += OnOriginalAvailabilityChanged;
+        button.DetachedFromVisualTree += OnOriginalDetached;
+        try
+        {
+            ObserveOriginalButton();
+            var remaining = budget - timer.Elapsed;
+            if (remaining <= TimeSpan.Zero) throw new TimeoutException("The original capture control did not become available.");
+            await enabled.Task.WaitAsync(remaining, cancellationToken);
+        }
+        finally
+        {
+            button.PropertyChanged -= OnOriginalAvailabilityChanged;
+            button.DetachedFromVisualTree -= OnOriginalDetached;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (timer.Elapsed >= budget) throw new TimeoutException("The original capture control did not become available.");
+        if (surface.IsRetiring) throw new InvalidOperationException("The retained actual capture surface retired before its control could be clicked.");
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<CuiSceneHost>(), host => host.LastActionFailure is not null);
+        Assert.Same(window, TopLevel.GetTopLevel(button));
+        Assert.True(button.IsEffectivelyVisible);
+        Assert.True(button.IsEffectivelyEnabled);
+        Assert.True(button.IsEnabled); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        while (timer.Elapsed < budget)
         {
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<CuiSceneHost>(), host => host.LastActionFailure is not null);
