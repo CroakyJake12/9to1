@@ -74,6 +74,10 @@ public sealed partial class TaskExecutionCoordinator
                 throw new UnauthorizedAccessException("The current principal cannot review this task.");
             if (before.Snapshot is not { } task || !before.HasCurrentCommandIdentity) return null;
             RequireRun(task, expectedExecutionId);
+            // A terminal task retains its request history but has no current decision to
+            // resolve. Do not acquire a live Ask review which its owner must reject.
+            if (task.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed)
+                return null;
             var original = TryGetOriginalRunControlSource(task);
             if (original is null || original.TryReadOriginalPublishedPermission() is not { } published) return null;
             var publication = await stage.Await(() => published.Publication).ConfigureAwait(false);
@@ -84,6 +88,8 @@ public sealed partial class TaskExecutionCoordinator
             if (current.Snapshot is not { } fresh || !current.HasCurrentCommandIdentity || fresh.OwnerBinding != task.OwnerBinding ||
                 fresh.ContextId != task.ContextId || fresh.ExecutionId != task.ExecutionId || !ReferenceEquals(TryGetOriginalRunControlSource(fresh), original))
                 throw new UnauthorizedAccessException("The original task owner changed during permission review.");
+            if (fresh.State is TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed)
+                return null;
             var issued = new TaskRunOriginalTaskPermissionReview(this, original, published.Owner, fresh, review);
             _issuedPermissionReviews.Add(issued, new object());
             return issued;

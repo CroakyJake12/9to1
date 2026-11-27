@@ -129,6 +129,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.False(stop.IsEffectivelyEnabled);
             Assert.False(HeaderButton(root, "space-task-resume").IsVisible);
             Assert.False(HeaderButton(root, "space-task-pause").IsVisible);
+            Assert.Null(await rig.Tasks.ReadOriginalTaskPermissionReviewAsync(initial.TaskId, initial.ExecutionId, token));
+            Assert.False(HeaderButton(root, "task-permission-review-trigger").IsEffectivelyVisible);
             Assert.Equal(0, rig.Client.Dispatches);
             await Assert.ThrowsAsync<InvalidOperationException>(() => widget.DispatchAsync("task.resume-original", null, token).AsTask());
         }
@@ -361,15 +363,27 @@ public sealed partial class ChatCloudPermissionCallerTests
         var task = rig.Service.CurrentCanonicalTask ?? await rig.Tasks.GetByContextAsync(rig.Conversation.Id, token)
             ?? throw new InvalidOperationException("The test must first record its actual task.");
         var spaces = new SpaceRegistry(new ObservationSettings());
-        var space = await spaces.CreateAsync("Task header controls", cancellationToken: token);
-        var conversation = rig.Conversation with
-        {
-            Mode = HavenMode.Tasks, Kind = ConversationKind.Task, SpaceId = space.Id, IsTemporary = false
-        };
-        rig.Conversations.Current = conversation;
         var source = new SpaceTaskWorkspaceService(spaces, rig.Conversations, rig.Tasks);
-        var widget = new SpaceTaskWidgetPage(source, rig.Tasks, space.Id, conversation.Id,
-            new PermissionReviewUnavailableReadiness(), expectedOriginalTaskId: task.TaskId, expectedOriginalExecutionId: task.ExecutionId);
+        SpaceTaskWidgetPage widget;
+        if (task.OwnerBinding is not null)
+        {
+            // Use the real All Tasks selection. Moving an already accepted conversation
+            // into a different Space/kind would invalidate its exact continuation input.
+            var observed = await source.ReadTaskAsync(task.TaskId, token);
+            widget = new SpaceTaskWidgetPage(source, rig.Tasks, observed.Selection, new PermissionReviewUnavailableReadiness());
+        }
+        else
+        {
+            // A telemetry-only fixture has no issued task owner. Its existing conversation
+            // is read through the ordinary Space path; this grants no provider continuation.
+            var space = await spaces.CreateAsync("Recorded task overview", cancellationToken: token);
+            rig.Conversations.Current = rig.Conversation with
+            {
+                Mode = HavenMode.Tasks, Kind = ConversationKind.Task, SpaceId = space.Id, IsTemporary = false
+            };
+            widget = new SpaceTaskWidgetPage(source, rig.Tasks, space.Id, rig.Conversation.Id,
+                new PermissionReviewUnavailableReadiness(), expectedOriginalTaskId: task.TaskId, expectedOriginalExecutionId: task.ExecutionId);
+        }
         await widget.ActivateAsync(token);
         return widget;
     }

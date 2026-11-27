@@ -562,7 +562,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private void OnTaskWorkspaceSizeChanged(object? sender, SizeChangedEventArgs args)
     {
         if (_work.IsRetiring) return;
-        var wide = args.NewSize.Width >= 880;
+        var wide = CuiInterfaceScale.LogicalWidth(args.NewSize.Width, CuiInterfaceScale.For(_host)) >= 880;
         if (_reviewWide == wide) return;
         _reviewWide = wide;
         foreach (var path in new[] { "ReviewColumns", "ReviewSecondaryColumn", "ReviewSecondaryRow" })
