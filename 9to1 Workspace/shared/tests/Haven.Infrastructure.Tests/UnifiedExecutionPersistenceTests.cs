@@ -11,7 +11,7 @@ public sealed class UnifiedExecutionPersistenceTests : IDisposable
     [Fact]
     public async Task Task_event_history_filters_exact_identity_before_limit_and_pages_saved_tool_results_without_duplicates()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         var database = new SqliteDatabase(_paths);
         await database.InitializeAsync(token);
         var events = new ExecutionEventRepository(database);

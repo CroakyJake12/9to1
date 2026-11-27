@@ -497,11 +497,13 @@ public sealed partial class ChatCloudPermissionCallerTests
         var earlier = HistoryEntry(task, "Earlier recorded action", ExecutionActionType.Planning);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outputEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outputRead = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var withdrawnRead = new TaskCompletionSource<TaskExecutionEventPage>(TaskCreationOptions.RunContinuationsAsynchronously);
         events.Read = (_, _, filter, _, before, _) =>
         {
             if (filter == TaskExecutionEventFilter.ToolResults)
-                return Task.FromResult(new TaskExecutionEventPage([new(41, result)], null));
+            { outputEntered.TrySetResult(); return outputRead.Task; }
             if (before is not null) return Task.FromResult(new TaskExecutionEventPage([new(40, earlier)], null));
             entered.TrySetResult(); return held.Task;
         };
@@ -526,12 +528,30 @@ public sealed partial class ChatCloudPermissionCallerTests
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             Assert.False(action.IsCompleted);
             PumpHeader(window);
+            Assert.True(OverviewControl(root, "space-task-action-log-view").IsVisible);
+            Assert.False(OverviewControl(root, "space-task-goal-view").IsVisible);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-view")).OfType<TextBlock>(),
+                text => text.Text?.StartsWith("Loading saved action log", StringComparison.Ordinal) == true);
+            var plan = HeaderButton(root, "space-task-tab-plan");
+            plan.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, plan));
+            PumpHeader(window);
+            Assert.True(OverviewControl(root, "space-task-plan-view").IsVisible);
+            actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+            PumpHeader(window);
+            Assert.True(OverviewControl(root, "space-task-action-log-view").IsVisible);
+            Assert.Single(events.Reads); // Re-entry joins the SAME pending read.
             Assert.True(HeaderButton(root, "space-task-pause").IsEffectivelyEnabled);
             Assert.False(HeaderButton(root, "space-task-action-log-earlier").IsEffectivelyEnabled);
             Assert.Same(composer, widget.OriginalComposer);
             held.SetResult(new TaskExecutionEventPage([new(42, recent), new(41, result)], 41));
             await action.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
             PumpHeader(window);
+            plan.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, plan));
+            actionLog.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, actionLog));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            PumpHeader(window);
+            Assert.Single(events.Reads); // A completed observed page needs no duplicate query.
             Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-action-log-rows")).OfType<TextBlock>(),
                 text => text.Text == "Recent recorded action");
             var older = HeaderButton(root, "space-task-action-log-earlier");
@@ -545,7 +565,16 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.False(older.IsEffectivelyEnabled);
             var outputs = HeaderButton(root, "space-task-tab-outputs");
             outputs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, outputs));
-            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            var outputAction = loader.WhenActionsIdleAsync();
+            await outputEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(outputAction.IsCompleted);
+            PumpHeader(window);
+            Assert.True(OverviewControl(root, "space-task-outputs-view").IsVisible);
+            Assert.False(OverviewControl(root, "space-task-action-log-view").IsVisible);
+            Assert.Contains(AuthoredCuiControls.Enumerate(OverviewControl(root, "space-task-outputs-view")).OfType<TextBlock>(),
+                text => text.Text?.StartsWith("Loading saved tool results", StringComparison.Ordinal) == true);
+            outputRead.SetResult(new TaskExecutionEventPage([new(41, result)], null));
+            await outputAction.WaitAsync(TimeSpan.FromSeconds(10), token);
             PumpHeader(window);
             Assert.Equal(TaskExecutionEventFilter.ToolResults, events.Reads[^1].Filter);
             Assert.Equal(20, events.Reads[^1].Maximum);
@@ -576,6 +605,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         finally
         {
             held.TrySetResult(new TaskExecutionEventPage([], null));
+            outputRead.TrySetResult(new TaskExecutionEventPage([], null));
             withdrawnRead.TrySetResult(new TaskExecutionEventPage([], null));
             await loader.WhenActionsIdleAsync();
             widget.RequestRetirement(); await widget.CloseAndDrainAsync();

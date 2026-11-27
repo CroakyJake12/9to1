@@ -11,6 +11,7 @@ public sealed partial class SpaceTaskWidgetPage
     private sealed class TaskHistoryPanel
     {
         internal bool Pending;
+        internal Task? Read;
         internal string Status = "";
         internal TaskContextEventPage? Page;
         internal IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows = [];
@@ -20,15 +21,18 @@ public sealed partial class SpaceTaskWidgetPage
 
     private TaskHistoryPanel? HistoryPanel(string command) => command switch
     {
-        "task.inspect-action-log" or "task.earlier-action-log" => _actionLog,
-        "task.inspect-outputs" or "task.earlier-outputs" => _outputs,
+        "task.load-action-log" or "task.inspect-action-log" or "task.earlier-action-log" => _actionLog,
+        "task.load-outputs" or "task.inspect-outputs" or "task.earlier-outputs" => _outputs,
         _ => null
     };
     private bool HasTaskEventHistory => _source.HasTaskEventHistory && _observation?.Snapshot?.OwnerBinding is not null;
     private bool IsTaskHistoryActionAvailable(string command)
     {
         var panel = HistoryPanel(command);
-        return panel is not null && !panel.Pending &&
+        if (panel is null) return false;
+        // Local view entry can join an existing read or display its observed page.
+        if (command.StartsWith("task.load-", StringComparison.Ordinal)) return true;
+        return !panel.Pending &&
             (!command.StartsWith("task.earlier-", StringComparison.Ordinal) || panel.Page?.Next is not null);
     }
 
@@ -67,89 +71,98 @@ public sealed partial class SpaceTaskWidgetPage
     {
         var panel = HistoryPanel(command) ?? throw new InvalidOperationException("Unknown task history view.");
         var results = ReferenceEquals(panel, _outputs);
+        var load = command.StartsWith("task.load-", StringComparison.Ordinal);
         var older = command.StartsWith("task.earlier-", StringComparison.Ordinal);
-        TaskContextEventCursor? cursor;
-        TaskContextSelection? selected;
-        TaskExecutionSnapshot? captured;
-        long generation;
+        TaskCompletionSource start;
+        Task actual;
         lock (_gate)
         {
-            if (!_active || _work.IsRetiring || panel.Pending) throw new InvalidOperationException("This task history read is unavailable.");
-            cursor = older ? panel.Page?.Next : null;
+            if (!_active || _work.IsRetiring || _viewCloseLease is not null)
+                throw new InvalidOperationException("This task history read is unavailable.");
+            if (load && panel.Pending)
+                return new(panel.Read ?? throw new InvalidOperationException("The original pending history read was not published."));
+            if (load && (panel.Page is not null || !HasTaskEventHistory))
+                return ValueTask.CompletedTask;
+            if (panel.Pending) throw new InvalidOperationException("This task history read is already pending.");
+            var cursor = older ? panel.Page?.Next : null;
             if (older && cursor is null) throw new InvalidOperationException("No earlier event page was observed.");
-            selected = older ? panel.Page!.Task.Selection : _selection;
-            captured = _observation?.Snapshot;
-            generation = _generation;
+            var selected = older ? panel.Page!.Task.Selection : _selection;
+            var captured = _observation?.Snapshot;
+            var generation = _generation;
+            start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Publish the SAME owned driver and pending state before any source or UI
+            // callback. The private start gate opens only after this lock is released.
+            actual = _work.RunAsync(original => ReadTaskHistoryAsync(original, panel, results,
+                captured, selected, cursor, generation, callerToken, start.Task));
+            panel.Read = actual;
             panel.Pending = true;
         }
+        start.SetResult();
+        return new(actual);
+    }
+
+    private async Task ReadTaskHistoryAsync(DesktopOriginalWorkLifetime.Original original,
+        TaskHistoryPanel panel, bool results, TaskExecutionSnapshot? captured, TaskContextSelection? selected,
+        TaskContextEventCursor? cursor, long generation, CancellationToken callerToken, Task start)
+    {
+        await start.ConfigureAwait(false);
+        original.BindPublicationGuard(() => IsCurrent(generation));
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, callerToken);
         try
         {
-            return new(_work.RunAsync(async original =>
+            await PublishTaskHistoryAsync(original, generation, () =>
             {
-                original.BindPublicationGuard(() => IsCurrent(generation));
-                using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, callerToken);
+                panel.Page = null; panel.Rows = []; panel.Status = "";
+            }).ConfigureAwait(false);
+            if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+            if (_source.HasTaskEventHistory && captured?.OwnerBinding is not null)
+            {
+                if (selected is null)
+                {
+                    var context = await original.AwaitAsync(InvokeOriginalSource(() =>
+                        _source.ReadTaskAsync(captured.TaskId, scope.Token, OwnNestedOriginalSource))).ConfigureAwait(false);
+                    selected = context.Selection;
+                }
+                if (selected.TaskId != captured.TaskId || selected.ExecutionId != captured.ExecutionId || selected.ContextId != captured.ContextId)
+                    throw new UnauthorizedAccessException("The selected task history changed its exact Task/Run/context.");
+                var page = await original.AwaitAsync(InvokeOriginalSource(() =>
+                    _source.ReadSelectedTaskEventsAsync(selected, results ? TaskExecutionEventFilter.ToolResults : TaskExecutionEventFilter.AllEvents,
+                        results ? 20 : 40, cursor, scope.Token, OwnNestedOriginalSource))).ConfigureAwait(false);
+                if (page.Task.Snapshot.TaskId != captured.TaskId || page.Task.Snapshot.ExecutionId != captured.ExecutionId || page.Task.ContextId != captured.ContextId)
+                    throw new InvalidDataException("The task-history source returned a different original task.");
+                var rows = page.Rows.Select(row => ProjectHistoryRow(row.Event)).ToArray();
+                await PublishTaskHistoryAsync(original, generation, () =>
+                {
+                    panel.Page = page; panel.Rows = Array.AsReadOnly(rows);
+                    panel.Status = page.Rows.Count == 0
+                        ? !page.IsLatestPage ? "No older saved records are available."
+                            : results ? "No saved tool results are recorded for this task." : "No saved execution events are recorded for this task."
+                        : $"{(page.IsLatestPage ? "Latest" : "Earlier")} saved {(results ? "tool results" : "events")} · {page.Rows.Count} records";
+                }).ConfigureAwait(false);
+            }
+        }
+        catch (Exception failure)
+        {
+            original.Retain(failure);
+            if (IsCurrent(generation))
                 try
                 {
                     await PublishTaskHistoryAsync(original, generation, () =>
                     {
-                        panel.Page = null; panel.Rows = []; panel.Status = "";
+                        panel.Page = null; panel.Rows = [];
+                        panel.Status = (results ? "Tool results" : "Action Log") + " could not be loaded. Try Refresh.";
                     }).ConfigureAwait(false);
-                    if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
-                    if (_source.HasTaskEventHistory && captured?.OwnerBinding is not null)
-                    {
-                        if (selected is null)
-                        {
-                            var context = await original.AwaitAsync(InvokeOriginalSource(() =>
-                                _source.ReadTaskAsync(captured.TaskId, scope.Token, OwnNestedOriginalSource))).ConfigureAwait(false);
-                            selected = context.Selection;
-                        }
-                        if (selected.TaskId != captured.TaskId || selected.ExecutionId != captured.ExecutionId || selected.ContextId != captured.ContextId)
-                            throw new UnauthorizedAccessException("The selected task history changed its exact Task/Run/context.");
-                        var page = await original.AwaitAsync(InvokeOriginalSource(() =>
-                            _source.ReadSelectedTaskEventsAsync(selected, results ? TaskExecutionEventFilter.ToolResults : TaskExecutionEventFilter.AllEvents,
-                                results ? 20 : 40, cursor, scope.Token, OwnNestedOriginalSource))).ConfigureAwait(false);
-                        if (page.Task.Snapshot.TaskId != captured.TaskId || page.Task.Snapshot.ExecutionId != captured.ExecutionId || page.Task.ContextId != captured.ContextId)
-                            throw new InvalidDataException("The task-history source returned a different original task.");
-                        var rows = page.Rows.Select(row => ProjectHistoryRow(row.Event)).ToArray();
-                        await PublishTaskHistoryAsync(original, generation, () =>
-                        {
-                            panel.Page = page; panel.Rows = Array.AsReadOnly(rows);
-                            panel.Status = page.Rows.Count == 0
-                                ? !page.IsLatestPage ? "No older saved records are available."
-                                    : results ? "No saved tool results are recorded for this task." : "No saved execution events are recorded for this task."
-                                : $"{(page.IsLatestPage ? "Latest" : "Earlier")} saved {(results ? "tool results" : "events")} · {page.Rows.Count} records";
-                        }).ConfigureAwait(false);
-                    }
                 }
-                catch (Exception failure)
-                {
-                    original.Retain(failure);
-                    if (IsCurrent(generation))
-                        try
-                        {
-                            await PublishTaskHistoryAsync(original, generation, () =>
-                            {
-                                panel.Page = null; panel.Rows = [];
-                                panel.Status = (results ? "Tool results" : "Action Log") + " could not be loaded. Try Refresh.";
-                            }).ConfigureAwait(false);
-                        }
-                        catch (Exception publication) { original.Retain(publication); }
-                }
-                finally
-                {
-                    lock (_gate) panel.Pending = false;
-                    if (IsCurrent(generation))
-                        try { await PublishTaskHistoryAsync(original, generation, () => { }).ConfigureAwait(false); }
-                        catch (Exception publication) { original.Retain(publication); }
-                }
-                original.ThrowRetained();
-            }));
+                catch (Exception publication) { original.Retain(publication); }
         }
-        catch
+        finally
         {
             lock (_gate) panel.Pending = false;
-            throw;
+            if (IsCurrent(generation))
+                try { await PublishTaskHistoryAsync(original, generation, () => { }).ConfigureAwait(false); }
+                catch (Exception publication) { original.Retain(publication); }
         }
+        original.ThrowRetained();
     }
 
     private Task PublishTaskHistoryAsync(DesktopOriginalWorkLifetime.Original original, long generation, Action change) =>
