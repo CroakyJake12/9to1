@@ -24,6 +24,80 @@ namespace Haven.Desktop.Tests;
 
 public sealed class ChatConversationToolsTests
 {
+
+    [Fact]
+    public Task Mounted_conversation_header_reflows_on_scale_only_changes_at_fixed_physical_bounds() => WithRealRenderer(async token =>
+    {
+        var context = new object();
+        var bindings = new ChatConversationHeaderBindings
+        {
+            IsCurrentContext = value => ReferenceEquals(context, value),
+            ToggleTemporary = _ => ValueTask.CompletedTask
+        };
+        bindings.UpdateConversation(context, "Existing conversation", "Observed model");
+        bindings.SetTemporary(true, false);
+        var view = new ChatConversationHeaderCuiView(bindings) { Width = 720, Height = 240 };
+        var window = new Window { Width = 720, Height = 240, Content = view };
+        window.Resources[CuiInterfaceScale.ResourceKey] = 1d;
+        try
+        {
+            window.Show();
+            var initialization = view.InitializeAsync();
+            await initialization.WaitAsync(TimeSpan.FromSeconds(15), token);
+            await ChatConversationPresentationTests.PumpAsync(window);
+            var host = Assert.IsType<CuiSceneHost>(view.Content);
+            var controls = Find<Control>(view, "chat-conversation-controls");
+            var identity = Find<Control>(view, "chat-conversation-identity");
+            var originalBounds = view.Bounds;
+            Assert.InRange(originalBounds.Width, 719.5, 720.5);
+            Assert.Equal(1d, CuiInterfaceScale.For(host));
+            Assert.Equal(0, Grid.GetRow(controls));
+            Assert.Equal(1, Grid.GetColumn(controls));
+            var physicalSizeChanges = 0;
+            view.SizeChanged += (_, _) => physicalSizeChanges++;
+
+            // 720 physical pixels / 1.125 = the existing 640 logical boundary.
+            // None of these resource changes may rely on a SizeChanged notification.
+            await ChangeScaleAsync(1.125d, row: 0, column: 1);
+            await ChangeScaleAsync(1.25d, row: 1, column: 0);
+            var identityOrigin = identity.TranslatePoint(default, view)!.Value;
+            var controlsOrigin = controls.TranslatePoint(default, view)!.Value;
+            Assert.True(controlsOrigin.Y >= identityOrigin.Y + identity.Bounds.Height - .5,
+                "The retained controls must actually lay out below the title and model at narrow logical width.");
+            await ChangeScaleAsync(1d, row: 0, column: 1);
+            Assert.Equal(0, physicalSizeChanges);
+            Assert.Same(initialization, view.InitializeAsync());
+            Assert.Same(host, view.Content);
+            Assert.Same(controls, Find<Control>(view, "chat-conversation-controls"));
+
+            var notifications = 0;
+            bindings.PropertyChanged += (_, _) => notifications++;
+            var close = view.CloseAsync();
+            await close.WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.Same(close, view.CloseAsync());
+            var retiredNotifications = notifications;
+            window.Resources[CuiInterfaceScale.ResourceKey] = 1.5d;
+            await ChatConversationPresentationTests.PumpAsync(window);
+            Assert.Equal(retiredNotifications, notifications);
+
+            async Task ChangeScaleAsync(double scale, int row, int column)
+            {
+                window.Resources[CuiInterfaceScale.ResourceKey] = scale;
+                await ChatConversationPresentationTests.PumpAsync(window);
+                Assert.Equal(scale, CuiInterfaceScale.For(host));
+                Assert.Equal(originalBounds, view.Bounds);
+                Assert.Equal(0, physicalSizeChanges);
+                Assert.Equal(row, Grid.GetRow(controls));
+                Assert.Equal(column, Grid.GetColumn(controls));
+                Assert.True(controls.IsEffectivelyVisible && controls.Bounds.Width > 0 && controls.Bounds.Height > 0);
+            }
+        }
+        finally
+        {
+            try { await view.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), token); }
+            finally { window.Content = null; window.Close(); }
+        }
+    });
     [Theory]
     [InlineData(1440, 900, 1d, false)]
     [InlineData(720, 650, 1d, false)]

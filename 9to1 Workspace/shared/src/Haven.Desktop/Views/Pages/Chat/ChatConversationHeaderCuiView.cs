@@ -185,6 +185,12 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
         public ValueTask<CuiSceneAvailability> CheckAsync(CancellationToken cancellationToken) =>
             new(new CuiSceneAvailability(CuiSceneAvailabilityState.Ready, "ready", "Conversation controls are ready."));
     }
+    private sealed class DisplayScaleObserver(ChatConversationHeaderCuiView owner) : IObserver<object?>
+    {
+        public void OnNext(object? value) => owner.ApplyWidth();
+        public void OnCompleted() { }
+        public void OnError(Exception error) => throw error;
+    }
     private readonly ChatConversationHeaderBindings _bindings;
     private readonly CuiSceneHost _host;
     private readonly object _gate = new();
@@ -192,6 +198,7 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     private Task? _initialization, _close;
     private bool _closing, _correctingToggle;
     private ToggleSwitch? _temporarySwitch;
+    private IDisposable? _displayScaleSubscription;
 
     internal ChatConversationHeaderCuiView(ChatConversationHeaderBindings bindings)
     {
@@ -240,6 +247,10 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
             // Native toggles normally flip before Click. Temporary must display the observed
             // accepted state, including while local-save confirmation is pending or cancelled.
             _temporarySwitch.IsCheckedChanged += OnTemporaryNativeChange;
+            // Scale can change while the host keeps the same physical bounds. Observe
+            // the same resource used by authored CUI metrics before applying its layout.
+            _displayScaleSubscription = _host.GetResourceObservable(CuiInterfaceScale.ResourceKey)
+                .Subscribe(new DisplayScaleObserver(this));
             ApplyWidth();
         }).GetTask().ConfigureAwait(false);
     }
@@ -253,7 +264,11 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     }
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs args) => ApplyWidth();
-    private void ApplyWidth() => _bindings.SetWidth(CuiInterfaceScale.LogicalWidth(Bounds.Width, CuiInterfaceScale.For(_host)));
+    private void ApplyWidth()
+    {
+        if (!_closing)
+            _bindings.SetWidth(CuiInterfaceScale.LogicalWidth(Bounds.Width, CuiInterfaceScale.For(_host)));
+    }
     private void OnRestoreFocus(object? sender, string panel) => this.GetVisualDescendants().OfType<Button>()
         .FirstOrDefault(item => item.Name == "chat-conversation-" + panel)?.Focus();
 
@@ -286,10 +301,16 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                _bindings.Retire();
+                // Detach the resource observer even if publishing retirement fails.
+                // Its disposal and the original binding failure remain independently owned.
+                var scaleSubscription = _displayScaleSubscription;
+                _displayScaleSubscription = null;
+                try { scaleSubscription?.Dispose(); }
+                catch (Exception failure) { failures.Add(failure); }
                 SizeChanged -= OnSizeChanged;
                 _bindings.RestoreFocusRequested -= OnRestoreFocus;
                 if (_temporarySwitch is not null) _temporarySwitch.IsCheckedChanged -= OnTemporaryNativeChange;
+                _bindings.Retire();
             }).GetTask().ConfigureAwait(false);
         }
         catch (Exception failure) { failures.Add(failure); }
