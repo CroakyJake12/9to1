@@ -336,9 +336,11 @@ public sealed class AssistantsNativeCuiSurfaceLifecycleTests
                 Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
                 var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)
                     ?? throw new InvalidOperationException("The actual Assistant navigation control is detached.");
+                // Pointer entry commits the real headless render tree after resize.
+                window.MouseMove(point);
                 var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
                 Assert.Contains(button, hit.GetSelfAndVisualAncestors());
-                window.MouseMove(point); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
                 await Flush();
             }
         }, CancellationToken.None);
