@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -33,16 +34,22 @@ public sealed partial class ChatCloudPermissionCallerTests
         var directory = Directory.CreateTempSubdirectory("original-stream-refresh-").FullName;
         var drafts = new NativeComposerDraftStore();
         var page = CreateNativeComposerPage(rig, directory, drafts, modelClient: client, sessions: sessions);
-        var scene = Assert.IsType<ChatHavenScene>(typeof(NewChatPage)
-            .GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
-        var window = new Window { Width = 1200, Height = 850, Content = page };
+        var window = new Window { Width = 1200, Height = 850 };
         Task? sending = null;
         var closed = false;
+        var failures = new List<Exception>();
+        void RetainFailure(Exception failure)
+        {
+            if (!failures.Any(existing => ReferenceEquals(existing, failure))) failures.Add(failure);
+        }
         try
         {
+            var scene = Assert.IsType<ChatHavenScene>(typeof(NewChatPage)
+                .GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
             await page.OriginalInitialization.WaitAsync(timeout, token);
             await page.RefreshModelsAsync();
             page.SelectModel(model);
+            window.Content = page;
             window.Show();
             await Task.WhenAll(scene.HeaderInitialization, scene.ComposerInitialization).WaitAsync(timeout, token);
             Dispatcher.UIThread.RunJobs();
@@ -127,20 +134,38 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.All(ownedSurfaces, surface => Assert.True(surface.OriginalClose?.IsCompletedSuccessfully));
             Assert.Equal(nextDraft, Assert.IsType<ConversationDraft>(drafts.Last).Content);
         }
+        catch (Exception failure)
+        {
+            RetainFailure(failure);
+        }
         finally
         {
             client.ReleaseAll();
-            page.TryStopResponse();
-            if (sending is not null) _ = await Record.ExceptionAsync(() => sending.WaitAsync(timeout, token));
+            if (!closed)
+                try { page.TryStopResponse(); } catch (Exception failure) { RetainFailure(failure); }
+            if (sending is not null)
+                try { await sending.WaitAsync(timeout); } catch (Exception failure) { RetainFailure(failure); }
             if (!closed)
             {
-                page.RequestRetirement();
-                _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(timeout, token));
+                try { page.RequestRetirement(); } catch (Exception failure) { RetainFailure(failure); }
+                try
+                {
+                    await page.CloseAndDrainAsync().WaitAsync(timeout);
+                    closed = true;
+                }
+                catch (Exception failure) { RetainFailure(failure); }
             }
-            window.Content = null;
-            window.Close();
-            Directory.Delete(directory, true);
+            // Keep the mounted tree and its files owned if the real close did not
+            // acknowledge cleanup; an assertion failure cannot turn refusal into disposal.
+            if (closed)
+            {
+                try { window.Content = null; } catch (Exception failure) { RetainFailure(failure); }
+                try { window.Close(); } catch (Exception failure) { RetainFailure(failure); }
+                try { Directory.Delete(directory, true); } catch (Exception failure) { RetainFailure(failure); }
+            }
         }
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1) throw new AggregateException("Original stream test and cleanup failures.", failures);
     }
 
     private static async Task OriginalPublicationBoundaryAsync(Task boundary, Task sending, TimeSpan timeout, CancellationToken token)
