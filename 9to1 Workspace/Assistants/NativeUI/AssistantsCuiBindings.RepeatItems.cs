@@ -10,8 +10,14 @@ public sealed partial class AssistantsCuiBindings
     {
         if (!Current) return false;
         foreach (var source in sources)
-            if (_values.TryGetValue(source, out var rows) && rows is IEnumerable values &&
-                values.Cast<object>().Any(value => ReferenceEquals(value, item))) return true;
+        {
+            if (!_values.TryGetValue(source, out var rows)) continue;
+            if (rows is AssistantConversationPresentation.MessageSnapshot messages)
+            {
+                if (messages.ContainsReference(item)) return true;
+            }
+            else if (rows is IEnumerable values && values.Cast<object>().Any(value => ReferenceEquals(value, item))) return true;
+        }
         return false;
     }
 

@@ -15,18 +15,28 @@ public sealed record AssistantMessagePresentation(Guid Id, string RoleLabel, str
 public sealed partial class AssistantConversationPresentation
 {
     private readonly List<AssistantMessagePresentation> _messages = [];
+    private readonly Dictionary<Guid, int> _messageIndices = [];
+    private MessageSnapshot? _publishedMessages;
     private Target? _target;
-    public IReadOnlyList<AssistantMessagePresentation> Messages => Array.AsReadOnly(_messages.ToArray());
+
+    // Repeated reads of unchanged presentation state share one immutable snapshot.
+    // A later delta invalidates this reference; already published snapshots never change.
+    public IReadOnlyList<AssistantMessagePresentation> Messages => _publishedMessages ??= new(_messages);
 
     public Target Bind(AssistantConversationData data, bool includeCompacted = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         _target = new(data.Conversation.Id);
         _messages.Clear();
+        _messageIndices.Clear();
+        _publishedMessages = null;
         foreach (var message in data.Messages.Where(message => includeCompacted || !message.IsCompacted))
         {
             if (message.ConversationId != data.Conversation.Id)
                 throw new InvalidDataException("A message differs from the actual displayed conversation.");
+            // Preserve the existing first-match update semantics if malformed source
+            // data repeats an ID; the keyed renderer still owns duplicate-key refusal.
+            _messageIndices.TryAdd(message.Id, _messages.Count);
             _messages.Add(message.IsCompacted
                 ? Project(message) with { Activity = "Earlier message · summarized for model context." }
                 : Project(message));
@@ -34,7 +44,13 @@ public sealed partial class AssistantConversationPresentation
         return _target;
     }
 
-    public void Clear() { _target = null; _messages.Clear(); }
+    public void Clear()
+    {
+        _target = null;
+        _messages.Clear();
+        _messageIndices.Clear();
+        _publishedMessages = null;
+    }
 
     public bool Apply(Target target, ChatStreamEvent observed)
     {
@@ -47,8 +63,9 @@ public sealed partial class AssistantConversationPresentation
             Upsert(Project(message)); return true;
         }
         if (observed.MessageId is not { } id) return false;
-        var current = _messages.FirstOrDefault(message => message.Id == id)
-            ?? new AssistantMessagePresentation(id, observed.Agent ?? "Assistant", "");
+        var current = _messageIndices.TryGetValue(id, out var index)
+            ? _messages[index]
+            : new AssistantMessagePresentation(id, observed.Agent ?? "Assistant", "");
         var replacement = observed.Kind switch
         {
             ChatStreamEventKind.AssistantStarted => current with { RoleLabel = observed.Agent ?? "Assistant" },
@@ -65,12 +82,38 @@ public sealed partial class AssistantConversationPresentation
 
     private void Upsert(AssistantMessagePresentation message)
     {
-        var index = _messages.FindIndex(existing => existing.Id == message.Id);
-        if (index < 0) _messages.Add(message); else _messages[index] = message;
+        if (_messageIndices.TryGetValue(message.Id, out var index)) _messages[index] = message;
+        else
+        {
+            _messageIndices.Add(message.Id, _messages.Count);
+            _messages.Add(message);
+        }
+        _publishedMessages = null;
     }
 
     private static AssistantMessagePresentation Project(ChatMessage message) => new(message.Id,
         message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content);
+
+    // Membership belongs to these exact copied rows, never to the mutable current
+    // projection or an ID/value match. CUI can resolve every row without rescanning
+    // the entire transcript for each property while stale/foreign rows still refuse.
+    internal sealed class MessageSnapshot : IReadOnlyList<AssistantMessagePresentation>
+    {
+        private readonly AssistantMessagePresentation[] _items;
+        private readonly HashSet<AssistantMessagePresentation> _members;
+
+        internal MessageSnapshot(List<AssistantMessagePresentation> messages)
+        {
+            _items = messages.ToArray();
+            _members = new(_items, ReferenceEqualityComparer.Instance);
+        }
+
+        public int Count => _items.Length;
+        public AssistantMessagePresentation this[int index] => _items[index];
+        internal bool ContainsReference(object item) => item is AssistantMessagePresentation message && _members.Contains(message);
+        public IEnumerator<AssistantMessagePresentation> GetEnumerator() => ((IEnumerable<AssistantMessagePresentation>)_items).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => _items.GetEnumerator();
+    }
 
     public sealed class Target
     {
