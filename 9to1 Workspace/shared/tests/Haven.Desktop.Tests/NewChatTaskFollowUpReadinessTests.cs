@@ -20,6 +20,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             var bindings = f.Page.OriginalTaskComposer.Bindings;
             var source = bindings.Source;
+            var spaceId = Assert.IsType<Guid>(f.SpaceId);
             const string instruction = "Keep this full queued instruction in the same composer.";
             f.Page.SetDraft(instruction);
             f.Page.OriginalTaskComposer.Input.SetSelection(5, 25);
@@ -55,7 +56,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => source.Submit(alternate: false).AsTask());
 
             Assert.Equal(TaskFollowUpMode.Queue, source.PreferredSendMode);
-            Assert.Equal(SpaceSubmitMode.Queue, f.Preferences.GetSpaceSubmitMode(f.SpaceId!.Value, false));
+            Assert.Equal(SpaceSubmitMode.Queue, f.Preferences.GetSpaceSubmitMode(spaceId, false));
             Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
             Assert.Equal(selection, NativeFollowUpSelection(f.Page));
             Assert.Null(f.Page.CanonicalTaskFollowUp);
@@ -71,7 +72,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             // An explicit supported preference change is still allowed and preserves input.
             await bindings.DispatchAsync("composer.prefer-steer", null, f.Token);
             Assert.Equal(TaskFollowUpMode.Steer, source.PreferredSendMode);
-            Assert.Equal(SpaceSubmitMode.Steer, f.Preferences.GetSpaceSubmitMode(f.SpaceId.Value, false));
+            Assert.Equal(SpaceSubmitMode.Steer, f.Preferences.GetSpaceSubmitMode(spaceId, false));
             Assert.True(bindings.IsActionAvailable("composer.submit"));
             Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
             Assert.Equal(selection, NativeFollowUpSelection(f.Page));
@@ -101,8 +102,9 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Null(f.Page.CanonicalTaskFollowUp);
             Assert.Equal(oversized, f.Page.OriginalTaskComposer.Input.Text);
             Assert.Equal(selection, NativeFollowUpSelection(f.Page));
-            Assert.Contains("at most", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
-            Assert.Contains("draft has not been submitted", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
+            var refusalStatus = Assert.IsType<string>(f.Page.ProjectionState.StatusText);
+            Assert.Contains("at most", refusalStatus, StringComparison.Ordinal);
+            Assert.Contains("draft has not been submitted", refusalStatus, StringComparison.Ordinal);
             Assert.True(bindings.IsActionAvailable("composer.steer"));
             var refused = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
             Assert.Equal(before.PersistenceRevision, refused.PersistenceRevision);
@@ -117,10 +119,11 @@ public sealed partial class ChatCloudPermissionCallerTests
             await bindings.DispatchAsync("composer.steer", null, f.Token);
             var accepted = Assert.IsType<FollowUpDecision>(f.Page.CanonicalTaskFollowUp);
             Assert.Equal(TaskFollowUpMode.Steer, accepted.Mode);
-            Assert.Equal(SteerInstructionState.Received, accepted.Steer!.State);
-            Assert.Null(accepted.Steer.Instruction); // Display receipt does not export private full input.
+            var acceptedSteer = Assert.IsType<SteerInstruction>(accepted.Steer);
+            Assert.Equal(SteerInstructionState.Received, acceptedSteer.State);
+            Assert.Null(acceptedSteer.Instruction); // Display receipt does not export private full input.
             Assert.Equal(string.Empty, f.Page.OriginalTaskComposer.Input.Text);
-            Assert.Contains("Received", f.Page.ProjectionState.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Received", Assert.IsType<string>(f.Page.ProjectionState.StatusText), StringComparison.Ordinal);
             var received = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
             Assert.Equal(before.TaskId, received.TaskId);
             Assert.Equal(before.ExecutionId, received.ExecutionId);
@@ -195,11 +198,11 @@ public sealed partial class ChatCloudPermissionCallerTests
 
     private static void AssertOnlyNativeFollowUpCause(Exception? observed, Exception exact)
     {
-        Assert.NotNull(observed);
-        var causes = Leaves(observed).ToArray();
+        var retained = Assert.IsAssignableFrom<Exception>(observed);
+        var causes = Leaves(retained).ToArray();
         Assert.NotEmpty(causes);
         if (causes.Any(actual => !ReferenceEquals(actual, exact)))
-            throw new AggregateException("Unexpected native source or cleanup causes remain retained.", observed);
+            throw new AggregateException("Unexpected native source or cleanup causes remain retained.", retained);
         Assert.Contains(causes, actual => ReferenceEquals(actual, exact));
     }
 
