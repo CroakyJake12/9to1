@@ -21,16 +21,16 @@ public sealed class ChatConversationTaskHeaderTests
         bindings.BindTaskControls(source, () => source.Applicable);
         Assert.True(bindings.TryGetValue("Header.TaskTarget", out var staleLease));
         source.ActionIdentity = new object();
-        await bindings.DispatchAsync("chat.header.task-stop", staleLease);
+        await bindings.DispatchAsync("chat.header.task-stop", staleLease, TestContext.Current.CancellationToken);
         Assert.Equal(0, source.StopCalls);
         Assert.True(bindings.TryGetValue("Header.TaskTarget", out var staleConversation));
         context = new object();
         bindings.UpdateConversation(context, "Another task", "Selected model");
-        await bindings.DispatchAsync("chat.header.task-stop", staleConversation);
+        await bindings.DispatchAsync("chat.header.task-stop", staleConversation, TestContext.Current.CancellationToken);
         Assert.Equal(0, source.StopCalls);
         Assert.True(bindings.TryGetValue("Header.TaskTarget", out var unavailable));
         source.CanStop = false; // Live authority changed without a presentation notification.
-        await bindings.DispatchAsync("chat.header.task-stop", unavailable);
+        await bindings.DispatchAsync("chat.header.task-stop", unavailable, TestContext.Current.CancellationToken);
         Assert.Equal(0, source.StopCalls);
         Assert.Equal("Keep this exact draft.", source.Draft);
     }
@@ -48,7 +48,7 @@ public sealed class ChatConversationTaskHeaderTests
         Assert.Equal(0, notifications);
         Assert.True(bindings.TryGetValue("Header.TaskTarget", out var retained));
         Assert.Same(target, retained);
-        await bindings.DispatchAsync("chat.header.task-stop", target);
+        await bindings.DispatchAsync("chat.header.task-stop", target, TestContext.Current.CancellationToken);
         Assert.Equal(1, source.StopCalls);
         Assert.Equal(0, source.PauseCalls);
         Assert.Equal("Keep this exact draft.", source.Draft);
@@ -67,7 +67,7 @@ public sealed class ChatConversationTaskHeaderTests
         var ownerFailure = new IOException("Actual pause failed.");
         PropertyChangedEventHandler listener = (_, _) => throw presentationFailure;
         bindings.PropertyChanged += listener;
-        var pausing = bindings.DispatchAsync("chat.header.task-pause", target).AsTask();
+        var pausing = bindings.DispatchAsync("chat.header.task-pause", target, TestContext.Current.CancellationToken).AsTask();
         try
         {
             Assert.Equal(1, source.PauseCalls);

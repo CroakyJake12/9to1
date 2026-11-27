@@ -232,9 +232,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     private static Control LoadHeaderDocument(CuiControlLoader loader, SpaceTaskWidgetPage widget)
     {
         loader.SetBindingContext(widget); loader.SetActionDispatcher(widget);
-        var loaded = loader.Load(widget.Document);
-        Assert.Empty(loaded.Diagnostics);
-        var root = Assert.IsAssignableFrom<Control>(loaded.Root);
+        var root = Assert.IsAssignableFrom<Control>(loader.Load(widget.Document));
         loader.WireBindings(root);
         return root;
     }
