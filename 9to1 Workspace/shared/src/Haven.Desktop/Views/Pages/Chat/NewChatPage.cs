@@ -1293,6 +1293,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.ComposerSource.TaskActions = new NativeTaskComposerActions(this);
         _scene.ComposerSource.ActionContextIdentity = CaptureOriginalComposerActionIdentity;
         _scene.ComposerSource.ConversationActions = new NativeConversationOptions(this);
+        _scene.BindScopedTaskSummary(ReadCurrentConversationTaskSummary);
         _scene.StopRequested += OnStopRequested;
         _composerInput.Invalidated += OnComposerEditCompleted;
         _scene.ResolveProblemsRequested += (_, _) =>

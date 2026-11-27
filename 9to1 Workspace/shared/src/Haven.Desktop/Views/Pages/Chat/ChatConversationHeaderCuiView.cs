@@ -37,17 +37,21 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         var changed = !Equals(_target.Context, context);
         if (changed)
         {
+            var previousOptions = _panel == "options";
             _target = new(context);
-            _panel = null;
+            _panel = _summaryPinned ? "pinned" : null;
+            _toolPanelFocusRequested = false;
+            if (previousOptions) ConversationOptionsDismissed?.Invoke(this, EventArgs.Empty);
             _activities = []; _summaries = [];
             _activitySource = [];
             _notice = "";
         }
         var nextTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title;
         var nextModel = string.IsNullOrWhiteSpace(model) ? "No model selected" : "Model: " + model;
-        if (!changed && _title == nextTitle && _model == nextModel) return;
+        if (!changed && _title == nextTitle && _model == nextModel) { RefreshScopedTaskSummary(); return; }
         _title = nextTitle; _model = nextModel;
         RefreshTaskControls(false);
+        RefreshScopedTaskSummary(false);
         Refresh();
     }
 
@@ -116,7 +120,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
             "Header.HasSummaries" => _summaries.Count > 0,
             "Header.ShowLatest" => _showLatest,
             "Header.Notice" => _notice, "Header.HasNotice" => _notice.Length > 0,
-            _ => TaskControlValue(path)
+            _ => TaskControlValue(path) ?? ToolValue(path)
         };
         return value is not null;
     }
@@ -127,7 +131,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         "chat.header.temporary" => !_busy && _temporaryAvailable && ToggleTemporary is not null,
         "chat.header.work" or "chat.header.summary" or "chat.header.close-panel" => true,
         "chat.header.latest" => _showLatest && ReturnToLatest is not null,
-        _ => TaskControlAvailable(command)
+        _ => TaskControlAvailable(command) || IsToolActionAvailable(command)
     });
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -145,6 +149,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
             Refresh();
             return; // Proven pre-effect refusal; no other conversation can acquire this action.
         }
+        if (await DispatchToolActionAsync(command)) return;
         switch (command)
         {
             case "chat.header.temporary" when !_busy && _temporaryAvailable && ToggleTemporary is { } toggle:
@@ -152,19 +157,21 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
                 try { await toggle(issued.Context); }
                 finally { _busy = false; Refresh(); }
                 break;
-            case "chat.header.work": _panel = _panel == "work" ? null : "work"; Refresh(); break;
-            case "chat.header.summary": _panel = _panel == "summary" ? null : "summary"; Refresh(); break;
-            case "chat.header.close-panel":
-                var previous = _panel;
-                _panel = null; Refresh();
-                if (previous is not null) RestoreFocusRequested?.Invoke(this, previous);
-                break;
+            case "chat.header.work":
+                _panel = _panel == "work" ? null : "work";
+                _toolPanelFocusRequested = _panel is not null;
+                Refresh(); break;
+            case "chat.header.summary":
+                _panel = _panel == "summary" ? null : "summary";
+                _toolPanelFocusRequested = _panel is not null;
+                Refresh(); break;
+            case "chat.header.close-panel": DismissToolPanel(true); break;
             case "chat.header.latest" when ReturnToLatest is { } latest: latest(); break;
             default: throw new InvalidOperationException("This conversation control is unavailable.");
         }
     }
 
-    internal void Retire() { _retired = true; Refresh(); }
+    internal void Retire() { _retired = true; _panel = null; _toolPanelFocusRequested = false; Refresh(); }
     internal void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 }
 

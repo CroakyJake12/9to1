@@ -831,6 +831,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                   </Container>
                   <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="820px" HorizontalAlignment="Center" />
                 </Container>
+                <NativeHost Name="ConversationToolsHost" Row="1" Width="40px" Height="136px" Margin="24px 24px 0px 24px" HorizontalAlignment="End" VerticalAlignment="Start" ZIndex="20" />
                 <Container Name="Footer" Row="2" Layout="Vertical" Width="100%" MaxWidth="820px" Margin="0px 24px 16px 24px" HorizontalAlignment="Center" Gap="7px">
                   <Container Name="ContextCard" Layout="Vertical" Width="100%" HorizontalAlignment="Center" Gap="6px" Padding="12px 14px" Visibility="Collapsed">
                     <Container Name="ContextHeaderRow" Layout="Horizontal" Width="100%" Gap="8px">

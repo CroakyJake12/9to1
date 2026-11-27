@@ -150,6 +150,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private readonly Func<object, bool>? _ownsSubmitSender;
     private readonly Func<ValueTask>? _focusDraft;
     private bool _settingsOpen;
+    private bool _floatingOptionsEntryPoint;
     private object? _optionsTarget;
     private bool _optionsExpanded;
     private bool _optionsFormatting;
@@ -218,6 +219,12 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public IChatComposerSource Source => _source;
+
+    internal void SetFloatingOptionsEntryPoint(bool value)
+    {
+        if (_floatingOptionsEntryPoint == value) return;
+        _floatingOptionsEntryPoint = value; Refresh();
+    }
 
     private bool IsExpanded => _focused || _source.HasPendingMessage || _source.Chips.Count > 0 || _source.IsSending || _emojiOpen;
     private bool IsLayoutExpanded => (_settingsOpen ? _optionsExpanded : IsExpanded) ||
@@ -290,7 +297,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return true;
             case "Composer.HasAdd": value = _source.HasAdd; return true;
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
-            case "Composer.HasSettings": value = _source.HasSettings; return true;
+            case "Composer.HasSettings": value = _source.HasSettings && !_floatingOptionsEntryPoint; return true;
             case "Composer.HasSendModePreference": value = _source.HasSendModePreference; return true;
             case "Composer.PreferredSendModeLabel": value = _source.PreferredSendMode?.ToString() ?? "Choose send action"; return true;
             case "Composer.CanSteer": value = !_source.IsSafetyLocked && _source.CanSteer; return true;
@@ -831,7 +838,7 @@ internal sealed class ChatComposerReadiness : ICuiSceneReadiness
 /// native scene (through a narrow native-control transport). It also exposes the typed composer
 /// input port for the shared engine.
 /// </summary>
-public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDisposable
+public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDisposable
 {
     private readonly CuiSceneHost _host;
     private readonly Panel _optionsSlot = new();
@@ -1042,10 +1049,11 @@ public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDis
             _optionsPopup?.Close();
             return;
         }
+        _beforeFloatingOptionsOpen?.Invoke();
         // Direct permissions commands and the Options button share the same retained panel and
         // visible trigger. The permissions command still opens its existing disclosure directly.
         const string anchorId = "settings-button";
-        var anchor = this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
+        var anchor = _externalOptionsAnchor ?? _floatingOptionsAnchor?.Invoke() ?? this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
             AutomationProperties.GetAutomationId(control) == anchorId);
         if (_closing || anchor is null || TopLevel.GetTopLevel(anchor) is not { } owner ||
             _optionsSlot.Children.SingleOrDefault() is not { } panel)
@@ -1054,6 +1062,7 @@ public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDis
             return;
         }
 
+        var externalWorkspace = _externalOptionsWorkspace ?? _floatingOptionsWorkspace;
         var conversation = this.GetVisualAncestors().OfType<Control>()
             .FirstOrDefault(control => control is NewChatPage or ChatSpacePage);
         var popup = new Popup
@@ -1062,11 +1071,12 @@ public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDis
             Placement = PlacementMode.TopEdgeAlignedLeft,
             VerticalOffset = -6,
             IsLightDismissEnabled = true,
-            OverlayDismissEventPassThrough = false,
+            OverlayDismissEventPassThrough = true,
             WindowManagerAddShadowHint = false
         };
         void FitPanel()
         {
+            if (FitExternalOptions(popup, panel, anchor, owner, externalWorkspace)) return;
             panel.MaxWidth = Math.Max(1, owner.ClientSize.Width - 24);
             var height = owner.ClientSize.Height - 32;
             if (conversation?.TranslatePoint(default, owner) is { } top && anchor.TranslatePoint(default, owner) is { } origin)
@@ -1089,6 +1099,7 @@ public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDis
             if (ReferenceEquals(_optionsPopup, popup)) FitPanel();
         }, DispatcherPriority.Loaded);
         FitPanel();
+        _refitExternalOptions = FitPanel;
         KeyboardNavigation.SetTabNavigation(panel, KeyboardNavigationMode.Cycle);
         CuiPopupPresentation.RequestTransparency(popup);
         _optionsSlot.Children.Remove(panel);
@@ -1103,18 +1114,25 @@ public sealed class ChatComposerCuiView : ContentControl, IDisposable, IAsyncDis
         {
             if (!ReferenceEquals(_optionsPopup, popup)) return;
             _optionsPopup = null;
+            _externalOptionsAnchor = null;
+            _externalOptionsWorkspace = null;
+            _refitExternalOptions = null;
             popup.Closed -= OnClosed;
             owner.SizeChanged -= OnOwnerSizeChanged;
             panel.KeyDown -= OnKeyDown;
             popup.Child = null;
             ((ISetLogicalParent)popup).SetParent(null);
             _optionsSlot.Children.Add(panel);
+            CuiPropertyPresentation.Remove(panel, "Width", CuiPropertyLevel.Overlay, OptionsViewportSource);
+            CuiPropertyPresentation.Remove(panel, "MaxWidth", CuiPropertyLevel.Overlay, OptionsViewportSource);
+            CuiPropertyPresentation.Remove(panel, "MaxHeight", CuiPropertyLevel.Overlay, OptionsViewportSource);
             _bindings.DismissOptions();
         }
         void OnClosed(object? sender, EventArgs args)
         {
+            var preserveFocus = ChatConversationToolsCuiView.HasActionableOutsideFocus(owner, panel);
             Reclaim();
-            if (!_closing && anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() &&
+            if (!_closing && !preserveFocus && anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() &&
                 owner is not Window { IsActive: false })
                 anchor.Focus(NavigationMethod.Unspecified);
         }

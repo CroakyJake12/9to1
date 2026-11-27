@@ -13,8 +13,11 @@ internal sealed partial class ChatHavenScene
     private readonly object _headerCloseGate = new();
     private Task? _headerInitialization, _headerClose, _headerRelease;
     private bool _headerReleased;
+    private double _toolsHostWidth, _toolsHostHeight;
     internal ChatConversationHeaderCuiView HeaderView { get; private set; } = null!;
+    internal ChatConversationToolsCuiView ToolsView { get; private set; } = null!;
     internal global::Haven.UI.Components.NativeHost HeaderHost { get; private set; } = null!;
+    internal global::Haven.UI.Components.NativeHost ToolsHost { get; private set; } = null!;
     internal Container ConversationViewport { get; private set; } = null!;
     internal Container ConversationBody { get; private set; } = null!;
     internal Task HeaderInitialization => _headerInitialization!;
@@ -24,16 +27,21 @@ internal sealed partial class ChatHavenScene
     private void InitializeConversationPresentation()
     {
         HeaderHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "ConversationHeaderHost");
+        ToolsHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "ConversationToolsHost");
         ConversationViewport = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationViewport");
         ConversationBody = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationBody");
         HeaderView = new ChatConversationHeaderCuiView(_headerBindings);
+        ToolsView = new ChatConversationToolsCuiView(_headerBindings, ComposerView);
         _headerBindings.ReturnToLatest = ScrollToEnd;
         _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
+        ComposerView.Bindings.SetFloatingOptionsEntryPoint(true);
         ComposerView.Bindings.PropertyChanged += OnComposerTaskPresentationChanged;
-        _headerInitialization = HeaderView.InitializeAsync();
+        _headerInitialization = Task.WhenAll(HeaderView.InitializeAsync(), ToolsView.InitializeAsync());
         _nativeResolver.Register(HeaderHost, HeaderView);
+        _nativeResolver.Register(ToolsHost, ToolsView);
+        ToolsView.LayoutObserved += OnToolsLayoutObserved;
         // This is the same overflow owner that receives native wheel/touch input. Reading its
-        // invalidation only updates the affordance; it never scrolls or rebuilds the transcript.
+        // invalidation never scrolls or reconstructs the transcript.
         ConversationViewport.Invalidated += OnTranscriptInvalidated;
     }
 
@@ -44,14 +52,39 @@ internal sealed partial class ChatHavenScene
         _headerBindings.Refresh();
     }
 
+    internal void BindScopedTaskSummary(Func<TaskExecutionSnapshot?> read) => _headerBindings.BindScopedTaskSummary(read);
+
+    internal void BindTaskWorkspaceNavigation(Func<TaskExecutionSnapshot, ValueTask> open)
+    {
+        _headerBindings.OpenTaskWorkspace = open;
+        _headerBindings.Refresh();
+    }
+
     internal void SetConversationHeader(object context, string? title, string? model) =>
         _headerBindings.UpdateConversation(context, title, model);
 
     internal void SetConversationSummaries(IReadOnlyList<ConversationContextEntry> entries) =>
         _headerBindings.SetSummaries(entries);
 
-    private void OnComposerTaskPresentationChanged(object? sender, PropertyChangedEventArgs args) =>
+    private void OnComposerTaskPresentationChanged(object? sender, PropertyChangedEventArgs args)
+    {
         _headerBindings.RefreshTaskControls();
+        _headerBindings.RefreshScopedTaskSummary();
+    }
+
+    private void OnToolsLayoutObserved(object? sender, EventArgs args)
+    {
+        if (_headerClose is not null) return;
+        var bounds = ConversationViewport.Bounds;
+        ToolsView.SetWorkspaceSize(bounds.Width, bounds.Height);
+        var scale = ToolsView.InterfaceScale;
+        var width = (ToolsView.HorizontalBubbles ? 124 : 40) * scale;
+        var height = (ToolsView.HorizontalBubbles ? 36 : 136) * scale;
+        // Only the three affordances occupy native input space. There is no invisible overlay
+        // above the rest of the transcript and no extra layout column.
+        if (_toolsHostWidth != width) { _toolsHostWidth = width; ToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(width)); }
+        if (_toolsHostHeight != height) { _toolsHostHeight = height; ToolsHost.SetValue(HavenProperties.Height, HavenLength.Px(height)); }
+    }
 
     private void RefreshHeaderActivities() => _headerBindings.SetActivities(_presentedActivities.Values);
     private void OnTranscriptInvalidated(object? sender, EventArgs args) => RefreshTranscriptPosition();
@@ -64,8 +97,23 @@ internal sealed partial class ChatHavenScene
             if (_headerClose is not null) return _headerClose;
             ConversationViewport.Invalidated -= OnTranscriptInvalidated;
             ComposerView.Bindings.PropertyChanged -= OnComposerTaskPresentationChanged;
-            return _headerClose = HeaderView.CloseAsync();
+            ToolsView.LayoutObserved -= OnToolsLayoutObserved;
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _headerClose = CloseConversationPresentationAsync(start.Task);
+            start.SetResult();
+            return _headerClose;
         }
+    }
+
+    private async Task CloseConversationPresentationAsync(Task start)
+    {
+        await start.ConfigureAwait(false);
+        var originals = new List<Task>();
+        try { originals.Add(ToolsView.CloseAsync()); } catch (Exception cause) { originals.Add(Task.FromException(cause)); }
+        try { originals.Add(HeaderView.CloseAsync()); } catch (Exception cause) { originals.Add(Task.FromException(cause)); }
+        var joined = Task.WhenAll(originals);
+        try { await joined.ConfigureAwait(false); }
+        catch { if (joined.Exception is { } failures) throw failures; throw; }
     }
 
     internal Task JoinHeaderCloseAndReleaseAsync()
@@ -87,6 +135,8 @@ internal sealed partial class ChatHavenScene
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_headerReleased) return;
+            _nativeResolver.Unregister(ToolsHost, ToolsView);
+            ToolsView.Dispose();
             _nativeResolver.Unregister(HeaderHost, HeaderView);
             HeaderView.Dispose();
             _headerReleased = true;

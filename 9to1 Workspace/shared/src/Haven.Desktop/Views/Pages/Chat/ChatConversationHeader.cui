@@ -21,8 +21,6 @@
           <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Input id="chat-conversation-temporary" Type="Switch" Content="Temporary" Checked="{Binding Header.Temporary}" Action="Temporary" IsVisible="{Binding Header.TemporaryAvailable}" Interactive="{Binding Header.CanToggleTemporary}" AccessibleName="{Binding Header.TemporaryAccessibleName}" Tooltip="Temporary Chat changes only after its owning conversation accepts the request" />
         </Container>
-        <Button id="chat-conversation-work" Content="Work" Action="Work" Selected="{Binding Header.WorkVisible}" MinHeight="30" Padding="9 5" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="View recorded work in this conversation" />
-        <Button id="chat-conversation-summary" Content="Summary" Action="Summary" Selected="{Binding Header.SummaryVisible}" MinHeight="30" Padding="9 5" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="View saved conversation summaries" />
         <Button id="chat-conversation-latest" Content="Latest ↓" Action="Latest" IsVisible="{Binding Header.ShowLatest}" MinHeight="30" Padding="9 5" AccessibleName="Return to latest message" />
       </Container>
     </Container>
@@ -53,31 +51,5 @@
       </Button>
     </Container>
     <Text id="chat-conversation-header-notice" Text="{Binding Header.Notice}" IsVisible="{Binding Header.HasNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-    <Container id="chat-conversation-inspector" Type="Vertical Stack" CellGap="6" Padding="12" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding Header.PanelVisible}">
-      <Container id="conversation-header-container-013" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-        <Text id="chat-conversation-inspector-title" Text="{Binding Header.PanelTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
-        <Button id="chat-conversation-inspector-close" Column="1" Content="Close" Action="ClosePanel" MinHeight="28" Padding="8 4" AccessibleName="Close conversation details" />
-      </Container>
-      <Container id="chat-conversation-work-panel" Type="Vertical Stack" CellGap="8" MaxHeight="180" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Header.WorkVisible}">
-        <Text id="chat-conversation-work-empty" Text="No tool activity has been recorded in this conversation." IsVisible="{Binding Header.NoActivities}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Repeat id="conversation-header-repeat-014" Source="{Binding Header.Activities}" As="activity" Key="{Binding activity.Id}">
-          <Container id="conversation-header-container-015" Type="Vertical Stack" CellGap="2">
-            <Text id="conversation-header-text-016" Text="{Binding activity.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-            <Text id="conversation-header-text-017" Text="{Binding activity.Detail}" FontSize="12" TextWrapping="Wrap" />
-            <Text id="conversation-header-text-018" Text="{Binding activity.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </Container>
-        </Repeat>
-      </Container>
-      <Container id="chat-conversation-summary-panel" Type="Vertical Stack" CellGap="8" MaxHeight="180" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Header.SummaryVisible}">
-        <Text id="chat-conversation-summary-empty" Text="This conversation has no saved context summary. Existing summaries appear here after context compaction." IsVisible="{Binding Header.NoSummaries}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Text id="conversation-header-text-019" Text="Saved context summaries are derived from this conversation; original messages remain in its history." IsVisible="{Binding Header.HasSummaries}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Repeat id="conversation-header-repeat-020" Source="{Binding Header.Summaries}" As="summary" Key="{Binding summary.Id}">
-          <Container id="conversation-header-container-021" Type="Vertical Stack" CellGap="4">
-            <Text id="conversation-header-text-022" Text="{Binding summary.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-            <Text id="conversation-header-text-023" Text="{Binding summary.Content}" FontSize="12" TextWrapping="Wrap" />
-          </Container>
-        </Repeat>
-      </Container>
-    </Container>
   </Container>
 </Cui>
