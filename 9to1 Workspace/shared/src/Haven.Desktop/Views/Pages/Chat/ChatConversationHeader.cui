@@ -28,53 +28,53 @@
     </Container>
     <Container id="chat-conversation-task-controls" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">
       <Button id="chat-conversation-task-pause" Action="PauseTask" IsVisible="{Binding Header.PauseVisible}" Interactive="{Binding Header.CanPauseTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.PauseLabel}" Tooltip="Pause this task at its supported boundary">
-        <Container Type="Horizontal Stack" CellGap="6">
-          <Image Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
-          <Text Text="{Binding Header.PauseLabel}" />
+        <Container id="conversation-header-container-001" Type="Horizontal Stack" CellGap="6">
+          <Image id="conversation-header-image-002" Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
+          <Text id="conversation-header-text-003" Text="{Binding Header.PauseLabel}" />
         </Container>
       </Button>
       <Button id="chat-conversation-task-resume" Action="ResumeTask" IsVisible="{Binding Header.ResumeVisible}" Interactive="{Binding Header.CanResumeTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.ResumeLabel}" Tooltip="Resume this same task from its acknowledged continuation">
-        <Container Type="Horizontal Stack" CellGap="6">
-          <Image Source="avares://Haven/Assets/composer-resume.svg" Width="16" Height="16" />
-          <Text Text="{Binding Header.ResumeLabel}" />
+        <Container id="conversation-header-container-004" Type="Horizontal Stack" CellGap="6">
+          <Image id="conversation-header-image-005" Source="avares://Haven/Assets/composer-resume.svg" Width="16" Height="16" />
+          <Text id="conversation-header-text-006" Text="{Binding Header.ResumeLabel}" />
         </Container>
       </Button>
       <Button id="chat-conversation-task-stop" Action="StopTask" Interactive="{Binding Header.CanStopTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.StopLabel}" Tooltip="Stop this task and retain its recorded work">
-        <Container Type="Horizontal Stack" CellGap="6">
-          <Image Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
-          <Text Text="{Binding Header.StopLabel}" />
+        <Container id="conversation-header-container-007" Type="Horizontal Stack" CellGap="6">
+          <Image id="conversation-header-image-008" Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
+          <Text id="conversation-header-text-009" Text="{Binding Header.StopLabel}" />
         </Container>
       </Button>
       <Button id="chat-conversation-task-end-pass" Action="EndPass" IsVisible="{Binding Header.EndPassVisible}" Interactive="{Binding Header.CanEndPass}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.EndPassLabel}" Tooltip="End this acknowledged paused pass">
-        <Container Type="Horizontal Stack" CellGap="6">
-          <Image Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
-          <Text Text="{Binding Header.EndPassLabel}" />
+        <Container id="conversation-header-container-010" Type="Horizontal Stack" CellGap="6">
+          <Image id="conversation-header-image-011" Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
+          <Text id="conversation-header-text-012" Text="{Binding Header.EndPassLabel}" />
         </Container>
       </Button>
     </Container>
     <Text id="chat-conversation-header-notice" Text="{Binding Header.Notice}" IsVisible="{Binding Header.HasNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
     <Container id="chat-conversation-inspector" Type="Vertical Stack" CellGap="6" Padding="12" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding Header.PanelVisible}">
-      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+      <Container id="conversation-header-container-013" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
         <Text id="chat-conversation-inspector-title" Text="{Binding Header.PanelTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
         <Button id="chat-conversation-inspector-close" Column="1" Content="Close" Action="ClosePanel" MinHeight="28" Padding="8 4" AccessibleName="Close conversation details" />
       </Container>
       <Container id="chat-conversation-work-panel" Type="Vertical Stack" CellGap="8" MaxHeight="180" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Header.WorkVisible}">
         <Text id="chat-conversation-work-empty" Text="No tool activity has been recorded in this conversation." IsVisible="{Binding Header.NoActivities}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Repeat Source="{Binding Header.Activities}" As="activity" Key="{Binding activity.Id}">
-          <Container Type="Vertical Stack" CellGap="2">
-            <Text Text="{Binding activity.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding activity.Detail}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding activity.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Repeat id="conversation-header-repeat-014" Source="{Binding Header.Activities}" As="activity" Key="{Binding activity.Id}">
+          <Container id="conversation-header-container-015" Type="Vertical Stack" CellGap="2">
+            <Text id="conversation-header-text-016" Text="{Binding activity.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+            <Text id="conversation-header-text-017" Text="{Binding activity.Detail}" FontSize="12" TextWrapping="Wrap" />
+            <Text id="conversation-header-text-018" Text="{Binding activity.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
         </Repeat>
       </Container>
       <Container id="chat-conversation-summary-panel" Type="Vertical Stack" CellGap="8" MaxHeight="180" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Header.SummaryVisible}">
         <Text id="chat-conversation-summary-empty" Text="This conversation has no saved context summary. Existing summaries appear here after context compaction." IsVisible="{Binding Header.NoSummaries}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Text Text="Saved context summaries are derived from this conversation; original messages remain in its history." IsVisible="{Binding Header.HasSummaries}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Repeat Source="{Binding Header.Summaries}" As="summary" Key="{Binding summary.Id}">
-          <Container Type="Vertical Stack" CellGap="4">
-            <Text Text="{Binding summary.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding summary.Content}" FontSize="12" TextWrapping="Wrap" />
+        <Text id="conversation-header-text-019" Text="Saved context summaries are derived from this conversation; original messages remain in its history." IsVisible="{Binding Header.HasSummaries}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Repeat id="conversation-header-repeat-020" Source="{Binding Header.Summaries}" As="summary" Key="{Binding summary.Id}">
+          <Container id="conversation-header-container-021" Type="Vertical Stack" CellGap="4">
+            <Text id="conversation-header-text-022" Text="{Binding summary.Title}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+            <Text id="conversation-header-text-023" Text="{Binding summary.Content}" FontSize="12" TextWrapping="Wrap" />
           </Container>
         </Repeat>
       </Container>
