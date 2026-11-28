@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "scope": "Modern RTX reference for same native Flash model/engine/greedy prompt; no ALORA adapter and no mixed GPU execution.",
+  "started_utc": "2026-11-28T22:28:30.686314+00:00",
+  "gpu_uuid": "GPU-SHA256:0d6a1e56484b3ba292950376e828084793e13b062560d899e91f05f20eea0fef",
+  "guard_before": {
+    "ts": 1795904909.6934006,
+    "devices": {
+      "rtx5080": {
+        "reading": {
+          "temp": 32,
+          "temp_mem": null,
+          "power": 25.77,
+          "util": 19,
+          "throttled": false,
+          "driver_ok": true
+        },
+        "reading_full": {
+          "temp": 32,
+          "temp_mem": null,
+          "power": 25.77,
+          "power_limit": 360.0,
+          "power_limit_active": 360.0,
+          "power_limit_range": [
+            250.0,
+            400.0
+          ],
+          "util": 19,
+          "mem_used": 2306801664,
+          "mem_total": 17094934528,
+          "throttled": false,
+          "throttle_reasons": [],
+          "driver_ok": true,
+          "name": "NVIDIA GeForce RTX 5080",
+          "pci": "0000:01:00.0",
+          "pstate": "P8"
+        },
+        "stopped": false,
+        "warned": false,
+        "standby": false,
+        "power_limit_verified": true,
+        "thermal_policy": {
+          "version": "active-cooling-v1",
+          "warn_c": 75,
+          "stop_c": 80,
+          "core_grace_s": 10,
+          "core_emergency_c": 85,
+          "memory_stop_c": 80
+        },
+        "telemetry_ok": true,
+        "sample_age_upper_bound_s": null,
+        "sample_age_error": null,
+        "last_telemetry_ts": 1795904909.6933281
+      }
+    },
+    "power_limits": {},
+    "halted": false
+  },
+  "gpu_before": "GPU-SHA256:0d6a1e56484b3ba292950376e828084793e13b062560d899e91f05f20eea0fef, NVIDIA GeForce RTX 5080, 32, 1739, 14104, 19\n",
+  "prompt_tokens": [
+    248045,
+    846,
+    198,
+    20206,
+    440,
+    279,
+    3299,
+    21251,
+    13,
+    248046,
+    198,
+    248045,
+    74455,
+    198,
+    248068,
+    271,
+    248069,
+    271
+  ],
+  "binary_sha256": "46ea34650f416bb4ebbc4e93d07d0e08a57ecfcf86711454e6c92150fb56ca90",
+  "argv": [
+    "${HOST_HOME}/.local/share/strata/components/engine/0.1.67-linux-x86_64-cuda-cuda13/strata",
+    "--pack",
+    "${HOST_HOME}/Documents/Strata/packs/unsloth-ud-iq4_xs",
+    "--native",
+    "${HOST_HOME}/Documents/Strata/Models/unsloth-UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf",
+    "--tokens",
+    "248045,846,198,20206,440,279,3299,21251,13,248046,198,248045,74455,198,248068,271,248069,271",
+    "--max-new",
+    "8",
+    "--max-context",
+    "256",
+    "--greedy",
+    "--temperature",
+    "0",
+    "--prefill",
+    "8",
+    "--kv",
+    "int8",
+    "--pool-workers",
+    "2",
+    "--expert-cache",
+    "64",
+    "--expert-profile",
+    "${HOST_HOME}/.local/share/strata/components/control/0.1.68/data/expert-profile.bin",
+    "--ssd-experts",
+    "--ple-io",
+    "mmap",
+    "--ram-keep-gib",
+    "8",
+    "--conversation-cache-mib",
+    "0",
+    "--prompt-cache",
+    "0",
+    "--spec",
+    "2"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 17.01,
+  "stdout": "speculation              8 rounds of 4, drafts accepted 0 of 7 (0.000), 1.00 tokens per round\nsuffix drafts            0 windows, drafts accepted 0 of 0\naccepted per round       0:8 1:0 2:0 3:0\nverify window            wait for rings 7.528  pool 1117.878  host 0.816  commit 0.015 ms/round; CPU experts 14.66 distinct / 17.53 routed per layer\npool multi               gate/up 91.097  quantize 0.000  down 0.000 ms/round; 18.7 GB/s over the rows phases; CPU pool call 1117.028 ms/round\ndispatch                 plan 0.080  activation quantize 0.099  jobs 1025.706  run 91.126 ms/round\nadaptive tier            114 experts swapped into the VRAM tier (every 4 rounds, 18.766 ms/round)\nfetch admission          0 experts admitted from the PCIe share (0.00 a round)\nexpert tiers             decode: RAM 0 blobs, files 0 blobs, 13848.1 MB read from the files (1731.01 MB/round, 1041.0 ms/round of reading, 1.66 GB/s per reading thread) (the GGUF in place); prompt copies 11050.4 MB\npcie experts             0.00 distinct experts per layer read over PCIe (share 141/256 of the misses)\nprompt  : 248045 846 198 20206 440 279 3299 21251 13 248046 198 248045 74455 198 248068 271 248069 271\noutput  : 9419 248046 198 248044 248045 248045 248046 198\ndecode                   8 tokens in 9264.3 ms  ->  0.86 tok/s\nprefill                  17 tokens in 5194.9 ms  ->  3.27 tok/s  (time to first token 6123.2 ms)\n",
+  "stderr": "Running as unit: nine-to-one-vf-native-reference-20261128.service; invocation ID: 1a2f77601d88403fa6aff380bf0e2183\nstrata: sm_120 (Blackwell): 12 speed switches on by default (STRATA_SM120_PERF=0 turns them off, as does STRATA_DEFAULTS=026; a switch you set is kept; ADAPT_FETCH is on because this card has 16 GiB of memory or less, it does not give bit-for-bit the same text, STRATA_ADAPT_FETCH=0 turns it off): HC_UPMIX Q80_ROWS1 EXP_MODE SIDE_MIXER DEQUANT_SIDE QFUSE LFUSE PLE_COMPACT PLE_COPY_STREAM PREFILL_CPU_SHARE_NT PREFILL_NVFP4 ADAPT_FETCH\nstrata generate: PCIe probe: 25.9 GB/s host->device (best of 25.9 25.9 24.0 25.3) -> pcie_frac 0.55 (default 0.55)\nstrata generate: CPU expert kernels: AVX-2\nstrata generate: native pack: ${HOST_HOME}/Documents/Strata/packs/unsloth-ud-iq4_xs experts (largest blob 3.48 MB), token embedding Q8_0 in mapped host memory (644 MiB, 0.2 s)\nstrata generate: 216 MiB of weights loaded from ${HOST_HOME}/Documents/Strata/packs/unsloth-ud-iq4_xs in 0.1 s (495 canonical tensors skipped: served natively)\nstrata: STRATA_HC_Q8=1: 0.63 GiB of Q8_0 hyper-connection projections for the verify read\nstrata generate: 499 native projection matrices, 3619.14 MiB of weights, in 0.4 s\nstrata generate: profile ${HOST_HOME}/.local/share/strata/components/control/0.1.68/data/expert-profile.bin: 24576 ranked pairs, built for 24576 slots\nstrata generate: PLE on, table 320001536 rows of ${HOST_HOME}/Documents/Strata/Models/unsloth-UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00002-of-00003.gguf\nstrata generate: experimental native Q6_K head, 521472000 bytes, in 0.1 s\nstrata generate: GPU 0: NVIDIA GeForce RTX 5080, compute capability 12.0\nstrata generate: experts via mmap (--mmap-experts; the GGUF shards in place, no experts.bin)\nstrata generate: the file tier reads unbuffered (--ssd-experts / bounded GPU+SSD or CPU+SSD direct NVMe streaming)\nstrata generate: GPU host-callback thread started before host-core pinning\nstrata generate: CPU pool tasks/phase: 9 (automatic), participating threads: 3\nstrata generate: 2 pool workers on logical processors 2,4, the host thread on 0 (draining too) (--host-core first)\nstrata generate: CPU workers on logical processors 2,4 (2 workers, one per physical core; host on 0)\nstrata aux cpus: threads that are neither pool workers nor the host go to CPUs 1,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31 (off at start; a request's aux_cpus=1 turns it on)\nstrata generate: expert cache 90 slots, 0.21 GiB of VRAM; policy is\nstrata generate: the GPU computes the experts in the cache; it rounds differently from the CPU,\n                 so a reply can differ slightly from a run without the cache (same quality:\n                 bench/results/2026-09-27-cache-parity).\n                 PROFILE, ranked by routing frequency, no eviction.\nstrata prefill: warmed the BF16 and FP16 GEMM libraries on GPU 0 in 165 ms (STRATA_PREFILL_WARM=0 skips)\nstrata generate: pre-filled 90 of 90 slots from the profile in 0.2 s (1148 MB/s); slot 0 verified\nstrata generate: R4 hit path ON - resident experts are computed on the GPU\nstrata generate: 2 expert-pool workers + the host thread\nstrata generate: session is up (engine 0.1.67)\nstrata generate: sampling greedy\nstrata generate: token graph hit path: 90 resident experts, decided on the device\nstrata generate: the mapped view of the experts stays open (not Windows)\nprefill: CPU share rule: the card's link reads 25.9 GB/s and 24486 of 24576 experts are not on it (60.2 GB, a stream floor of 2320 ms), 2 pool workers: chunks up to 5376 tokens take the share, experts of up to 32 tokens go to the CPU. STRATA_PREFILL_CPU_SHARE_AUTO=0 keeps 3,072 and 8; STRATA_PREFILL_CPU_SHARE_MAX / _NT set them by hand.\nprefill: the CPU share is ON by default for prompt chunks up to 5376 tokens (the idle CPU takes some of the experts the GPU would stream; answers can differ slightly from 0.1.40.3, mean KL ~0.004 below 1024 tokens, ~0.011 at 1-3K). STRATA_PREFILL_CPU_SHARE=0 turns it off, STRATA_PREFILL_CPU_SHARE_MAX=1024 keeps the old limit.\nstrata generate: prompt path allocates its own buffers (no cache slots to borrow)\nstrata: prompt kernels: chunks of 5376 tokens or more run 48 of 48 layers on the fused kernels; shorter chunks run 48 on the staged fused entry.\nstrata prefill: QSA layers: norm + rope in one pass on, attention gate in the attention epilogue off\nstrata generate: prefill 17 tokens in 3 chunks, 5194.9 ms (3.3 tok/s); experts streamed 4558 (0 by DMA, host 4619.1 ms), resident 43, on the CPU 0 (share 0.00); PLE 4.5 ms\nstrata hc: CUDA0: the hyper-connection read runs as staged (the norm per token and stream, the down projection's activations staged ahead by cp.async); checked bit for bit against the plain read on this card (STRATA_HC_SPLIT=1 or 0 for the earlier ones)\nstrata verify: window up to 4 tokens, 75.6 MiB of device buffers\nstrata generate: STRATA_ADAPT_FETCH=2: the PCIe share takes each layer's most-routed misses and admits those routed >= 1.00 and 0.50 more than a resident one; the tier's own copies are off\nstrata verify: capturing the 1-token window (8453 MiB of VRAM free)\nstrata verify: captured the 1-token window (upload no error, sync no error) in 71.4 ms\nstrata verify: capturing the 2-token window (8415 MiB of VRAM free)\nstrata verify: captured the 2-token window (upload no error, sync no error) in 5.9 ms\nFinished with result: success\nMain processes terminated with: code=exited/status=0\nService runtime: 16.258s\nCPU time consumed: 23.524s\nMemory peak: 512.0K\nMemory swap peak: 0B\n",
+  "guard_after": {
+    "ts": 1795904927.7188168,
+    "devices": {
+      "rtx5080": {
+        "reading": {
+          "temp": 34,
+          "temp_mem": null,
+          "power": 61.213,
+          "util": 2,
+          "throttled": false,
+          "driver_ok": true
+        },
+        "reading_full": {
+          "temp": 34,
+          "temp_mem": null,
+          "power": 61.213,
+          "power_limit": 360.0,
+          "power_limit_active": 360.0,
+          "power_limit_range": [
+            250.0,
+            400.0
+          ],
+          "util": 2,
+          "mem_used": 2306801664,
+          "mem_total": 17094934528,
+          "throttled": false,
+          "throttle_reasons": [],
+          "driver_ok": true,
+          "name": "NVIDIA GeForce RTX 5080",
+          "pci": "0000:01:00.0",
+          "pstate": "P1"
+        },
+        "stopped": false,
+        "warned": false,
+        "standby": false,
+        "power_limit_verified": true,
+        "thermal_policy": {
+          "version": "active-cooling-v1",
+          "warn_c": 75,
+          "stop_c": 80,
+          "core_grace_s": 10,
+          "core_emergency_c": 85,
+          "memory_stop_c": 80
+        },
+        "telemetry_ok": true,
+        "sample_age_upper_bound_s": null,
+        "sample_age_error": null,
+        "last_telemetry_ts": 1795904927.718753
+      }
+    },
+    "power_limits": {},
+    "halted": false
+  },
+  "gpu_after": "GPU-SHA256:0d6a1e56484b3ba292950376e828084793e13b062560d899e91f05f20eea0fef, NVIDIA GeForce RTX 5080, 34, 1739, 14104, 2\n",
+  "finished_utc": "2026-11-28T22:28:47.867536+00:00",
+  "original_receipt_sha256": "26f8aa17ea1af63566785fd6c97398acfa233953bdc19b0ea9c301276ca6a7cd",
+  "export_note": "Local paths and physical device UUIDs pseudonymised; one bounded base-model fixture only."
+}

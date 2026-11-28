@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "scope": "Actual authored CUI interaction tests and Skia captures using controlled two-device fixtures; not a photograph of live qualification status.",
+  "source_commit": "3b4531dcd981ca3788328d97011f48839589dc23",
+  "backend_commit": "f8dd20f01a7afa5dde01f1d19ec3efdb0d33e73d",
+  "desktop_tests": {
+    "passed": 6,
+    "failed": 0,
+    "framework": "net10.0",
+    "render": "720x850 Glow"
+  },
+  "backend_tests": {
+    "passed": 112,
+    "failed": 0,
+    "modules": [
+      "test_gpu_connections",
+      "test_pooled_rpc_startup",
+      "test_engines",
+      "test_service",
+      "test_pooled_engine",
+      "test_pooled_runtime",
+      "test_inference_management"
+    ]
+  },
+  "service_release": "2ac82f426eba4f5341627f8eb32e8f0730796dfd5308b4e712a7f483e03a6410",
+  "live_api": {
+    "status": 200,
+    "inference_gpus": 200,
+    "phase": "ready",
+    "physical_devices": [
+      "NVIDIA GeForce RTX 5080",
+      "Tesla V100-PCIE-16GB"
+    ],
+    "native_mixed_qualified": false
+  }
+}

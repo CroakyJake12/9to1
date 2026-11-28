@@ -747,9 +747,14 @@
     "evidence": [
       "eng/dulche/vendor/volta-forever/evidence/2026-11-28-kernel.json",
       "eng/dulche/vendor/volta-forever/evidence/2026-11-28-gemm.json",
-      "eng/dulche/vendor/volta-forever/evidence/2026-11-28-native-alora-kernel.json"
+      "eng/dulche/vendor/volta-forever/evidence/2026-11-28-native-alora-kernel.json",
+      "eng/dulche/vendor/volta-forever/evidence/2026-11-28-native-generation.json",
+      "eng/dulche/vendor/volta-forever/evidence/2026-11-28-full-model-reference.json",
+      "eng/dulche/vendor/volta-forever/evidence/2026-11-28-full-model-8g.json"
     ],
-    "native_alora_kernel": true
+    "native_alora_kernel": true,
+    "native_generation_fixture": true,
+    "native_generation_scope": "Exact8-token greedy match toRTX5080 for17-token prompt/context256, native0.1.67 Flash base model, noadapter. Broad native_thunder and mixed_gpu gates remain independent."
   },
   "requirements": [
     "s2.B.c.iv.7",

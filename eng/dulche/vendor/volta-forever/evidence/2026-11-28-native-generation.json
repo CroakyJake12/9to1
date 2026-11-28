@@ -1,0 +1,142 @@
+{
+  "schema": "9to1.native-v100-generation-comparison/v1",
+  "source_pin": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+  "engine": "Strata CUDA13 0.1.67",
+  "engine_binary_sha256": "46ea34650f416bb4ebbc4e93d07d0e08a57ecfcf86711454e6c92150fb56ca90",
+  "model": "Qwen3.8-Flash-Next UD-IQ4_XS",
+  "adapter": null,
+  "guest_ram_mib": 8192,
+  "reference_gpu": "RTX5080",
+  "candidate_gpu": "TeslaV100-PCIE-16GB",
+  "prompt_tokens": [
+    248045,
+    846,
+    198,
+    20206,
+    440,
+    279,
+    3299,
+    21251,
+    13,
+    248046,
+    198,
+    248045,
+    74455,
+    198,
+    248068,
+    271,
+    248069,
+    271
+  ],
+  "reference_generated_tokens": [
+    9419,
+    248046,
+    198,
+    248044,
+    248045,
+    248045,
+    248046,
+    198
+  ],
+  "candidate_generated_tokens": [
+    9419,
+    248046,
+    198,
+    248044,
+    248045,
+    248045,
+    248046,
+    198
+  ],
+  "exact_greedy_match": true,
+  "tokens_compared": 8,
+  "scope": "Single17-token prompt, context256, one greedy8-token continuation, official native engine; no ALORA adapter, no long-context/batching/cancellation qualification and no native cross-VM multi-GPU claim.",
+  "performance_scope": "Bounded2-worker small-cache file-streaming comparison; not a production throughput benchmark. Guest read-only SSHFS file access materially changes I/O cost.",
+  "reference_receipt_sha256": "26f8aa17ea1af63566785fd6c97398acfa233953bdc19b0ea9c301276ca6a7cd",
+  "candidate_receipt_sha256": "c0fd6f895b9c946e0c45615f07c0cedba4d169b90f1b3036c76d628d966482c9",
+  "candidate_exit_code": 0,
+  "reference_exit_code": 0,
+  "candidate_cleanup": {
+    "exit_code": 0,
+    "stderr": ""
+  },
+  "candidate_gpu_after": {
+    "exit_code": 0,
+    "stdout": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154, Tesla V100-PCIE-16GB, 32, 0, 16145, 41.14, 165.00\n",
+    "stderr": ""
+  },
+  "guard_after": {
+    "ts": 1795905649.5091698,
+    "devices": {
+      "v100": {
+        "reading": {
+          "temp": 32,
+          "temp_mem": 30,
+          "power": 41.143,
+          "util": 0,
+          "throttled": false,
+          "driver_ok": true
+        },
+        "reading_full": {
+          "temp": 32,
+          "temp_mem": 30,
+          "power": 41.143,
+          "power_limit": null,
+          "power_limit_active": 165.0,
+          "power_limit_range": [
+            100.0,
+            250.0
+          ],
+          "util": 0,
+          "mem_used": 251527168,
+          "mem_total": 17179869184,
+          "throttled": false,
+          "throttle_reasons": null,
+          "driver_ok": true,
+          "name": "Tesla V100-PCIE-16GB",
+          "pci": null,
+          "pstate": "P0",
+          "ts": 1795905649.229892,
+          "simulated": false,
+          "sample_clock": {
+            "schema": "v100-sample-age-v1",
+            "instance_id": "498eb9143a764bc7af99eb2ecf958c0d",
+            "sequence": 285,
+            "start_monotonic_s": 152.034860192,
+            "complete_monotonic_s": 152.038083379,
+            "reply_monotonic_s": 152.295157563,
+            "age_s": 0.26029737100000716,
+            "nonce": "9c8e4bab4ce3ede343893b2a13b15981"
+          }
+        },
+        "stopped": false,
+        "warned": false,
+        "standby": false,
+        "power_limit_verified": true,
+        "thermal_policy": {
+          "version": "active-cooling-v1",
+          "warn_c": 75,
+          "stop_c": 80,
+          "core_grace_s": 10,
+          "core_emergency_c": 82,
+          "memory_stop_c": 68
+        },
+        "telemetry_ok": true,
+        "sample_age_upper_bound_s": 0.2613212839987966,
+        "sample_age_error": null,
+        "last_telemetry_ts": 1795905649.5090575
+      }
+    },
+    "power_limits": {
+      "v100": {
+        "requested_w": 165.0,
+        "applied_w": 165.0,
+        "error": null,
+        "verified_sample_ts": 1795905649.229892,
+        "verification": "hardware_telemetry"
+      }
+    },
+    "halted": false
+  },
+  "export_note": "Local paths and physical device UUIDs pseudonymised; complete original receipts retained on qualification host."
+}

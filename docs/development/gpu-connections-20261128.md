@@ -52,13 +52,13 @@ physical devices, dependency builds and placement configuration.
 | Actual production ALORA CUDA 13 kernels | Passed 24 FP64-reference parity comparisons, including production 2560×640/top-10 geometry, row mapping, unselected outputs and counters |
 | Native ALORA kernel maximum absolute error | 2.68220901e-7; tiled/direct outputs bitwise equal |
 | Desktop build and CUI interactions | Passed 6 cases; guarded serial net10.0 build |
-| Backend tests and independent review | In progress at this checkpoint |
-| Actual native Flash full-model generation | Session loaded and prompt kernels began; bounded guest process hit its 1700 MiB cgroup limit before a generated reply |
+| Backend tests and independent review | Passed 112 focused tests; reviewed UUID admission, dependency hashes, scoped qualification and VM process ownership |
+| Actual native Flash full-model generation | Passed one bounded fixture after guest RAM increase to 8 GiB: all 8 generated token IDs exactly match RTX reference using identical 0.1.67 engine binary; initial 1700 MiB rejection retained |
 | Native Thunder across modern GPU and VM V100 | Not qualified; native same-process CUDA helpers do not provide a VM transport |
 | Mixed Inkling CUDA/RPC via VF | Candidate runtime integration; exact model qualification still required |
-| Live service/native preview rollout | Pending integration and managed lifecycle validation |
+| Live service/native preview rollout | Service deployed at f8dd20f01; live status and GPU settings HTTP 200. Desktop 3b4531 immutable publish/approval passed; activation refused by existing cached Spaces close/save failure, original process preserved |
 
-The full-model trial used a read-only SSHFS file share over the existing pinned
+The initial full-model startup trial used a read-only SSHFS file share over the existing pinned
 SSH session, avoiding a second copy of the approximately 94 GB model in the small
 VM disk. It cleaned up the owned engine process and mount. No compatibility
 refusal was suppressed and no thermal policy was relaxed. This trial is neither a
@@ -66,8 +66,8 @@ numerical full-model parity result nor a throughput comparison.
 
 ## Remaining acceptance work
 
-Complete full-model generation and greedy/numerical reference comparisons on an
-adequately resourced VM. Qualify the selected mixed-device route with exact
+Extend the successful short base-model greedy comparison to the actual ALORA
+adapter, numerical outputs, supported contexts and request lifecycle cases. Qualify the selected mixed-device route with exact
 model/engine/dependency identities, actual per-device work, context/batch limits,
 cancellation, worker loss, reconnect and resource-pressure behavior. Persist the
 result as scoped evidence; primitive/kernel passes cannot set generic runtime
@@ -77,3 +77,42 @@ implementation requirement.
 Use the immutable deployment/lifecycle tools for the service and desktop.
 Preserve live user state and the last qualified runtime if a candidate fails.
 The adjacent README documents source builds, dependency updates and rollback.
+
+## Integrated service checkpoint
+
+Source and UI commits 790c39312 and 3b4531dcd are pushed. Backend commit
+f8dd20f01 installed immutable service release
+2ac82f426eba4f5341627f8eb32e8f0730796dfd5308b4e712a7f483e03a6410.
+The live API reports both physical devices, both connection choices and explicit
+VF setup/qualification requirements; it preserves automatic selections until
+the user saves an explicit configuration.
+
+The guarded RTX reference run for the same Flash model and CUDA 13 engine
+completed eight greedy output tokens successfully. The bounded two-worker,
+small-cache, file-streaming trial is a correctness reference, not a production
+throughput comparison.
+
+## Native generation result and VM resources
+
+The V100 guest was enlarged from 2.5 GiB to 8 GiB with an exact RAM-only QEMU override
+and 10 GiB QEMU cgroup limit, swap disabled. The dedicated VM retained its disk,
+ports, physical UUID and R580 driver. A fresh independent guard observed the same
+active-cooling policy before the former guard retired; the cold-start window
+lasted 12.5 seconds within its 240-second bound. After rearm the 165 W limit and fresh
+core/HBM telemetry were verified. The original failed import preflight and the
+successful transition receipt are retained on the host.
+
+The official Strata CUDA 13 engine 0.1.67, SHA256
+46ea34650f416bb4ebbc4e93d07d0e08a57ecfcf86711454e6c92150fb56ca90,
+then completed the same 17-token prompt and 8-token greedy continuation on the
+VM V100 and the RTX 5080. All 8 output token IDs matched exactly. This was the
+Qwen3.8-Flash-Next UD-IQ4_XS base model, context 256, without the ALORA adapter.
+The guest engine and temporary read-only mount were removed after the test;
+V100 application memory returned to 0 MiB. See the source-adjacent
+[native generation comparison](../../eng/dulche/vendor/volta-forever/evidence/2026-11-28-native-generation.json).
+
+This is a deliberately bounded correctness fixture. Its small expert cache,
+two CPU workers and SSHFS file access expose heavy model I/O; those timings
+must not be represented as a speed improvement or a production benchmark.
+Native Thunder cross-VM execution and broad context/adapter qualification remain
+separate requirements.

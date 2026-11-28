@@ -1,0 +1,274 @@
+{
+  "schema": 1,
+  "started_utc": "2026-11-28T22:39:31.527543+00:00",
+  "scope": "Actual native full-model generation via pinned VF on VM V100; separate from ALORA kernel and mixed-GPU qualification.",
+  "qualified": false,
+  "mixed_gpu": false,
+  "source_pin": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+  "gpu_uuid": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154",
+  "guard_before": {
+    "ts": 1795905571.15943,
+    "devices": {
+      "v100": {
+        "reading": {
+          "temp": 29,
+          "temp_mem": 28,
+          "power": 22.832,
+          "util": 0,
+          "throttled": false,
+          "driver_ok": true
+        },
+        "reading_full": {
+          "temp": 29,
+          "temp_mem": 28,
+          "power": 22.832,
+          "power_limit": null,
+          "power_limit_active": 165.0,
+          "power_limit_range": [
+            100.0,
+            250.0
+          ],
+          "util": 0,
+          "mem_used": 251527168,
+          "mem_total": 17179869184,
+          "throttled": false,
+          "throttle_reasons": null,
+          "driver_ok": true,
+          "name": "Tesla V100-PCIE-16GB",
+          "pci": null,
+          "pstate": "P0",
+          "ts": 1795905570.6532142,
+          "simulated": false,
+          "sample_clock": {
+            "schema": "v100-sample-age-v1",
+            "instance_id": "498eb9143a764bc7af99eb2ecf958c0d",
+            "sequence": 129,
+            "start_monotonic_s": 73.456004689,
+            "complete_monotonic_s": 73.46140587,
+            "reply_monotonic_s": 73.934976201,
+            "age_s": 0.4789715120000011,
+            "nonce": "77bf6133928b68a2c8d29b36308a28f2"
+          }
+        },
+        "stopped": false,
+        "warned": false,
+        "standby": false,
+        "power_limit_verified": true,
+        "thermal_policy": {
+          "version": "active-cooling-v1",
+          "warn_c": 75,
+          "stop_c": 80,
+          "core_grace_s": 10,
+          "core_emergency_c": 82,
+          "memory_stop_c": 68
+        },
+        "telemetry_ok": true,
+        "sample_age_upper_bound_s": 0.4797980840025531,
+        "sample_age_error": null,
+        "last_telemetry_ts": 1795905571.159353
+      }
+    },
+    "power_limits": {
+      "v100": {
+        "requested_w": 165.0,
+        "applied_w": 165.0,
+        "error": null,
+        "verified_sample_ts": 1795905570.6532142,
+        "verification": "hardware_telemetry"
+      }
+    },
+    "halted": false
+  },
+  "gpu_before": {
+    "exit_code": 0,
+    "stdout": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154, Tesla V100-PCIE-16GB, 29, 0, 16145, 22.82, 165.00\n",
+    "stderr": ""
+  },
+  "prompt": {
+    "text": "Reply with the word Hello.",
+    "tokens": [
+      248045,
+      846,
+      198,
+      20206,
+      440,
+      279,
+      3299,
+      21251,
+      13,
+      248046,
+      198,
+      248045,
+      74455,
+      198,
+      248068,
+      271,
+      248069,
+      271
+    ],
+    "greedy": true,
+    "max_new": 8
+  },
+  "mount": {
+    "kind": "SSHFS slave over existing pinned SSH stdio",
+    "read_only": true,
+    "first_shard_bytes": "10946624"
+  },
+  "guest_argv": [
+    "systemd-run",
+    "--user",
+    "--unit=nine-to-one-vf-full-model-20261128",
+    "--wait",
+    "--pipe",
+    "--collect",
+    "-p",
+    "MemoryMax=6500M",
+    "-p",
+    "MemorySwapMax=0",
+    "-p",
+    "RuntimeMaxSec=240",
+    "-p",
+    "TimeoutStopSec=5",
+    "env",
+    "CUDA_MODULE_LOADING=LAZY",
+    "STRATA_I8_SM70=0",
+    "VF_LOG_LEVEL=2",
+    "VF_CUDA12=${GUEST_HOME}/strata/lib",
+    "LD_LIBRARY_PATH=${GUEST_HOME}/volta-forever-test-20261128",
+    "CUDA_VISIBLE_DEVICES=GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154",
+    "${GUEST_HOME}/volta-forever-test-20261128/volta-forever-0.1.6-linux-x86_64/bin/vf",
+    "${GUEST_HOME}/volta-forever-test-20261128/strata-cuda13",
+    "--pack",
+    "${GUEST_HOME}/volta-forever-test-20261128/model-share/packs/unsloth-ud-iq4_xs",
+    "--native",
+    "${GUEST_HOME}/volta-forever-test-20261128/model-share/Models/unsloth-UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf",
+    "--tokens",
+    "248045,846,198,20206,440,279,3299,21251,13,248046,198,248045,74455,198,248068,271,248069,271",
+    "--max-new",
+    "8",
+    "--max-context",
+    "256",
+    "--greedy",
+    "--temperature",
+    "0",
+    "--prefill",
+    "8",
+    "--kv",
+    "int8",
+    "--pool-workers",
+    "2",
+    "--expert-cache",
+    "64",
+    "--expert-profile",
+    "${GUEST_HOME}/volta-forever-test-20261128/expert-profile.bin",
+    "--ssd-experts",
+    "--ple-io",
+    "mmap",
+    "--ram-keep-gib",
+    "1.0",
+    "--conversation-cache-mib",
+    "0",
+    "--prompt-cache",
+    "0",
+    "--spec",
+    "2"
+  ],
+  "elapsed_seconds": 74.01,
+  "exit_code": 0,
+  "stdout": "speculation              8 rounds of 4, drafts accepted 0 of 7 (0.000), 1.00 tokens per round\nsuffix drafts            0 windows, drafts accepted 0 of 0\naccepted per round       0:8 1:0 2:0 3:0\nverify window            wait for rings 14.935  pool 3856.183  host 16.231  commit 0.032 ms/round; CPU experts 14.66 distinct / 17.58 routed per layer\npool multi               gate/up 82.449  quantize 0.000  down 0.000 ms/round; 20.7 GB/s over the rows phases; CPU pool call 3839.881 ms/round\ndispatch                 plan 0.139  activation quantize 0.155  jobs 3757.045  run 82.507 ms/round\nadaptive tier            117 experts swapped into the VRAM tier (every 4 rounds, 44.931 ms/round)\nexpert tiers             decode: RAM 0 blobs, files 0 blobs, 13862.5 MB read from the files (1732.81 MB/round, 4236.4 ms/round of reading, 0.41 GB/s per reading thread) (the GGUF in place); prompt copies 11105.0 MB\npcie experts             0.00 distinct experts per layer read over PCIe (share 23/256 of the misses)\nprompt  : 248045 846 198 20206 440 279 3299 21251 13 248046 198 248045 74455 198 248068 271 248069 271\noutput  : 9419 248046 198 248044 248045 248045 248046 198\ndecode                   8 tokens in 36726.6 ms  ->  0.22 tok/s\nprefill                  17 tokens in 24875.9 ms  ->  0.68 tok/s  (time to first token 34560.0 ms)\n",
+  "stderr": "6623gr_write_norm_rs_kernelEPfPKfS4_lS4_fS2_PtS5_li (67642 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6612route_kernelILi16EEEvPKfPiPfl (57465 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6615copy_i32_kernelEPiPKil (2913 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6618swiglu_pair_kernelEPKfS3_Ptl (2150 bytes)\n[volta-forever] lazy: kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f20quantize_q8_1_kernelEPKfP10block_q8_1x not cached, adapting original on demand\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f20quantize_q8_1_kernelEPKfP10block_q8_1x (3770 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f20i8_put_record_kernelENS1_8I8RecArgEPji (1418 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f22native_gu_multi_kernelILi21ELb0ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPfSB_ (152547 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f26swiglu_q8_1_entries_kernelEPKfS3_PKiS5_iP10block_q8_1 (5790 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f24native_down_multi_kernelILi20ELb1ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf (72219 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6619moe_combine4_kernelEPKfPKiS3_PK6float4S3_PS6_lS3_ (12125 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6615gr_write_kernelEPfPKfS4_ll (2704 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6613to_f16_kernelEPKfPtl (3219 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6614to_bf16_kernelEPKfPtS4_l (11730 bytes)\n[volta-forever] cuLibraryLoadData of 214896 bytes, XXH64 6aa48fbd1dc1625e: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 9 entries: 9 independent, 0 dependent\n[volta-forever] lazy: module with 9 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696014rms_rep_kernelEPKfS3_Pf (3969 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696011gate_kernelEPKfS3_Pff (5437 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696022broadcast_batch_kernelEPKfS3_Pfi (2401 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696026conv_residual_batch_kernelEPKfS3_PKtPfS3_i (4586 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696020history_batch_kernelEPfPKfi (4328 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f22native_gu_multi_kernelILi23ELb0ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPfSB_ (95654 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f18native_down_kernelILi8EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf (12746 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6620rms_rope_rows_kernelILb0EEEvPKfllPflS4_llflffffffPKiNS_7kernels7RopeTabE (22104 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6616kv_append_kernelEPKfS3_lPKilPtS6_PaS7_S6_S6_NS_7kernels11KvHostPoolsES9_ (12445 bytes)\n[volta-forever] cuLibraryLoadData of 274728 bytes, XXH64 3fbe8762fa4fd32a: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 9 entries: 9 independent, 0 dependent\n[volta-forever] lazy: module with 9 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__fbcbb2b7_21_native_qsa_indexer_cu_a917396e12append_firstILb0EEEvPKfS4_fPfS5_ffffffPKiNS0_7RopeTabE (9123 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__fbcbb2b7_21_native_qsa_indexer_cu_a917396e13append_blocksILb0EEEvPKflliS4_fS4_S4_PfPillffffffPKiNS0_7RopeTabE (14009 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__fbcbb2b7_21_native_qsa_indexer_cu_a917396e11append_tailEPKfllPf (2364 bytes)\n[volta-forever] cuLibraryLoadData of 3862320 bytes, XXH64 fb91bb9922fe4f8c: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] cuLibraryLoadData of 3862320 bytes, XXH64 fb91bb9922fe4f8c: 7 functions use instructions without an sm_70 sequence and were made to trap (the first is _ZN6strata7kernels46_GLOBAL__N__642f6460_13_qsa_select_cu_cb95a62022block_scores_tc_kernelEPKfS3_PKilllPf: cvt.rna.tf32.f32: no Volta sequence for this form); the 7 kernels that need them are refused if the program asks for them\n[volta-forever] lazy: module with 40 entries: 31 independent, 9 dependent\n[volta-forever] lazy: module with 40 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__642f6460_13_qsa_select_cu_cb95a62026block_scores_thread_kernelEPKfS3_PKilllPf (27353 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__642f6460_13_qsa_select_cu_cb95a62024block_scores_tail_kernelEPKfS3_PKilPf (5717 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__642f6460_13_qsa_select_cu_cb95a62021block_topk_reg_kernelILi33EEEvPKfPKillPi (245799 bytes)\nstrata prefill: QSA layers: norm + rope in one pass on, attention gate in the attention epilogue off\n[volta-forever] cuLibraryLoadData of 1347320 bytes, XXH64 a76c0c18e5780659: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module, 496 tensor-core instructions rewritten)\n[volta-forever] lazy: module with 9 entries: 9 independent, 0 dependent\n[volta-forever] lazy: module with 9 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels51_GLOBAL__N__dafb80fd_18_qsa_prompt_attn_cu_21df52c718prompt_attn_kernelILi1ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfi (174101 bytes)\n[volta-forever] warning: this GPU lacks instructions that kernels of the program were compiled with; they are emulated, and these kernels run slower than on the GPU they were built for:\n[volta-forever]   emulated in _ZN6strata7kernels51_GLOBAL__N__dafb80fd_18_qsa_prompt_attn_cu_21df52c718prompt_attn_kernelILi1ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfi: 64 FP16 tensor-core products, 16 conversions to packed floats\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6616gate_attn_kernelEPKfS3_Ptll (3034 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6620gather_rows16_kernelEPKtPKiPtll (2782 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f17dequant_gu_kernelEiPKvS3_lP6__halfPKf (248824 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__5ca87098_13_iq_kernels_cu_8289e10f19dequant_flat_kernelI6__halfEEviPKvPT_PKf (247920 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7prefill43_GLOBAL__N__371691e3_10_kernels_cu_54cd8b6616swiglu_il_kernelEPKfPtl (1801 bytes)\nstrata generate: prefill 17 tokens in 3 chunks, 24875.7 ms (0.7 tok/s); experts streamed 4579 (0 by DMA, host 19423.6 ms), resident 44, on the CPU 0 (share 0.00); PLE 58.3 ms\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi1ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (14234 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi1ELi4EEEvNS1_7GrMultiEPfS4_ (16655 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi1ELi16EEEvNS1_7GrMultiE (13125 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi1ELi16EEEvNS1_7GrMultiE (17879 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi1ELi8EEEvNS1_7GrMultiE (8312 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi1ELi4EEEvNS1_7GrMultiE (8700 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi1ELi2EEEvNS1_7GrMultiE (8547 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi2ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (17548 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi2ELi4EEEvNS1_7GrMultiEPfS4_ (19718 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi2ELi16EEEvNS1_7GrMultiE (14584 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi2ELi16EEEvNS1_7GrMultiE (17848 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi2ELi8EEEvNS1_7GrMultiE (9991 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi2ELi4EEEvNS1_7GrMultiE (10292 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi2ELi2EEEvNS1_7GrMultiE (10159 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi3ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (21109 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi3ELi4EEEvNS1_7GrMultiEPfS4_ (22857 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi3ELi16EEEvNS1_7GrMultiE (15976 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi3ELi16EEEvNS1_7GrMultiE (19282 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi3ELi8EEEvNS1_7GrMultiE (11295 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi3ELi4EEEvNS1_7GrMultiE (11486 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi3ELi2EEEvNS1_7GrMultiE (11362 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi4ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (23817 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi4ELi4EEEvNS1_7GrMultiEPfS4_ (25285 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi4ELi16EEEvNS1_7GrMultiE (16361 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi4ELi16EEEvNS1_7GrMultiE (20080 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi4ELi8EEEvNS1_7GrMultiE (11909 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi4ELi4EEEvNS1_7GrMultiE (12130 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi4ELi2EEEvNS1_7GrMultiE (12006 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi5ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (28053 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi5ELi4EEEvNS1_7GrMultiEPfS4_ (29235 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi5ELi16EEEvNS1_7GrMultiE (17883 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi5ELi16EEEvNS1_7GrMultiE (21896 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi5ELi8EEEvNS1_7GrMultiE (13406 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi5ELi4EEEvNS1_7GrMultiE (13518 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi5ELi2EEEvNS1_7GrMultiE (13453 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi6ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (30813 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi6ELi4EEEvNS1_7GrMultiEPfS4_ (31747 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi6ELi16EEEvNS1_7GrMultiE (18590 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi6ELi16EEEvNS1_7GrMultiE (22763 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi6ELi8EEEvNS1_7GrMultiE (14115 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi6ELi4EEEvNS1_7GrMultiE (14227 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi6ELi2EEEvNS1_7GrMultiE (14163 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi7ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (33581 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi7ELi4EEEvNS1_7GrMultiEPfS4_ (34253 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi7ELi16EEEvNS1_7GrMultiE (19299 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi7ELi16EEEvNS1_7GrMultiE (23636 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi7ELi8EEEvNS1_7GrMultiE (14825 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi7ELi4EEEvNS1_7GrMultiE (14937 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi7ELi2EEEvNS1_7GrMultiE (14873 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea22gr_down_q8_sm70_kernelILi8ELi4ELb1EEEvNS1_7GrMultiEPfS4_ (36287 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_down_q8_sm70_v2_kernelILi8ELi4EEEvNS1_7GrMultiEPfS4_ (36702 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi8ELi16EEEvNS1_7GrMultiE (19931 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea24gr_up_q8_split_v2_kernelILi8ELi16EEEvNS1_7GrMultiE (24435 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi8ELi8EEEvNS1_7GrMultiE (15465 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi8ELi4EEEvNS1_7GrMultiE (15574 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_up_q8_split_kernelILi8ELi2EEEvNS1_7GrMultiE (15514 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea20gr_norm_multi_kernelENS1_7GrMultiE (10221 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea20gr_down_multi_kernelILi2560ELi8ELb0EEEvNS1_7GrMultiE (93689 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea20gr_down_multi_kernelILi2560ELi8ELb1EEEvNS1_7GrMultiE (200959 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea20gr_down_multi_kernelILi2560ELi4ELb1EEEvNS1_7GrMultiE (103214 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi1ELb1EEEvNS1_7GrMultiE (11627 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi1ELb1EEEvNS1_7GrMultiE: 3 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi2ELb1EEEvNS1_7GrMultiE (16060 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi2ELb1EEEvNS1_7GrMultiE: 3 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi3ELb1EEEvNS1_7GrMultiE (20195 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi3ELb1EEEvNS1_7GrMultiE: 3 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi4ELb1EEEvNS1_7GrMultiE (24073 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi4ELb1EEEvNS1_7GrMultiE: 3 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi5ELb1EEEvNS1_7GrMultiE (27835 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi5ELb1EEEvNS1_7GrMultiE: 3 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi6ELb1EEEvNS1_7GrMultiE (35549 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi6ELb1EEEvNS1_7GrMultiE: 9 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi4ELb0EEEvNS1_7GrMultiE (39668 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi4ELb0EEEvNS1_7GrMultiE: 17 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi8ELb0EEEvNS1_7GrMultiE (65726 bytes)\n[volta-forever]   emulated in _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea21gr_down_staged_kernelILi8ELb0EEEvNS1_7GrMultiE: 17 asynchronous copies\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi1ELb1ELb0EEEvNS1_7GrMultiE (11525 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea25gr_norm_split_fast_kernelENS1_7GrMultiE (9853 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea14gr_down_kernelILb0EEEvNS0_11FusedGrArgsE (16289 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea12gr_up_kernelILb0EEEvNS0_11FusedGrArgsE (6756 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi2ELb1ELb0EEEvNS1_7GrMultiE (14269 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi3ELb1ELb0EEEvNS1_7GrMultiE (15491 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi4ELb1ELb0EEEvNS1_7GrMultiE (16946 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi5ELb1ELb0EEEvNS1_7GrMultiE (18565 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi6ELb1ELb0EEEvNS1_7GrMultiE (20185 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea18gr_up_multi_kernelILi8ELb0ELb0EEEvNS1_7GrMultiE (30091 bytes)\nstrata hc: CUDA0: the hyper-connection read runs as staged (the norm per token and stream, the down projection's activations staged ahead by cp.async); checked bit for bit against the plain read on this card (STRATA_HC_SPLIT=1 or 0 for the earlier ones)\nstrata verify: STRATA_SELECT_LONG=1 needs the CUDA build with STRATA_EXPERIMENTAL_SM60; ignored\nstrata verify: window up to 4 tokens, 75.6 MiB of device buffers\nstrata verify: capturing the 1-token window (10506 MiB of VRAM free)\n[volta-forever] cuLibraryLoadData of 378736 bytes, XXH64 69d558d264beabf9: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 18 entries: 18 independent, 0 dependent\n[volta-forever] lazy: module with 18 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels27copy_i32_from_mapped_kernelEPiPVKil (2683 bytes)\n[volta-forever] cuLibraryLoadData of 3168976 bytes, XXH64 b4b7718fd8632c09: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] cuLibraryLoadData of 3168976 bytes, XXH64 b4b7718fd8632c09: 1 functions use instructions without an sm_70 sequence and were made to trap (the first is _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6918l2_prefetch_kernelENS0_13L2PrefetchSetEj: cp.async.bulk.prefetch.L2.global: operands not recognised); the 1 kernels that need them are refused if the program asks for them\n[volta-forever] cuLibraryLoadData of 3168976 bytes, XXH64 b4b7718fd8632c09: 1 kernels have an empty body in this image: launched, they do nothing (_ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6911noop_kernelEv)\n[volta-forever] lazy: module with 71 entries: 71 independent, 0 dependent\n[volta-forever] lazy: module with 71 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6924broadcast_streams_kernelEPKfPfli (2203 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea16gr_mid_q8_kernelILi1EEEvNS1_7GrMultiEPKfS5_ (5103 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6919gdn_ab_multi_kernelILi1ELb1EEEvPKfPKtS6_S4_S4_PfS7_iiii (22673 bytes)\n[volta-forever] cuLibraryLoadData of 38302104 bytes, XXH64 a5533e1fe5c37d45: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] cuLibraryLoadData of 38302104 bytes, XXH64 a5533e1fe5c37d45: 21 kernels have an empty body in this image: launched, they do nothing (_ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c13q8_v70_kernelINS1_11SmallTraitsINS1_8Q80BlockELi8EEELi2ELi2EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfii, _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c13q8_v70_kernelINS1_11SmallTraitsINS1_8Q80BlockELi8EEELi2ELi3EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfii, _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c13q8_v70_kernelINS1_11SmallTraitsINS1_8Q80BlockELi8EEELi2ELi4EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfii, ...)\n[volta-forever] lazy: module with 1026 entries: 1026 independent, 0 dependent\n[volta-forever] lazy: module with 1026 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c27native_quantize_q8_1_kernelEPKfPNS1_8Q81BlockEi (4025 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb0EEEvPKT_PKNS1_8Q81BlockEPfii (10136 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6924gdn_conv_l2_multi_kernelEPfPKfS4_S2_iifib (7211 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6926gdn_step_norm_multi_kernelILb0ELb0EEEvPfPKfiS5_S5_S5_S5_fS3_iiiPKiiPNS1_6GdnQ81ENS0_9GdnGroupsE (33015 bytes)\n[volta-forever] cuLibraryLoadData of 8938920 bytes, XXH64 7e2b65c7db52f16b: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 128 entries: 120 independent, 8 dependent\n[volta-forever] lazy: module with 128 entries deferred (will compile on demand)\n[volta-forever] lazy: kernel _ZN6strata7kernels47_GLOBAL__N__16c79750_14_native_bf16_cu_45a886ec20bf16_f32_mmvf_kernelILi256EEEvPKfPKtPfii is dependent, materializing whole module\n[volta-forever] lazy: materializing full module (128 entries)\n[volta-forever] cuLibraryLoadData of 356928 bytes, XXH64 3607317d54df6903: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 4 entries: 4 independent, 0 dependent\n[volta-forever] lazy: module with 4 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels49_GLOBAL__N__1d82d9f8_16_native_router_cu_9ae99bdc5routeEPKfPiPf (52576 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels27doorbell_publish_res_kernelEPKfPKiS4_iiiPfPiPj (3464 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c34native_swiglu_quantize_q8_1_kernelEPKfS3_PNS1_8Q81BlockEi (4703 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c24native_small_mmvq_kernelINS1_8Q80BlockELi8ELb1EEEvPKT_PKNS1_8Q81BlockEPfii (11996 bytes)\n[volta-forever] cuLibraryLoadData of 199680 bytes, XXH64 3aa431d13f2d3400: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 11 entries: 11 independent, 0 dependent\n[volta-forever] lazy: module with 11 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels49_GLOBAL__N__5c8ce4b9_16_shared_expert_cu_0708558f30sigmoid_scale_rows_vec4_kernelEP6float4PKfi (1923 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6919wait_flag_ge_kernelEPVKjj (1006 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6918fetch_blobs_kernelEPKyPKiP5uint4xS3_ (15373 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6918rebase_ptrs_kernelEPyPKiyxPKy (2104 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels28copy_rows_from_mapped_kernelEP6float4PVKS1_lPKiS6_PVKjj (10931 bytes)\n[volta-forever] cuLibraryLoadData of 752440 bytes, XXH64 b5e33ff5cf0c9e5e: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 21 entries: 21 independent, 0 dependent\n[volta-forever] lazy: module with 21 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels53_GLOBAL__N__ec9e2c2c_20_s2_expert_grouped_cu_9e2602a815add_hits_kernelEPfPKfPKiS6_i (2555 bytes)\n[volta-forever] cuLibraryLoadData of 150144 bytes, XXH64 474bc0c533d42aae: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 5 entries: 5 independent, 0 dependent\n[volta-forever] lazy: module with 5 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__bf2d5b0c_13_native_moe_cu_6cf9f62116combine_k10_vec4EPK6float4PKfS4_PS2_l (5364 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels23copy_from_mapped_kernelEP6float4PVKS1_l (2938 bytes)\n[volta-forever] cuLibraryLoadData of 144008 bytes, XXH64 dff97c0e9347ddbe: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 5 entries: 5 independent, 0 dependent\n[volta-forever] lazy: module with 5 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels53_GLOBAL__N__98df5db4_20_native_gr_postops_cu_e479aa0e4postEPKfS3_S3_Pfiif (3593 bytes)\n[volta-forever] cuLibraryLoadData of 78520 bytes, XXH64 7ff01c752c074135: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 2 entries: 2 independent, 0 dependent\n[volta-forever] lazy: module with 2 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__3ae6bfac_17_native_gr_norm_cu_550e859b17weighted_rms_normILi1024EEEvPKfS4_Pfif (10020 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696016broadcast_kernelEPKfS3_Pf (1737 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__83cd47cc_21_native_ple_postops_cu_20e0696020conv_residual_kernelEPKfS3_PKtS3_S3_PfS6_ (4005 bytes)\n[volta-forever] cuLibraryLoadData of 209416 bytes, XXH64 af7099e31d088b33: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 9 entries: 9 independent, 0 dependent\n[volta-forever] lazy: module with 9 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels38_GLOBAL__N__eab44c43_6_ple_cu_031bce6d22history_advance_kernelEPfPKf (1581 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__fbcbb2b7_21_native_qsa_indexer_cu_a917396e6appendILb0EEEvPKfPKiiiiS4_fPfS7_S7_PiiffffffS6_NS0_7RopeTabE (14097 bytes)\n[volta-forever] cuLibraryLoadData of 119648 bytes, XXH64 d5d615fa75b02a89: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 4 entries: 4 independent, 0 dependent\n[volta-forever] lazy: module with 4 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__ea3d8be3_14_native_rope_cu_7790182816norm_rope_kernelILb0EEEvPKfiS4_PfiifffffffPKiS7_NS0_7RopeTabE (14502 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels25block_scores_halve_kernelILi4EEEvPKfS3_S3_PKiilPf (12702 bytes)\n[volta-forever] cuLibraryLoadData of 197160 bytes, XXH64 0be0bbf74f7fbaac: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 3 entries: 3 independent, 0 dependent\n[volta-forever] lazy: module with 3 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels40_GLOBAL__N__0a608f3f_8_kv_q8_cu_d6ef906319kv_append_q8_kernelILb1EEEvPaS3_PtS4_PKiS6_PKfS8_iiiNS0_11KvHostPoolsEii (13369 bytes)\n[volta-forever] cuLibraryLoadData of 5586856 bytes, XXH64 6c5eeeac5faccc06: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 35 entries: 35 independent, 0 dependent\n[volta-forever] lazy: module with 35 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels51_GLOBAL__N__a40910e8_18_qsa_decode_attn_cu_8bbb827817attn_chunk_kernelILi1ELb0ELb0ELb0EEEvPKfNS0_12QsaAttnPoolsEPKiS7_iifPfS8_S8_iix (38249 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels51_GLOBAL__N__a40910e8_18_qsa_decode_attn_cu_8bbb827817attn_merge_kernelEPKfS3_S3_iPfx (14325 bytes)\n[volta-forever] cuLibraryLoadData of 171800 bytes, XXH64 99acaecfe9543bcd: fat binary without sm_70 code: PTX for sm_120 retargeted (1 module)\n[volta-forever] lazy: module with 5 entries: 5 independent, 0 dependent\n[volta-forever] lazy: module with 5 entries deferred (will compile on demand)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels46_GLOBAL__N__e14b7438_13_native_qsa_cu_b9cf0d994gateEPKfS3_Pfii (2613 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c23native_q6_k_mmvq_kernelILb0EEEvPKNS1_8Q6KBlockEPKNS1_8Q81BlockEPfii (12885 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6918argmax_rows_kernelEPKfiiiPNS1_6ArgRowEPfPi (15907 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6923logits_nonfinite_kernelEPKfiiPj (4296 bytes)\nstrata verify: captured the 1-token window (upload no error, sync no error) in 5008.0 ms\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels54_GLOBAL__N__fbcbb2b7_21_native_qsa_indexer_cu_a917396e13append_layersILb0EEEvPKfxPKiiiifNS0_16QsaIndexerLayersEiffffffS6_NS0_7RopeTabE (16048 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6922gdn_conv_commit_kernelEPfPKfiPKi (2683 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6923gdn_state_replay_kernelILi8EEEvPfPKfiS5_S5_iiiPKi (66134 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6919copy_indexed_kernelEPfPKflPKil (3860 bytes)\nstrata ab: GATE=STRATA_CPU_IQ_ALL_EXACT1 active=1\nstrata verify: capturing the 2-token window (10486 MiB of VRAM free)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels44_GLOBAL__N__8d7833e8_11_fused_gr_cu_ba228eea16gr_mid_q8_kernelILi2EEEvNS1_7GrMultiEPKfS5_ (5103 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6919gdn_ab_multi_kernelILi2ELb1EEEvPKfPKtS6_S4_S4_PfS7_iiii (32330 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_8Q80BlockELi8EEELi2ELi4ELi1ELb1ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS9_SD_ (12521 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6921gdn_step_split_kernelILb1EEEvPfPKfiS5_S5_S3_iiiPKii (19504 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels50_GLOBAL__N__fe1a6505_17_verify_kernels_cu_54ee8a6919gdn_out_norm_kernelILb0EEEvPKfS4_fPfiiPKiiPNS1_6GdnQ81E (5998 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels49_GLOBAL__N__1d82d9f8_16_native_router_cu_9ae99bdc11route_multiEPKfPiPfi (52940 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_8Q80BlockELi8EEELi2ELi4ELi2ELb1ELb0EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfiiS9_SD_ (14039 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels25block_scores_halve_kernelILi8EEEvPKfS3_S3_PKiilPf (15612 bytes)\n[volta-forever] lazy: compiling sub-module for kernel _ZN6strata7kernels47_GLOBAL__N__6658f3a7_14_native_mmvq_cu_30eb090c19b6_mmvq_rows_kernelINS1_9Q6KTraitsELi2ELi2EEEvPKNT_5BlockEPKNS1_8Q81BlockEPfii (14230 bytes)\nstrata verify: captured the 2-token window (upload no error, sync no error) in 227.8 ms\n[volta-forever] 9 kernels with emulated instructions were given to the program: 64 FP16 tensor-core products, 58 asynchronous copies, 16 conversions to packed floats\nFinished with result: success\nMain processes terminated with: code=exited/status=0\nService runtime: 1min 12.906s\nCPU time consumed: 53.709s\nMemory peak: 512.0K\nMemory swap peak: 0B\n",
+  "generation_exit_zero": true,
+  "qualification_reason": "Full-model correctness requires numerical/greedy reference comparison; mixed-generation execution is a separate gate.",
+  "cleanup_stop_exit": 0,
+  "cleanup_unmount": {
+    "exit_code": 0,
+    "stderr": ""
+  },
+  "gpu_after": {
+    "exit_code": 0,
+    "stdout": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154, Tesla V100-PCIE-16GB, 32, 0, 16145, 41.14, 165.00\n",
+    "stderr": ""
+  },
+  "guard_after": {
+    "ts": 1795905649.5091698,
+    "devices": {
+      "v100": {
+        "reading": {
+          "temp": 32,
+          "temp_mem": 30,
+          "power": 41.143,
+          "util": 0,
+          "throttled": false,
+          "driver_ok": true
+        },
+        "reading_full": {
+          "temp": 32,
+          "temp_mem": 30,
+          "power": 41.143,
+          "power_limit": null,
+          "power_limit_active": 165.0,
+          "power_limit_range": [
+            100.0,
+            250.0
+          ],
+          "util": 0,
+          "mem_used": 251527168,
+          "mem_total": 17179869184,
+          "throttled": false,
+          "throttle_reasons": null,
+          "driver_ok": true,
+          "name": "Tesla V100-PCIE-16GB",
+          "pci": null,
+          "pstate": "P0",
+          "ts": 1795905649.229892,
+          "simulated": false,
+          "sample_clock": {
+            "schema": "v100-sample-age-v1",
+            "instance_id": "498eb9143a764bc7af99eb2ecf958c0d",
+            "sequence": 285,
+            "start_monotonic_s": 152.034860192,
+            "complete_monotonic_s": 152.038083379,
+            "reply_monotonic_s": 152.295157563,
+            "age_s": 0.26029737100000716,
+            "nonce": "9c8e4bab4ce3ede343893b2a13b15981"
+          }
+        },
+        "stopped": false,
+        "warned": false,
+        "standby": false,
+        "power_limit_verified": true,
+        "thermal_policy": {
+          "version": "active-cooling-v1",
+          "warn_c": 75,
+          "stop_c": 80,
+          "core_grace_s": 10,
+          "core_emergency_c": 82,
+          "memory_stop_c": 68
+        },
+        "telemetry_ok": true,
+        "sample_age_upper_bound_s": 0.2613212839987966,
+        "sample_age_error": null,
+        "last_telemetry_ts": 1795905649.5090575
+      }
+    },
+    "power_limits": {
+      "v100": {
+        "requested_w": 165.0,
+        "applied_w": 165.0,
+        "error": null,
+        "verified_sample_ts": 1795905649.229892,
+        "verification": "hardware_telemetry"
+      }
+    },
+    "halted": false
+  },
+  "finished_utc": "2026-11-28T22:40:50.448867+00:00",
+  "log_sha256": {
+    "run.stdout.txt": "4287db3e53f63c279bbb90ef25597605ccc6d9d7be762d135c4caa6207c64304",
+    "run.stderr.txt": "15e570b7af379cb940b21065ace3c2af5bb4d3ea2d1782da6a676411ae0d8a20",
+    "mount.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sftp.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "original_receipt_sha256": "c0fd6f895b9c946e0c45615f07c0cedba4d169b90f1b3036c76d628d966482c9",
+  "export_note": "Local paths and physical device UUIDs pseudonymised; one bounded base-model fixture only."
+}

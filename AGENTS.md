@@ -13,6 +13,20 @@ The owner authorised overnight Haven shell and frontend work in the saved **9to1
 - Author product presentation in CUI. Reuse the real service, route and state owner for both embedded and standalone apps. Keep platform code and approved donor capabilities behind their established interfaces.
 - Pin the user flow and its relevant requirement before changing behaviour. Record the capability and evidence in the maintained feature inventory. Preserve compatible capabilities even when a prototype omits them. [Feature inventory](docs/development/refactor-2026-11-18/feature-inventory.md)
 
+## GPU compatibility architecture · 28 November 2026
+
+The owner's V6 requirements s2.B.c.iv.7–11 intentionally retain **Modern
+Generation** and **Tesla V100** connection modes, multi-device selection, and
+Volta Forever inside the isolated V100 VM. Read the
+[source-adjacent requirements](eng/dulche/vendor/volta-forever/SPEC.md) before
+changing this architecture. The maintained fork, immutable source/release pins,
+licences and upgrade instructions live beside that file. Preserve stable
+physical identities and existing runtime/thermal ownership. Source presence,
+device selection and a passing CUDA kernel are not full-model or mixed-GPU
+qualification; use the exact model/runtime evidence gates. The
+[implementation record](docs/development/gpu-connections-20261128.md) separates
+completed behavior from remaining native transport and qualification work.
+
 ## Build and inspect
 
 Use the local guarded development workflow. The retired Sandbox plugin and its former skill are unnecessary. The shared SDK lock, guarded memory floor, disk budget, immutable runtime approval and managed profile still apply. Preserve resident workloads. Do not start or reconfigure an inference service as a side effect of development.

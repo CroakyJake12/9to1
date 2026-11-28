@@ -91,9 +91,10 @@ is wired and which full-model and mixed-device gates are still open.
 Receipts in evidence/ state exactly the tested operations, physical GPU,
 driver/runtime and source/build identity. The initial simple CUDA and matrix
 tests passed. The actual production ALORA selected-expert CUDA 13 kernels also
-passed an independent FP64 CPU comparison on the V100. These tests do not
-establish complete model generation, generic multi-GPU support, or an inference
-speed improvement.
+passed an independent FP64 CPU comparison on the V100. A subsequent bounded base-model trial also matched all eight greedy output
+token IDs on the V100 and RTX reference. See evidence/2026-11-28-native-generation.json
+for its exact engine and context. These checks do not establish broad model/adapter
+qualification, generic multi-GPU support, or an inference speed improvement.
 
 An upgrade requires all of the following:
 
