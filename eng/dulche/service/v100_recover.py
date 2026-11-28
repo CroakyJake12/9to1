@@ -7,6 +7,9 @@ import fcntl
 import hashlib
 import json
 import os
+import re
+import shlex
+import stat
 import socket
 import subprocess
 import sys
@@ -30,6 +33,8 @@ STANDBY = GUARD.parent / "v100-standby"
 SCRIPT = Path(__file__).resolve()
 RTX_UUID = "GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2"
 V100_UUID = "GPU-b15521a1-14ac-96c1-7166-44abeb5db769"
+USER_VM_UNIT = Path.home() / ".config/systemd/user" / GUEST_UNIT
+MEMORY_PROFILE = VM / "9to1-memory-profile.json"
 
 
 def need(value, message):
@@ -320,43 +325,9 @@ def start_guard(directory):
     )
 
 
-def boot_guest(progress):
-    need(
-        run(
-            [
-                "ss",
-                "-Hln",
-                "-t",
-                "( sport = :2222 or sport = :19109 or sport = :19110 )",
-            ]
-        ).stdout.strip()
-        == "",
-        "Existing owner on a guest forwarding port",
-    )
-    mem = int(
-        next(
-            l.split()[1]
-            for l in Path("/proc/meminfo").read_text().splitlines()
-            if l.startswith("MemAvailable:")
-        )
-    )
-    need(mem >= 6 * 1024**2, "Cold 2.5 GiB guest needs 6 GiB of available host RAM")
-    for path in (
-        VM / "v100-vm.qcow2",
-        VM / "vm_vars.fd",
-        VM / "seed.img",
-        VM / "id_ed25519",
-    ):
-        need(path.is_file(), "Missing prior guest artifact: " + path.name)
-    need(
-        identity().name == "18", "V100 IOMMU layout differs from the validated machine"
-    )
-    need(
-        RTX_UUID
-        in run(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"]).stdout,
-        "Unexpected primary GPU",
-    )
-    args = [
+def _guest_arguments(ram_mib, serial):
+    """One preserved disk, port and PCI topology for both managed RAM profiles."""
+    return [
         "/usr/bin/qemu-system-x86_64",
         "-name",
         "strata-v100-vm",
@@ -364,7 +335,7 @@ def boot_guest(progress):
         "q35",
         "-enable-kvm",
         "-m",
-        "2560M",
+        f"{ram_mib}M",
         "-smp",
         "4",
         "-cpu",
@@ -390,32 +361,149 @@ def boot_guest(progress):
         "-display",
         "none",
         "-serial",
-        f"file:{VM}/serial-dulche-{int(time.time())}.log",
+        "file:" + str(serial),
         "-qmp",
         f"unix:{VM}/qmp.sock,server=on,wait=off",
         "-pidfile",
         str(VM / "qemu.pid"),
         "-no-reboot",
     ]
-    run(
-        [
-            "systemd-run",
-            "--user",
-            "--collect",
-            "--unit=" + GUEST_UNIT,
-            "-p",
-            "Type=exec",
-            "-p",
-            "Restart=no",
-            "-p",
-            "MemoryMax=3800M",
-            "-p",
-            "MemorySwapMax=0",
-            "-p",
-            "Nice=5",
-            *args,
-        ]
+
+
+def _profile_file(path, *, limit=131072):
+    path = Path(path)
+    info = path.lstat()
+    need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+         and not info.st_mode & 0o022 and info.st_size <= limit
+         and path.resolve(strict=True) == path.absolute(),
+         "Persistent V100 profile files must be owned, protected regular files")
+    return path.read_bytes()
+
+
+def persistent_memory_profile():
+    """Validate the explicitly registered 8 GiB unit; never adopt an arbitrary unit.
+
+    The reviewed 8 GiB VM has a persistent baseline plus one RAM-only
+    drop-in. Its exact unit files and full QEMU argv are registered after the
+    guarded transition. Without a registration the original transient 2.5 GiB
+    boot remains the fallback; an unregistered persistent unit is refused.
+    Registration grants no GPU admission or watchdog handover: every coldboot
+    still requires detached_boot_standby, including its external-guard refusal.
+    """
+    if not os.path.lexists(MEMORY_PROFILE):
+        need(not os.path.lexists(USER_VM_UNIT),
+             "An unregistered persistent V100 unit requires identity review")
+        return None
+    cfg = json.loads(_profile_file(MEMORY_PROFILE))
+    need(isinstance(cfg, dict) and set(cfg) == {
+        "schema", "unit", "ram_mib", "memory_max_bytes", "memory_swap_max_bytes",
+        "base_unit", "drop_in", "argv"}, "Invalid persistent V100 memory registration")
+    need(cfg["schema"] == "9to1.v100-memory-profile/v1" and cfg["unit"] == GUEST_UNIT
+         and type(cfg["ram_mib"]) is int and cfg["ram_mib"] == 8192
+         and type(cfg["memory_max_bytes"]) is int and cfg["memory_max_bytes"] == 10 * 1024**3
+         and type(cfg["memory_swap_max_bytes"]) is int and cfg["memory_swap_max_bytes"] == 0,
+         "Persistent V100 memory profile differs from the reviewed 8 GiB/10 GiB/no-swap limits")
+    drop = USER_VM_UNIT.with_name(GUEST_UNIT + ".d") / "80-qualification-ram8g.conf"
+    for key, path in (("base_unit", USER_VM_UNIT), ("drop_in", drop)):
+        entry = cfg[key]
+        need(isinstance(entry, dict) and set(entry) == {"path", "sha256"}
+             and entry["path"] == str(path) and isinstance(entry["sha256"], str)
+             and re.fullmatch(r"[a-f0-9]{64}", entry["sha256"]),
+             "Persistent V100 unit reference is invalid")
+        need(hashlib.sha256(_profile_file(path)).hexdigest() == entry["sha256"],
+             "Persistent V100 unit content changed; review its registration")
+    argv = cfg["argv"]
+    need(isinstance(argv, list) and 1 <= len(argv) <= 100
+         and all(isinstance(arg, str) and len(arg) < 4096 and "\0" not in arg for arg in argv)
+         and argv.count("-serial") == 1, "Persistent V100 QEMU argv is invalid")
+    at = argv.index("-serial")
+    need(at + 1 < len(argv) and argv[at + 1].startswith("file:"),
+         "Persistent V100 serial output is invalid")
+    serial = Path(argv[at + 1][5:])
+    need(serial.parent == VM and re.fullmatch(r"serial-[A-Za-z0-9_-]+\.log", serial.name)
+         and argv == _guest_arguments(8192, serial),
+         "Persistent V100 disk, forwarding port, CPU or PCI topology changed")
+    fields = ("FragmentPath", "DropInPaths", "NeedDaemonReload", "Transient",
+              "Type", "MemoryMax", "MemorySwapMax")
+    args = ["systemctl", "--user", "show", GUEST_UNIT]
+    for field in fields:
+        args.extend(("-p", field))
+    unit = dict(line.split("=", 1) for line in run(args).stdout.splitlines() if "=" in line)
+    need(set(fields) <= unit.keys() and unit["FragmentPath"] == str(USER_VM_UNIT)
+         and shlex.split(unit["DropInPaths"]) == [str(drop)]
+         and unit["NeedDaemonReload"] == "no" and unit["Transient"] == "no"
+         and unit["Type"] == "exec" and unit["MemoryMax"] == str(cfg["memory_max_bytes"])
+         and unit["MemorySwapMax"] == "0",
+         "Loaded persistent V100 unit differs from its reviewed memory profile")
+    return cfg
+
+
+def boot_guest(progress):
+    profile = persistent_memory_profile()
+    need(
+        run(
+            [
+                "ss",
+                "-Hln",
+                "-t",
+                "( sport = :2222 or sport = :19109 or sport = :19110 )",
+            ]
+        ).stdout.strip()
+        == "",
+        "Existing owner on a guest forwarding port",
     )
+    mem = int(
+        next(
+            l.split()[1]
+            for l in Path("/proc/meminfo").read_text().splitlines()
+            if l.startswith("MemAvailable:")
+        )
+    )
+    floor_gib = 18 if profile is not None else 6
+    need(mem >= floor_gib * 1024**2,
+         f"Cold V100 guest needs {floor_gib} GiB of available host RAM")
+    for path in (
+        VM / "v100-vm.qcow2",
+        VM / "vm_vars.fd",
+        VM / "seed.img",
+        VM / "id_ed25519",
+    ):
+        need(path.is_file(), "Missing prior guest artifact: " + path.name)
+    need(
+        identity().name == "18", "V100 IOMMU layout differs from the validated machine"
+    )
+    need(
+        RTX_UUID
+        in run(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"]).stdout,
+        "Unexpected primary GPU",
+    )
+    args = (profile["argv"] if profile is not None else
+            _guest_arguments(2560, VM / f"serial-dulche-{int(time.time())}.log"))
+    if profile is not None:
+        # The registered persistent unit already owns its exact 8 GiB argv and
+        # 10 GiB cgroup cap. systemd-run cannot replace that named base unit.
+        run(["systemctl", "--user", "start", GUEST_UNIT])
+        progress["memory_profile"] = "8gib-persistent"
+    else:
+        run(
+            [
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--unit=" + GUEST_UNIT,
+                "-p",
+                "Type=exec",
+                "-p",
+                "Restart=no",
+                "-p",
+                "MemoryMax=3800M",
+                "-p",
+                "MemorySwapMax=0",
+                "-p",
+                "Nice=5",
+                *args,
+            ]
+        )
     progress["created_vm"] = True
     wait_for(owned_vm, 12, "owned guest process")
     wait_for(
