@@ -17,6 +17,7 @@ import threading
 import time
 
 from state import Fault, identity
+import rag
 from swarm_recipe_grants import authorize_recipe, recipe_digest
 
 
@@ -110,6 +111,20 @@ class Scheduler:
                 self._recipe(step.get("name"))
             else:
                 raise Fault(400, "Unsupported step type")
+        # Retrieval is explicitly opted into on local generation requests.
+        # Normalize privately and bind the exact corpus revision before queue admission.
+        request = {**request, "steps": [dict(step) for step in steps]}
+        for step in request["steps"]:
+            if "rag_selection" in step:
+                raise Fault(400, "Retrieval selections are issued by the scheduler")
+            if step["type"] != "generate":
+                continue
+            payload = dict(step["payload"])
+            if "dulche_rag" in payload:
+                if request.get("external_client_id") or request.get("kind") == "swarm":
+                    raise Fault(403, "Retrieval is limited to explicitly scoped local requests")
+                step["rag_selection"] = rag.normalize(self.state.directory, payload.pop("dulche_rag"))
+            step["payload"] = payload
         if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
             raise Fault(400, "Invalid idempotency key")
         if any(s["type"] == "recipe" for s in steps) and not key:
@@ -516,6 +531,9 @@ class Scheduler:
                                 + json.dumps(prior, ensure_ascii=False),
                             },
                         ]
+                    retrieval = None
+                    if "rag_selection" in step:
+                        payload, retrieval = rag.augment(self.state.directory, payload, step["rag_selection"])
                     with self.cv:
                         control["phase"] = "inference"
                     stream = payload.get("stream", False)
@@ -536,6 +554,8 @@ class Scheduler:
                         )
                     result["elapsed_s"] = time.monotonic() - started
                     result["dulche_attempt"] = attempt
+                    if retrieval is not None:
+                        result["dulche_retrieval"] = retrieval
                     if not result.get("choices"):
                         raise Fault(502, "Engine returned no completion")
                 with self.cv, self.state.transaction() as db:

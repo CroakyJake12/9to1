@@ -6,6 +6,15 @@ Evidence levels: `code` (source inspected) · `test` (focused check passes) · `
 
 The owner-provided 26 November v5 Specification and Atlas govern the current native migration; their exact identities are recorded in the [migration assessment](../native-migration-20261126.md). The [22 November source register](../../specification/owner-references/2026-11-22-atlas-v4/README.md) and earlier entries retain their original dated scope.
 
+## Local Agent RAG · 28 November 2026
+
+**Additional compatible feature** — v6 Agent local execution, owner request.
+Dulche generation accepts an explicitly scoped, source-pinned local retrieval
+corpus, with bounded BM25 excerpts and citation receipts. Existing desktop
+retrieval/UCML owners remain intact. Focused backend tests and real source
+queries pass; native controls, live deployment and real-model evaluation remain
+open. See [local RAG checkpoint](../local-rag-20261128.md).
+
 ## Atlas takeover · 27 November 2026
 
 Owner-supplied Atlas v5 SHA-256 `9ce46ba954c95ccc025d17f2a5564c9e3b8adf53b4c752650dc725305c1841e6` is the design reference for this pass. The owner requested ordinary Spaces conversation entry, lower latency, replacement of legacy presentation and readiness for independent work. See [the takeover ledger](../atlas-takeover-20261127.md).
