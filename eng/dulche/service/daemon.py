@@ -309,6 +309,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.command, route[2] if len(route) == 3 else None, body, q
             )
             return self.send_json(code, data)
+        if route == ["inference", "gpus"]:
+            if self.command not in ("GET", "POST"):
+                raise Fault(405, "GPU settings support GET and POST")
+            return self.send_json(200, ctx.gpu_connections.view() if get else ctx.gpu_connections.update(body))
         if get and route == ["inference", "capabilities"]:
             return self.send_json(200, ctx.inference.capabilities())
         if get and len(route) == 3 and route[:2] == ["inference", "operations"]:

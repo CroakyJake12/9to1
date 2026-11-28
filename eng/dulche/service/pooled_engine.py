@@ -183,6 +183,15 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state)
     from pooled_runtime import (RTX_UUID, nvml_snapshot, capture_display, host_compute_allocations,
                                 runtime_recipe, start_pooled_rpc, cleanup_pending_rpc)
     _, cfg = source(manager.root)
+    connections = getattr(manager, "gpu_connections", None)
+    try:
+        if connections is not None:
+            cfg = connections.pool_recipe(cfg)
+        if "volta_forever" in cfg:
+            from volta_forever import require_pool
+            require_pool(cfg)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise EngineError(str(exc)) from exc
     for name in ("astra-v100-inference.service",):
         if unit_state(name).get("ActiveState") in ACTIVE:
             raise EngineBusy("Suspend the existing V100 engine before pooled loading")

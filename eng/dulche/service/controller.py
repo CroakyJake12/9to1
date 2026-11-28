@@ -79,6 +79,9 @@ class Controller:
         from inference_management import InferenceManagement
         self.inference = InferenceManagement(self)
         self.engines.inference_management = self.inference
+        from gpu_connections import GPUConnections
+        self.gpu_connections = GPUConnections(self)
+        self.engines.gpu_connections = self.gpu_connections
         self.jobs = Scheduler(
             self.state, engines, self.permit, self.capacity,
             admit=self.admit, prepare=self.prepare_model, recover=self.recover_engine,

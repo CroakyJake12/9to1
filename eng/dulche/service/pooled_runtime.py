@@ -685,7 +685,14 @@ def _rpc_recipe(recipe):
     if (not isinstance(dirs, list) or not dirs
             or any(not isinstance(p, str) or not Path(p).is_absolute() or ".." in Path(p).parts for p in dirs)):
         raise RuntimeError_("Pooled RPC requires explicit absolute library directories")
-    return {key: recipe[key] for key in ("launch_id", "rpc_path", "rpc_sha256", "rpc_library_dirs", "v100_uuid")}
+    result = {key: recipe[key] for key in ("launch_id", "rpc_path", "rpc_sha256", "rpc_library_dirs", "v100_uuid")}
+    if "volta_forever" in recipe:
+        from volta_forever import guest_recipe
+        try:
+            result["volta_forever"] = guest_recipe(recipe["volta_forever"])
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise RuntimeError_(str(exc)) from exc
+    return result
 
 
 def _arm_rpc_startup(recipe, runtime_dir):
@@ -771,6 +778,46 @@ exe = pathlib.Path(cfg["rpc_path"]).resolve(strict=True)
 if str(exe) != cfg["rpc_path"] or exe.name != "ggml-rpc-server" or sha(exe) != cfg["rpc_sha256"]:
     raise RuntimeError("Guest RPC executable differs from the frozen paired build")
 argv = [str(exe), "--host", "0.0.0.0", "--port", "5555", "--device", "CUDA0"]
+launch_argv = list(argv)
+vf = cfg.get("volta_forever")
+def verify_tree(directory, files, links, label):
+    root = pathlib.Path(directory)
+    if root.resolve(strict=True) != root or not root.is_dir():
+        raise RuntimeError(label + " root changed")
+    actual_files, actual_links = set(), {}
+    for current, directories, names in os.walk(root, followlinks=False):
+        parent = pathlib.Path(current)
+        for path in [parent, *(parent / name for name in directories + names)]:
+            info = path.lstat()
+            relative = str(path.relative_to(root))
+            if stat.S_ISLNK(info.st_mode):
+                actual_links[relative] = os.readlink(path)
+                if path.name in directories:
+                    directories.remove(path.name)
+                continue
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                raise RuntimeError(label + " contains an unprotected entry: " + relative)
+            if stat.S_ISREG(info.st_mode):
+                actual_files.add(relative)
+            elif not stat.S_ISDIR(info.st_mode):
+                raise RuntimeError(label + " contains an unsupported entry: " + relative)
+    if actual_files != set(files) or actual_links != links:
+        raise RuntimeError(label + " file inventory differs from its frozen manifest")
+    for relative, expected in files.items():
+        if sha(root / relative) != expected:
+            raise RuntimeError(label + " file changed: " + relative)
+    return root
+if vf is not None and request["action"] == "start":
+    vf_root = verify_tree(vf["root"], vf["files_sha256"], vf["symlinks"], "The pinned Volta Forever guest")
+    cuda12 = verify_tree(vf["cuda12"], vf["cuda12_files_sha256"], vf["cuda12_symlinks"], "The pinned CUDA 12 dependency")
+    if not os.access(vf_root / "bin/vf", os.X_OK):
+        raise RuntimeError("The pinned Volta Forever launcher is not executable")
+    driver = subprocess.run(["nvidia-smi", "--id=" + cfg["v100_uuid"],
+                             "--query-gpu=driver_version", "--format=csv,noheader"],
+                            capture_output=True, text=True, check=True, timeout=3)
+    if driver.stdout.strip() != vf["driver_version"]:
+        raise RuntimeError("The V100 driver differs from the qualified runtime")
+    launch_argv = [str(vf_root / "bin/vf"), "--cuda12", str(cuda12), "--", *argv]
 command = b"\0".join(os.fsencode(a) for a in argv) + b"\0"
 tag = ("DULCHE_POOL_LAUNCH_ID=" + cfg["launch_id"]).encode()
 boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -779,6 +826,12 @@ def pin_process(pid):
     if (proc.stat().st_uid != os.getuid() or str((proc / "exe").resolve(strict=True)) != str(exe)
             or (proc / "cmdline").read_bytes() != command or tag not in (proc / "environ").read_bytes().split(b"\0")):
         raise RuntimeError("Guest process is not this launch's exact RPC child")
+    if vf is not None:
+        environ = (proc / "environ").read_bytes().split(b"\0")
+        audit = ("LD_AUDIT=" + vf["root"] + "/lib/libvf_audit.so").encode()
+        if (audit not in environ or b"VF_SAFE=1" not in environ
+                or ("VF_CUDA12=" + vf["cuda12"]).encode() not in environ):
+            raise RuntimeError("The RPC child did not retain the pinned Volta Forever environment")
     return {"boot_id": boot, "pid": pid, "start_ticks": (proc / "stat").read_text().rsplit(")", 1)[1].split()[19],
             "executable": str(exe), "executable_sha256": cfg["rpc_sha256"],
             "cmdline_sha256": hashlib.sha256(command).hexdigest(), "gpu_uuid": cfg["v100_uuid"], "port": 5555}
@@ -841,16 +894,30 @@ for directory in cfg["rpc_library_dirs"]:
 save({"schema": "dulche-pool-guest-rpc/v1", "launch_id": cfg["launch_id"], "phase": "starting", "boot_id": boot})
 env = dict(os.environ)
 for key in list(env):
-    if key.startswith(("LLAMA_ARG_", "GGML_CUDA_", "GGML_RPC_")) or key in ("LD_PRELOAD", "GGML_BACKEND_PATH", "GGML_OP_OFFLOAD_MIN_BATCH"):
+    if key.startswith(("LLAMA_ARG_", "GGML_CUDA_", "GGML_RPC_", "VF_")) or key in ("LD_PRELOAD", "LD_AUDIT", "GGML_BACKEND_PATH", "GGML_OP_OFFLOAD_MIN_BATCH"):
         del env[key]
 env.update(CUDA_VISIBLE_DEVICES=cfg["v100_uuid"], LD_LIBRARY_PATH=os.pathsep.join(cfg["rpc_library_dirs"]),
            DULCHE_POOL_LAUNCH_ID=cfg["launch_id"])
+if vf is not None:
+    env.update(VF_SAFE="1", VF_QUIET="1")
 logfd = os.open(base / ("pooled-rpc-" + cfg["launch_id"] + ".log"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 child = None
 try:
     with os.fdopen(logfd, "w") as output:
-        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+        child = subprocess.Popen(launch_argv, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
                                  env=env, start_new_session=True, close_fds=True)
+    if vf is not None:
+        # vf is an exec-style launcher. Do not record its transient shell as the
+        # RPC process, and do not relax exact executable/cmdline ownership.
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                pin_process(child.pid)
+                break
+            except (OSError, RuntimeError):
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("Volta Forever did not exec the exact pinned RPC child")
+                time.sleep(0.02)
     pin = pin_process(child.pid)
     save({"schema": "dulche-pool-guest-rpc/v1", "launch_id": cfg["launch_id"], "phase": "owned", "pin": pin})
     deadline = time.monotonic() + 7
@@ -953,7 +1020,7 @@ def cleanup_pending_rpc(recipe, *, timeout=8.0, ssh=None, runtime_dir=None):
     return True
 
 
-def start_pooled_rpc(recipe, *, timeout=12.0, ssh=None, runtime_dir=None):
+def start_pooled_rpc(recipe, *, timeout=30.0, ssh=None, runtime_dir=None):
     """Launch the separate paired RPC under a durable two-device startup claim.
 
     EngineManager retains resource.lock and saves rpc_pending before calling.
@@ -1243,6 +1310,12 @@ def runtime_recipe(path):
     if not re.fullmatch(r"[a-f0-9]{64}", str(value.get("rpc_sha256", ""))):
         raise RuntimeError_("Pooled recipe requires the paired RPC executable digest")
     _rpc_recipe(value)
+    if "volta_forever" in value:
+        from volta_forever import require_pool
+        try:
+            require_pool(value)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise RuntimeError_(str(exc)) from exc
     identity = value.get("model_identity")
     if (not isinstance(identity, dict)
             or identity.get("sha256") != "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3"

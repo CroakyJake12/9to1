@@ -115,6 +115,10 @@ def main():
                 ]
             )
             sources = {p.name: p for p in files}
+            from volta_forever import load_lock
+            vf_lock = src.parent / "vendor/volta-forever.lock.json"
+            load_lock(vf_lock, verify_source=True)
+            sources["volta-forever.lock.json"] = vf_lock
             donor = src.parents[2] / "9to1 Workspace/Home/Source/Dulche"
             for relative in (
                 "bundle/formats.py",

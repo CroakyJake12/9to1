@@ -108,6 +108,15 @@ class StartupTests(unittest.TestCase):
         runtime.assert_devices_available(runtime.DEVICE_ROLES, runtime_dir=case.temp.name)
 
     def test_guest_start_script_persists_intent_before_popen_and_recovers_exact_child(self):
+        self._guest_start()
+
+    def test_guest_vf_wrapper_execs_exact_rpc_and_recovers_same_pin(self):
+        self._guest_start(vf_enabled=True)
+
+    def test_guest_vf_changed_payload_is_rejected_before_popen(self):
+        self._guest_start(vf_enabled=True, tamper=True)
+
+    def _guest_start(self, vf_enabled=False, tamper=False):
         import pathlib
         home = self.root / "home"
         base = home / "strata" / "bridge"
@@ -117,6 +126,25 @@ class StartupTests(unittest.TestCase):
         exe.write_bytes(b"harmless fixture, Popen is mocked")
         recipe = {**self.recipe, "rpc_path": str(exe), "rpc_sha256": runtime.digest(exe),
                   "rpc_library_dirs": [str(exe.parent)]}
+        vf = None
+        if vf_enabled:
+            vfroot = home / "volta-forever"
+            (vfroot / "bin").mkdir(parents=True)
+            (vfroot / "lib").mkdir()
+            (vfroot / "bin/vf").write_text("# harmless pinned launcher fixture")
+            (vfroot / "bin/vf").chmod(0o700)
+            (vfroot / "lib/libvf_audit.so").write_bytes(b"frozen proxy fixture")
+            cudalib = home / "cuda12"
+            cudalib.mkdir()
+            (cudalib / "libcublas.so.12").write_bytes(b"frozen cuda dependency")
+            vf = {"root": str(vfroot), "cuda12": str(cudalib), "symlinks": {},
+                  "driver_version": "580.178.04",
+                  "cuda12_files_sha256": {"libcublas.so.12": runtime.digest(cudalib / "libcublas.so.12")},
+                  "cuda12_symlinks": {},
+                  "files_sha256": {relative: runtime.digest(vfroot / relative)
+                                   for relative in ("bin/vf", "lib/libvf_audit.so")}}
+            if tamper:
+                (vfroot / "lib/libvf_audit.so").write_bytes(b"changed proxy")
         procroot = self.root / "proc"
         (procroot / "net").mkdir(parents=True)
         (procroot / "sys/kernel/random").mkdir(parents=True)
@@ -137,14 +165,23 @@ class StartupTests(unittest.TestCase):
             intent = json.loads((base / "pooled-rpc-owner.json").read_text())
             self.assertEqual(intent["phase"], "starting")
             self.assertEqual(intent["launch_id"], recipe["launch_id"])
-            self.assertEqual(argv, [str(exe), "--host", "0.0.0.0", "--port", "5555", "--device", "CUDA0"])
+            rpc_argv = [str(exe), "--host", "0.0.0.0", "--port", "5555", "--device", "CUDA0"]
+            expected = [vf["root"] + "/bin/vf", "--cuda12", vf["cuda12"], "--", *rpc_argv] if vf else rpc_argv
+            self.assertEqual(argv, expected)
+            if vf:
+                self.assertEqual(kwargs["env"]["VF_SAFE"], "1")
+                self.assertNotIn("VF_AUDIT_MAP", kwargs["env"])
             self.assertNotIn("GGML_BACKEND_PATH", kwargs["env"])
             self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], fixtures.V100)
             proc = procroot / "321"
             (proc / "fd").mkdir(parents=True)
             (proc / "exe").symlink_to(exe)
-            (proc / "cmdline").write_bytes(b"\0".join(x.encode() for x in argv) + b"\0")
-            (proc / "environ").write_bytes(("DULCHE_POOL_LAUNCH_ID=" + recipe["launch_id"]).encode() + b"\0")
+            (proc / "cmdline").write_bytes(b"\0".join(x.encode() for x in rpc_argv) + b"\0")
+            environment = ["DULCHE_POOL_LAUNCH_ID=" + recipe["launch_id"]]
+            if vf:
+                environment += ["VF_SAFE=1", "VF_CUDA12=" + vf["cuda12"],
+                                "LD_AUDIT=" + vf["root"] + "/lib/libvf_audit.so"]
+            (proc / "environ").write_bytes(b"\0".join(x.encode() for x in environment) + b"\0")
             (proc / "stat").write_text("321 (rpc) " + " ".join(["S"] + ["0"] * 18 + ["789"] + ["0"] * 3))
             (proc / "fd/3").symlink_to("socket:[42]")
             (procroot / "net/tcp").write_text("sl local_address remote_address st\n0: 00000000:15B3 00000000:0000 0A 0 0 0 0 0 42\n")
@@ -159,11 +196,26 @@ class StartupTests(unittest.TestCase):
         returned = []
         for action in ("start", "recover"):
             output = io.StringIO()
-            source = runtime._RPC_LAUNCH_SCRIPT.replace("REQUEST_LITERAL", repr(json.dumps({"recipe": runtime._rpc_recipe(recipe), "action": action})))
+            wire_recipe = runtime._rpc_recipe(recipe)
+            if vf:
+                # Host manifest validation is covered by test_gpu_connections;
+                # this fixture independently executes the guest hash/exec checks.
+                wire_recipe["volta_forever"] = vf
+            source = runtime._RPC_LAUNCH_SCRIPT.replace("REQUEST_LITERAL", repr(json.dumps({"recipe": wire_recipe, "action": action})))
             space = {"nvml_snapshot": nvml}
+            if tamper:
+                with (patch.object(pathlib, "Path", side_effect=paths) as pathmock,
+                      patch.object(subprocess, "Popen") as popen):
+                    pathmock.home.return_value = home
+                    with self.assertRaisesRegex(RuntimeError, "guest file changed"):
+                        exec(compile(source, "<guest-vf-tamper-fixture>", "exec"), space)
+                    popen.assert_not_called()
+                os.close(space["lock"])
+                return
             with (patch.object(pathlib, "Path", side_effect=paths) as pathmock,
                   patch.object(subprocess, "Popen", side_effect=launch) as popen,
-                  patch.dict(os.environ, {"GGML_BACKEND_PATH": "/legacy-directory"}),
+                  patch.object(subprocess, "run", return_value=SimpleNamespace(stdout="580.178.04\n")),
+                  patch.dict(os.environ, {"GGML_BACKEND_PATH": "/legacy-directory", "VF_AUDIT_MAP": "foreign=override"}),
                   contextlib.redirect_stdout(output), self.assertRaises(SystemExit)):
                 pathmock.home.return_value = home
                 exec(compile(source, "<guest-rpc-start-fixture>", "exec"), space)

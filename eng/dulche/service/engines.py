@@ -273,6 +273,7 @@ class EngineManager:
         self.catalog = None
         self.managed = None
         self.inference_management = None
+        self.gpu_connections = None
 
     def _managed_serving(self):
         if self.managed is None:
@@ -698,6 +699,30 @@ class EngineManager:
                 continue
         return result
 
+    def gpu_inventory(self):
+        """Read physical identities without starting, waking or reconfiguring GPUs."""
+        rows = [
+            {**row, "id": row["uuid"], "location": "host", "available": True}
+            for row in self.resources()["gpus"] if row.get("uuid")
+        ]
+        from v100_recover import V100_UUID, VM, owned_vm, ssh
+        if not (VM / "id_ed25519").is_file():
+            return rows
+        guest = {"id": V100_UUID, "name": "Tesla V100", "location": "vm",
+                 "available": False, "reason": "The isolated V100 VM is offline or its identity is unavailable."}
+        try:
+            if owned_vm():
+                raw = ssh("nvidia-smi --query-gpu=name,uuid --format=csv,noheader", timeout=5).stdout
+                for line in raw.splitlines():
+                    parts = [part.strip() for part in line.split(",")]
+                    if len(parts) == 2 and parts[1] == V100_UUID and "V100" in parts[0]:
+                        guest.update(name=parts[0], available=True, reason=None)
+                        break
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            pass
+        rows.append(guest)
+        return rows
+
     def resources(self):
         mem = _memory()
         devices = []
@@ -1033,6 +1058,8 @@ class EngineManager:
     def _admit_devices(self, spec, requested=None):
         """Caller retains _change(physical=True) until the started owner is ready."""
         from pooled_runtime import assert_devices_available
+        if self.gpu_connections is not None:
+            self.gpu_connections.demand(spec, requested)
         roles = self.physical_devices(spec, requested)
         if roles:
             try:
@@ -1150,7 +1177,9 @@ class EngineManager:
                     raise EngineBusy(
                         f"Native engine port {spec['port']} is occupied by another service"
                     ) from exc
-            _, config, control, interpreter, _ = (prepare_inkling(self.root) if mid == INKLING else prepare_native(self.root))
+            _, config, control, interpreter, runtime = (prepare_inkling(self.root) if mid == INKLING else prepare_native(self.root))
+            if self.gpu_connections is not None:
+                atomic_json(config, self.gpu_connections.native_config(runtime))
             command = props + [
                 "-p",
                 f"WorkingDirectory={control}",
