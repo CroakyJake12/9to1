@@ -271,9 +271,9 @@ def _owned_json(path):
         return json.load(stream)
 
 
-def _guard_unit(timeout):
+def _guard_unit(timeout, unit="dulche-v100-thermal.service"):
     fields = ("MainPID", "ActiveState", "InvocationID", "ControlGroup")
-    args = ["systemctl", "--user", "show", "dulche-v100-thermal.service"]
+    args = ["systemctl", "--user", "show", unit, "-p", "BindsTo"]
     for field in fields:
         args += ["-p", field]
     result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True)
@@ -294,15 +294,20 @@ class GuardIdentity:
     status_path: str
     executable: str
     control_group: str
+    unit: str = "dulche-v100-thermal.service"
 
 
 def capture_guard(config_path, *, timeout=3.0):
     """Pin the real running guard; accepts Python's harmless -B interpreter flag."""
     path = Path(config_path).absolute()
     config = _owned_json(path)
-    state = _guard_unit(timeout)
+    unit = config.get("guard_unit", "dulche-v100-thermal.service")
+    if (not isinstance(unit, str)
+            or not re.fullmatch(r"dulche-(?:v100-thermal|vf-thermal-[a-z0-9-]{1,64})\.service", unit)):
+        raise RuntimeError_("Unknown pooled thermal guard unit")
+    state = _guard_unit(timeout) if unit == "dulche-v100-thermal.service" else _guard_unit(timeout, unit)
     pid = int(state["MainPID"])
-    if pid <= 1 or not state["InvocationID"] or not state["ControlGroup"].endswith("/dulche-v100-thermal.service"):
+    if pid <= 1 or not state["InvocationID"] or not state["ControlGroup"].endswith("/" + unit):
         raise RuntimeError_("Independent guard lacks a process/unit identity")
     proc = Path("/proc") / str(pid)
     if proc.stat().st_uid != os.getuid():
@@ -320,10 +325,24 @@ def capture_guard(config_path, *, timeout=3.0):
         args = args[1:]
     if args != [b"-m", b"serve.thermal_guard", b"--config", os.fsencode(path)]:
         raise RuntimeError_("Independent guard command differs from its saved policy")
+    if unit != "dulche-v100-thermal.service":
+        retained = config.get("retained_guard_units")
+        if (not isinstance(retained, list) or len(retained) != 2 or len(set(retained)) != 2
+                or any(not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+\.service", name)
+                       for name in retained)
+                or not set(retained).issubset(set(state.get("BindsTo", "").split()))):
+            raise RuntimeError_("Candidate guard must remain bound to both existing independent guards")
+        module = (proc / "cwd").resolve(strict=True) / "serve/thermal_guard.py"
+        expected = config.get("guard_module_sha256")
+        info = module.lstat()
+        if (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+                or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o022 or digest(module) != expected):
+            raise RuntimeError_("Candidate thermal guard module differs from the reviewed runtime")
     return GuardIdentity(pid, (proc / "stat").read_text().rsplit(")", 1)[1].split()[19],
                          state["InvocationID"], hashlib.sha256(cmdline).hexdigest(), str(path),
                          digest(path), str(Path(config["status_file"]).expanduser().absolute()),
-                         str(executable), state["ControlGroup"])
+                         str(executable), state["ControlGroup"], unit)
 
 
 def guard_snapshot(pin: GuardIdentity, timeout):
@@ -1276,7 +1295,7 @@ def _artifact(path, identity):
     return file
 
 
-def runtime_recipe(path):
+def runtime_recipe(path, *, qualification=False):
     """Validate the private EngineManager recipe; never accept arbitrary argv."""
     value = read_private_json(path)
     if (value.get("schema") != "dulche-pool-runtime/v1"
@@ -1311,9 +1330,14 @@ def runtime_recipe(path):
         raise RuntimeError_("Pooled recipe requires the paired RPC executable digest")
     _rpc_recipe(value)
     if "volta_forever" in value:
-        from volta_forever import require_pool
+        from volta_forever import require_pool, require_candidate
         try:
-            require_pool(value)
+            if qualification:
+                if value.get("qualification_mode") is not True:
+                    raise ValueError("The runtime record is not an explicit qualification candidate")
+                require_candidate(value, value.get("qualification_intent_path"))
+            else:
+                require_pool(value)
         except (OSError, ValueError, RuntimeError) as exc:
             raise RuntimeError_(str(exc)) from exc
     identity = value.get("model_identity")
@@ -1334,10 +1358,10 @@ def runtime_recipe(path):
     return value
 
 
-def _run_recipe_checked(record_path, *, cancelled=None):
+def _run_recipe_checked(record_path, *, cancelled=None, qualification=False):
     from pooled_backend import DraftConfig, probe, command_plan
     record_path = Path(record_path).absolute()
-    recipe = runtime_recipe(record_path)
+    recipe = runtime_recipe(record_path, qualification=qualification)
     os.environ.pop("LD_PRELOAD", None)
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(recipe["library_dirs"])
     guard = capture_guard(recipe["guard_config"])
@@ -1378,11 +1402,11 @@ def _run_recipe_checked(record_path, *, cancelled=None):
     return 0 if outcome.stop_verified and outcome.trigger in ("cancelled", "process_exited") else 1
 
 
-def run_recipe(record_path, *, cancelled=None):
+def run_recipe(record_path, *, cancelled=None, qualification=False):
     """Owned unit entry; failed pre-load validation also cleans its idle RPC."""
     initial = read_private_json(record_path)
     try:
-        return _run_recipe_checked(record_path, cancelled=cancelled)
+        return _run_recipe_checked(record_path, cancelled=cancelled, qualification=qualification)
     except BaseException:
         try:
             # A transferred inference fence makes this helper refuse. The
@@ -1396,12 +1420,14 @@ def run_recipe(record_path, *, cancelled=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
+    parser.add_argument("--qualify-volta-forever", action="store_true",
+                        help="Run an exact, separately recorded qualification candidate; never a production readiness claim")
     args = parser.parse_args()
     cancelled = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: cancelled.set())
     try:
-        return run_recipe(args.record, cancelled=cancelled)
+        return run_recipe(args.record, cancelled=cancelled, qualification=args.qualify_volta_forever)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         # Configuration, command lines, key content and raw subprocess stderr
         # are deliberately excluded from the public diagnostic.

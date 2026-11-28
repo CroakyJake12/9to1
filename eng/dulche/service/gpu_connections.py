@@ -69,9 +69,11 @@ class GPUConnections:
     def _qualification(self):
         try:
             self._pool()
-            mixed = {"ready": True, "reason": None}
+            mixed = {"ready": False, "experimental_ready": True,
+                     "scope": "fixed-inkling-completed-greedy-fixture",
+                     "reason": "The fixed Inkling CUDA/RPC completed-answer fixture passed. Broader context, batching, cancellation, worker recovery and native Thunder qualification remain pending."}
         except (OSError, ValueError, RuntimeError) as exc:
-            mixed = {"ready": False, "reason": str(exc)}
+            mixed = {"ready": False, "experimental_ready": False, "reason": str(exc)}
         # A working CUDA/RPC pool is not evidence of native Thunder across VMs.
         return {"native_thunder": {"ready": False, "reason": "Native Thunder across the host and V100 VM is not qualified."},
                 "mixed_gpu": mixed}

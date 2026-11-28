@@ -140,14 +140,16 @@ def control_host(action, manager=None, models=MODELS):
     return [target["name"] for target in targets]
 
 
-def control(action, manager=None):
+def control(action, manager=None, *, scoped=False):
     manager = manager or EngineManager()
-    from pooled_guard import parallel, guest_action, pool_may_own_guest
+    from pooled_guard import parallel, guest_action, pool_may_own_guest, scoped_guest_action
     names = []
     def stop_pooled_guest():
-        if pool_may_own_guest(manager):
+        if scoped:
+            scoped_guest_action(action, manager)
+        elif pool_may_own_guest(manager):
             guest_action(action, manager)
-    parallel({"rtx": lambda: names.extend(control_host(action, manager)),
+    parallel({"rtx": lambda: names.extend(control_host(action, manager, (INKLING_POOL,)) if scoped else control_host(action, manager)),
               "pooled_guest": stop_pooled_guest})
     return names
 
@@ -155,9 +157,12 @@ def control(action, manager=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stop", "kill", "verify"))
+    parser.add_argument("--state-dir", type=Path)
     args = parser.parse_args()
     try:
-        names = control(args.action)
+        from engines import EngineManager
+        owner = EngineManager(state_dir=args.state_dir) if args.state_dir is not None else None
+        names = control(args.action, owner, scoped=args.state_dir is not None)
         print("native_guard", args.action, "verified", ",".join(names), flush=True)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, "native_guard: " + str(exc) + "\n")

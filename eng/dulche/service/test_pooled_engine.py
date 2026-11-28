@@ -270,7 +270,7 @@ class PoolIntegrationTests(unittest.TestCase):
             for field, action in (("stop_cmd", "stop"), ("kill_cmd", "kill"), ("verify_cmd", "verify")):
                 row[field] = ["/usr/bin/python3", str(Path(pooled_engine.__file__).with_name(name).resolve()), action]
             cfg["devices"].append(row)
-        pin = mock.Mock(config_path="/fixture")
+        pin = mock.Mock(config_path="/fixture", unit="dulche-v100-thermal.service")
         with mock.patch.object(pooled_runtime, "capture_guard", return_value=pin), \
              mock.patch.object(pooled_runtime, "guard_policies"), \
              mock.patch.object(pooled_runtime, "_owned_json", return_value=cfg):
@@ -307,7 +307,7 @@ class PoolIntegrationTests(unittest.TestCase):
                              "phase": "stopped", "stop_verified": True})
             return SimpleNamespace(stdout="", returncode=0)
         with mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
-             mock.patch.object(pooled_engine, "guard_coverage"), \
+             mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="dulche-v100-thermal.service")), \
              mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
              mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
              mock.patch.object(pooled_runtime, "runtime_recipe"), \
@@ -336,7 +336,7 @@ class PoolIntegrationTests(unittest.TestCase):
         def unit(name):
             return {"ActiveState": "active" if name == "astra-v100-vm.service" else "inactive", "MainPID": "0"}
         with mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
-             mock.patch.object(pooled_engine, "guard_coverage"), \
+             mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="dulche-v100-thermal.service")), \
              mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
              mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
              mock.patch.object(pooled_runtime, "runtime_recipe"), \

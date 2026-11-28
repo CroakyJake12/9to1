@@ -143,7 +143,11 @@ def pool_fingerprint(recipe):
 
 
 def require_pool(recipe):
-    """Admission requires reviewed, exact-output model evidence for this recipe."""
+    """Experimental admission needs a completed exact-output fixture for this recipe.
+
+    This is deliberately separate from broad V6 readiness; context, batching,
+    cancellation and worker-recovery evidence still remain to be qualified.
+    """
     wrapper = guest_recipe(recipe.get("volta_forever"))
     fingerprint = pool_fingerprint(recipe)
     receipt = recipe.get("volta_forever_qualification")
@@ -166,6 +170,14 @@ def require_pool(recipe):
     if (not isinstance(evidence, dict)
             or evidence.get("schema") != receipt["schema"]
             or evidence.get("recipe_sha256") != fingerprint
+            or evidence.get("qualification_scope") != "fixed-inkling-completed-greedy-fixture"
+            or evidence.get("finish_reason") != "stop"
+            or not isinstance(evidence.get("final_content"), str)
+            or not evidence["final_content"].strip()
+            or evidence["final_content"].strip() != evidence.get("expected_final")
+            or type(evidence.get("completion_tokens")) is not int
+            or type(evidence.get("max_tokens")) is not int
+            or not 1 <= evidence["completion_tokens"] <= evidence["max_tokens"] <= 128
             or evidence.get("greedy_match") is not True
             or evidence.get("dual_allocations_observed") is not True
             or evidence.get("stop_verified") is not True
@@ -174,3 +186,27 @@ def require_pool(recipe):
             or evidence.get("candidate_output_sha256") != evidence["baseline_output_sha256"]):
         raise ValueError("The mixed-GPU evidence does not prove exact output, dual use and verified release")
     return wrapper
+
+
+def require_candidate(recipe, intent_path):
+    """Explicit isolated qualification, with every runtime/guard check retained.
+
+    The public service launcher never enables this path. It exists to gather
+    model evidence before a production recipe can have a qualification receipt.
+    """
+    if not _absolute(str(intent_path) if intent_path is not None else None):
+        raise ValueError("Qualification requires an absolute private candidate intent")
+    path = Path(intent_path)
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or info.st_size > 16384):
+        raise ValueError("Qualification intent must be a private owned bounded file")
+    intent = json.loads(path.read_text())
+    if (not isinstance(intent, dict)
+            or intent.get("schema") != "9to1.volta-forever-candidate/v1"
+            or intent.get("recipe_sha256") != pool_fingerprint(recipe)
+            or intent.get("state_dir") != str(path.parent)
+            or path.name != "qualification-intent.json"
+            or Path(recipe.get("guard_config", "")).parent != path.parent.parent):
+        raise ValueError("The qualification intent does not identify this isolated recipe")
+    return guest_recipe(recipe["volta_forever"])

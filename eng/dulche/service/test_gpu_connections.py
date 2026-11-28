@@ -281,6 +281,9 @@ class PinTests(unittest.TestCase):
             fingerprint = vf.pool_fingerprint(recipe)
             path = Path(directory) / "evidence.json"
             proof = {"schema": "9to1.volta-forever-pool-qualification/v1", "recipe_sha256": fingerprint,
+                     "qualification_scope": "fixed-inkling-completed-greedy-fixture",
+                     "finish_reason": "stop", "final_content": "READY", "expected_final": "READY",
+                     "completion_tokens": 1, "max_tokens": 128,
                      "greedy_match": True, "dual_allocations_observed": True, "stop_verified": True,
                      "baseline_output_sha256": "e" * 64, "candidate_output_sha256": "e" * 64}
             path.write_text(json.dumps(proof))

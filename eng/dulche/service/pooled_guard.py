@@ -50,7 +50,7 @@ def legacy_guest_action(action):
         raise EngineError((result.stderr or "V100 guard action failed")[:400])
 
 
-def paired_rpc(manager, timeout):
+def paired_rpc(manager, timeout, *, expected_record=None):
     """Recover only an exact durable pool identity; never adopt a legacy worker."""
     from pooled_runtime import (LOCK_NAMES, RPC_START_SCHEMA, RpcProcess,
                                 read_private_json, recover_pooled_rpc)
@@ -61,6 +61,14 @@ def paired_rpc(manager, timeout):
         if not os.path.lexists(path):
             continue
         saved = read_private_json(path)
+        if expected_record is not None:
+            belongs = (saved.get("schema") == RPC_START_SCHEMA
+                       and saved.get("launch_id") == expected_record.get("launch_id"))
+            belongs = belongs or (saved.get("schema") == "dulche-pool-unverified-release/v1"
+                                  and bool(expected_record.get("rpc_process"))
+                                  and saved.get("guest_rpc") == expected_record["rpc_process"])
+            if not belongs:
+                raise EngineError("Candidate RPC observation belongs to another pool owner")
         if saved.get("schema") == RPC_START_SCHEMA:
             recipe = {**saved, "alias": INKLING_POOL, "physical_devices": ["rtx5080", "v100"]}
             if recipe not in startup:
@@ -90,6 +98,10 @@ def paired_rpc(manager, timeout):
     if unit.get("MainPID") in (None, "0") and unit.get("ActiveState") in ("inactive", "failed"):
         return None
     rec = read_private_json(manager._record(INKLING_POOL))
+    if expected_record is not None and (
+            rec.get("launch_id") != expected_record.get("launch_id")
+            or rec.get("rpc_process") != expected_record.get("rpc_process")):
+        raise EngineError("Candidate pooled ownership changed during the RPC observation")
     if rec.get("alias") != INKLING_POOL or rec.get("physical_devices") != ["rtx5080", "v100"]:
         raise EngineError("Active pool has no exact physical recipe")
     if rec.get("rpc_process"):
@@ -102,11 +114,11 @@ def paired_rpc(manager, timeout):
     return recover_pooled_rpc(rec, timeout=timeout)
 
 
-def paired_guest_action(action, manager):
+def paired_guest_action(action, manager, *, expected_record=None):
     """Thermal actions stop/verify the new RPC and leave all admission fences."""
     from pooled_runtime import GuestRPC, stop_pooled_rpc
     deadline = time.monotonic() + 10
-    pin = paired_rpc(manager, timeout=4)
+    pin = paired_rpc(manager, timeout=4, expected_record=expected_record)
     if pin is None:
         return
     remaining = deadline - time.monotonic()
@@ -137,20 +149,67 @@ def pool_may_own_guest(manager):
     return any(os.path.lexists(runtime / (name + ".unverified.json")) for name in LOCK_NAMES.values())
 
 
-def control(action, manager=None):
+def owns_guest_fences(manager):
+    """Candidate controls never adopt another state owner's global GPU fences."""
+    from pooled_runtime import LOCK_NAMES, RPC_START_SCHEMA, read_private_json
+    record = manager._record(INKLING_POOL)
+    if not Path(record).exists():
+        return False
+    rec = read_private_json(record)
+    if (rec.get("schema") != "dulche-pool-runtime/v1" or rec.get("alias") != INKLING_POOL
+            or rec.get("physical_devices") != ["rtx5080", "v100"]):
+        raise EngineError("Candidate guard has no exact pooled ownership record")
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    found = False
+    for name in LOCK_NAMES.values():
+        path = runtime / (name + ".unverified.json")
+        if not os.path.lexists(path):
+            continue
+        saved = read_private_json(path)
+        belongs = (saved.get("schema") == RPC_START_SCHEMA
+                   and saved.get("launch_id") == rec.get("launch_id"))
+        belongs = belongs or (saved.get("schema") == "dulche-pool-unverified-release/v1"
+                              and bool(rec.get("rpc_process"))
+                              and saved.get("guest_rpc") == rec["rpc_process"])
+        if not belongs:
+            raise EngineError("Candidate guard refuses another pool's guest ownership")
+        found = True
+    return found
+
+
+def scoped_guest_action(action, manager):
+    # The candidate's retained independent V100 guard still owns physical VM
+    # escalation. This helper touches only the candidate's exact RPC child.
+    from pooled_runtime import read_private_json
+    path = manager._record(INKLING_POOL)
+    if not Path(path).exists():
+        return
+    expected = read_private_json(path)
+    if (expected.get("schema") != "dulche-pool-runtime/v1" or expected.get("alias") != INKLING_POOL
+            or expected.get("physical_devices") != ["rtx5080", "v100"]):
+        raise EngineError("Scoped guest control has no exact pooled ownership record")
+    # Bind every actual fence read and receipt fallback to this immutable
+    # observation; a separate presence check would race another pool's start.
+    paired_guest_action(action, manager, expected_record=expected)
+
+
+def control(action, manager=None, *, scoped=False):
     from engines import EngineManager
     from native_guard import control_host
     manager = manager or EngineManager()
     parallel({"pooled_host": lambda: control_host(action, manager, (INKLING_POOL,)),
-              "v100": lambda: guest_action(action, manager)})
+              "v100": lambda: scoped_guest_action(action, manager) if scoped else guest_action(action, manager)})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stop", "kill", "verify"))
+    parser.add_argument("--state-dir", type=Path)
     args = parser.parse_args()
     try:
-        control(args.action)
+        from engines import EngineManager
+        owner = EngineManager(state_dir=args.state_dir) if args.state_dir is not None else None
+        control(args.action, owner, scoped=args.state_dir is not None)
         print("pooled_guard", args.action, "verified", flush=True)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, "pooled_guard: " + str(exc) + "\n")

@@ -102,7 +102,7 @@ def owns(manager, unit, rec, args, executable):
     if tail[:1] == ["-B"]:
         tail = tail[1:]
     return bool(trusted and executable == Path("/usr/bin/python3").resolve()
-                and tail == [str(script), str(record)]
+                and tail == [str(script), str(record)] + (["--qualify-volta-forever"] if rec.get("qualification_mode") is True else [])
                 and rec.get("schema") == "dulche-pool-runtime/v1"
                 and rec.get("alias") == INKLING_POOL
                 and rec.get("physical_devices") == list(DEVICES)
@@ -162,7 +162,7 @@ def observe(actual, manager, unit, rec):
     return value
 
 
-def guard_coverage(config_path):
+def guard_coverage(config_path, *, state_dir=None):
     """Admission needs the running guard to own both sides, including forced exit."""
     from pooled_runtime import capture_guard, guard_policies, _owned_json
     pin = capture_guard(config_path)
@@ -171,14 +171,24 @@ def guard_coverage(config_path):
     rows = {r["id"]: r for r in cfg["devices"]}
     helper = Path(__file__).with_name("native_guard.py").resolve()
     chain = Path(__file__).with_name("pooled_guard.py").resolve()
+    owner = cfg.get("control_state_dir")
+    extra = []
+    if owner is not None:
+        if (not isinstance(owner, str) or not Path(owner).is_absolute()
+                or ".." in Path(owner).parts or state_dir is None
+                or Path(owner).resolve() != Path(state_dir).resolve()):
+            raise EngineBusy("Pooled guard controls a different state owner")
+        extra = ["--state-dir", str(Path(owner).resolve())]
+    elif pin.unit != "dulche-v100-thermal.service":
+        raise EngineBusy("A candidate pooled guard requires its exact state owner")
     for role, script in (("rtx5080", helper), ("v100", chain)):
         for field, action in (("stop_cmd", "stop"), ("kill_cmd", "kill"), ("verify_cmd", "verify")):
-            if rows[role].get(field) != ["/usr/bin/python3", str(script), action]:
+            if rows[role].get(field) != ["/usr/bin/python3", str(script), *extra, action]:
                 raise EngineBusy("Independent thermal guard has not adopted the pooled " + role + " stop path")
     return pin
 
 
-def launch(manager, spec, context, threads, profile, props, command, unit_state):
+def launch(manager, spec, context, threads, profile, props, command, unit_state, *, qualification=False):
     """Called under the shared physical resource lock; worker holds device leases."""
     from pooled_runtime import (RTX_UUID, nvml_snapshot, capture_display, host_compute_allocations,
                                 runtime_recipe, start_pooled_rpc, cleanup_pending_rpc)
@@ -188,8 +198,13 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state)
         if connections is not None:
             cfg = connections.pool_recipe(cfg)
         if "volta_forever" in cfg:
-            from volta_forever import require_pool
-            require_pool(cfg)
+            from volta_forever import require_pool, require_candidate
+            if qualification:
+                require_candidate(cfg, manager.state_dir / "qualification-intent.json")
+            else:
+                require_pool(cfg)
+        elif qualification:
+            raise EngineError("Qualification mode requires its pinned Volta Forever recipe")
     except (OSError, ValueError, RuntimeError) as exc:
         raise EngineError(str(exc)) from exc
     for name in ("astra-v100-inference.service",):
@@ -205,7 +220,7 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state)
     if unit_state("astra-v100-vm.service").get("ActiveState") != "active":
         from v100_recover import up
         up(manager.root, start_worker=False)
-    guard_coverage(cfg["guard_config"])
+    guard = guard_coverage(cfg["guard_config"], state_dir=manager.state_dir)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -217,20 +232,24 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state)
     cfg.update(schema="dulche-pool-runtime/v1", alias=INKLING_POOL, physical_devices=list(DEVICES),
                context=context, threads=threads, port=port, profile=profile, gpu=GPU_POOL,
                key=key, launch_id=secrets.token_hex(16), runtime_path=str(script),
-               runtime_sha256=hashlib.sha256(script.read_bytes()).hexdigest(), rpc_pending=True)
+               runtime_sha256=hashlib.sha256(script.read_bytes()).hexdigest(), rpc_pending=True,
+               qualification_mode=qualification)
+    if qualification:
+        cfg["qualification_intent_path"] = str(manager.state_dir / "qualification-intent.json")
     fd = os.open(record.with_suffix(".key"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as stream:
         stream.write(key + "\n")
         stream.flush()
         os.fsync(stream.fileno())
     atomic_json(record, cfg)
-    runtime_recipe(record)  # Validate all pinned artifacts before starting the idle RPC.
+    runtime_recipe(record, qualification=qualification)  # Validate pinned artifacts before starting the idle RPC.
     try:
         cfg["rpc_process"] = asdict(start_pooled_rpc(cfg))
         atomic_json(record, cfg)
-        command(props + ["-p", "BindsTo=dulche-v100-thermal.service", "-p", "After=dulche-v100-thermal.service",
+        command(props + ["-p", "BindsTo=" + guard.unit, "-p", "After=" + guard.unit,
                          "-p", "MemorySwapMax=0", "-p", "OOMPolicy=stop",
-                         "/usr/bin/python3", "-B", str(script), str(record)])
+                         "/usr/bin/python3", "-B", str(script), str(record)]
+                + (["--qualify-volta-forever"] if qualification else []))
     except BaseException as exc:
         # systemd-run can time out after creating a unit. Stop only its proven
         # wrapper before reconciling the tagged startup RPC. The runtime owns
