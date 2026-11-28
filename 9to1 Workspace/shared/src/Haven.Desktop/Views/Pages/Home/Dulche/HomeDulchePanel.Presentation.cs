@@ -32,6 +32,7 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
     public bool TryGetItemValue(object item, string path, out object? value)
     {
         value = null;
+        if (TryGetGpuValue(item, path, out value)) return true;
         if (item is not Item model) return false;
         value = path.ToLowerInvariant() switch
         {
@@ -48,12 +49,18 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
 
     public bool TrySetItemValue(object item, string path, object? value) => false;
 
-    public bool? IsActionAvailable(string command) => command == "dulche.inspect"
+    public bool? IsActionAvailable(string command) => command.StartsWith("dulche.gpu.", StringComparison.Ordinal)
+        ? CanEditGpuSettings : command == "dulche.inspect"
         ? _active && !_lifetime.IsCancellationRequested && !_generating && !_operating && !_runStopUnconfirmed : null;
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command.StartsWith("dulche.gpu.", StringComparison.Ordinal))
+        {
+            EditGpuSelection(command, parameter);
+            return ValueTask.CompletedTask;
+        }
         return new(_run(_ =>
         {
             if (!_active || _lifetime.IsCancellationRequested || _generating || _operating || _runStopUnconfirmed) return Task.CompletedTask;

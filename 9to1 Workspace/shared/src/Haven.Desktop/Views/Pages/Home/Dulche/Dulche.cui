@@ -1,6 +1,9 @@
 <Cui id="home.models.dulche" version="1">
   <Actions>
     <Action name="InspectLocalModel" command="dulche.inspect" parameter="{Binding local.target}" />
+    <Action name="ToggleInferenceGpu" command="dulche.gpu.toggle" parameter="{Binding gpu.target}" />
+    <Action name="ChooseModernGpu" command="dulche.gpu.modern" parameter="{Binding gpu.target}" />
+    <Action name="ChooseV100Gpu" command="dulche.gpu.v100" parameter="{Binding gpu.target}" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche local inference" Background="{Resource CuiTransparentBrush}">
@@ -56,6 +59,31 @@
               <Text id="dulche-output" TextWrapping="Wrap" AccessibleName="Dulche response" />
             </Container>
             <Container id="dulche-performance-section" Type="Vertical Stack" CellGap="15" IsVisible="{Binding PerformanceVisible, fallback=false}" AccessibleName="Inference performance">
+              <Container id="dulche-inference-gpus" Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" AccessibleName="Inference Settings: connected GPUs">
+                <Text Text="Inference Settings · Connected GPUs" FontSize="17" FontWeight="750" />
+                <Text Text="Select one or more GPUs for inference, then choose how each connects. Each runtime checks compatibility before using the selected pool." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat Source="{Binding GpuDevices}" As="gpu" Key="{Binding gpu.id}" Panel="Vertical Stack">
+                  <Container Type="Vertical Stack" CellGap="7" Padding="0 8" AccessibleName="{Binding gpu.name}">
+                    <Text Text="{Binding gpu.name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                    <Text Text="{Binding gpu.identity}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding gpu.status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button id="dulche-gpu-toggle" Action="ToggleInferenceGpu" Content="{Binding gpu.togglelabel}" AccessibleName="{Binding gpu.togglename}" Selected="{Binding gpu.enabled}" IsEnabled="{Binding gpu.editable, fallback=false}" MinHeight="34" />
+                      <Button id="dulche-gpu-modern" Action="ChooseModernGpu" Content="Modern Generation" AccessibleName="{Binding gpu.modernname}" Selected="{Binding gpu.modern}" IsEnabled="{Binding gpu.editable, fallback=false}" MinHeight="34" />
+                      <Button id="dulche-gpu-v100" Action="ChooseV100Gpu" Content="Tesla V100" AccessibleName="{Binding gpu.v100name}" Selected="{Binding gpu.v100}" IsEnabled="{Binding gpu.editable, fallback=false}" MinHeight="34" />
+                    </Container>
+                    <Text Text="{Binding gpu.description}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+                <Text Text="No connected GPUs have been reported." IsVisible="{Binding GpuDevicesEmpty, fallback=false}" TextWrapping="Wrap" FontSize="12" />
+                <Text Text="{Binding GpuSelectionSummary}" TextWrapping="Wrap" FontSize="12" />
+                <Text Text="{Binding GpuSettingsStatus}" AccessibleName="GPU connection settings status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding GpuQualification}" AccessibleName="GPU runtime qualification" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="dulche-gpu-save" Content="Save GPU selection" AccessibleName="Save GPU connection settings" AccentRole="Primary" />
+                  <Button id="dulche-gpu-refresh" Content="Reload GPU settings" AccessibleName="Reload GPU settings and discard unsaved changes" />
+                </Container>
+              </Container>
               <Container Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
                 <Text Text="Current profile and context" FontSize="17" FontWeight="750" />
                 <Text id="dulche-profile-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Observed inference profile" />

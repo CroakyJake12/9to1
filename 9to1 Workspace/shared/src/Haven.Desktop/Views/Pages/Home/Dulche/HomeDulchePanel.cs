@@ -64,7 +64,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             Mount(id, new TextBox());
         foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status" })
             Mount(id, new TextBlock());
-        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply" })
+        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
         {
             var button = new Button();
             Mount(id, button);
@@ -190,6 +190,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         Text("detail", data is null ? "" : string.Join(" · ", new[] { Value(data, "engine"), Value(data, "gpu"), Value(data, "quantization"), state == "waiting_for_resources" ? "Suspended — Waiting for Resources" : state }.Where(v => v.Length > 0)));
         RenderModelPresentation();
         RenderInferenceManagement();
+        RenderGpuSettings();
         RenderCataloguePresentation();
     }
 
@@ -252,6 +253,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
                 _bindings.Set("ObservedLoadPolicy", policy >= 0 ? "Current service policy: " + DulcheLocalClient.PolicyNames[policy] : "The service has not reported its loading policy.");
                 Text("status", $"Connected · {models.Length} configured model{(models.Length == 1 ? "" : "s")}");
                 await RefreshInferenceManagementAsync(token);
+                await RefreshGpuSettingsAsync(token);
                 if (_showSwarm)
                 {
                     try { await _swarm.RefreshAsync(status,token); }
@@ -351,7 +353,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
                 try
                 {
                     if (!_active || token.IsCancellationRequested) return;
-                    if (!stop && !ReferenceEquals(intent.Model, Model))
+                    if (!stop && intent.Command is not ("gpu-save" or "gpu-refresh") && !ReferenceEquals(intent.Model, Model))
                     { Text("message", "The selected model changed before this action started. Review it and try again."); return; }
                     await RunActionCoreAsync(intent, token);
                 }

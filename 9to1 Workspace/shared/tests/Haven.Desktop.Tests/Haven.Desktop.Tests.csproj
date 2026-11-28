@@ -89,6 +89,7 @@
     <Compile Include="LinuxWorkspaceBoundaryAbiTests.cs" />
     <Compile Include="UnifiedHomeContentTests.cs;UnifiedHomeContentTests.AtlasApps.cs;UnifiedHomeContentTests.ExploreRoutes.cs;HomeDulcheIntegrationTests.cs;DulcheSocketModelProviderTests.cs;DulcheMigrationProviderTests.cs;UnifiedHomeContentTests.Accent.cs;UnifiedHomeContentTests.ThemeOptions.cs;DesktopOriginalShutdownSequenceTests.cs" />
     <Compile Include="HomeDulchePresentationTests.cs" />
+    <Compile Include="HomeDulcheGpuSettingsTests.cs" />
     <Compile Include="HomeDulcheCommandCustodyTests.cs;HomeDulcheDraftTests.cs" />
     <Compile Include="HomeDulcheIntegrationTests.ModelTransitions.cs;HomeDulcheIntegrationTests.ManualFailure.cs" />
     <Compile Include="NewTabBackgroundAssetsTests.cs" />

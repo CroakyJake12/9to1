@@ -11,7 +11,7 @@ internal sealed partial class HomeDulchePanel
         IReadOnlyDictionary<string, string?> Inputs, IReadOnlyDictionary<string, object?> Choices,
         int LoadPolicyIndex, bool Projects, string? InspectedRevision, string? LoadedProfiles,
         string? AdapterObservationModel, string? RollbackOperationId, string? RollbackOperationModel,
-        long PromptRevision, string TargetSection, bool ShowSwarm)
+        long PromptRevision, string TargetSection, bool ShowSwarm, GpuSelectionSnapshot? GpuSelection)
     {
         internal string? Text(string key) => Inputs.GetValueOrDefault(key);
         internal Item? Selected(string key) => Choices.GetValueOrDefault(key) as Item;
@@ -31,7 +31,7 @@ internal sealed partial class HomeDulchePanel
         Select("load-policy").SelectedIndex, _projects, _inspectedRevision, _loadedProfiles,
         _adapterObservationModel, _rollbackOperationId, _rollbackOperationModel, _promptRevision,
         command == "manage" ? (_modelSection == "advanced" ? "chat" : "advanced") :
-            command.StartsWith("view-", StringComparison.Ordinal) ? command[5..] : "chat", !_showSwarm);
+            command.StartsWith("view-", StringComparison.Ordinal) ? command[5..] : "chat", !_showSwarm, CaptureGpuSelection());
 
     private static bool IsNavigationCommand(string command) => command is
         "view-chat" or "view-performance" or "view-adapters" or "manage" or "swarm" or "swarm-return";

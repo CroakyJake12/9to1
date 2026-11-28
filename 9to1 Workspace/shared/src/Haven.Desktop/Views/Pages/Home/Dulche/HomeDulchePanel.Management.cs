@@ -118,6 +118,10 @@ internal sealed partial class HomeDulchePanel
         string modelPath() => $"models/{Esc(model?.Id)}";
         switch (command)
         {
+            case "gpu-save":
+            case "gpu-refresh":
+                await ManageGpuSettingsAsync(intent, token);
+                return;
             case "optimise":
             case "optimise-restore":
             case "adapter-attach":
