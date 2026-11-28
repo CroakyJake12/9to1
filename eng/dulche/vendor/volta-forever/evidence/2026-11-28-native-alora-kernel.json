@@ -1,0 +1,220 @@
+{
+  "schema": "9to1.native-kernel-parity.v1",
+  "created_utc": "2026-11-28T22:18:02.608298+00:00",
+  "purpose": "Unchanged production ALORA CUDA13 kernel parity vs full-expert FP64 CPU reference; no model inference claim",
+  "sources_sha256": {
+    "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/src/kernels/cuda/alora_merged.cu": "b16f6d58ed723cc23f8dadc77a1df5b9ace091744c8502ae16ecea2e82389935",
+    "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/tests/cuda/alora_merged_parity.cpp": "0e49a5cfb04bfcb6de6cd046a08f1c1ea0b3696deaebb1aa2943f2309994c605",
+    "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/include/strata/core/alora_merged.hpp": "15f29c43e03c9561c87ab443b4ef2bf3c2653d38523d8b3da6927e25a59a860d",
+    "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/include/strata/core/geometry.hpp": "175775db467519ede2abf16deb923922264b85d1824631f4229ced24b33eff93"
+  },
+  "sources_unchanged_after_compile": true,
+  "compile": {
+    "argv": [
+      "${HOST_HOME}/.local/state/alora-mm-thunder-20261126/cuda-13.0/bin/nvcc",
+      "-std=c++17",
+      "-O3",
+      "--cudart",
+      "shared",
+      "--threads",
+      "1",
+      "-DSTRATA_HAVE_ALORA_MERGED=1",
+      "-gencode",
+      "arch=compute_75,code=compute_75",
+      "-I${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/include",
+      "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/src/kernels/cuda/alora_merged.cu",
+      "${HOST_HOME}/Documents/GitHub/strata-alora-mm-serving-20261126/engine/tests/cuda/alora_merged_parity.cpp",
+      "-o",
+      "${HOST_HOME}/Documents/Codex/2026-11-27/operation-alora-round2-qwen45/operations/volta-forever/native-kernel/alora_merged_parity_cuda13"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "compiler_version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0\n"
+  },
+  "binary_path": "${HOST_HOME}/Documents/Codex/2026-11-27/operation-alora-round2-qwen45/operations/volta-forever/native-kernel/alora_merged_parity_cuda13",
+  "binary_sha256": "3004f06ef1dd516bcfaa2480a2632417bd2cb6300d833e7aa3134cbf675cedd2",
+  "run": {
+    "started_utc": "2026-11-28T22:18:52.925991+00:00",
+    "elapsed_seconds": 0.42548608779907227,
+    "guest_argv": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--quiet",
+      "-p",
+      "MemoryMax=1400M",
+      "-p",
+      "MemorySwapMax=0",
+      "timeout",
+      "--signal=TERM",
+      "--kill-after=5s",
+      "45s",
+      "env",
+      "VF_CUDA12=${GUEST_HOME}/strata/lib",
+      "LD_LIBRARY_PATH=${GUEST_HOME}/volta-forever-test-20261128",
+      "CUDA_VISIBLE_DEVICES=GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154",
+      "${GUEST_HOME}/volta-forever-test-20261128/volta-forever-0.1.6-linux-x86_64/bin/vf",
+      "${GUEST_HOME}/volta-forever-test-20261128/native-kernel/alora_merged_parity_cuda13"
+    ],
+    "exit_code": 0,
+    "stdout": "ALORA GPU parity passed: full expert FP64 reference; direct/grouped row maps; unselected outputs unchanged; execution counters\n",
+    "stderr": "ALORA parity verify impl=single-CTA N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=row-tiled N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=single-CTA N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=row-tiled N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=single-CTA N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=row-tiled N=64 F=32 K=2 T=3: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=single-CTA N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=row-tiled N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=single-CTA N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=row-tiled N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=single-CTA N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=row-tiled N=64 F=32 K=2 T=32: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=single-CTA N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=fallback-CTA N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=single-CTA N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-group-map impl=fallback-CTA N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=single-CTA N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity prefill-layer-major impl=row-tiled N=64 F=32 K=2 T=33: selected_rows=2 max_abs_error=2.38418579e-07\nALORA parity verify impl=single-CTA N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA parity verify impl=row-tiled N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA parity prefill-group-map impl=single-CTA N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA parity prefill-group-map impl=row-tiled N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA parity prefill-layer-major impl=single-CTA N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA parity prefill-layer-major impl=row-tiled N=2560 F=640 K=10 T=6: selected_rows=2 max_abs_error=2.68220901e-07\nALORA profile single-CTA full-F32 N=2560 F=640 rows=1 repeats=32 hot_weights_ms_per_call=0.998879\nALORA profile row-tiled full-F32 N=2560 F=640 rows=1 repeats=32 hot_weights_ms_per_call=0.031839\nALORA profile single-CTA full-F32 N=2560 F=640 rows=6 repeats=32 hot_weights_ms_per_call=0.966817\nALORA profile row-tiled full-F32 N=2560 F=640 rows=6 repeats=32 hot_weights_ms_per_call=0.073216\n",
+    "gpu_before": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154, Tesla V100-PCIE-16GB, 0, 16145, 29, 22.74",
+    "gpu_after": "GPU-SHA256:bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154, Tesla V100-PCIE-16GB, 0, 16145, 30, 39.35",
+    "active_cooling_before": {
+      "ts": 1795904331.6590562,
+      "devices": {
+        "v100": {
+          "reading": {
+            "temp": 29,
+            "temp_mem": 28,
+            "power": 22.737,
+            "util": 0,
+            "throttled": false,
+            "driver_ok": true
+          },
+          "reading_full": {
+            "temp": 29,
+            "temp_mem": 28,
+            "power": 22.737,
+            "power_limit": null,
+            "power_limit_active": 165.0,
+            "power_limit_range": [
+              100.0,
+              250.0
+            ],
+            "util": 0,
+            "mem_used": 251527168,
+            "mem_total": 17179869184,
+            "throttled": false,
+            "throttle_reasons": null,
+            "driver_ok": true,
+            "name": "Tesla V100-PCIE-16GB",
+            "pci": null,
+            "pstate": "P0",
+            "ts": 1795904331.2790005,
+            "simulated": false,
+            "sample_clock": {
+              "schema": "v100-sample-age-v1",
+              "instance_id": "d2a3cafe9a3f4e39912f5ea3576887c3",
+              "sequence": 33838,
+              "start_monotonic_s": 17060.455374874,
+              "complete_monotonic_s": 17060.458535951,
+              "reply_monotonic_s": 17060.842463608,
+              "age_s": 0.38708873400173616,
+              "nonce": "fd41a3ce74a970c9e50d7a3e43e3f61e"
+            }
+          },
+          "stopped": false,
+          "warned": false,
+          "standby": false,
+          "power_limit_verified": true,
+          "thermal_policy": {
+            "version": "active-cooling-v1",
+            "warn_c": 75,
+            "stop_c": 80,
+            "core_grace_s": 10,
+            "core_emergency_c": 82,
+            "memory_stop_c": 68
+          },
+          "telemetry_ok": true,
+          "sample_age_upper_bound_s": 0.3878173390039592,
+          "sample_age_error": null,
+          "last_telemetry_ts": 1795904331.6589851
+        }
+      },
+      "power_limits": {
+        "v100": {
+          "requested_w": 165.0,
+          "applied_w": 165.0,
+          "error": null,
+          "verified_sample_ts": 1795904331.2790005,
+          "verification": "hardware_telemetry"
+        }
+      },
+      "halted": false
+    },
+    "active_cooling_after": {
+      "ts": 1795904332.660465,
+      "devices": {
+        "v100": {
+          "reading": {
+            "temp": 29,
+            "temp_mem": 28,
+            "power": 22.819,
+            "util": 0,
+            "throttled": false,
+            "driver_ok": true
+          },
+          "reading_full": {
+            "temp": 29,
+            "temp_mem": 28,
+            "power": 22.819,
+            "power_limit": null,
+            "power_limit_active": 165.0,
+            "power_limit_range": [
+              100.0,
+              250.0
+            ],
+            "util": 0,
+            "mem_used": 251527168,
+            "mem_total": 17179869184,
+            "throttled": false,
+            "throttle_reasons": null,
+            "driver_ok": true,
+            "name": "Tesla V100-PCIE-16GB",
+            "pci": null,
+            "pstate": "P0",
+            "ts": 1795904332.2858977,
+            "simulated": false,
+            "sample_clock": {
+              "schema": "v100-sample-age-v1",
+              "instance_id": "d2a3cafe9a3f4e39912f5ea3576887c3",
+              "sequence": 33840,
+              "start_monotonic_s": 17061.462096592,
+              "complete_monotonic_s": 17061.465432922,
+              "reply_monotonic_s": 17061.843845533,
+              "age_s": 0.38174894099938683,
+              "nonce": "0d229bc92d7dcae0107f8fcd107feb10"
+            }
+          },
+          "stopped": false,
+          "warned": false,
+          "standby": false,
+          "power_limit_verified": true,
+          "thermal_policy": {
+            "version": "active-cooling-v1",
+            "warn_c": 75,
+            "stop_c": 80,
+            "core_grace_s": 10,
+            "core_emergency_c": 82,
+            "memory_stop_c": 68
+          },
+          "telemetry_ok": true,
+          "sample_age_upper_bound_s": 0.3826128750006319,
+          "sample_age_error": null,
+          "last_telemetry_ts": 1795904332.6603892
+        }
+      },
+      "power_limits": {
+        "v100": {
+          "requested_w": 165.0,
+          "applied_w": 165.0,
+          "error": null,
+          "verified_sample_ts": 1795904332.2858977,
+          "verification": "hardware_telemetry"
+        }
+      },
+      "halted": false
+    },
+    "compute_processes_before": "",
+    "binary_sha256_guest": "3004f06ef1dd516bcfaa2480a2632417bd2cb6300d833e7aa3134cbf675cedd2",
+    "compatibility_release": "Volta Forever v0.1.6",
+    "claimed_scope": "Production ALORA selected-expert CUDA13 kernel parity only; no full-model inference qualification"
+  },
+  "passed": true,
+  "original_receipt_sha256": "af6e48a057b66093aecf0f52d29d2c4bd70d0a1b2dcc86075b8ff0884c02a79f",
+  "export_note": "Public source evidence omits local home paths and replaces physical UUIDs with stable SHA-256 labels; full unredacted receipt retained on test host.",
+  "source_pin": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed"
+}

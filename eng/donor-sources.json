@@ -483,6 +483,23 @@
       "scope": "snapshot",
       "ref": "refs/tags/0.14.11",
       "forkCommitEvidence": "Measured <built-in method isoformat of datetime.date object at 0x713b47907590> with the GitHub API: the exact pinned object 5cf3a365dec0d59f64bad1ee4bb1050471a39b93 is reachable in https://github.com/CroakyJake12/appflowy-9to1. This is object reachability in the controlled fork, not a claim that the fork's default branch or a submodule gitlink sits on it - that conversion is still outstanding."
+    },
+    "volta-forever": {
+      "project": "Volta Forever",
+      "repository": "https://github.com/nbald/volta-forever",
+      "fork": "https://github.com/CroakyJake12/volta-forever",
+      "branch": "9to1-v0.1.6",
+      "commit": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+      "forkCommit": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+      "tag": "v0.1.6",
+      "license": "Apache-2.0; instruction tables LGPL-2.1-only; dependency notices retained",
+      "licenseFiles": [
+        "LICENSE",
+        "NOTICE",
+        "crates/vf-tables/LICENSE"
+      ],
+      "sourcePath": "eng/dulche/vendor/volta-forever/source",
+      "pinNote": "Intentional Tesla V100 VM compatibility route; requirement s2.B.c.iv.7–11. Source pin and tested release artifact identities are separate in eng/dulche/vendor/volta-forever.lock.json."
     }
   },
   "bindings": [

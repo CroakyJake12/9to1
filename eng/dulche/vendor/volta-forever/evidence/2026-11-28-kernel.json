@@ -1,0 +1,12 @@
+{
+  "exit": 0,
+  "stdout": "WITHOUT_VF\nCUDA runtime=13000 driver=13000 reported device=Tesla V100-PCIE-16GB capability=7.0\nnative_rc=1\nWITH_VF\nCUDA runtime=13000 driver=13000 reported device=Tesla V100-PCIE-16GB capability=7.5\nPASS: all 4096 CUDA 13 kernel outputs exactly match independent CPU reference\nvf_rc=0\ntemperature.gpu, memory.free [MiB], power.limit [W]\n33, 12795 MiB, 165.00 W\n",
+  "stderr": "cudaGetLastError(): no kernel image is available for execution on the device\n[vf-audit] libcublas.so.13 -> ${GUEST_HOME}/volta-forever-test-20261128/volta-forever-0.1.6-linux-x86_64/forward/libcublas.so.13\n[vf-audit] libcublas.so.12 -> ${GUEST_HOME}/strata/lib/libcublas.so.12\n[vf-audit] libcublasLt.so.13 -> ${GUEST_HOME}/volta-forever-test-20261128/volta-forever-0.1.6-linux-x86_64/forward/libcublasLt.so.13\n[vf-audit] libcublasLt.so.12 -> ${GUEST_HOME}/strata/lib/libcublasLt.so.12\n[volta-forever] forwarding to /usr/lib/x86_64-linux-gnu/libcuda.so.580.178.04 (0 of 682 functions absent), adapt on, lazy on, capability by caller\n[volta-forever] ${GUEST_HOME}/volta-forever-test-20261128/libcudart.so.13 is told compute capability 7.5: its code starts there\n[volta-forever] no GPU of this process can take part in multicast (1 asked): instructions that need a multicast address are replaced by reported traps\n[volta-forever] cuLibraryLoadData of 3832 bytes, XXH64 d70e7cf22de58e24: fat binary without sm_70 code: PTX for sm_75 retargeted (1 module)\n",
+  "evidence_scope": "Tested operations only; no full-model or mixed-GPU qualification.",
+  "gpu": "Tesla V100-PCIE-16GB",
+  "driver": "580.178.04",
+  "cuda_runtime": "13.0",
+  "volta_forever_release": "0.1.6",
+  "source_commit": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+  "export_note": "Local home paths and physical UUIDs are pseudonymised in the public source receipt."
+}

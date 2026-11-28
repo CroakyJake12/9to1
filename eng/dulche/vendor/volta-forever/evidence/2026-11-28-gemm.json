@@ -1,0 +1,12 @@
+{
+  "exit": 0,
+  "stdout": "cuBLAS reported version=120903\nPASS FP32 GEMM: 1024 exact matrix outputs\nPASS BF16 inputs / FP32 output: 1024 exact matrix outputs\ntemperature.gpu, memory.free [MiB], power.limit [W]\n32, 16145 MiB, 165.00 W\n",
+  "stderr": "",
+  "evidence_scope": "Tested operations only; no full-model or mixed-GPU qualification.",
+  "gpu": "Tesla V100-PCIE-16GB",
+  "driver": "580.178.04",
+  "cuda_runtime": "13.0",
+  "volta_forever_release": "0.1.6",
+  "source_commit": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed",
+  "export_note": "Local home paths and physical UUIDs are pseudonymised in the public source receipt."
+}

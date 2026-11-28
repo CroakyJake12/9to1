@@ -6,6 +6,16 @@ Evidence levels: `code` (source inspected) · `test` (focused check passes) · `
 
 The owner-provided 26 November v5 Specification and Atlas govern the current native migration; their exact identities are recorded in the [migration assessment](../native-migration-20261126.md). The [22 November source register](../../specification/owner-references/2026-11-22-atlas-v4/README.md) and earlier entries retain their original dated scope.
 
+## GPU connections and Volta Forever · 28 November 2026
+
+**Additional compatible feature / incomplete runtime qualification** — owner
+request and V6 s2.B.c.iv.7–11. Inference Settings gains multiple physical GPU
+selection with Modern Generation and VM-isolated Tesla V100 modes. The VF fork,
+complete source pin, notices and hash manifests are maintained beside explicit
+requirements. Desktop interaction tests and native production ALORA kernel
+parity pass; full-model and selected mixed-device qualification remain separate
+gates. See [implementation and evidence](../gpu-connections-20261128.md).
+
 ## Local Agent RAG · 28 November 2026
 
 **Additional compatible feature** — v6 Agent local execution, owner request.
