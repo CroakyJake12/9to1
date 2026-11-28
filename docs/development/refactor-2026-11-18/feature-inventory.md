@@ -12,9 +12,14 @@ The owner-provided 26 November v5 Specification and Atlas govern the current nat
 request and V6 s2.B.c.iv.7–11. Inference Settings gains multiple physical GPU
 selection with Modern Generation and VM-isolated Tesla V100 modes. The VF fork,
 complete source pin, notices and hash manifests are maintained beside explicit
-requirements. Desktop interaction tests and native production ALORA kernel
-parity pass; full-model and selected mixed-device qualification remain separate
-gates. See [implementation and evidence](../gpu-connections-20261128.md).
+requirements. Desktop interactions and production ALORA kernel parity pass.
+A bounded native Flash base-model fixture matches all eight greedy token IDs on
+V100 and RTX; a fixed Inkling CUDA/RPC comparison completes the same final answer
+and releases both GPUs with and without VF. The latter is admitted as an
+experimental exact recipe. Broad context/adapter/lifecycle qualification remains
+open, and native Thunder transport across the VM is not implemented. See
+[implementation and evidence](../gpu-connections-20261128.md) and the
+[native transport feasibility record](../native-thunder-vm-transport-20261128.md).
 
 ## Local Agent RAG · 28 November 2026
 

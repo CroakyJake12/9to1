@@ -138,5 +138,7 @@
     },
     "halted": false
   },
-  "export_note": "Local paths and physical device UUIDs pseudonymised; complete original receipts retained on qualification host."
+  "export_note": "Local paths and physical device UUIDs pseudonymised; complete original receipts retained on qualification host.",
+  "completed_answer": "Hello",
+  "end_of_message_observed": true
 }

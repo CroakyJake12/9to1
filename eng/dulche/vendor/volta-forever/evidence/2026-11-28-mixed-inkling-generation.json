@@ -1,0 +1,99 @@
+{
+  "broad_mixed_gpu_ready": false,
+  "date": "2026-11-28",
+  "devices": [
+    {
+      "name": "NVIDIA GeForce RTX 5080",
+      "role": "host",
+      "uuid_sha256": "0d6a1e56484b3ba292950376e828084793e13b062560d899e91f05f20eea0fef"
+    },
+    {
+      "name": "Tesla V100-PCIE-16GB",
+      "role": "isolated-vm",
+      "uuid_sha256": "bd0dd9e38c4d69b5a1f65ead7e74b01bae20e1e8eecd7aeb92073f7c2a08c154"
+    }
+  ],
+  "exact_complete_output_match": true,
+  "experimental_fixture_passed": true,
+  "interpretation": "One completed deterministic fixture with identical full response and token counts, observed dual allocations, and verified release. No long-context validation, native cross-VM implementation, sustained performance result or speedup claim. Earlier v3 reasoning-only prefixes were retained but not used for admission.",
+  "model": {
+    "bytes": 17629760736,
+    "name": "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+    "sha256": "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3"
+  },
+  "native_thunder_across_vm_ready": false,
+  "original_qualification_evidence_sha256": "9b20913a0a181cb01e9c86dd36db09d565bfdf2b787b7e82fd64c264b288b08b",
+  "pending_qualification": [
+    "representative-context",
+    "batching",
+    "cancellation",
+    "worker-loss-reconnect",
+    "native-thunder-bridge"
+  ],
+  "recipe_sha256": "889ecda4e6f98a965d684c2d8f60980a7501f144a68d56119fe9cd7ac3263972",
+  "results": {
+    "baseline": {
+      "completed_at": 1795906707.945395,
+      "completion_tokens": 34,
+      "dual_allocations_observed": true,
+      "executed_recipe_sha256": "889ecda4e6f98a965d684c2d8f60980a7501f144a68d56119fe9cd7ac3263972",
+      "finish_reason": "stop",
+      "http_ready_seconds": 26.605961950001074,
+      "original_receipt_sha256": "7946875dc084f1d90907ff35fa18f0b9777bb0f5e7af444406546570c2c4a126",
+      "output": {
+        "content": "READY",
+        "reasoning_content": "The user asks to reply with exactly the word READY. Need final exactly READY. No extra punctuation. Ensure final only READY.",
+        "tool_calls": null
+      },
+      "output_sha256": "5481267c05837182728e360f607873fb899107b4d1e4a68d5e33973ca5f06025",
+      "request_seconds": 0.9776496940030484,
+      "stop_verified": true
+    },
+    "vf": {
+      "completed_at": 1795906799.4193048,
+      "completion_tokens": 34,
+      "dual_allocations_observed": true,
+      "executed_recipe_sha256": "889ecda4e6f98a965d684c2d8f60980a7501f144a68d56119fe9cd7ac3263972",
+      "finish_reason": "stop",
+      "http_ready_seconds": 27.5019244110008,
+      "original_receipt_sha256": "3fa93359f6fe8b196790874247a766bbc26dc27b9939d5c910fcb9bf5cec9590",
+      "output": {
+        "content": "READY",
+        "reasoning_content": "The user asks to reply with exactly the word READY. Need final exactly READY. No extra punctuation. Ensure final only READY.",
+        "tool_calls": null
+      },
+      "output_sha256": "5481267c05837182728e360f607873fb899107b4d1e4a68d5e33973ca5f06025",
+      "request_seconds": 0.9988377089975984,
+      "stop_verified": true
+    }
+  },
+  "runtime": {
+    "backend_sha256": "e49e2449da5926ff2a2d9fd2e89e5a54bed1e1a993dfe128737d086eda3750ae",
+    "backend_source_commit": "5bd90fa0e40b79af1f7e7e8b2802223c1b15d118",
+    "rpc_sha256": "c2795bc753ca218b6a5d853d7535e0d2afd067884a5a2f8ba2c02c6445de7642"
+  },
+  "schema": "9to1.volta-forever-public-mixed-generation/v1",
+  "scope": "fixed-inkling-completed-greedy-fixture",
+  "settings": {
+    "context_capacity": 32768,
+    "cpu_moe_layers": 0,
+    "kv_type": "f16",
+    "max_tokens": 128,
+    "parallel": 1,
+    "prompt": "Reply with exactly the word READY.",
+    "seed": 1,
+    "split_weights": [
+      1,
+      3
+    ],
+    "temperature": 0,
+    "threads": 4
+  },
+  "source_revision": "f5c710f51",
+  "volta_forever": {
+    "driver_version": "580.178.04",
+    "payload_sha256": "412b9450aacc06f5e465bd6be1a14299804d5735ff9b9567bb68183e60d07c9b",
+    "release_sha256": "5fd641fc8cdb0f83584206e5c0c799b977bbf9692d9cb63608ac5a71d45f75e6",
+    "source_commit": "3acad54248ed0954a6bf7a8dcd51202dda0cc1ed"
+  }
+}

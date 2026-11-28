@@ -96,6 +96,26 @@ token IDs on the V100 and RTX reference. See evidence/2026-11-28-native-generati
 for its exact engine and context. These checks do not establish broad model/adapter
 qualification, generic multi-GPU support, or an inference speed improvement.
 
+The fixed Inkling CUDA/RPC route also completed a baseline-versus-VF comparison
+across the RTX 5080 and VM V100. Both returned the final answer `READY`, the same
+reasoning text and 34 completion tokens, with attributable dual allocations and
+verified process/device release. See
+[evidence/2026-11-28-mixed-inkling-generation.json](evidence/2026-11-28-mixed-inkling-generation.json).
+Its exact recipe is admitted experimentally. The API exposes
+`mixed_gpu.experimental_ready`, while broad `mixed_gpu.ready` and
+`native_thunder.ready` remain false. Representative contexts, batching,
+cancellation, worker loss/reconnection and native Thunder transport are separate
+gates. The earlier eight-token reasoning-only prefix was retained as failed
+acceptance evidence and does not grant admission.
+
+The normal Dulche public API subsequently loaded that exact production recipe
+with both physical devices selected at revision 1, generated a completed answer,
+and restored its previous suspended state with verified release. The unrelated
+CPU model remained loaded. See
+[evidence/2026-11-28-production-acceptance.json](evidence/2026-11-28-production-acceptance.json)
+for that separate integration check. The immutable desktop candidate still
+awaits resolution of the running original app's existing close/save failure.
+
 An upgrade requires all of the following:
 
 1. Fetch an explicit upstream commit into the maintained fork; retain the old

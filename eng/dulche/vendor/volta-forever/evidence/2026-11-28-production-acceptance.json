@@ -1,0 +1,82 @@
+{
+  "acceptance": {
+    "completed": true,
+    "completion_tokens": 2,
+    "cpu_after_state": "loaded",
+    "cpu_before_state": "loaded",
+    "cpu_state_preserved": true,
+    "dual_allocations_observed": true,
+    "finish_reason": "stop",
+    "finished_at": 1795907396.9922113,
+    "gpu_modes": [
+      "modern",
+      "tesla-v100-vm"
+    ],
+    "gpu_settings_revision": 1,
+    "guard_remains_verified": true,
+    "http_ready_seconds": 27.56977601700055,
+    "launch_bound_to_saved_gpu_revision": true,
+    "original_model_state": "suspended",
+    "output": {
+      "content": "READY",
+      "reasoning_content": null,
+      "tool_calls": null
+    },
+    "output_sha256": "b0de636f88a997972db85d7cf8783e2f5d44f2b277e8a7c4a3fa7e68bb96f0c0",
+    "request_seconds": 0.4358896440026001,
+    "restored_model_state": "suspended",
+    "source_commit": "f5c710f51",
+    "started_at": 1795907368.1868703,
+    "stop_verified": true
+  },
+  "date": "2026-11-28",
+  "deployment_release": "022d837451cc6920e0f97d7ebc5a3c664fed2a7518d41f9f8962dfa0d6a3e5cb",
+  "gpu_settings": {
+    "apply": "next-start",
+    "devices": [
+      {
+        "available": true,
+        "connection_kind": "modern",
+        "enabled": true,
+        "name": "NVIDIA GeForce RTX 5080"
+      },
+      {
+        "available": true,
+        "connection_kind": "tesla-v100-vm",
+        "enabled": true,
+        "name": "Tesla V100-PCIE-16GB"
+      }
+    ],
+    "qualification": {
+      "mixed_gpu": {
+        "experimental_ready": true,
+        "ready": false,
+        "reason": "The fixed Inkling CUDA/RPC completed-answer fixture passed. Broader context, batching, cancellation, worker recovery and native Thunder qualification remain pending.",
+        "scope": "fixed-inkling-completed-greedy-fixture"
+      },
+      "native_thunder": {
+        "ready": false,
+        "reason": "Native Thunder across the host and V100 VM is not qualified."
+      }
+    },
+    "revision": 1,
+    "selection_state": "configured"
+  },
+  "guard": {
+    "policies_preserved": true,
+    "retained_independent_guards_unchanged": true,
+    "unit": "dulche-vf-thermal-production-20261128.service"
+  },
+  "interpretation": "Normal API integration and saved physical selection validated for the fixed experimental Inkling route. This broker request is separate from the direct baseline/VF equality fixture; no inference speedup or broad/native transport readiness claim.",
+  "model_recipe_sha256": "889ecda4e6f98a965d684c2d8f60980a7501f144a68d56119fe9cd7ac3263972",
+  "native_thunder_cross_vm_implemented": false,
+  "original_private_receipts_sha256": {
+    "activation-receipt.json": "a673263194056f97c092da12c1bb8fafb86394893c506c65953700aff90ec675",
+    "gpu-settings-installed.json": "b9680bc980d80dd89400aa841c0bf58bc33caa0730cfa4e4f46e9a2acd114a93",
+    "manifest-install-receipt.json": "bd0e2ddb085535effc1c9a575d28cf04a8ab7a295bf00f162fd57e46d6249e56",
+    "public-api-acceptance.json": "e6a61afa25f116bd3b319b057b3b0ba5c31e5e88863a40f69c13083b3399de94"
+  },
+  "schema": "9to1.volta-forever-public-production-acceptance/v1",
+  "source_commit": "f5c710f51",
+  "test_route": "Dulche public local API: resume, chat/completions, suspend"
+}
