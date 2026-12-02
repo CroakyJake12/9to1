@@ -213,6 +213,79 @@ internal sealed partial class GamesWorkspacePage
         Label("status", "Project listing refreshed. The selected source was retained.");
     }
 
+    // Read the saved configuration that the engine will actually load. Editing stays
+    // in the real project.godot/export_presets.cfg source, never in a duplicate form.
+    private async Task RefreshSettingsAsync(CancellationToken token)
+    {
+        var project = _project;
+        if (project is null)
+        {
+            _settingsSummary = "Open a project to read its saved input, rendering, physics, dependency and export settings.";
+            Label("settings-summary", _settingsSummary); return;
+        }
+        try
+        {
+            var config = await _workspace.ReadAsync(project.Root, "project.godot", token);
+            var summary = SummarizeSettings(config.Text, project);
+            if (project.Files.Any(x => x.RelativePath == "export_presets.cfg"))
+            {
+                var presets = await _workspace.ReadAsync(project.Root, "export_presets.cfg", token);
+                var count = presets.Text.Split('\n').Count(line =>
+                    line.TrimStart().StartsWith("[preset.", StringComparison.Ordinal));
+                summary += " · " + count + (count == 1 ? " export preset" : " export presets");
+            }
+            else summary += " · no export_presets.cfg";
+            if (_project?.Root != project.Root) return;
+            _settingsSummary = summary; Label("settings-summary", summary);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or EncoderFallbackException)
+        { _settingsSummary = "The saved project settings could not be read: " + e.Message; Label("settings-summary", _settingsSummary); }
+    }
+
+    private static string SummarizeSettings(string text, GodotProjectSnapshot project)
+    {
+        string section = "", name = project.Name, main = project.MainScene ?? "not declared";
+        string width = "not declared", height = "not declared", renderer = "not declared", physics = "not declared";
+        var input = 0; var plugins = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] == ';') continue;
+            if (line[0] == '[') { section = line; continue; }
+            var equals = line.IndexOf('=');
+            if (equals < 0) continue;
+            var key = line[..equals].Trim(); var value = line[(equals + 1)..].Trim();
+            if (section == "[input]" && key.Length > 0 && key[0] != '_') input++;
+            else if (section == "[editor_plugins]" && key == "enabled") plugins++;
+            else if (section == "[application]")
+            {
+                if (key == "config/name") name = value;
+                else if (key == "run/main_scene") main = value;
+            }
+            else if (section == "[display]")
+            {
+                if (key == "window/size/viewport_width") width = value;
+                else if (key == "window/size/viewport_height") height = value;
+            }
+            else if (section == "[rendering]")
+            {
+                if (key == "renderer/rendering_method") renderer = value;
+            }
+            else if (section == "[physics]")
+            {
+                if (key.EndsWith("/physics_engine", StringComparison.Ordinal)) physics = value;
+            }
+        }
+        if (width.StartsWith("not declared", StringComparison.Ordinal) && !height.StartsWith("not declared", StringComparison.Ordinal))
+            width = "not declared";
+        var window = width == "not declared" && height == "not declared" ? "not declared" : width + "×" + height;
+        var dependencies = project.Files.Count(x => x.RelativePath.EndsWith(".gdextension", StringComparison.OrdinalIgnoreCase));
+        return "Name · " + name + " · Main scene · " + main + " · Window · " + window + " · Rendering · " + renderer
+            + " · Physics · " + physics + " · " + input + (input == 1 ? " input action" : " input actions")
+            + " · " + dependencies + (dependencies == 1 ? " dependency" : " dependencies")
+            + " · " + plugins + (plugins == 1 ? " editor plugin" : " editor plugins");
+    }
+
     private async Task OpenRememberedFileAsync(string relative, CancellationToken token)
     {
         var file = Project().Files.FirstOrDefault(x => x.RelativePath == relative);

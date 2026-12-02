@@ -38,11 +38,12 @@ internal sealed partial class GamesWorkspacePage
     private string? _sceneGraphIdentity;
     private sealed record PropertyChoice(GodotSceneDocumentProperty Property)
     { public override string ToString() => Property.Name; }
+    private bool _showOutliner = true, _showDetails = true;
     private string _activeView = "projects";
     private bool _showProjects
     {
         get => _activeView == "projects";
-        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") SetWorkspaceView("development"); }
+        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") SetWorkspaceView("scene"); }
     }
     private readonly GamesSceneViewport _sceneViewport = new();
     private readonly Border _sceneViewportHost = new();
@@ -63,15 +64,21 @@ internal sealed partial class GamesWorkspacePage
     private string _hudCanvasDescription = "1152 × 648 preview canvas";
     private GamesViewportTransformEventArgs? _pendingViewportTransform;
     private string? _pendingViewportSource;
-    private bool IsAuthoring => _activeView is "3d" or "2d" or "ui" or "preview";
+    private bool IsAuthoring => _activeView is "3d" or "2d" or "ui" or "preview" or "development";
     private bool IsPreview => _activeView == "preview";
+    private GamesSceneViewKind EffectiveSceneView => IsPreview ? _sceneViewport.ViewKind
+        : _activeView == "ui" ? GamesSceneViewKind.Hud
+        : _activeView == "2d" ? GamesSceneViewKind.Top2D
+        : _activeView == "development" ? _sceneViewport.ViewKind : GamesSceneViewKind.Perspective3D;
     private bool IsSceneSource => _sceneDocument is not null && _source?.RelativePath == _sceneDocument.SceneRelativePath;
     private NumericUpDown Number(string key) => (NumericUpDown)_controls[key];
     private static readonly string[] AuthoringActions =
     ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset",
      "tool-select", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
-     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset"];
+     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
+     "source-pane", "toggle-outliner", "toggle-details", "toggle-output",
+     "projection-perspective", "projection-orthographic"];
 
     private void MountAuthoringControls()
     {
@@ -154,6 +161,7 @@ internal sealed partial class GamesWorkspacePage
             if (view is "2d" or "3d" or "ui")
                 Select("component-type").SelectedItem = _componentTypesByView.GetValueOrDefault(view)
                     ?? (view == "ui" ? "Control" : view == "2d" ? "Node2D" : "Node3D");
+            if (view != "development") _showOutput = false;
         }
         if (_activeView == "preview" && view != "preview")
         { _previewDocument = null; }
@@ -654,15 +662,16 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoringViewport()
     {
         var document = IsPreview ? _previewDocument : _sceneDocument;
-        _sceneViewport.ViewKind = IsPreview ? _lastSceneView : _activeView == "ui" ? GamesSceneViewKind.Hud
-            : _activeView == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+        _sceneViewport.ViewKind = EffectiveSceneView;
         _sceneViewport.ShowHudOverlay = IsPreview;
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
-        Label("viewport-mode", IsPreview ? (_enginePreview
+        var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
+            ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
+        Label("viewport-mode", (IsPreview ? (_enginePreview
                 ? _runner.IsRunning ? (_runner.IsPaused ? "Paused · engine" : "Playing · engine") : "Starting · engine"
                 : "Paused · authored scene")
-            : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D · perspective");
+            : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D") + projection);
         Label("viewport-space", _activeView == "ui" ? "Responsive" : "World");
         Label("viewport-footer", _activeView == "ui" ? "CUI Visual Builder · authored scene controls · " + _hudCanvasDescription
             : IsPreview ? "Preview state is separate from saved scene data." : (_selectedSceneNode ?? "No object selected") + " · project scene coordinates");
@@ -809,6 +818,8 @@ internal sealed partial class GamesWorkspacePage
     {
         if (!_controls.ContainsKey("scene-heading")) return;
         _bindings.Set("Games.Authoring", IsAuthoring);
+        _bindings.Set("Games.Outliner", IsAuthoring && _showOutliner);
+        _bindings.Set("Games.Details", IsAuthoring && _showDetails);
         _bindings.Set("Games.EnginePreview", _enginePreview);
         _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
@@ -816,6 +827,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.TwoD", _activeView == "2d");
         _bindings.Set("Games.EngineTwoD", _activeView == "2d" && _authoringVisible);
         _bindings.Set("Games.Hud", _activeView == "ui");
+        _bindings.Set("Games.Perspective", !_sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
+        _bindings.Set("Games.Orthographic", _sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
         _bindings.Set("Games.Preview", IsPreview);
         _bindings.Set("Games.EditScene", !IsPreview);
         _bindings.Set("Games.TransformScene", !IsPreview && _activeView != "ui" && !_authoringVisible);
@@ -826,10 +839,12 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ToolScale", _sceneViewport.Tool == GamesSceneTool.Scale);
         Label("scene-heading", _sceneDocument?.SceneRelativePath ?? "Choose a scene");
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved scene draft" : "Saved scene source");
-        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene graph");
+        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Outliner");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset")))
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "projection-perspective" or "projection-orthographic")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
+        Enabled("projection-perspective", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && _sceneViewport.Orthographic);
+        Enabled("projection-orthographic", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && !_sceneViewport.Orthographic);
         PresentScenePicker();
         var assets = _project?.Files.Where(x => x.Kind is GodotFileKind.Asset or GodotFileKind.Resource or GodotFileKind.Script).Select(x => new FileChoice(x)).ToArray() ?? [];
         var selectedAsset = (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath;
@@ -850,11 +865,13 @@ internal sealed partial class GamesWorkspacePage
 
     private void LayoutAuthoring(bool narrow)
     {
-        _bindings.Set("Games.SceneColumns", narrow ? "1fr" : IsPreview ? "0 1fr 260" : Bounds.Width < 1000 ? "165 1fr 215" : "205 1fr 245");
-        _bindings.Set("Games.SceneRows", narrow ? "Auto Auto Auto" : "Auto");
-        _bindings.Set("Games.HierarchyRow", narrow ? 1 : 0);
-        _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", narrow ? 0 : 1);
-        _bindings.Set("Games.InspectorRow", narrow ? 2 : 0); _bindings.Set("Games.InspectorColumn", narrow ? 0 : 2);
+        var outliner = _showOutliner && !narrow;
+        var details = _showDetails && !narrow;
+        _bindings.Set("Games.SceneColumns", (outliner ? Bounds.Width < 1200 ? "180 " : "240 " : "0 ") + "1fr" + (details ? Bounds.Width < 1200 ? " 240" : " 320" : " 0"));
+        _bindings.Set("Games.SceneRows", "1fr");
+        _bindings.Set("Games.HierarchyRow", 0);
+        _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 1);
+        _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 2);
     }
     private void ResetAuthoring()
     {

@@ -129,6 +129,10 @@ public sealed class GodotProcessRunner
         };
         if (mode == GodotLaunchMode.Check) result.ArgumentList.Add("--headless");
         if (mode == GodotLaunchMode.Check) result.ArgumentList.Add("--import");
+        // Games never opens a separate engine window. When no owned native viewport
+        // was supplied (automation or a failed attachment), run headless rather than
+        // fall back to an external Godot window.
+        if (mode == GodotLaunchMode.Run && embeddedWindow is null) result.ArgumentList.Add("--headless");
         if (embeddedWindow is not null)
         {
             result.ArgumentList.Add("--wid");

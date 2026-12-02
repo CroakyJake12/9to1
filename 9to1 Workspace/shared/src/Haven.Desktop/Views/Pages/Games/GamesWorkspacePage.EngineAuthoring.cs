@@ -39,7 +39,7 @@ internal sealed partial class GamesWorkspacePage
         && TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.HandleDescriptor == "XID";
 
     private static bool ChangesAuthoringContext(string action) => action is
-        "projects" or "development" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
+        "projects" or "development" or "assets" or "settings" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
         or "entity-source" or "inspect-asset" or "open-file" or "open-node-script" or "open-diagnostic"
         or "refresh" or "reload" or "check" or "run-engine" or "play" or "play-scene"
         or "choose-runtime" or "assign-asset" or "import-asset"

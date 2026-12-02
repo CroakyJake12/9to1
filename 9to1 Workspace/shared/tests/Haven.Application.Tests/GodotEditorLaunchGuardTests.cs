@@ -100,7 +100,7 @@ public sealed class GodotEditorLaunchGuardTests
             Assert.Equal(0, play.ExitCode);
             Assert.False(play.Stopped);
             Assert.Contains("NINETOONE_ENGINE_CANARY", play.Output, StringComparison.Ordinal);
-            Assert.Equal(["--path", fixture.Root], File.ReadAllLines(fixture.Canary));
+            Assert.Equal(["--headless", "--path", fixture.Root], File.ReadAllLines(fixture.Canary));
             Assert.False(runner.IsRunning);
             Assert.Equal(fixture.OriginalProject, File.ReadAllBytes(fixture.Project));
         }

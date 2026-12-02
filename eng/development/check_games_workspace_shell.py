@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Check the native Games workspace shell against the owner's product shape.
+
+This is a structural source check, not rendered-pixel or pointer-routing evidence.
+It reads the authored CUI and the native viewport source so the permanent
+destination, viewport-option, toolbar, outliner/details and scrolling contracts
+cannot silently regress. Native appearance and interaction still require the desktop
+harness.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CUI = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspace.cui"
+VIEWPORT = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesSceneViewport.cs"
+
+DESTINATIONS = {"games-projects", "games-scene", "games-assets", "games-settings"}
+VIEWPORT_OPTIONS = {"games-3d", "games-2d", "games-ui",
+                    "games-projection-perspective", "games-projection-orthographic"}
+TOOLBAR = {"games-preview-toggle", "games-preview-restart", "games-stop-preview"}
+FORBIDDEN_DESTINATIONS = {"games-development", "games-play"}
+
+
+def main() -> int:
+    failures: list[str] = []
+    text = CUI.read_text(encoding="utf-8")
+    try:
+        document = ElementTree.fromstring(text)
+    except ElementTree.ParseError as error:
+        print("Games workspace CUI is not well-formed: " + str(error), file=sys.stderr)
+        return 1
+
+    ids = re.findall(r'id="([^"]+)"', text)
+    duplicates = sorted({item for item in ids if ids.count(item) > 1})
+    if duplicates:
+        failures.append("duplicate authored ids: " + ", ".join(duplicates))
+    by_id = {element.get("id"): element for element in document.iter() if element.get("id")}
+
+    for identifier in sorted(DESTINATIONS - by_id.keys()):
+        failures.append("missing primary destination " + identifier)
+    for identifier in sorted(FORBIDDEN_DESTINATIONS & by_id.keys()):
+        failures.append("permanent view destination remains " + identifier)
+
+    navigation = next((element for element in document.iter()
+                       if element.get("AccessibleName") == "Games destinations"), None)
+    if navigation is None:
+        failures.append("destination row has no accessible name")
+    else:
+        navigation_ids = {child.get("id") for child in navigation}
+        for identifier in sorted((VIEWPORT_OPTIONS | TOOLBAR) & navigation_ids):
+            failures.append("viewport option or toolbar action sits in the destination row: " + identifier)
+        for identifier in sorted(DESTINATIONS - navigation_ids):
+            failures.append("destination is not in the destination row: " + identifier)
+
+    toolbar = next((element for element in document.iter()
+                    if element.get("AccessibleName") == "Scene viewport options and play controls"), None)
+    if toolbar is None:
+        failures.append("toolbar/viewport-option row is missing")
+    else:
+        toolbar_ids = {child.get("id") for child in toolbar}
+        for identifier in sorted(TOOLBAR - toolbar_ids):
+            failures.append("missing toolbar action " + identifier)
+        for identifier in sorted(VIEWPORT_OPTIONS - toolbar_ids):
+            failures.append("missing viewport option " + identifier)
+
+    for identifier in ("games-outliner-toggle", "games-details-toggle", "games-source-pane",
+                       "games-output-toggle"):
+        if identifier not in by_id:
+            failures.append("missing contextual control " + identifier)
+    for identifier in ("games-settings-summary", "games-open-project-config",
+                       "games-open-export-config", "games-files", "games-asset-preview",
+                       "games-asset-info", "games-file-search"):
+        if identifier not in by_id:
+            failures.append("missing destination content " + identifier)
+    for identifier, binding in (("games-outliner-toggle", "Games.Outliner"),
+                                ("games-details-toggle", "Games.Details"),
+                                ("games-source-pane", "Games.SourcePane")):
+        if by_id.get(identifier) is not None and by_id[identifier].get("Selected") != "{Binding " + binding + "}":
+            failures.append(identifier + " is not bound to " + binding)
+
+    page = next((element for element in document.iter() if element.get("id") == "games-page"), None)
+    if page is None:
+        failures.append("Games page is missing")
+    elif page.get("VerticalScrolling") == "True":
+        failures.append("the whole Games page scrolls globally")
+
+    body = next((element for element in document.iter()
+                 if element.get("Row") == "3" and element.get("Type") == "Grid"), None)
+    if body is None:
+        failures.append("Games body is not an independent scrolling grid at row 3")
+    elif body.get("VerticalScrolling") == "True":
+        failures.append("the Games editor body scrolls globally")
+
+    parents = {child: parent for parent in document.iter() for child in parent}
+    scene = by_id.get("games-scene")
+    scene_grid = next((element for element in document.iter()
+                       if element.get("ColumnSizes") == "{Binding Games.SceneColumns}"), None)
+    if scene is None or scene.get("Selected") != "{Binding Games.Scene}":
+        failures.append("Scene destination is not selected from Games.Scene")
+    if scene_grid is None:
+        failures.append("scene editor grid is missing")
+    else:
+        if scene_grid.get("RowSizes") != "1fr":
+            failures.append("scene editor grid does not fill the available height")
+        for identifier in ("games-hierarchy-title", "games-entity-name"):
+            element = by_id.get(identifier)
+            if element is None:
+                failures.append("missing Outliner/Details content " + identifier)
+        for identifier, binding in (("games-authoring-nodes", "Games.Outliner"),
+                                    ("games-position-x", "Games.Details")):
+            element = by_id.get(identifier)
+            if element is None:
+                failures.append("missing pane control " + identifier)
+            else:
+                ancestor = parents.get(element)
+                pane = None
+                while ancestor is not None and ancestor is not scene_grid:
+                    if ancestor.get("IsVisible") == "{Binding " + binding + "}": pane = ancestor
+                    ancestor = parents.get(ancestor)
+                if pane is None:
+                    failures.append(identifier + " is not inside a collapsible " + binding + " pane")
+
+    for element in document.iter():
+        identifier = element.get("id") or ""
+        if identifier in {"games-scene-viewport", "games-play-host"}:
+            if element.get("Height") is not None or element.get("MinHeight") is not None:
+                failures.append(identifier + " keeps a fixed viewport height instead of filling the pane")
+
+    viewport = VIEWPORT.read_text(encoding="utf-8")
+    if "public bool Orthographic" not in viewport or "CreateOrthographic(" not in viewport:
+        failures.append("the 3D viewport has no real orthographic projection option")
+
+    if failures:
+        for failure in failures:
+            print("FAIL " + failure)
+        return 1
+    print("Games workspace shell: destinations, viewport options, toolbar, outliner/details, "
+          "local scrolling and orthographic projection are structurally present.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

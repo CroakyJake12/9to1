@@ -19,7 +19,7 @@ public sealed class GodotEmbeddedLaunchTests
         var expected = new List<string>
         { "--wid", "12345", "--windowed", "--single-window", "--resolution", "900x500", "--position", "-32000,-32000" };
         if (OperatingSystem.IsLinux()) expected.AddRange(["--display-driver", "x11"]);
-        expected.AddRange(["--path", fixture.Root]);
+        expected.AddRange(["--headless", "--path", fixture.Root]);
         Assert.Equal(expected, start.ArgumentList);
         Assert.False(start.UseShellExecute);
         Assert.True(start.RedirectStandardOutput);
@@ -109,7 +109,7 @@ public sealed class GodotEmbeddedLaunchTests
         File.WriteAllText(Path.Combine(fixture.Root, "scenes", "selected scene.tscn"), "[gd_scene format=3]\n");
         var start = GodotProcessRunner.Prepare(fixture.Executable, fixture.Root, GodotLaunchMode.Run,
             sceneRelativePath: "scenes/selected scene.tscn");
-        Assert.Equal(new[] { "--path", fixture.Root, "res://scenes/selected scene.tscn" }, start.ArgumentList);
+        Assert.Equal(new[] { "--headless", "--path", fixture.Root, "res://scenes/selected scene.tscn" }, start.ArgumentList);
     }
 
     [Theory]

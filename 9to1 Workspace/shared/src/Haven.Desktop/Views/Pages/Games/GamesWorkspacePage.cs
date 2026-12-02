@@ -41,6 +41,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private GamesDraftStore? _draftStore;
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private string _draftState = "";
+    private string _settingsSummary = "";
+    private bool _showOutput;
     private bool _busy, _loadingProject, _assigning, _disposed, _retiring, _initialized, _discardArmed;
     private long _sourceRevision, _statusRevision;
     private Task? _action;
@@ -68,13 +70,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes".Split(' ')) Mount(key, new ComboBox());
         Mount("files", new ListBox());
         foreach (var key in ("build create-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play").Split(' '))
+        {
+            var button = new Button(); Mount(key, button);
+            button.Click += async (_, _) => await ActAsync(key);
+        }
+        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -143,6 +150,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 var restoredView = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == root)?.View;
                 if ((restoredView is "3d" or "2d" or "ui") && _sceneDocument is not null)
                     await ShowSceneViewAsync(restoredView, token);
+                else if (restoredView is "assets" or "settings" or "development")
+                    SetWorkspaceView(restoredView);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or EncoderFallbackException)
             { Label("status", "The saved project could not reopen: " + e.Message + " Select another project or retry."); }
@@ -197,6 +206,30 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects": SetWorkspaceView("projects"); break;
+                case "scene": await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
+                    : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d", token); break;
+                case "assets": SetWorkspaceView("assets"); break;
+                case "settings": SetWorkspaceView("settings"); await RefreshSettingsAsync(token); break;
+                case "source-pane":
+                    if (_activeView == "development") { _showOutput = false; SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); }
+                    else SetWorkspaceView("development");
+                    await RememberSceneSelectionAsync(); break;
+                case "toggle-outliner": _showOutliner = !_showOutliner; break;
+                case "toggle-details": _showDetails = !_showDetails; break;
+                case "toggle-output": _showOutput = !_showOutput; break;
+                case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
+                case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;
+                case "assets-refresh":
+                    DemandSaved(); if (_project is not null) await RefreshFilesAsync(token); break;
+                case "settings-refresh": await RefreshSettingsAsync(token); break;
+                case "open-project-config":
+                    DemandSaved(); await OpenSourceAsync("project.godot", token); SetWorkspaceView("development"); break;
+                case "open-export-config":
+                    DemandSaved();
+                    if (_project is not null && _project.Files.Any(x => x.RelativePath == "export_presets.cfg"))
+                    { await OpenSourceAsync("export_presets.cfg", token); SetWorkspaceView("development"); }
+                    else Label("status", "This project has no export_presets.cfg. Export settings appear after Godot creates the file.");
+                    break;
                 case "development": SetWorkspaceView("development"); await RememberSceneSelectionAsync(); break;
                 case "3d": case "2d": case "ui":
                     await ShowSceneViewAsync(action, token); break;
@@ -430,6 +463,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             PresentProjects(project.Root); PresentFiles();
             await SavePreferencesAsync(token);
             PresentProjects(project.Root);
+            await RefreshSettingsAsync(token);
             Label("status", "Project opened. No project code was executed.");
         }
         finally { _loadingProject = false; Present(); }
@@ -652,17 +686,29 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     }
     private void Present()
     {
+        var destination = _activeView is "assets" or "settings" ? _activeView : _activeView == "projects" ? "projects" : "scene";
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
-        _bindings.Set("Games.Projects", _showProjects); _bindings.Set("Games.Development", _activeView == "development");
-        foreach (var key in "open reopen pin projects development refresh open-file choose-runtime copy-help open-chat build create-project".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
+        _bindings.Set("Games.Projects", destination == "projects");
+        _bindings.Set("Games.Scene", destination == "scene");
+        _bindings.Set("Games.AssetsView", destination == "assets");
+        _bindings.Set("Games.SettingsView", destination == "settings");
+        _bindings.Set("Games.SourcePane", _activeView == "development");
+        _bindings.Set("Games.Development", _activeView == "development");
+        _bindings.Set("Games.Output", _showOutput);
+        foreach (var key in "open reopen pin projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle".Split(' '))
+            Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && Select("recent").SelectedItem is ProjectChoice && !HasDirtySource);
         Enabled("card-art", _initialized && !_busy && !_loadingProject && !_retiring && Select("recent").SelectedItem is ProjectChoice && !HasDirtySource);
         Enabled("check", _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && !HasDirtySource);
         Enabled("stop", _ownedRunCancellation is not null || _receivingRunOutput || _runner.IsRunning);
-        Label("runtime", _preferences.Executable ?? "Godot is not configured. Choose the installed executable.");
+        if (string.IsNullOrEmpty(_settingsSummary))
+            _settingsSummary = _project is null
+                ? "Open a project to read its saved input, rendering, physics, dependency and export settings."
+                : "Reading the saved project settings…";
+        Label("settings-summary", _settingsSummary);
         PresentSource(); PresentBrowsing(); PresentAuthoring(); LayoutAuthoring(IsNarrowLayout);
         PresentGraphAttachment();
         PresentProjectTasks();
