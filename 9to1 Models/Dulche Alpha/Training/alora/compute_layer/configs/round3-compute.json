@@ -1,0 +1,47 @@
+{
+  "schema": "alora-round3-compute-config-v1",
+  "created_at": "2026-12-01",
+  "owner": "Round 3 owner mission; isolated compute worktree",
+  "backend": {
+    "preferred": ["sm120", "volta", "cpu"],
+    "rtx_uuid": "GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2",
+    "volta_uuid": "GPU-b15521a1-14ac-96c1-7166-44abeb5db769",
+    "volta_requires_explicit_allow": true
+  },
+  "admission": {
+    "vram_mib": 8192,
+    "min_ram_mib": 16384,
+    "min_disk_free_bytes": 1073741824,
+    "max_temp_c": 68.0,
+    "volta_stop_temp_c": 80.0,
+    "threads": 2
+  },
+  "cache": {
+    "expert_bytes": 4294967296,
+    "regular_bytes": 2147483648,
+    "prefetch_max_in_flight": 4,
+    "prefetch_buffer_bytes": 268435456,
+    "prefetch_workers": 2,
+    "pin_memory": false
+  },
+  "qualification": {
+    "require_full_optimizer_step": true,
+    "require_adapter_optimizer_rng_cursor_parity": true,
+    "require_loss_gradient_parity": true,
+    "require_heldout_quality_guard": true,
+    "require_warmed_and_cold_runs": true,
+    "promote_only_on_end_to_end_gain": true,
+    "rollback_on_quality_regression": true,
+    "never_claim_microbenchmark_as_training_speedup": true
+  },
+  "measured": {
+    "micro_serial_mib_s": 422.025,
+    "micro_prefetch_mib_s": 1591.255,
+    "micro_speedup": 3.771,
+    "live_load_read_mib_s": 778.325,
+    "live_load_gpu_util_avg_pct": 11.95,
+    "live_load_power_avg_w": 42.97,
+    "live_load_temp_max_c": 37.0,
+    "promoted": false
+  }
+}

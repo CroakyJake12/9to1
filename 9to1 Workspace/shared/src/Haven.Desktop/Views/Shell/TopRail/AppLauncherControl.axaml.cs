@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Haven.Core;
 using Haven.Desktop.Controls;
 using Haven.Desktop.HavenUI.Tokens;
 using Haven.Desktop.Views.Shell;
+using Haven.UI;
 using System.Text.Json;
 
 namespace Haven.Desktop.Views.Shell.TopRail;
@@ -28,6 +31,9 @@ public sealed partial class AppLauncherControl : UserControl
         InitializeComponent();
         _havenScene = new AppLauncherFinalScene();
         _havenHost = new Haven.Desktop.HavenUI.Backend.HavenSceneControl { Root = _havenScene.Root };
+        _havenHost.SizeChanged += (_, e) => _havenScene.SetAvailableSize(e.NewSize.Width, e.NewSize.Height);
+        _havenHost.LayoutUpdated += (_, _) => _havenScene.RestoreScrollAnchor();
+        _havenHost.AddHandler(InputElement.KeyDownEvent, OnLauncherKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         Content = _havenHost;
         _havenScene.AppRequested += app => _launch?.Invoke(app, _openInNewTab);
         _havenScene.ManageRequested += () => _manage?.Invoke();
@@ -50,8 +56,83 @@ public sealed partial class AppLauncherControl : UserControl
 
     public bool FocusSearch() => _havenHost.FocusElement(_havenScene.Search);
 
+    internal void ConstrainToWorkspace(Size availableSize)
+    {
+        if (!double.IsFinite(availableSize.Width) || !double.IsFinite(availableSize.Height)
+            || availableSize.Width <= 0 || availableSize.Height <= 0)
+            return;
+        MaxWidth = Math.Min(560, availableSize.Width);
+        MaxHeight = Math.Min(620, availableSize.Height);
+        _havenScene.SetAvailableSize(MaxWidth, MaxHeight);
+    }
+
     internal AppLauncherFinalScene HavenScene => _havenScene;
     internal Haven.Desktop.HavenUI.Backend.HavenSceneControl SceneHost => _havenHost;
+    internal event EventHandler? EscapeRequested;
+
+    private void OnLauncherKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && EscapeRequested is { } dismiss)
+        {
+            dismiss(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+        // The shared router has already handled Tab and editing keys. Keep its
+        // caret/selection behaviour and only add menu navigation for this body.
+        if (e.Key == Key.Tab)
+        {
+            _havenScene.EnsureFocusedItemVisible();
+            return;
+        }
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;
+        var buttons = _havenScene.AppButtons.Where(button => !button.State.HasFlag(HavenElementState.Disabled)).ToArray();
+        var focused = _havenScene.Root.DescendantsAndSelf()
+            .FirstOrDefault(element => element.State.HasFlag(HavenElementState.Focused));
+        HavenElement? target = null;
+        if (ReferenceEquals(focused, _havenScene.Search))
+        {
+            target = e.Key switch
+            {
+                Key.Down => buttons.FirstOrDefault() ?? (HavenElement)_havenScene.ManageButton,
+                Key.Up => buttons.LastOrDefault() ?? (HavenElement)_havenScene.ManageButton,
+                _ => null
+            };
+        }
+        else if (ReferenceEquals(focused, _havenScene.ManageButton))
+        {
+            target = e.Key switch
+            {
+                Key.Up or Key.Left or Key.End => buttons.LastOrDefault() ?? (HavenElement)_havenScene.Search,
+                Key.Home => buttons.FirstOrDefault() ?? (HavenElement)_havenScene.Search,
+                Key.Down or Key.Right => _havenScene.Search,
+                _ => null
+            };
+        }
+        else if (focused is Haven.UI.Components.Button selected && Array.IndexOf(buttons, selected) is var index && index >= 0)
+        {
+            target = e.Key switch
+            {
+                Key.Home => buttons[0],
+                Key.End => buttons[^1],
+                Key.Left => index > 0 ? buttons[index - 1] : _havenScene.Search,
+                Key.Right => index < buttons.Length - 1 ? buttons[index + 1] : _havenScene.ManageButton,
+                Key.Up => NearestRow(buttons, selected, -1) ?? (HavenElement)_havenScene.Search,
+                Key.Down => NearestRow(buttons, selected, 1) ?? (HavenElement)_havenScene.ManageButton,
+                _ => null
+            };
+        }
+        if (target is null || !_havenHost.FocusElement(target)) return;
+        _havenScene.EnsureVisible(target);
+        e.Handled = true;
+    }
+
+    private static Haven.UI.Components.Button? NearestRow(
+        IEnumerable<Haven.UI.Components.Button> buttons, Haven.UI.Components.Button selected, int direction) =>
+        buttons.Where(button => (button.Bounds.Y - selected.Bounds.Y) * direction > .5)
+            .OrderBy(button => Math.Abs(button.Bounds.Y - selected.Bounds.Y))
+            .ThenBy(button => Math.Abs(button.Bounds.X + button.Bounds.Width / 2 - selected.Bounds.X - selected.Bounds.Width / 2))
+            .FirstOrDefault();
 
     private void Rebuild()
     {

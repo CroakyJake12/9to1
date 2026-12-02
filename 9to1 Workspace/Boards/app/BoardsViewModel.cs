@@ -3139,6 +3139,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
             return;
         if (block.Database is not null || block.Tabber is not null)
         { Set("StatusText", "Database views keep their Data reference. Use Delete to remove this reference, or choose another database view."); return; }
+        if (DatabaseInsertionCommand(kind) is not null)
+        { Set("StatusText", HavenRichNotesOps.DataLinkedInsertionUnavailableReason); return; }
         var pageId = SelectedPageId;
         var sourceId = block.Id;
         var parentId = ParentKey(sourceId);
@@ -3332,8 +3334,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     {
         if (!RequireEditMode()) return;
         if (kindTag == "tabber") { await AddTabberAsync(insertAfterBlockId); return; }
-        if (kindTag is "database" or "database-tabs" or "database-timeline" or "database-retry")
-        { await InsertDatabaseAsync(kindTag, insertAfterBlockId); return; }
+        if (DatabaseInsertionCommand(kindTag) is { } databaseCommand)
+        { await InsertDatabaseAsync(databaseCommand, insertAfterBlockId); return; }
         // Drawing is a page capability, not a hidden placeholder block. The
         // renderer provides its surface only while drawing is active or real
         // strokes already exist, so an empty page does not acquire dead space.

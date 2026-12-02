@@ -83,7 +83,7 @@ public static class MailApiCatalog
         Write("9to1.Mail.Draft.Update", "{draftID:guid,patch,expectedRevision?:long}", "MailDraft", "Mail.Drafts.Write", "draft", MailApiRisk.Ordinary, false),
         Write("9to1.Mail.Draft.Delete", "{draftID:guid}", "MailResult", "Mail.Drafts.Delete", "draft", MailApiRisk.Destructive, true),
         Write("9to1.Mail.Send", "{draftID:guid,idempotencyKey:string}", "OutgoingMessage", "Mail.Send", "outgoing message+recipients", MailApiRisk.ExternalSideEffect, true, true),
-        Write("9to1.Mail.ScheduleSend", "{draftID:guid,time:datetime,executionPolicy?}", "OutgoingMessage", "Mail.Send", "outgoing message+schedule", MailApiRisk.ExternalSideEffect, true, true),
+        Write("9to1.Mail.ScheduleSend", "{draftID:guid,expectedDraftRevision:long,time:datetime,executionPolicy?,idempotencyKey:string}", "OutgoingMessage", "Mail.Send", "outgoing message+schedule", MailApiRisk.ExternalSideEffect, true, true),
         Write("9to1.Mail.CancelQueued", "{messageID:guid}", "OutgoingMessage", "Mail.Send.Cancel", "outgoing message", MailApiRisk.Ordinary, true),
         Write("9to1.Mail.Reply", "{messageID:guid,config?}", "MailDraft", "Mail.Drafts.Write", "draft", MailApiRisk.Ordinary, false),
         Write("9to1.Mail.Forward", "{messageID:guid,config?}", "MailDraft", "Mail.Drafts.Write", "draft", MailApiRisk.Ordinary, false),

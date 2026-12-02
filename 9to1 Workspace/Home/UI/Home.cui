@@ -300,7 +300,7 @@
                 </If>
                 <If Condition="{Binding IsSettings}">
                   <Container id="home-settings-page" Type="Vertical Stack">
-                    <Container id="home-appearance-settings" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="{Binding HomeAppearanceMaxWidth, fallback=1000}" CellGap="20" Padding="{Binding HomeAppearancePadding, fallback=12 12 12 24}">
+                    <Container id="home-appearance-settings" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="{Binding HomeAppearanceMaxWidth, fallback=1220}" CellGap="24" Padding="{Binding HomeAppearancePadding, fallback=36 32 36 48}">
                       <Container id="home-palette-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding HomePaletteVisible, fallback=false}">
                         <Text id="home-palette-title" Text="Accent palette" FontSize="32" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button id="home-palette-back" Column="1" Action="SettingsPaletteBack" Content="Back to appearance" AccessibleName="Back to appearance" FontWeight="700" Padding="14 8" CornerRadius="20" VerticalAlignment="Center" />
@@ -308,7 +308,7 @@
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 0 0 8" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}">
                         <Container Type="Vertical Stack" CellGap="3">
                           <Text Text="GLOBAL SETTINGS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-                          <Text Text="Appearance" FontSize="32" FontWeight="800" />
+                          <Text Text="Appearance" FontSize="34" FontWeight="900" />
                         </Container>
                         <Button id="home-create-theme" Column="1" Action="HomeCreateTheme" Content="Create theme" AccessibleName="Create theme"
                                 IsVisible="{Binding HomeThemeCreationAvailable, fallback=false}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}"
@@ -328,68 +328,76 @@
                           <Text Text="{Binding DulchePolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         </Container>
                       </If>
-                      <Container id="home-theme-gallery" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="20" Padding="20" CellGap="14">
-                        <Text Text="Theme" FontSize="18" FontWeight="750" />
-                        <Repeat id="home-theme-options" Source="{Binding HomeThemeChoices}" As="option" Key="{Binding option.Key}" Panel="Wrap">
-                          <Button id="home-theme-option" action="ApplyHomeAppearanceOption" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="172" MinHeight="136" Padding="9" Margin="0 0 12 8" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiWorkspaceBrush}" BorderWidth="2">
-                            <Container Type="Vertical Stack" CellGap="5">
-                              <If Condition="{Binding option.HasPreview}">
-                                <Container id="home-theme-preview" Type="Grid" ColumnSizes="Auto 1fr Auto" Height="62" Padding="10 6" CornerRadius="{Binding option.PreviewPanelRadius, fallback=9}" Background="{Binding option.PreviewPanel}">
-                                  <Container id="home-theme-secondary-sample" Type="Overlay" Width="26" Height="38" CornerRadius="{Binding option.PreviewTileRadius, fallback=4}" VerticalAlignment="Center" Background="{Binding option.PreviewTile}" />
-                                  <Text Column="1" Text="Aa" FontSize="19" FontWeight="800" FontFamily="{Binding option.PreviewFont}" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Binding option.PreviewInk}" />
-                                  <Container id="home-theme-primary-sample" Type="Overlay" Column="2" Width="34" Height="16" CornerRadius="{Binding option.PreviewAccentRadius, fallback=8}" VerticalAlignment="Center" Background="{Binding option.PreviewAccent}" />
+                      <Container id="home-theme-gallery" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="24" Padding="{Binding HomeAppearanceSectionPadding, fallback=24}" CellGap="20">
+                        <Text Text="Theme" FontSize="21" FontWeight="850" />
+                        <Container id="home-theme-grid" Type="Wrap" CellGap="{Binding HomeThemeTileGap, fallback=16}">
+                          <Repeat id="home-theme-options" Source="{Binding HomeThemeChoices}" As="option" Key="{Binding option.Key}">
+                            <Button id="home-theme-option" action="ApplyHomeAppearanceOption" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=184}" Padding="{Binding HomeThemeTilePadding, fallback=16}" CornerRadius="20" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiWorkspaceBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
+                              <Container Type="Overlay">
+                                <Container Type="Vertical Stack" CellGap="10">
+                                  <If Condition="{Binding option.HasPreview}">
+                                    <Container id="home-theme-preview" Type="Grid" ColumnSizes="1fr 2.7fr 1.3fr" CellGap="8" Height="{Binding HomeThemePreviewHeight, fallback=76}" Padding="12" CornerRadius="{Binding option.PreviewPanelRadius, fallback=14}" Background="{Binding option.PreviewPanel}">
+                                      <Container id="home-theme-secondary-sample" Type="Overlay" Height="{Binding HomeThemePreviewTileHeight, fallback=52}" CornerRadius="{Binding option.PreviewTileRadius, fallback=4}" VerticalAlignment="Center" Background="{Binding option.PreviewTile}" />
+                                      <Text Column="1" Text="Aa" FontSize="20" FontWeight="800" FontFamily="{Binding option.PreviewFont}" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Binding option.PreviewInk}" />
+                                      <Container id="home-theme-primary-sample" Type="Overlay" Column="2" Height="16" CornerRadius="{Binding option.PreviewAccentRadius, fallback=8}" VerticalAlignment="Center" Background="{Binding option.PreviewAccent}" />
+                                    </Container>
+                                  </If>
+                                  <Text Text="{Binding option.Name}" FontSize="{Binding HomeThemeTitleSize, fallback=17}" FontWeight="{Binding option.TitleWeight, fallback=800}" TextTrimming="CharacterEllipsis" />
+                                  <Text Text="{Binding option.Caption}" FontSize="{Binding HomeThemeCaptionSize, fallback=13}" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                                 </Container>
-                              </If>
-                              <Text Text="{Binding option.Name}" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" />
-                              <Text Text="{Binding option.Caption}" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                            </Container>
-                          </Button>
-                        </Repeat>
+                                <Container id="home-theme-selected-check" Type="Overlay" IsVisible="{Binding option.ShowSelectionCheck, fallback=false}" IsHitTestVisible="False" Width="26" Height="26" CornerRadius="13" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 7 7 0" Background="{Resource CuiAccentPrimaryBrush}">
+                                  <Text Text="✓" FontSize="15" FontWeight="850" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" />
+                                </Container>
+                              </Container>
+                            </Button>
+                          </Repeat>
+                        </Container>
                       </Container>
-                      <Container id="home-display-settings" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="20" Padding="20" CellGap="8">
-                        <Text Text="Display" FontSize="18" FontWeight="750" />
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="10" MinHeight="70" Padding="0 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                      <Container id="home-display-settings" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="24" Padding="{Binding HomeAppearanceSectionPadding, fallback=24}" CellGap="0">
+                        <Text Text="Display" FontSize="21" FontWeight="850" Margin="0 0 0 20" />
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                            <Text Text="Appearance" FontWeight="700" TextWrapping="Wrap" />
-                            <Text Text="Independent of your theme and accent choices." FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                            <Text Text="Appearance" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
+                            <Text Text="Independent of your theme and accent choices." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </Container>
                           <Container Row="{Binding HomeDisplayControlRow, fallback=0}" Column="{Binding HomeDisplayControlColumn, fallback=1}" Type="Overlay" HorizontalAlignment="{Binding HomeDisplayControlAlignment, fallback=Right}" VerticalAlignment="Center">
                             <Repeat id="home-appearance-options" Source="{Binding HomeModeChoices}" As="option" Key="{Binding option.Key}" Panel="Wrap">
-                              <Button id="home-appearance-option" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" FontWeight="700" Padding="12 8" CornerRadius="20" Margin="0 0 4 4" />
+                              <Button id="home-appearance-option" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" Selected="{Binding option.IsSelected}" AccentRole="{Binding option.AccentRole, fallback=None}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" FontWeight="750" MinHeight="40" Padding="16 9" CornerRadius="20" Margin="0 0 8 8" />
                             </Repeat>
                           </Container>
                         </Container>
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="10" MinHeight="70" Padding="0 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                            <Text Text="Brightness" FontWeight="700" TextWrapping="Wrap" />
-                            <Text Text="Adjust the light level of the interface." FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                            <Text Text="Brightness" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
+                            <Text Text="Adjust the light level of the interface." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </Container>
                           <Container Row="{Binding HomeDisplayControlRow, fallback=0}" Column="{Binding HomeDisplayControlColumn, fallback=1}" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
-                            <Input id="home-brightness" Type="Slider" Column="0" AccessibleName="Brightness" Minimum="0" Maximum="100" Value="{Binding HomeBrightness, Mode=TwoWay}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                            <Input id="home-brightness" Type="Slider" Column="0" AccessibleName="Brightness" Minimum="0" Maximum="100" Value="{Binding HomeBrightness, Mode=TwoWay}" IsEnabled="{Binding HomeDisplayLevelsAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                             <Text Column="1" Text="{Binding HomeBrightnessText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
                           </Container>
                         </Container>
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="10" MinHeight="70" Padding="0 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                            <Text Text="Colour contrast" FontWeight="700" TextWrapping="Wrap" />
-                            <Text Text="Adjust separation between surfaces and controls." FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                            <Text Text="Colour contrast" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
+                            <Text Text="Adjust separation between surfaces and controls." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </Container>
                           <Container Row="{Binding HomeDisplayControlRow, fallback=0}" Column="{Binding HomeDisplayControlColumn, fallback=1}" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
-                            <Input id="home-colour-contrast" Type="Slider" Column="0" AccessibleName="Colour contrast" Minimum="0" Maximum="100" Value="{Binding HomeColourContrast, Mode=TwoWay}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                            <Input id="home-colour-contrast" Type="Slider" Column="0" AccessibleName="Colour contrast" Minimum="0" Maximum="100" Value="{Binding HomeColourContrast, Mode=TwoWay}" IsEnabled="{Binding HomeDisplayLevelsAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                             <Text Column="1" Text="{Binding HomeColourContrastText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
                           </Container>
                         </Container>
-                        <Text IsVisible="{Binding HomeHighContrastActive, fallback=false}" Text="High contrast is active. Your display levels take effect when you turn it off." FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Text IsVisible="{Binding HomeHighContrastActive, fallback=false}" Text="High contrast is active. Your display levels take effect when you turn it off." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         <Container Type="Wrap" CellGap="8" IsVisible="{Binding HomeDisplayConflict, fallback=false}">
                           <Text Text="Display levels changed in another window. Your draft is still here." TextWrapping="Wrap" FontWeight="600" VerticalAlignment="Center" />
                           <Button action="RefreshHomeAppearance" Content="Reload saved levels" AccessibleName="Replace draft with saved display levels" />
                         </Container>
-                        <Button id="home-display-apply" action="ApplyDisplayLevels" Content="Apply display settings" IsEnabled="{Binding HomeCanApplyLevels, fallback=false}" HorizontalAlignment="Right" FontWeight="750" />
+                        <Text Text="{Binding HomeDisplayStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Button id="home-display-apply" action="ApplyDisplayLevels" Content="{Binding HomeDisplaySaveAction, fallback=Apply display settings}" IsVisible="{Binding HomeDisplaySaveFailed, fallback=true}" IsEnabled="{Binding HomeCanApplyLevels, fallback=false}" HorizontalAlignment="Right" FontWeight="750" />
                       </Container>
-                      <Container id="home-appearance-accessibility" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="12">
-                        <Text Text="Accessibility" FontSize="18" FontWeight="750" />
+                      <Container id="home-appearance-accessibility" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="24" Padding="{Binding HomeAppearanceSectionPadding, fallback=24}" CellGap="20">
+                        <Text Text="Accessibility" FontSize="21" FontWeight="850" />
                         <Repeat id="home-accessibility-options" Source="{Binding HomeAccessibilityChoices}" As="option" Key="{Binding option.Key}" Panel="Wrap">
-                          <Button id="home-accessibility-option" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" FontWeight="700" Padding="14 8" Margin="0 0 6 4" />
+                          <Button id="home-accessibility-option" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" Selected="{Binding option.IsSelected}" AccentRole="{Binding option.AccentRole, fallback=None}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" FontWeight="750" MinHeight="40" Padding="16 9" Margin="0 0 8 8" />
                         </Repeat>
                       </Container>
                       <Container id="home-accent-settings" IsVisible="{Binding HomeAccentPanelVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="20" Padding="{Binding HomeAccentPanelPadding, fallback=20}" CellGap="12">
@@ -401,7 +409,7 @@
                           </Container>
                           <Container Type="Overlay" Row="{Binding HomeDisplayControlRow, fallback=0}" Column="{Binding HomeDisplayControlColumn, fallback=1}" HorizontalAlignment="{Binding HomeDisplayControlAlignment, fallback=Right}" VerticalAlignment="Center" Role="group" AccessibleName="Override app accents">
                             <Repeat id="home-accent-modes" Source="{Binding HomeAccentModeChoices}" As="option" Key="{Binding option.Key}" Panel="Wrap">
-                              <Button id="home-accent-mode" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Padding="12 8" FontWeight="700" CornerRadius="18" Margin="4 2 0 2" />
+                              <Button id="home-accent-mode" action="ApplyHomeAppearanceOption" Content="{Binding option.Name}" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" AccentRole="{Binding option.AccentRole, fallback=None}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Padding="16 9" FontWeight="750" MinHeight="40" CornerRadius="18" Margin="4 2 0 2" />
                             </Repeat>
                           </Container>
                         </Container>

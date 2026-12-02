@@ -1,5 +1,10 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
@@ -350,7 +355,7 @@ public sealed class BoardsSharedInkCoreTests
         var first = CanvasSharedInkStrokeFactory.Capture(engine, context, layer, [new(40, 40, .4), new(160, 40, .8)]);
         var second = CanvasSharedInkStrokeFactory.Capture(engine, context, layer, [new(40, 220, .4), new(160, 220, .8)]);
         var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "original-page", [first, second]);
-        var erased = CanvasSharedInkStrokeFactory.CaptureWholeErase(engine, owner, [new(100, 20, .5), new(100, 60, .5)], 20);
+        var erased = CanvasSharedInkStrokeFactory.CaptureWholeErase(engine, owner, [new(100, 20, .5), new(100, 40, .5), new(100, 60, .5)], 20);
         Assert.NotNull(erased.Erasure); Assert.True(JsonElement.DeepEquals(second, Assert.Single(erased.ReplacementBundles!)));
         Assert.Equal(engine.ParseBundle(second.GetRawText()).Objects[0].ObjectId,
             engine.ParseBundle(Assert.Single(erased.ReplacementBundles!).GetRawText()).Objects[0].ObjectId);
@@ -454,6 +459,414 @@ public sealed class BoardsSharedInkCoreTests
         }
         if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures.Count > 1) throw new AggregateException("Page-input assertion and original cleanup failed.", failures);
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Genuine_mouse_release_retains_the_completed_pen_or_whole_erase_request(bool erasing)
+    {
+        var engine = Engine(); var layer = Guid.NewGuid();
+        var context = new HomeProductivityContext("write", Guid.NewGuid().ToString("D"), 1, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var red = new CanvasRnoteInkStyle(CanvasRnoteInkKind.Solid, "#FFFF0000", 6, .75);
+        var blue = new CanvasRnoteInkStyle(CanvasRnoteInkKind.Solid, "#FF0000FF", 9, .5);
+        var target = CanvasSharedInkStrokeFactory.Capture(engine, context, layer, [new(40, 60, .5), new(160, 60, .5)], red);
+        var survivor = CanvasSharedInkStrokeFactory.Capture(engine, context, layer, [new(40, 200, .5), new(160, 200, .5)], blue);
+        var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "unsaved-original", erasing ? [target, survivor] : [])
+            { LogicalWidth = 1200, LogicalHeight = 900 };
+        var originalBundles = owner.Bundles.Select(value => value.GetRawText()).ToArray();
+        var requests = new List<CanvasSharedInkStrokeRequest>();
+        await RunSharedInputCaseAsync(engine, () => owner, (request, _) =>
+        {
+            requests.Add(request);
+            return ValueTask.FromResult(new CanvasSharedInkCommitResult(true, "ObservedRequest",
+                "Only the real input callback was observed; no save or authority is asserted."));
+        }, async (input, window) =>
+        {
+            input.Style = red; input.EraseMode = erasing; input.EraserWidth = 12;
+            EventHandler<PointerReleasedEventArgs> afterRelease = (_, _) =>
+            {
+                input.Style = blue; input.EraseMode = !erasing; input.EraserWidth = 40;
+            };
+            input.AddHandler(InputElement.PointerReleasedEvent, afterRelease, RoutingStrategies.Bubble, handledEventsToo: true);
+            try
+            {
+                SharedMouseGesture(input, window, erasing ? new(100, 30) : new(40, 40), erasing ? new(100, 90) : new(80, 80));
+                var original = Assert.Single(input.OriginalSubmissions);
+                Assert.Same(original, input.PendingSubmission);
+                await original;
+                var request = Assert.Single(requests); // Old queued release loses capture and requests nothing.
+                Assert.Equal(context.ArtifactId, request.Expected.Context.ArtifactId);
+                Assert.Equal(context.CanonicalRevision, request.Expected.Context.CanonicalRevision);
+                Assert.Equal(layer, request.Expected.LayerId);
+                Assert.Equal("unsaved-original", request.Expected.OwnerRevision);
+                if (erasing)
+                {
+                    var gesture = Assert.IsType<CanvasSharedInkEraseGesture>(request.Erasure);
+                    Assert.Equal(12, gesture.Width);
+                    Assert.Equal(30, gesture.Samples[0].Y); Assert.Equal(90, gesture.Samples[^1].Y);
+                    Assert.All(gesture.Samples, sample => Assert.Equal(.5, sample.Pressure));
+                    Assert.True(JsonElement.DeepEquals(survivor, Assert.Single(request.ReplacementBundles!)));
+                }
+                else
+                {
+                    Assert.Null(request.Erasure); Assert.Null(request.ReplacementBundles);
+                    var stroke = Assert.Single(engine.ParseBundle(request.Bundle.GetRawText()).Objects).Content.Deserialize<CanvasInkStroke>()!;
+                    Assert.Equal(red.Color, stroke.ResolvedBrushProperties.Color);
+                    Assert.Equal(red.BaseWidth, stroke.ResolvedBrushProperties.BaseWidth);
+                    Assert.Equal(red.Opacity, stroke.ResolvedBrushProperties.Opacity);
+                    Assert.Equal(layer, stroke.LayerId);
+                    Assert.Equal(40, stroke.Samples[0].X); Assert.Equal(80, stroke.Samples[^1].X);
+                    Assert.Equal(40, stroke.Samples[0].Y); Assert.Equal(80, stroke.Samples[^1].Y);
+                    Assert.All(stroke.Samples, sample => Assert.Equal(.5, sample.Pressure));
+                }
+                Assert.Equal(originalBundles, owner.Bundles.Select(value => value.GetRawText()).ToArray());
+                Assert.Same(blue, input.Style);
+            }
+            finally { input.RemoveHandler(InputElement.PointerReleasedEvent, afterRelease); }
+        });
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Genuine_shared_input_withholds_an_unfinished_gesture_when_its_tool_is_withdrawn(bool erasing)
+    {
+        var engine = Engine(); var layer = Guid.NewGuid();
+        var context = new HomeProductivityContext("boards", Guid.NewGuid().ToString("D"), 1, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var style = new CanvasRnoteInkStyle(CanvasRnoteInkKind.Solid, "#FFFF0000", 6, 1);
+        var target = CanvasSharedInkStrokeFactory.Capture(engine, context, layer,
+            [new(40, 60, .5), new(160, 60, .5)], style);
+        var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "unchanged", erasing ? [target] : [])
+            { LogicalWidth = 1200, LogicalHeight = 900 };
+        var requests = new List<CanvasSharedInkStrokeRequest>();
+        await RunSharedInputCaseAsync(engine, () => owner, (request, _) =>
+        {
+            requests.Add(request);
+            return ValueTask.FromResult(new CanvasSharedInkCommitResult(true, "ObservedRequest", "Input observation only."));
+        }, async (input, window) =>
+        {
+            input.Style = style; input.EraseMode = erasing; input.EraserWidth = 12;
+            var start = erasing ? new Point(100, 30) : new Point(40, 40);
+            var end = erasing ? new Point(100, 90) : new Point(80, 80);
+            SharedMouseGesture(input, window, start, end, _ =>
+            {
+                if (erasing) { input.EraserEnabled = false; input.EraserEnabled = true; }
+                else { input.IsHitTestVisible = false; input.IsHitTestVisible = true; }
+            });
+            if (input.PendingSubmission is { } withdrawn) await withdrawn;
+            Assert.Empty(requests);
+            Assert.Empty(input.OriginalSubmissions);
+            // A deliberate new gesture works normally without reviving the canceled one.
+            SharedMouseGesture(input, window, start, end);
+            await Assert.Single(input.OriginalSubmissions);
+            var request = Assert.Single(requests);
+            Assert.Equal(erasing, request.Erasure is not null);
+            Assert.Equal(erasing ? 1 : 0, owner.Bundles.Count);
+        });
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaTheory]
+    [InlineData("capture-loss")]
+    [InlineData("owner")]
+    [InlineData("view")]
+    [InlineData("coordinate-mode")]
+    [InlineData("observer-lifetime")]
+    public async Task Genuine_shared_input_withholds_a_withdrawn_or_stale_completed_gesture(string withdrawal)
+    {
+        var engine = Engine(); var layer = Guid.NewGuid();
+        var context = new HomeProductivityContext("write", Guid.NewGuid().ToString("D"), 1, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "original", []) { LogicalWidth = 1200, LogicalHeight = 900 };
+        using var lifetime = new CancellationTokenSource();
+        var armObserver = false; var calls = 0;
+        CanvasSharedInkOwnerSnapshot ObserveOwner()
+        {
+            if (armObserver) { armObserver = false; lifetime.Cancel(); }
+            return owner;
+        }
+        await RunSharedInputCaseAsync(engine, ObserveOwner, (_, _) =>
+        {
+            ++calls;
+            return ValueTask.FromResult(new CanvasSharedInkCommitResult(true, "UnexpectedRequest", "No withdrawn gesture should reach this callback."));
+        }, async (input, window) =>
+        {
+            EventHandler<PointerReleasedEventArgs> afterRelease = (_, _) =>
+            {
+                if (withdrawal == "owner") owner = owner with { OwnerRevision = "changed" };
+                if (withdrawal == "view") { window.Height -= 30; window.UpdateLayout(); }
+                if (withdrawal == "coordinate-mode") input.DocumentCoordinates = false;
+                if (withdrawal == "observer-lifetime") armObserver = true;
+            };
+            input.AddHandler(InputElement.PointerReleasedEvent, afterRelease, RoutingStrategies.Bubble, handledEventsToo: true);
+            try
+            {
+                SharedMouseGesture(input, window, new(40, 40), new(80, 80),
+                    withdrawal == "capture-loss" ? pointer => pointer.Capture(null) : null);
+                if (input.PendingSubmission is { } actual) await actual;
+                Assert.Equal(0, calls);
+                Assert.Empty(owner.Bundles);
+                if (withdrawal == "capture-loss") Assert.Empty(input.OriginalSubmissions);
+                else Assert.True(Assert.Single(input.OriginalSubmissions).IsCompletedSuccessfully);
+            }
+            finally { input.RemoveHandler(InputElement.PointerReleasedEvent, afterRelease); }
+        }, lifetime.Token);
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Genuine_shared_input_joins_the_held_owner_and_preserves_each_original_failure(bool closeWhileHeld)
+    {
+        var engine = Engine(); var layer = Guid.NewGuid();
+        var context = new HomeProductivityContext("write", Guid.NewGuid().ToString("D"), 1, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "original", []) { LogicalWidth = 1200, LogicalHeight = 900 };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ownerFailure = new IOException("The exact original owner acknowledgement failed.");
+        var notificationFailure = new IOException("The final input publication also failed.");
+        var cleanupFailure = new IOException("The independent closed-input notification failed.");
+        Exception[] expectedCauses = closeWhileHeld ? [ownerFailure, cleanupFailure] : [ownerFailure, notificationFailure, cleanupFailure];
+        var ownerFailed = false; var notifyOnce = true; var calls = 0;
+        var ownerTasks = new List<Task<CanvasSharedInkCommitResult>>();
+        async Task<CanvasSharedInkCommitResult> OriginalOwnerAsync()
+        {
+            entered.TrySetResult(); await release.Task;
+            ownerFailed = true; throw ownerFailure;
+        }
+        CanvasSharedInkInput? input = null; Window? window = null;
+        var failures = new List<Exception>(); var attested = false;
+        EventHandler notify = (_, _) =>
+        {
+            if (input?.Status == "Drawing closed.") throw cleanupFailure;
+            if (ownerFailed && notifyOnce) { notifyOnce = false; throw notificationFailure; }
+        };
+        try
+        {
+            input = new CanvasSharedInkInput(engine, () => owner, (_, _) =>
+            {
+                ++calls; var actual = OriginalOwnerAsync(); ownerTasks.Add(actual); return new(actual);
+            }) { DocumentCoordinates = true };
+            input.Changed += notify;
+            window = new Window { Width = 800, Height = 600, Content = input };
+            window.Show(); window.UpdateLayout(); Assert.True(input.Refresh());
+            SharedMouseGesture(input, window, new(40, 40), new(80, 80));
+            using (var entryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                await entered.Task.WaitAsync(entryDeadline.Token);
+            var original = Assert.Single(input.OriginalSubmissions);
+            Assert.Same(original, input.PendingSubmission);
+            var actualOwner = Assert.Single(ownerTasks);
+            Assert.False(actualOwner.IsCompleted); Assert.False(original.IsCompleted);
+            Task? close = null;
+            if (closeWhileHeld)
+            {
+                close = input.CloseAndDrainAsync();
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+                Assert.False(close.IsCompleted); Assert.False(actualOwner.IsCompleted);
+                Assert.Same(close, input.CloseAndDrainAsync());
+            }
+            release.TrySetResult();
+            var failure = await Record.ExceptionAsync(() => original);
+            if (closeWhileHeld) Assert.Same(ownerFailure, failure);
+            else
+            {
+                var combined = Assert.IsType<AggregateException>(failure);
+                Assert.Equal(2, combined.InnerExceptions.Count);
+                Assert.Contains(combined.InnerExceptions, value => ReferenceEquals(value, ownerFailure));
+                Assert.Contains(combined.InnerExceptions, value => ReferenceEquals(value, notificationFailure));
+            }
+            Assert.Same(ownerFailure, await Record.ExceptionAsync(() => actualOwner));
+            Assert.Equal(1, calls); Assert.Empty(owner.Bundles);
+            var finalClose = close ?? input.CloseAndDrainAsync();
+            var closeError = Assert.IsType<AggregateException>(await Record.ExceptionAsync(() => finalClose));
+            Assert.Equal(expectedCauses.Length, closeError.Flatten().InnerExceptions.Count);
+            Assert.All(expectedCauses, expected => Assert.Contains(closeError.Flatten().InnerExceptions, value => ReferenceEquals(value, expected)));
+            Assert.Same(finalClose, input.CloseAndDrainAsync());
+            Assert.Equal("Drawing closed.", input.Status); Assert.False(input.CanDraw);
+            window.MouseDown(new(40, 40), MouseButton.Left); window.MouseUp(new(80, 80), MouseButton.Left);
+            Assert.Equal(1, calls);
+            attested = true;
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally
+        {
+            release.TrySetResult();
+            foreach (var actualOwner in ownerTasks.Distinct<Task<CanvasSharedInkCommitResult>>(ReferenceEqualityComparer.Instance))
+            {
+                try { await actualOwner; }
+                catch (Exception error) { if (!attested || !ReferenceEquals(error, ownerFailure)) failures.Add(error); }
+            }
+            if (input is not null)
+            {
+                try { await input.CloseAndDrainAsync(); }
+                catch (Exception error)
+                {
+                    var leaves = error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions.ToArray() : [error];
+                    if (!attested || leaves.Length != expectedCauses.Length ||
+                        expectedCauses.Any(expected => !leaves.Any(value => ReferenceEquals(value, expected)))) failures.Add(error);
+                }
+                try { input.Changed -= notify; } catch (Exception error) { failures.Add(error); }
+            }
+            if (window is not null)
+            {
+                try { window.Content = null; } catch (Exception error) { failures.Add(error); }
+                try { window.Close(); } catch (Exception error) { failures.Add(error); }
+            }
+        }
+        ThrowSharedInputFailures(failures);
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task Genuine_shared_input_retains_each_original_task_failure_without_flattening_foreign_causes()
+    {
+        var engine = Engine(); var layer = Guid.NewGuid();
+        var context = new HomeProductivityContext("write", Guid.NewGuid().ToString("D"), 1, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var owner = new CanvasSharedInkOwnerSnapshot(context, layer, "original", []) { LogicalWidth = 1200, LogicalHeight = 900 };
+        var firstCause = new IOException("The original owner retained its first failure.");
+        var foreignCause = new AggregateException("The owner's independent aggregate must remain the exact original cause.",
+            new InvalidDataException("An original nested cause."), new IOException("Another original nested cause."));
+        Exception[] expectedCauses = [firstCause, foreignCause];
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ownerCompletion = new TaskCompletionSource<CanvasSharedInkCommitResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actualOwner = ownerCompletion.Task; var calls = 0;
+        CanvasSharedInkInput? input = null; Window? window = null;
+        Exception? attestedClose = null; var attested = false; var failures = new List<Exception>();
+        try
+        {
+            input = new CanvasSharedInkInput(engine, () => owner, (_, _) =>
+            {
+                ++calls; entered.TrySetResult();
+                return new ValueTask<CanvasSharedInkCommitResult>(actualOwner);
+            }) { DocumentCoordinates = true };
+            window = new Window { Width = 800, Height = 600, Content = input };
+            window.Show(); window.UpdateLayout(); Assert.True(input.Refresh(), input.LastError?.ToString());
+            SharedMouseGesture(input, window, new(40, 40), new(80, 80));
+            using (var entryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                await entered.Task.WaitAsync(entryDeadline.Token);
+            var original = Assert.Single(input.OriginalSubmissions);
+            Assert.Same(original, input.PendingSubmission);
+            Assert.False(actualOwner.IsCompleted); Assert.False(original.IsCompleted);
+            var close = input.CloseAndDrainAsync();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+            Assert.False(close.IsCompleted); Assert.False(actualOwner.IsCompleted); Assert.False(original.IsCompleted);
+            Assert.Same(close, input.CloseAndDrainAsync());
+
+            ownerCompletion.TrySetException(expectedCauses);
+            var submissionFailure = Assert.IsType<AggregateException>(await Record.ExceptionAsync(() => original));
+            Assert.Collection(submissionFailure.InnerExceptions,
+                cause => Assert.Same(firstCause, cause), cause => Assert.Same(foreignCause, cause));
+            Assert.Same(firstCause, await Record.ExceptionAsync(() => actualOwner));
+            Assert.Collection(Assert.IsType<AggregateException>(actualOwner.Exception).InnerExceptions,
+                cause => Assert.Same(firstCause, cause), cause => Assert.Same(foreignCause, cause));
+            var closeFailure = Assert.IsType<AggregateException>(await Record.ExceptionAsync(() => close));
+            var originalFailures = Assert.IsType<AggregateException>(Assert.Single(closeFailure.InnerExceptions));
+            // Only this input's own aggregation wrappers may be removed. Flatten() would
+            // destroy the identity of the owner's second direct cause and miss this defect.
+            Assert.Collection(originalFailures.InnerExceptions,
+                cause => Assert.Same(firstCause, cause), cause => Assert.Same(foreignCause, cause));
+            Assert.Same(close, input.CloseAndDrainAsync());
+            Assert.Equal(1, calls); Assert.Empty(owner.Bundles);
+            Assert.Equal("Drawing closed.", input.Status); Assert.False(input.CanDraw);
+            attestedClose = closeFailure; attested = true;
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally
+        {
+            // Finish and join only an owner callback that the actual input acquired. An
+            // old-source release failure must not create an unrelated, unobserved fault.
+            if (calls != 0)
+            {
+                ownerCompletion.TrySetException(expectedCauses);
+                try { await actualOwner; }
+                catch (Exception error)
+                {
+                    if (!attested || !ReferenceEquals(error, firstCause) || actualOwner.Exception is not { } group ||
+                        group.InnerExceptions.Count != 2 || !ReferenceEquals(group.InnerExceptions[0], firstCause) ||
+                        !ReferenceEquals(group.InnerExceptions[1], foreignCause)) failures.Add(error);
+                }
+            }
+            if (input is not null)
+            {
+                try { await input.CloseAndDrainAsync(); }
+                catch (Exception error) { if (!attested || !ReferenceEquals(error, attestedClose)) failures.Add(error); }
+            }
+            if (window is not null)
+            {
+                try { window.Content = null; } catch (Exception error) { failures.Add(error); }
+                try { window.Close(); } catch (Exception error) { failures.Add(error); }
+            }
+        }
+        ThrowSharedInputFailures(failures);
+    }
+
+    private static async Task RunSharedInputCaseAsync(HomeProductivityEngine engine,
+        Func<CanvasSharedInkOwnerSnapshot?> captureOwner,
+        Func<CanvasSharedInkStrokeRequest, CancellationToken, ValueTask<CanvasSharedInkCommitResult>> commitOwner,
+        Func<CanvasSharedInkInput, Window, Task> body, CancellationToken lifetime = default)
+    {
+        CanvasSharedInkInput? input = null; Window? window = null;
+        var failures = new List<Exception>();
+        try
+        {
+            input = new CanvasSharedInkInput(engine, captureOwner, commitOwner, lifetime)
+                { DocumentCoordinates = true, EraserEnabled = true };
+            window = new Window { Width = 800, Height = 600, Content = input };
+            window.Show(); window.UpdateLayout(); Assert.True(input.Refresh(), input.LastError?.ToString());
+            await body(input, window);
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally
+        {
+            if (input is not null)
+                try { await input.CloseAndDrainAsync(); } catch (Exception error) { failures.Add(error); }
+            if (window is not null)
+            {
+                try { window.Content = null; } catch (Exception error) { failures.Add(error); }
+                try { window.Close(); } catch (Exception error) { failures.Add(error); }
+            }
+        }
+        ThrowSharedInputFailures(failures);
+    }
+
+    private static void SharedMouseGesture(CanvasSharedInkInput input, Window window, Point localStart, Point localEnd,
+        Action<IPointer>? beforeRelease = null)
+    {
+        window.UpdateLayout();
+        using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame);
+        Point At(Point local) => input.TranslatePoint(local, window) ?? throw new InvalidOperationException("The real shared input must be mounted.");
+        var start = At(localStart); var end = At(localEnd);
+        var hit = window.InputHitTest(start) as Visual;
+        Assert.True(ReferenceEquals(hit, input) || hit?.GetVisualAncestors().Contains(input) == true);
+        IPointer? pointer = null; var down = false; var failures = new List<Exception>();
+        EventHandler<PointerPressedEventArgs> observe = (_, args) => pointer = args.Pointer;
+        input.AddHandler(InputElement.PointerPressedEvent, observe, RoutingStrategies.Bubble, handledEventsToo: true);
+        try
+        {
+            window.MouseMove(start); window.MouseDown(start, MouseButton.Left); down = true;
+            var actualPointer = Assert.IsAssignableFrom<IPointer>(pointer); Assert.Same(input, actualPointer.Captured);
+            window.MouseMove(At(new((localStart.X + localEnd.X) / 2, (localStart.Y + localEnd.Y) / 2)), RawInputModifiers.LeftMouseButton);
+            beforeRelease?.Invoke(actualPointer);
+            window.MouseUp(end, MouseButton.Left); down = false;
+            Assert.Null(actualPointer.Captured);
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally
+        {
+            try { if (pointer?.Captured is not null) pointer.Capture(null); } catch (Exception error) { failures.Add(error); }
+            if (down) try { window.MouseUp(end, MouseButton.Left); } catch (Exception error) { failures.Add(error); }
+            try { input.RemoveHandler(InputElement.PointerPressedEvent, observe); } catch (Exception error) { failures.Add(error); }
+        }
+        ThrowSharedInputFailures(failures);
+    }
+
+    private static void ThrowSharedInputFailures(IReadOnlyList<Exception> failures)
+    {
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1) throw new AggregateException("Shared native input and its actual cleanup failed.", failures);
     }
 
     private sealed class LostPageAcknowledgement : IOException { }

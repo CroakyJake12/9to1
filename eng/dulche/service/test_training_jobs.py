@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -406,6 +407,115 @@ class JobTests(unittest.TestCase):
             self.assertEqual(training.health_report(s, self.root)["health"], "Failed")
             s.update(phase="starting", started_epoch=None)
             self.assertEqual(training.health_report(s, self.root)["health"], "Unknown")
+
+
+
+class ForegroundDemandTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.db = sqlite3.connect(self.root / "service.sqlite3")
+        self.addCleanup(self.db.close)
+        self.db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE runs(state TEXT); "
+                              "CREATE TABLE config(k TEXT PRIMARY KEY,value TEXT);")
+
+    def window(self, phase="held", owner="cycle:1"):
+        self.db.execute("INSERT OR REPLACE INTO config VALUES (?,?)",
+                        ("training-resource-window", json.dumps(dict(phase=phase, owner=owner))))
+        self.db.commit()
+
+    def marker(self, owner="cycle:1"):
+        return self.root / ("training-window-demand-" + owner + ".json")
+
+    def test_idle(self):
+        self.assertFalse(training.inference_busy(self.root))
+        self.window()
+        self.assertFalse(training.inference_busy(self.root))
+
+    def test_queued_running_canceling(self):
+        for phase in ("queued", "running", "canceling"):
+            self.db.execute("DELETE FROM runs")
+            self.db.execute("INSERT INTO runs VALUES (?)", (phase,))
+            self.db.commit()
+            self.assertTrue(training.inference_busy(self.root))
+
+    def test_cold_demand_without_run(self):
+        self.window()
+        self.marker().touch()
+        self.assertTrue(training.inference_busy(self.root))
+
+    def test_stale_owner_and_restored(self):
+        self.marker().touch()
+        self.window("restored")
+        self.assertFalse(training.inference_busy(self.root))
+        self.window(owner="cycle:2")
+        self.assertFalse(training.inference_busy(self.root))
+
+    def test_incomplete_and_dangling(self):
+        self.window("releasing")
+        self.marker().write_text("{")
+        self.assertTrue(training.inference_busy(self.root))
+        self.marker().unlink()
+        self.marker().symlink_to(self.root / "missing")
+        self.assertTrue(training.inference_busy(self.root))
+
+    def test_malformed_fails_closed(self):
+        for phase, owner in [("unknown", "cycle:1"), ("held", "../escape"), ("held", None)]:
+            self.window(phase, owner)
+            self.assertTrue(training.inference_busy(self.root))
+        self.db.execute("UPDATE config SET value=?", ("{",))
+        self.db.commit()
+        self.assertTrue(training.inference_busy(self.root))
+
+    def test_read_during_stop_fence(self):
+        self.window()
+        self.marker().touch()
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.assertTrue(training.inference_busy(self.root))
+        finally:
+            self.db.rollback()
+
+
+
+    def test_late_cold_demand_after_disk_probe(self):
+        self.window()
+        manager = training.TrainingJobs(self.root)
+        s = {"admission": {"stop_generation": 0}}
+
+        def host(job):
+            self.marker().touch()
+            return {"available_disk_bytes": 2000}
+
+        with (
+            mock.patch.object(manager, "execution_constraints", return_value={}),
+            mock.patch.object(manager, "_admission_valid", return_value=None),
+            mock.patch.object(manager, "_defer_admission") as defer,
+            mock.patch.object(training, "disk_floor_bytes", return_value=1000),
+            mock.patch.object(training, "host_sample", side_effect=host),
+        ):
+            with manager._worker_fence(s, self.root, limits={"checkpoint_reserve_bytes": 100}) as admitted:
+                self.assertFalse(admitted)
+        self.assertEqual(defer.call_args.args[2]["causes"], ["inference-priority"])
+
+    def test_idle_worker_fence_and_stop(self):
+        self.window()
+        manager = training.TrainingJobs(self.root)
+        s = {"admission": {"stop_generation": 0}}
+        with (
+            mock.patch.object(manager, "execution_constraints", return_value={}),
+            mock.patch.object(manager, "_admission_valid", return_value=None),
+            mock.patch.object(manager, "_defer_admission") as defer,
+        ):
+            with manager._worker_fence(s, self.root) as admitted:
+                self.assertTrue(admitted)
+            defer.assert_not_called()
+            self.db.execute("INSERT INTO config VALUES (?,?)", ("stop_all", "true"))
+            self.db.commit()
+            with self.assertRaisesRegex(ValueError, "Operator Stop"):
+                with manager._worker_fence(s, self.root):
+                    self.fail("Stop permitted dispatch")
 
 
 if __name__ == "__main__":

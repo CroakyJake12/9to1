@@ -267,19 +267,28 @@ public class DispatcherOperation
     internal void Execute()
     {
         Debug.Assert(Status == DispatcherOperationStatus.Executing);
+        if (_executionContext is { } executionContext)
+        {
+            // Keep original ownership for the complete operation, including its
+            // completion callbacks. Synchronous queue pumping must then resume
+            // in its caller's context, even when either callback changes ambient
+            // state or fails, rather than leaking that owner into close admission.
+            ExecutionContext.Run(executionContext,
+                static state => ((DispatcherOperation)state!).ExecuteCore(), this);
+        }
+        else
+        {
+            ExecuteCore();
+        }
+    }
+
+    private void ExecuteCore()
+    {
         try
         {
             using (AvaloniaSynchronizationContext.Ensure(Dispatcher, Priority))
             {
-                if (_executionContext is { } executionContext)
-                {
-                    ExecutionContext.Restore(executionContext);
-                    InvokeCore();
-                }
-                else
-                {
-                    InvokeCore();
-                }
+                InvokeCore();
             }
         }
         finally

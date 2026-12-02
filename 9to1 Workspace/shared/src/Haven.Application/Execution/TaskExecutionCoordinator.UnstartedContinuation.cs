@@ -281,6 +281,7 @@ public sealed partial class TaskExecutionCoordinator
                     next.OriginalChatOwner = original.OriginalChatOwner;
                     next.OriginalConversation = original.OriginalConversation;
                     next.TransferOriginalSteeringInput(original);
+                    TransferOriginalQueuedTaskFactory(original, next);
                     next.OriginalPersistedConversation = original.OriginalPersistedConversation;
                     next.OriginalUserMessage = original.OriginalUserMessage;
                     next.OriginalUserMessagePublished = original.OriginalUserMessagePublished;
@@ -463,6 +464,7 @@ public sealed partial class TaskExecutionCoordinator
             if (binding.Bound) throw new InvalidOperationException("The original continuation was already bound.");
             binding.Bound = true;
         }
+        ContinueOriginalQueueAfterOwnerTransfer(next);
         return afterInput;
     }
 }

@@ -5,6 +5,7 @@
 
 using Avalonia;
 using Avalonia.Headless;
+using System.Runtime.ExceptionServices;
 
 namespace CakeOS.Apps.Boards.App.Tests;
 
@@ -14,6 +15,7 @@ internal static class TestUiThread
     private static readonly System.Collections.Concurrent.BlockingCollection<WorkItem> Queue = new();
     private static readonly ManualResetEventSlim Ready = new(false);
     private static Thread? _thread;
+    private static ExceptionDispatchInfo? _bootstrapFailure;
 
     private sealed record WorkItem(Func<object?> Work, TaskCompletionSource<object?> Completion);
 
@@ -32,28 +34,39 @@ internal static class TestUiThread
         // pump owns Dispatcher.UIThread, or first-touch would bind it elsewhere.
         if (!Ready.Wait(TimeSpan.FromSeconds(30)))
             throw new TimeoutException("Test UI thread did not finish bootstrap.");
+        _bootstrapFailure?.Throw();
     }
 
     private static void RunLoop()
     {
         try
         {
+            // The collection fixture must reach this thread before a view model
+            // or control binds Avalonia's process-wide UI dispatcher elsewhere.
+            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+                throw new InvalidOperationException(
+                    "The Boards UI dispatcher belongs to another thread. " +
+                    "Use BoardSessionTestCollection before creating a view model or control.");
             CakeOS.Cui.Runtime.CuiNativeHost.ConfigureFonts(AppBuilder.Configure<Application>()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions())
                 .UseSkia())
                 .SetupWithoutStarting();
+
+            var application = Application.Current
+                ?? throw new InvalidOperationException("The Boards headless application did not initialize.");
+            CakeOS.Cui.Runtime.CuiNativeHost.InitialisePrimitiveTheme(application, "Boards");
         }
-        catch (InvalidOperationException)
+        catch (Exception error)
         {
-            // Another suite already bootstrapped the headless platform in this
-            // process; the shared pump thread still owns all UI work below.
+            // Preserve the actual bootstrap failure for every caller. A partial
+            // platform must never accept UI work or masquerade as a ready one.
+            _bootstrapFailure = ExceptionDispatchInfo.Capture(error);
+            return;
         }
-        if (Application.Current is not null)
-            CakeOS.Cui.Runtime.CuiNativeHost.InitialisePrimitiveTheme(Application.Current, "Boards");
-        // Force UIThread ownership onto this thread before any test thread
-        // proceeds: first touch binds Dispatcher.UIThread permanently.
-        _ = Avalonia.Threading.Dispatcher.UIThread;
-        Ready.Set();
+        finally
+        {
+            Ready.Set();
+        }
         foreach (var item in Queue.GetConsumingEnumerable())
         {
             try

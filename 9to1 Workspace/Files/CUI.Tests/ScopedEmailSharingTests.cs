@@ -210,24 +210,43 @@ internal static class ScopedEmailSharingTests
             "moving preserves an explicit direct grant on the canonical item");
         Require(preview.ChangedPrincipalIds.SequenceEqual(new[] { f.Recipient }) && preview.RequiresApproval,
             "the preview identifies the affected principal and marks policy-required review");
-        Require(preview.AffectedItems!.Select(change => change.ItemId).OrderBy(id => id.Value)
+        var affectedItems = preview.AffectedItems
+            ?? throw new InvalidOperationException("Folder move preview must include affected items.");
+        Require(affectedItems.Select(change => change.ItemId).OrderBy(id => id.Value)
                 .SequenceEqual(new[] { f.Child.Id, f.Grandchild.Id }.OrderBy(id => id.Value)) &&
-            preview.AffectedItems.All(change => !change.ResultingEffectiveGrants.Any(grant => grant.PrincipalId == f.Recipient)),
+            affectedItems.All(change => !change.ResultingEffectiveGrants.Any(grant => grant.PrincipalId == f.Recipient)),
             "folder move preview includes inherited permission effects for every descendant");
         Require((await f.Provider.GetAsync(f.Child.Id, default)).Value!.ParentId == f.Root.Id,
             "preview does not move the item or mutate its ACL");
 
-        var move = new FilesOperation(new(Guid.NewGuid()), f.Owner, f.Child.Id, f.Root.Id, f.Sibling.Id,
+        var currentBeforeMove = (await f.Provider.GetAsync(f.Child.Id, default)).Value
+            ?? throw new InvalidOperationException("The granted child must remain available before moving.");
+        Require(currentBeforeMove.CurrentRevisionId != child.CurrentRevisionId,
+            "the direct grant advances the child revision used for subsequent move admission");
+        var beforeStaleMove = await File.ReadAllBytesAsync(f.Path);
+        var staleMove = new FilesOperation(new(Guid.NewGuid()), f.Owner, f.Child.Id, f.Root.Id, f.Sibling.Id,
             "Move", child.CurrentRevisionId, null, FilesOperationState.Pending, f.Clock.Now, f.Clock.Now, null, null);
+        var staleResult = await f.Provider.MutateAsync(staleMove, null, default);
+        Require(staleResult.Error?.Code == FilesErrorCode.RevisionConflict,
+            $"a pre-grant move revision must be rejected before permission policy admission; actual success={staleResult.IsSuccess}, code={staleResult.Error?.Code}, message={staleResult.Error?.Message}");
+        var afterStaleMove = await File.ReadAllBytesAsync(f.Path);
+        Require(beforeStaleMove.SequenceEqual(afterStaleMove),
+            "stale move rejection preserves the complete canonical item, ACL and operation state");
+        var currentChild = (await f.Provider.GetAsync(f.Child.Id, default)).Value
+            ?? throw new InvalidOperationException("The current child must remain available after stale move rejection.");
+        Require(currentChild == currentBeforeMove &&
+            (await f.Provider.GetGrantsAsync(f.Child.Id, null)).Items.SequenceEqual(grants.Items),
+            "stale move rejection leaves the current item and direct/inherited grant projection unchanged");
+        var move = staleMove with { Id = new(Guid.NewGuid()), BaseRevisionId = currentChild.CurrentRevisionId };
         var policyRequired = await f.Provider.MutateAsync(move, null, default);
         Require(policyRequired.Error?.Code == FilesErrorCode.PermissionRequired,
-            "a move with changed access cannot commit before the caller selects an explicit policy");
+            $"a move with changed access cannot commit before the caller selects an explicit policy; actual success={policyRequired.IsSuccess}, code={policyRequired.Error?.Code}, message={policyRequired.Error?.Message}");
         var preserved = await f.Provider.MutateAsync(move with
         {
             PermissionInheritancePolicy = FilesPermissionInheritancePolicy.PreserveExplicitGrants,
         }, null, default);
         Require(preserved.IsSuccess && preserved.Value!.PermissionInheritancePolicy == FilesPermissionInheritancePolicy.PreserveExplicitGrants,
-            "the selected preserve policy is recorded on the durable move");
+            $"the selected preserve policy is recorded on the durable move; actual success={preserved.IsSuccess}, code={preserved.Error?.Code}, message={preserved.Error?.Message}");
         var shares = (await f.Provider.GetEmailSharesAsync(f.Child.Id, null, f.OwnerGuard)).Value!.Items;
         var preservedRecipient = shares.Single(grant => grant.Share.PrincipalId == f.Recipient);
         Require(!preservedRecipient.Share.IsRevoked && preservedRecipient.Share.Role == FilesAccessRole.Viewer,

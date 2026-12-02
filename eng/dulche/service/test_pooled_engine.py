@@ -122,7 +122,8 @@ class PoolIntegrationTests(unittest.TestCase):
             inspect.assert_not_called()
 
     def test_training_window_reserves_physical_members_before_trainer_launch(self):
-        ctx = mock.Mock(engines=self.manager)
+        ctx = mock.Mock(engines=self.manager, lock=threading.RLock(), cache={})
+        ctx._prefs.return_value = {"profile": "current"}
         ctx.state.get.return_value = {"phase": "held", "models": [
             {"id": PRIMARY, "settings": {"gpu": GPU_RTX}, "physical_devices": ["rtx5080"]}]}
         windows = resource_transitions.ResourceWindows(ctx)
@@ -279,6 +280,115 @@ class PoolIntegrationTests(unittest.TestCase):
             with self.assertRaises(EngineBusy):
                 pooled_engine.guard_coverage("/fixture")
 
+    def test_guest_transport_uses_only_guarded_boot_and_verifies_identity(self):
+        import v100_recover
+        for state in ("active", "inactive", "failed", "activating", "deactivating", "reloading", None):
+            with self.subTest(state=state), \
+                 mock.patch.object(v100_recover, "owned_vm", return_value=True) as owned, \
+                 mock.patch.object(v100_recover, "up") as up:
+                if state in ("active", "inactive", "failed"):
+                    pooled_engine.prepare_guest_transport(self.manager, lambda _: {"ActiveState": state})
+                    owned.assert_called_once()
+                    if state == "active":
+                        up.assert_not_called()
+                    else:
+                        up.assert_called_once_with(self.manager.root, start_worker=False)
+                else:
+                    with self.assertRaisesRegex(EngineBusy, "unsettled"):
+                        pooled_engine.prepare_guest_transport(self.manager, lambda _: {"ActiveState": state})
+                    owned.assert_not_called()
+                    up.assert_not_called()
+        for state in ("active", "inactive"):
+            with self.subTest(state=state), \
+                 mock.patch.object(v100_recover, "owned_vm", return_value=False), \
+                 mock.patch.object(v100_recover, "up") as up, self.assertRaises(EngineBusy):
+                pooled_engine.prepare_guest_transport(self.manager, lambda _: {"ActiveState": state})
+            if state == "active":
+                up.assert_not_called()
+
+    def test_startup_guard_requires_fresh_healthy_readings_from_both_cards(self):
+        import copy
+        from pooled_health import DevicePolicy
+        policies = (DevicePolicy("rtx5080", (("name", "RTX"),), 80, False),
+                    DevicePolicy("v100", (("name", "V100"),), 68, False, 67, 165))
+        now = time.time()
+        rows = {}
+        for role, name in (("rtx5080", "RTX"), ("v100", "V100")):
+            rows[role] = {"telemetry_ok": True, "stopped": False, "last_telemetry_ts": now,
+                          "reading_full": {"name": name, "driver_ok": True, "temp": 30,
+                                           "temp_mem": 30, "power_limit_active": 165, "ts": now}}
+        fresh = {"ts": now, "halted": False, "devices": rows}
+        pin = object()
+        variants = []
+        for role, field, value in (("v100", "temp_mem", 67), ("v100", "ts", now-10),
+                                   ("rtx5080", "temp", 80), ("v100", "power_limit_active", 250)):
+            changed = copy.deepcopy(fresh)
+            changed["devices"][role]["reading_full"][field] = value
+            variants.append(changed)
+        missing = copy.deepcopy(fresh)
+        missing["devices"].pop("rtx5080")
+        variants += [missing, {**fresh, "halted": True}, {**fresh, "ts": now-10}]
+        with mock.patch.object(pooled_runtime, "guard_policies", return_value=policies), \
+             mock.patch.object(pooled_runtime, "guard_snapshot", return_value=fresh) as snapshot:
+            pooled_engine.demand_startup_guard(pin)
+            snapshot.assert_called_once_with(pin, 3.0)
+            for invalid in variants:
+                snapshot.return_value = invalid
+                with self.subTest(snapshot=invalid), self.assertRaises(EngineBusy):
+                    pooled_engine.demand_startup_guard(pin)
+            snapshot.side_effect = RuntimeError("guard changed")
+            with self.assertRaisesRegex(EngineBusy, "guard changed"):
+                pooled_engine.demand_startup_guard(pin)
+
+    def test_guard_failure_before_rpc_never_starts_gpu_work(self):
+        (self.root / "pooled_runtime.py").write_text("# never executed\n")
+        def unit(name):
+            return {"ActiveState": "active" if name == "astra-v100-vm.service" else "inactive"}
+        for failures in ([EngineBusy("guard unavailable")], [None, EngineBusy("guard changed")]):
+            with self.subTest(failures=failures), \
+                 mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
+                 mock.patch.object(pooled_engine, "prepare_guest_transport"), \
+                 mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="guard")), \
+                 mock.patch.object(pooled_engine, "demand_startup_guard", side_effect=failures), \
+                 mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
+                 mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
+                 mock.patch.object(pooled_runtime, "runtime_recipe"), \
+                 mock.patch.object(pooled_runtime, "start_pooled_rpc") as start, \
+                 mock.patch.object(pooled_runtime, "cleanup_pending_rpc") as cleanup:
+                command = mock.Mock(return_value=SimpleNamespace(stdout="", returncode=0))
+                with self.manager._change(physical=True), self.assertRaises(EngineBusy):
+                    pooled_engine.launch(self.manager, self.manager._spec(INKLING_POOL), 32768, 4,
+                                         "experimental", ["systemd-run"], command, unit)
+                start.assert_not_called()
+                cleanup.assert_not_called()
+                self.assertFalse(any(call.args[0][0] == "systemd-run" for call in command.call_args_list))
+                self.assertFalse(pooled_engine.private_json(self.manager._record(INKLING_POOL)).get("rpc_pending"))
+
+    def test_guard_failure_after_rpc_reconciles_only_our_guest_before_host_start(self):
+        (self.root / "pooled_runtime.py").write_text("# never executed\n")
+        pin = pooled_runtime.RpcProcess("11111111-1111-1111-1111-111111111111", 2222, "100", "/frozen/ggml-rpc-server",
+                                       "a" * 64, "b" * 64, "GPU-22222222-2222-2222-2222-222222222222")
+        def unit(name):
+            return {"ActiveState": "active" if name == "astra-v100-vm.service" else "inactive"}
+        with mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
+             mock.patch.object(pooled_engine, "prepare_guest_transport"), \
+             mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="guard")), \
+             mock.patch.object(pooled_engine, "demand_startup_guard", side_effect=[None, None, EngineBusy("guard changed")]), \
+             mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
+             mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
+             mock.patch.object(pooled_runtime, "runtime_recipe"), \
+             mock.patch.object(pooled_runtime, "start_pooled_rpc", return_value=pin) as start, \
+             mock.patch.object(pooled_runtime, "cleanup_pending_rpc", return_value=True) as cleanup:
+            command = mock.Mock(return_value=SimpleNamespace(stdout="", returncode=0))
+            with self.manager._change(physical=True), self.assertRaisesRegex(EngineBusy, "guard changed"):
+                pooled_engine.launch(self.manager, self.manager._spec(INKLING_POOL), 32768, 4,
+                                     "experimental", ["systemd-run"], command, unit)
+            start.assert_called_once()
+            cleanup.assert_called_once()
+            self.assertEqual(cleanup.call_args.args[0]["rpc_process"]["pid"], pin.pid)
+            self.assertFalse(any(call.args[0][0] == "systemd-run" for call in command.call_args_list))
+            self.assertFalse(pooled_engine.private_json(self.manager._record(INKLING_POOL))["rpc_pending"])
+
     def test_rpc_is_restored_on_each_launch_and_owned_before_host_start(self):
         script = self.root / "pooled_runtime.py"
         script.write_text("# fixture wrapper is never executed\n")
@@ -308,6 +418,8 @@ class PoolIntegrationTests(unittest.TestCase):
             return SimpleNamespace(stdout="", returncode=0)
         with mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
              mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="dulche-v100-thermal.service")), \
+             mock.patch.object(pooled_engine, "prepare_guest_transport"), \
+             mock.patch.object(pooled_engine, "demand_startup_guard"), \
              mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
              mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
              mock.patch.object(pooled_runtime, "runtime_recipe"), \
@@ -337,6 +449,8 @@ class PoolIntegrationTests(unittest.TestCase):
             return {"ActiveState": "active" if name == "astra-v100-vm.service" else "inactive", "MainPID": "0"}
         with mock.patch.object(pooled_engine, "__file__", str(self.root / "pooled_engine.py")), \
              mock.patch.object(pooled_engine, "guard_coverage", return_value=SimpleNamespace(unit="dulche-v100-thermal.service")), \
+             mock.patch.object(pooled_engine, "prepare_guest_transport"), \
+             mock.patch.object(pooled_engine, "demand_startup_guard"), \
              mock.patch.object(pooled_runtime, "nvml_snapshot", return_value={"allocations": []}), \
              mock.patch.object(pooled_runtime, "capture_display", return_value=None), \
              mock.patch.object(pooled_runtime, "runtime_recipe"), \

@@ -9,7 +9,7 @@ namespace Haven.Desktop.Services;
 
 internal sealed partial class SpacesBrowseAppContentSession
 {
-    private readonly Dictionary<NewChatPage, EventHandler> _conversationRouteHandlers = [];
+    private readonly Dictionary<NewChatPage, (EventHandler Route, EventHandler Model)> _conversationRouteHandlers = [];
 
     // This is only a target in the existing workspace tab address. It is neither
     // a conversation store nor permission to read another Space's history.
@@ -23,14 +23,14 @@ internal sealed partial class SpacesBrowseAppContentSession
             if (segments.Count == 1) return null; // Existing location without a saved Chat identity.
             if (segments.Count == 2 && Guid.TryParseExact(segments[1], "D", out var id) && id != Guid.Empty)
                 return new(id, null);
-            throw new FormatException("The saved Chat conversation address is invalid.");
+            throw new SavedConversationUnavailable("The saved Chat conversation address is invalid.");
         }
         if (segments.Count > 2 && segments[0] == "selected" && segments[2] == "chat")
         {
             if (segments.Count == 4 && Guid.TryParseExact(segments[1], "D", out var spaceId) && spaceId != Guid.Empty
                 && Guid.TryParseExact(segments[3], "D", out var id) && id != Guid.Empty)
                 return new(id, spaceId);
-            throw new FormatException("The saved Space conversation address is invalid.");
+            throw new SavedConversationUnavailable("The saved Space conversation address is invalid.");
         }
         return null;
     }
@@ -60,13 +60,13 @@ internal sealed partial class SpacesBrowseAppContentSession
 
         var conversations = _services.GetRequiredService<IConversationRepository>();
         var row = await conversations.GetAsync(route.ConversationId, token)
-            ?? throw new InvalidOperationException("The saved Chat conversation is unavailable.");
+            ?? throw new SavedConversationUnavailable("The saved Chat conversation is unavailable.");
         await ValidateSavedConversationAsync(row, route, token);
         // Restoration retains the same host recovery wiring as new/sidebar-opened chats.
         // A saved route must not turn the genuine Manage local models action into a no-op.
         var factory = NewChatSessionFactory();
         var chat = await factory.RestoreAsync(route.ConversationId, token)
-            ?? throw new InvalidOperationException("The saved Chat conversation is no longer available.");
+            ?? throw new SavedConversationUnavailable("The saved Chat conversation is no longer available.");
         _ownedChats.Add(chat); // Retain the real acquired page before validation/publication can fail.
         try
         {
@@ -110,12 +110,12 @@ internal sealed partial class SpacesBrowseAppContentSession
     {
         if (row.Id != route.ConversationId || row.Mode != HavenMode.Chat || row.Kind != ConversationKind.Chat
             || row.IsTemporary || row.IsArchived || route.ExpectedSpaceId is { } expected && row.SpaceId != expected)
-            throw new InvalidOperationException("The saved target is not an available Chat in this Space.");
+            throw new SavedConversationUnavailable("The saved target is not an available Chat in this Space.");
         if (row.SpaceId is { } spaceId)
         {
             var space = await _services.GetRequiredService<SpaceRegistry>().GetAsync(spaceId, token);
             if (space is null || space.IsArchived)
-                throw new InvalidOperationException("The saved Chat's Space is unavailable.");
+                throw new SavedConversationUnavailable("The saved Chat's Space is unavailable.");
         }
     }
 
@@ -138,12 +138,29 @@ internal sealed partial class SpacesBrowseAppContentSession
             PublishStateChanged();
             if (refreshSavedHistory) ObserveSpacesConversationRefresh();
         };
-        _conversationRouteHandlers.Add(chat, handler);
+        EventHandler model = (_, _) =>
+        {
+            lock (_gate)
+            {
+                if (_closing || !_published || _token.IsCancellationRequested ||
+                    _publishedChatRoute is not { } current || !ReferenceEquals(current.Page, chat) ||
+                    !ReferenceEquals(_chatPage, chat)) return;
+            }
+            // Model publication does not reread history, alter the address, or replace
+            // the mounted page. The existing native session drives the shared top bar.
+            PublishStateChanged();
+        };
+        _conversationRouteHandlers.Add(chat, (handler, model));
         chat.ConversationStateChanged += handler;
+        chat.ModelChanged += model;
     }
 
     private void UnobserveConversationRoute(NewChatPage chat)
     {
-        if (_conversationRouteHandlers.Remove(chat, out var handler)) chat.ConversationStateChanged -= handler;
+        if (_conversationRouteHandlers.Remove(chat, out var handlers))
+        {
+            chat.ConversationStateChanged -= handlers.Route;
+            chat.ModelChanged -= handlers.Model;
+        }
     }
 }

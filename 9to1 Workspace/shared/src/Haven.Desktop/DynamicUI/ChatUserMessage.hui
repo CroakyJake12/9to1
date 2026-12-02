@@ -1,12 +1,16 @@
 <DynamicUI Name="ChatUserMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Width="100%" Gap="5px" Padding="0px 0px 14px 0px">
+  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="9px" Padding="0px 0px 22px 0px">
     <Container Name="UserIdentity" Layout="Horizontal" HorizontalAlignment="End" Gap="6px">
-      <Text Name="Role" Content="You" FontSize="11" FontWeight="700" Foreground="TextSecondary" VerticalAlignment="Center" />
+      <Text Name="Role" Content="You" FontSize="14" FontWeight="650" Foreground="TextSecondary" VerticalAlignment="Center" />
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
     </Container>
-    <Container Name="MessageBody" Layout="Vertical" Width="85%" MaxWidth="720px" HorizontalAlignment="End" Gap="6px" Padding="14px 16px" Background="SurfaceRaised" Radius="18px">
-      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="550" />
+    <Container Name="MessageBody" Layout="Vertical" Width="82%" MaxWidth="675px" HorizontalAlignment="End" Gap="6px" Padding="13px 18px" Background="SurfaceRaised" Radius="18px">
+      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="650" />
     </Container>
-    <Button Name="MessageMenu" Variant="Icon" IconKey="more" Content="" Width="32px" Height="32px" MinHeight="32px" HorizontalAlignment="End" />
+    <Container Name="MessageActions" Layout="Wrap" Gap="5px" HorizontalAlignment="End">
+      <Button Name="MessageCopy" Variant="Ghost" IconKey="copy" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+      <Button Name="MessageEdit" Variant="Ghost" IconKey="pen" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+      <Button Name="MessageMenu" Variant="Ghost" IconKey="more" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+    </Container>
   </Container>
 </DynamicUI>

@@ -25,6 +25,11 @@ public sealed record HomeNativeWindowsStoreRegistrations(
 public sealed record HomeNativeWindowsResolverRegistrations(
     IReadOnlyList<ICanonicalResourceAccessResolver> Resolvers,
     IReadOnlyDictionary<Type, object> Services);
+/// <summary>Trusted owning-app dispatchers captured before the one Home productivity engine
+/// is constructed. Registration supplies neither an artifact revision nor an execution grant.</summary>
+public sealed record HomeNativeWindowsProductivityRegistrations(
+    IReadOnlyList<IHomeProductivityArtifactActionProvider> ArtifactActions,
+    IReadOnlyDictionary<Type, object> Services);
 
 /// <summary>Original Home components available to the trusted native host's owning-domain
 /// registration callback. No request, compatibility response or model supplies this callback.</summary>
@@ -88,7 +93,8 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
         HomeDulcheCapabilityObservation? dulcheCapabilityObservation = null,
         HomeNativePreferenceBinding? configuredNativePreferences = null,
         bool originalBorrowedHomeStartupExpected = false,
-        Func<HomeNativeWindowsOwnerComponents, HomeNativeCoreApiSessions, IHomeCoreService>? configureOriginalPackageService = null)
+        Func<HomeNativeWindowsOwnerComponents, HomeNativeCoreApiSessions, IHomeCoreService>? configureOriginalPackageService = null,
+        Func<HomeNativeWindowsOwnerComponents, HomeNativeWindowsProductivityRegistrations>? configureOriginalProductivity = null)
     {
         _originalBorrowedHomeExpected = originalBorrowedHomeStartupExpected;
         StateStore = originalStateStore ?? throw new ArgumentNullException(nameof(originalStateStore));
@@ -128,12 +134,20 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
         }
         Resources = new(Profiles, resolvers);
         Broker = new(Resources, Permissions);
+        IHomeProductivityArtifactActionProvider[] artifactActions = [];
+        if (configureOriginalProductivity is not null)
+        {
+            var registered = configureOriginalProductivity(new(StateStore, Profiles, Permissions, Resources, Ownership, Broker))
+                ?? throw new InvalidOperationException("The original Home productivity factory returned no registration.");
+            artifactActions = CaptureArtifactActions(registered.ArtifactActions);
+            AddRegistrations(stageServices, registered.Services);
+        }
         var installed = protectedInstalledPeerVerifier ?? new UnavailableHomeNativeInstalledPeerVerifier();
         InstalledPeerAdmissionConfigured = installed is IHomeNativeInstalledPeerOriginalActorVerifier;
         HomeCoreApi? api = null;
         Sessions = new(Permissions, Profiles, installed,
             () => api ?? throw new InvalidOperationException("The original Home API has not been constructed."));
-        Productivity = new();
+        Productivity = new(new HomeProductivityEngine(artifactActions: artifactActions));
         var permissionsService = new HomePermissionsCoreService(Permissions, Profiles);
         // The shared local Dulche runtime is owned by Home Core as one lifecycle service. The
         // observation source composes real package discovery, a bounded broker adapter and verified
@@ -332,6 +346,23 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
         {
             if (!failures.Any(original => ReferenceEquals(original, error))) failures.Add(error);
         }
+    }
+
+    private static IHomeProductivityArtifactActionProvider[] CaptureArtifactActions(
+        IReadOnlyList<IHomeProductivityArtifactActionProvider> originals)
+    {
+        ArgumentNullException.ThrowIfNull(originals);
+        var captured = originals.ToArray();
+        var appIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var original in captured)
+        {
+            if (original is null)
+                throw new ArgumentException("An original productivity action provider is missing.", nameof(originals));
+            var appId = original.AppId;
+            if (string.IsNullOrWhiteSpace(appId) || !appIds.Add(appId))
+                throw new ArgumentException("Original productivity action providers require distinct, nonblank app identities.", nameof(originals));
+        }
+        return captured;
     }
 
     private static T[] Capture<T>(IEnumerable<T>? originals) where T : class

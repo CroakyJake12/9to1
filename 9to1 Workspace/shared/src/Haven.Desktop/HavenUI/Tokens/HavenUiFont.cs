@@ -1,9 +1,10 @@
+using Avalonia.Controls;
 using Avalonia.Media;
 
 namespace Haven.Desktop.HavenUI.Tokens;
 
 /// <summary>
-/// Resolves the globally selected UI font family for interface text surfaces.
+/// Resolves scoped CUI chrome typography, with the legacy global choice as fallback.
 /// Authored document paragraphs use HavenDocumentFont instead.
 /// Montserrat remains the bundled default and final fallback; a user-selected
 /// installed family is expressed as an Avalonia fallback chain so a missing
@@ -29,14 +30,27 @@ internal static class HavenUiFont
             : family.Trim();
 
     /// <summary>
-    /// Maps a HUI/AXAML requested family to the concrete Avalonia family,
-    /// routing the canonical Montserrat request through the user's selection
-    /// with the bundled face as guaranteed fallback.
+    /// Maps a HUI/AXAML requested family to the concrete Avalonia family.
+    /// Default chrome follows its CUI scope; an authored Montserrat declaration
+    /// retains the bundled face instead of being mistaken for that default.
     /// </summary>
-    internal static FontFamily Resolve(string requested)
+    internal static FontFamily Resolve(string requested, Control? scope = null, bool useInterfaceFont = true)
     {
         if (!requested.Equals(DefaultFamily, StringComparison.OrdinalIgnoreCase))
             return new FontFamily(requested);
+        if (!useInterfaceFont) return new FontFamily(BundledMontserrat);
+        // Retained Haven scenes are specialised content inside the owning CUI
+        // scope. Their canonical chrome font follows that scope just like their
+        // semantic brushes; never publish a local theme into the global choice.
+        // Explicit authored families and HavenDocumentFont remain independent.
+        if (scope is not null)
+        {
+            if (scope.TryFindResource("CuiInterfaceFontFamily", out var family) && family is FontFamily resolved)
+                return resolved;
+            if (scope.TryFindResource("CuiFontFamilyInterface", out var value) && value is string name
+                && !string.IsNullOrWhiteSpace(name))
+                return new FontFamily(name);
+        }
         return _userFamily is null
             ? new FontFamily(BundledMontserrat)
             : new FontFamily($"{_userFamily}, {BundledMontserrat}");

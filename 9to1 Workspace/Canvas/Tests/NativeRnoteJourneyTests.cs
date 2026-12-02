@@ -228,6 +228,39 @@ public sealed class NativeRnoteJourneyTests
         Assert.Throws<InvalidDataException>(() => CanvasRnoteDocument.Import([1, 2, 3], "xopp"));
     }
 
+    [Theory]
+    [InlineData("xopp")]
+    [InlineData("rnote")]
+    public void External_import_has_a_typed_completed_donor_refusal_without_changing_existing_engine_open_failures(string format)
+    {
+        const string valid = "<?xml version=\"1.0\"?><xournal creator=\"Canvas test\" fileversion=\"4\"><title>Ink</title><page width=\"595\" height=\"842\"><background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/><layer><stroke tool=\"pen\" color=\"#000000ff\" width=\"2\">10 20 30 40</stroke></layer></page></xournal>";
+        // Both inputs are valid gzip. The real donor declines the unsupported
+        // XOPP layer / invalid Rnote structure with EngineError and no handle.
+        var refusedBytes = CompressImportSource(format == "xopp"
+            ? valid.Replace("<layer>", "<layer name=\"unsupported\">", StringComparison.Ordinal) : "{}");
+        var refused = Assert.Throws<CanvasExternalImportRefusedException>(() => CanvasRnoteDocument.Import(refusedBytes, format));
+        Assert.Equal(format, refused.SourceFormat);
+        Assert.Equal(-4, refused.NativeStatus);
+        Assert.Contains("declined this import", refused.Message);
+        if (format == "rnote") Assert.Throws<InvalidOperationException>(() => RnoteCanvasEngine.Open(refusedBytes));
+        else Assert.Throws<InvalidOperationException>(() => RnoteCanvasEngine.ImportXopp(refusedBytes));
+        // A rejected attempt has published no engine to retire and does not
+        // damage the actual donor's later independent native admission.
+        using var later = CanvasRnoteDocument.Import(CompressImportSource(valid), "xopp", "Valid later import");
+        using var reopened = CanvasRnoteDocument.Open(later.Serialize());
+        Assert.Equal(later.Identity, reopened.Identity);
+        Assert.Contains("<svg", Encoding.UTF8.GetString(reopened.Render().Svg));
+        Assert.Contains(reopened.CompatibilityReport.Issues,
+            issue => issue.Feature == "Donor entity identity" && issue.Disposition == CanvasCompatibilityDisposition.Blocked);
+    }
+
+    private static byte[] CompressImportSource(string source)
+    {
+        using var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(Encoding.UTF8.GetBytes(source));
+        return compressed.ToArray();
+    }
+
     [Fact]
     public void Tampered_engine_snapshot_fails_before_native_open()
     {

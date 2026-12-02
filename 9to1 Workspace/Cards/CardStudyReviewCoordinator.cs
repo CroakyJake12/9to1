@@ -6,9 +6,18 @@ namespace HavenOS.Apps.Cards;
 /// <summary>
 /// A review write uses the same authenticated actor as the canonical Cards read.
 /// The host creates the operation ID; the user cannot choose another principal.
+/// ExpectedCardRevision is the revision revealed to the reviewer, not a revision
+/// refreshed by the transport at submission or replay time.
 /// </summary>
 public sealed record CardReviewRequest(
-    string OperationId, Guid SetId, Guid CardId, CardReviewRating Rating);
+    string OperationId, Guid SetId, Guid CardId, CardReviewRating Rating,
+    int ExpectedCardRevision)
+{
+    // A host retaining an operation across asynchronous retries may bind it to
+    // the captured actor. This is only a fence against a changed signed-in
+    // account; authority always comes from the current trusted caller source.
+    public string? ExpectedPrincipalId { get; init; }
+}
 
 public enum CardPrivateReviewStatus
 {
@@ -37,6 +46,18 @@ public sealed record CardPrivateReviewReceipt(
 /// </summary>
 public interface ICardPrivateReviewOwner
 {
+    /// <summary>Read only this authenticated principal's retained operation.
+    /// A reused operation ID with a different fingerprint must be rejected.
+    /// A missing receipt means no retained result; it does not grant write
+    /// authority. The caller checks current Files access before this lookup.</summary>
+    Task<CardPrivateReviewReceipt?> FindReceiptAsync(
+        CardTrustedCaller caller, CardReviewRequest request, string fingerprint,
+        CancellationToken cancellationToken);
+
+    /// <summary>Atomically retain the review and its operation receipt, or
+    /// return the exact prior receipt on replay. Recheck current permission,
+    /// active card membership and observedSetRevision inside that transaction;
+    /// do not commit if the revealed card changed after the authorised read.</summary>
     Task<CardPrivateReviewReceipt> RecordAsync(
         CardTrustedCaller caller, CardReviewRequest request, string fingerprint,
         CardReviewRecord proposedReview, long observedSetRevision,
@@ -105,7 +126,12 @@ public sealed record CardReviewOutcome(
     string? StudyCode,
     CardStudyEvidenceState StudyState,
     string OperationId, Guid SetId, Guid CardId,
-    DateTimeOffset? ReviewedAtUtc);
+    DateTimeOffset? ReviewedAtUtc)
+{
+    // Retained for adapters to distinguish a definite refusal from an
+    // unavailable owner whose write result still needs reconciliation.
+    public CardPrivateReviewStatus? ReviewStatus { get; init; }
+}
 
 /// <summary>
 /// Real orchestration over distinct canonical owners: Files/permission-backed
@@ -128,9 +154,9 @@ public sealed class CardStudyReviewCoordinator(
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.OperationId) || request.OperationId.Length > 128
             || request.SetId == Guid.Empty || request.CardId == Guid.Empty
-            || !Enum.IsDefined(request.Rating))
+            || !Enum.IsDefined(request.Rating) || request.ExpectedCardRevision < 1)
             throw new CardOperationException(CardFailureCode.InvalidState,
-                "Review requires bounded operation ID, actual SetID/CardID, and known rating.");
+                "Review requires bounded operation ID, actual SetID/CardID, known rating and revealed card revision.");
 
         CardTrustedCaller caller = await callers.ResolveAsync(cancellationToken)
             ?? throw new CardOperationException(CardFailureCode.InvalidState,
@@ -139,6 +165,10 @@ public sealed class CardStudyReviewCoordinator(
             || string.IsNullOrWhiteSpace(caller.SessionEvidenceId))
             throw new CardOperationException(CardFailureCode.InvalidState,
                 "The authenticated host returned incomplete reviewer identity.");
+        if (request.ExpectedPrincipalId is not null
+            && !StringComparer.Ordinal.Equals(request.ExpectedPrincipalId, caller.PrincipalId))
+            throw new CardOperationException(CardFailureCode.InvalidState,
+                "The authenticated reviewer changed after this operation was captured.");
 
         CardSet snapshot = await decks.ReadForPrincipalAsync(caller, request.SetId,
                 cancellationToken)
@@ -149,12 +179,8 @@ public sealed class CardStudyReviewCoordinator(
             throw new CardOperationException(CardFailureCode.InvalidState,
                 "The owning Files service returned a different set.");
 
-        CardReviewRecord prepared = CardSetOperations.PreparePersonalReview(
-            snapshot, request.CardId, caller.PrincipalId,
-            request.Rating, _clock.GetUtcNow());
-        // Bind the request fingerprint to exactly these data, including the
-        // original set revision. The persisted private review owner MUST reject
-        // reusing an operation ID with any different fingerprint.
+        // Bind the request to the originally revealed card revision. A later
+        // set edit must not change a retry's fingerprint or topic attribution.
         string fingerprint = Convert.ToHexString(SHA256.HashData(
             JsonSerializer.SerializeToUtf8Bytes(new
             {
@@ -163,11 +189,38 @@ public sealed class CardStudyReviewCoordinator(
                 request.SetId,
                 request.CardId,
                 request.Rating,
+                request.ExpectedCardRevision,
             })));
 
-        CardPrivateReviewReceipt receipt = await privateReviews.RecordAsync(
-            caller, request, fingerprint, prepared, snapshot.Revision,
-            cancellationToken);
+        // Authorise the set before inspecting private receipts. Recover an
+        // acknowledged or lost-acknowledgement result before preparing against
+        // today's card: the reviewed card may now be revised or deleted.
+        CardPrivateReviewReceipt? existing = await privateReviews.FindReceiptAsync(
+            caller, request, fingerprint, cancellationToken);
+        bool replayed = existing is not null;
+        CardPrivateReviewReceipt receipt;
+        if (existing is null)
+        {
+            CardReviewRecord prepared = CardSetOperations.PreparePersonalReview(
+                snapshot, request.CardId, caller.PrincipalId,
+                request.Rating, _clock.GetUtcNow());
+            if (prepared.ReviewedCardRevision != request.ExpectedCardRevision)
+                return new(false, false, "ReviewedCardChanged", null,
+                    CardStudyEvidenceState.ReviewNotSaved,
+                    request.OperationId, request.SetId, request.CardId, null)
+                {
+                    ReviewStatus = CardPrivateReviewStatus.RevisionConflict,
+                };
+
+            receipt = await privateReviews.RecordAsync(
+                caller, request, fingerprint, prepared, snapshot.Revision,
+                cancellationToken);
+            replayed = receipt.Status == CardPrivateReviewStatus.AlreadyCommitted;
+        }
+        else
+        {
+            receipt = existing;
+        }
         if (receipt.PrincipalId != caller.PrincipalId || receipt.SetId != request.SetId
             || receipt.CardId != request.CardId || receipt.OperationId != request.OperationId
             || !StringComparer.Ordinal.Equals(receipt.RequestFingerprint, fingerprint))
@@ -178,7 +231,10 @@ public sealed class CardStudyReviewCoordinator(
         if (!saved)
             return new(false, false, receipt.Code, null,
                 CardStudyEvidenceState.ReviewNotSaved,
-                request.OperationId, request.SetId, request.CardId, null);
+                request.OperationId, request.SetId, request.CardId, null)
+            {
+                ReviewStatus = receipt.Status,
+            };
 
         // On replay the card's live topic and revision may have changed.
         // Use ONLY the persisted owner's exact committed review (including
@@ -192,9 +248,10 @@ public sealed class CardStudyReviewCoordinator(
             || committed.SetId != request.SetId
             || committed.CardId != request.CardId
             || committed.Rating != request.Rating
+            || committed.ReviewedCardRevision != request.ExpectedCardRevision
             || !StringComparer.Ordinal.Equals(committed.EvidenceType, "CardsReview"))
             throw new CardOperationException(CardFailureCode.InvalidState,
-                "The committed review's identity, rating or timestamp does not match its receipt.");
+                "The committed review's identity, rating, revision or timestamp does not match its receipt.");
         try
         {
             CardStudyLinkDecision link = await topics.CheckLinkAsync(
@@ -247,8 +304,8 @@ public sealed class CardStudyReviewCoordinator(
         }
 
         CardReviewOutcome Outcome(CardStudyEvidenceState state, string code) =>
-            new(true, receipt.Status == CardPrivateReviewStatus.AlreadyCommitted,
+            new(true, replayed,
                 receipt.Code, code, state, request.OperationId, request.SetId,
-                request.CardId, receipt.ReviewedAtUtc);
+                request.CardId, receipt.ReviewedAtUtc) { ReviewStatus = receipt.Status };
     }
 }

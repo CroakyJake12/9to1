@@ -87,6 +87,20 @@ public static class CuiPopupPresentation
         level == WindowTransparencyLevel.None ? opaqueBrush : null;
 
     private static readonly ConditionalWeakTable<Popup, object> Requested = new();
+    private static readonly ConditionalWeakTable<Popup, object> NonInteractive = new();
+
+    /// <summary>Informational content must not acquire a hit surface through its
+    /// separately created native or overlay host. Interactive menus keep their input.</summary>
+    public static void RequestNonInteractive(Popup popup)
+    {
+        ArgumentNullException.ThrowIfNull(popup);
+        NonInteractive.GetValue(popup, _ => new object());
+        RequestTransparency(popup);
+    }
+
+    private static bool IsNonInteractive(Popup popup) =>
+        popup.Child is ToolTip || NonInteractive.TryGetValue(popup, out _);
+
 
     /// <summary>
     /// Narrow producer alpha request. The real CUI popup producers call this when they create their
@@ -109,7 +123,7 @@ public static class CuiPopupPresentation
 
     private static void OnPopupOpened(object? sender, EventArgs args)
     {
-        if (sender is not Popup { IsUsingOverlayLayer: true, Child: { } child, PlacementTarget: { } target }
+        if (sender is not Popup { IsUsingOverlayLayer: true, Child: { } child, PlacementTarget: { } target } popup
             || TopLevel.GetTopLevel(target) is not { } owner) return;
         // Use the public visual tree and exact child identity to admit only this
         // popup's overlay destination. The native destination is admitted before
@@ -118,6 +132,12 @@ public static class CuiPopupPresentation
             .FirstOrDefault(host => ReferenceEquals(host.Content, child));
         if (overlay is null) return;
         CuiPropertyPresentation.Attach(overlay);
+        if (IsNonInteractive(popup))
+        {
+            child.IsHitTestVisible = false;
+            CuiPropertyPresentation.Set(overlay, "IsHitTestVisible", false,
+                CuiPropertyLevel.Overlay, "CUI informational popup input", -100);
+        }
         overlay.UpdateLayout();
     }
 
@@ -127,6 +147,12 @@ public static class CuiPopupPresentation
         // subscribed for the lifetime of the popup, so every open (including reopens) negotiates.
         args.Destination.TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
         EstablishBacking(args.Destination);
+        if (sender is Popup popup && IsNonInteractive(popup))
+        {
+            if (popup.Child is { } child) child.IsHitTestVisible = false;
+            CuiPropertyPresentation.Set(args.Destination, "IsHitTestVisible", false,
+                CuiPropertyLevel.Overlay, "CUI informational popup input", -100);
+        }
     }
 
     /// <summary>

@@ -14,42 +14,86 @@ public sealed partial class DataPage
     private Input? _chartRangeInput;
     private Input? _chartXAxisInput;
     private Input? _chartYAxisInput;
+    private Input? _chartCategoryInput, _chartSeriesInput;
     private HavenButton? _chartTypeButton;
     private HavenButton? _chartLegendButton;
+    private HavenButton? _chartHeadersButton, _chartInsertButton;
+    private Container? _chartSavedActions, _chartDraftActions;
+    private HavenText? _chartHeading, _chartContext, _chartReviewStatus;
     private DataChartSurface? _chartSurface;
     private int _chartIndex;
     private bool _syncingChartUi;
+    // An insertion preview has no workbook membership, dirty state or undo entry.
+    private DataChartDefinition? _chartDraft, _chartInputsFor;
+    private DataWorkbook? _chartDraftWorkbook;
+    private DataSheet? _chartDraftSheet;
+    private string? _chartInputError;
+    private bool _chartSaveBlocked;
 
     private void InitializeCharting()
     {
         var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
-        if (toolbar is not null && !toolbar.Children.Any(child => child.Name == "Data.Chart.Create")) toolbar.Add(RecoveredButton("Data.Chart.Create", "Create chart", CreateChartFromSelection));
+        if (toolbar is not null && !toolbar.Children.Any(child => child.Name == "Data.Chart.Create")) toolbar.Add(RecoveredButton("Data.Chart.Create", "Chart", CreateChartFromSelection));
         if (_chartCard is not null) return;
 
         _chartCard = RecoveredCard("Data.Chart.Editor");
-        _chartCard.Add(new HavenText("Chart") { Name = "Data.Chart.Heading", Level = TextLevel.H2 });
+        _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("22px 28px"));
+        _chartCard.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        _chartHeading = new HavenText("Chart") { Name = "Data.Chart.Heading", Level = TextLevel.H2 }; _chartCard.Add(_chartHeading);
+        _chartContext = new HavenText("") { Name = "Data.Chart.Context" }; _chartCard.Add(_chartContext);
+        _chartSavedActions = RecoveredToolbar("Data.Chart.SavedActions");
+        _chartSavedActions.Add(RecoveredButton("Data.Chart.Previous", "Previous", () => MoveChart(-1)));
+        _chartSavedActions.Add(RecoveredButton("Data.Chart.Next", "Next", () => MoveChart(1)));
+        _chartSavedActions.Add(RecoveredButton("Data.Chart.Delete", "Delete chart", DeleteCurrentChart)); _chartCard.Add(_chartSavedActions);
         var nav = RecoveredToolbar("Data.Chart.Actions");
-        nav.Add(RecoveredButton("Data.Chart.Previous", "Previous", () => MoveChart(-1)));
-        nav.Add(RecoveredButton("Data.Chart.Next", "Next", () => MoveChart(1)));
         _chartTypeButton = RecoveredButton("Data.Chart.Type", "Column", CycleChartType); nav.Add(_chartTypeButton);
+        _chartHeadersButton = RecoveredButton("Data.Chart.Headers", "First row as headers: on", ToggleChartHeaders); nav.Add(_chartHeadersButton);
         _chartLegendButton = RecoveredButton("Data.Chart.Legend", "Legend on", ToggleChartLegend); nav.Add(_chartLegendButton);
-        nav.Add(RecoveredButton("Data.Chart.Delete", "Delete chart", DeleteCurrentChart)); _chartCard.Add(nav);
+        _chartCard.Add(nav);
 
         _chartTitleInput = RecoveredInput("Data.Chart.Title", "Chart title", "Chart");
         _chartRangeInput = RecoveredInput("Data.Chart.Range", "Source range", "A1:B10");
+        _chartCategoryInput = RecoveredInput("Data.Chart.Category", "Category column", "A");
+        _chartSeriesInput = RecoveredInput("Data.Chart.Series", "Series columns", "B, C");
         _chartXAxisInput = RecoveredInput("Data.Chart.XAxis", "X axis title", "");
         _chartYAxisInput = RecoveredInput("Data.Chart.YAxis", "Y axis title", "");
-        foreach (var input in new[] { _chartTitleInput, _chartRangeInput, _chartXAxisInput, _chartYAxisInput }) { input.Invalidated += (_, _) => UpdateChartFromInputs(); _chartCard.Add(input); }
+        var fields = new Container { Name = "Data.Chart.Fields", Layout = HavenLayout.Vertical };
+        fields.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        foreach (var input in new[] { _chartTitleInput, _chartRangeInput, _chartCategoryInput, _chartSeriesInput, _chartXAxisInput, _chartYAxisInput })
+        {
+            var field = new Container { Name = input.Name + ".Field", Layout = HavenLayout.Grid, Columns = "145px 1fr", Rows = "Auto" };
+            field.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+            var label = new HavenText(input.Accessibility.AccessibleName ?? string.Empty) { Name = input.Name + ".Label", Level = TextLevel.Caption };
+            label.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center); label.SetValue(HavenProperties.Column, 0);
+            input.SetValue(HavenProperties.Column, 1); input.TextChanged += (_, _) => UpdateChartFromInputs();
+            field.Add(label); field.Add(input); fields.Add(field);
+        }
+        _chartCard.Add(fields);
         _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(280)); _chartCard.Add(_chartHost);
-        _route.Editor.Add(_chartCard); SyncChartUi();
+        _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
+        _chartDraftActions = RecoveredToolbar("Data.Chart.DraftActions");
+        _chartDraftActions.Add(RecoveredButton("Data.Chart.Cancel", "Cancel", CancelChartDraft));
+        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close preview", CancelChartDraft));
+        _chartInsertButton = RecoveredButton("Data.Chart.Insert", "Insert chart", InsertChartDraft);
+        _chartInsertButton.Variant = ButtonVariant.Primary; _chartDraftActions.Add(_chartInsertButton); _chartCard.Add(_chartDraftActions);
+        // Keep the review next to its source sheet rather than below drawings and SQL.
+        var children = _route.Editor.Children.ToArray();
+        foreach (var child in children) _route.Editor.Remove(child);
+        foreach (var child in children)
+        {
+            _route.Editor.Add(child);
+            if (child.Name == "Data.Sheet.Tabs") _route.Editor.Add(_chartCard);
+        }
+        if (_chartCard.Parent is null) _route.Editor.Add(_chartCard);
+        SyncChartUi();
     }
 
     private void CreateChartFromSelection()
     {
-        if (Workbook is null || CurrentSheet is null || SpreadsheetSurface() is not { } surface) return;
-        var selected = surface.Selection; if (!ValidateCommandRange(selected, "create a chart")) return;
-        var activity = BeginDataActivity("Create spreadsheet chart", $"Creating a live chart from {Address(selected.StartRow, selected.StartColumn)}:{Address(selected.EndRow, selected.EndColumn)}.");
-        CaptureSpreadsheetUndo();
+        if (_disposed || _busy || Workbook is null || CurrentSheet is null || SpreadsheetSurface() is not { } surface) return;
+        if (_chartDraft is not null && IsCurrentChartDraft())
+        { _route.SetStatus("Finish or cancel the current chart preview before starting another."); return; }
+        var selected = surface.Selection; if (!ValidateCommandRange(selected, "preview a chart")) return;
         var range = new DataCellRange { StartRow = selected.StartRow, StartColumn = selected.StartColumn, EndRow = selected.EndRow, EndColumn = selected.EndColumn };
         var chart = new DataChartDefinition
         {
@@ -58,43 +102,173 @@ public sealed partial class DataPage
             SeriesColumns = Enumerable.Range(selected.StartColumn, selected.ColumnCount).Where(column => column != selected.StartColumn).ToList()
         };
         if (chart.SeriesColumns.Count == 0) chart.SeriesColumns.Add(selected.StartColumn);
-        Workbook.Charts.Add(chart); _chartIndex = Workbook.Charts.Where(value => value.SheetId == CurrentSheet.Id).ToList().Count - 1; MarkDirty(); SyncChartUi(); var status = $"Created live chart from {range}."; _route.SetStatus(status); CompleteDataActivity(activity, status);
+        _chartDraftWorkbook = Workbook; _chartDraftSheet = CurrentSheet; _chartDraft = chart;
+        _chartInputError = null; SyncChartUi();
+        _route.SetStatus($"Chart preview for {CurrentSheet.Name}!{range}. Review the settings, then Insert chart.");
     }
 
-    private IReadOnlyList<DataChartDefinition> CurrentSheetCharts() => Workbook is null || CurrentSheet is null ? [] : Workbook.Charts.Where(chart => chart.SheetId == CurrentSheet.Id).ToArray();
-    private DataChartDefinition? CurrentChart() { var charts = CurrentSheetCharts(); if (charts.Count == 0) return null; _chartIndex = Math.Clamp(_chartIndex, 0, charts.Count - 1); return charts[_chartIndex]; }
+    private bool IsCurrentChartDraft() => _chartDraft is { } chart && !_disposed &&
+        ReferenceEquals(Workbook, _chartDraftWorkbook) && ReferenceEquals(CurrentSheet, _chartDraftSheet) &&
+        _chartDraftWorkbook!.Sheets.Any(sheet => ReferenceEquals(sheet, _chartDraftSheet)) && chart.SheetId == _chartDraftSheet!.Id;
 
-    private void MoveChart(int delta) { var charts = CurrentSheetCharts(); if (charts.Count == 0) return; _chartIndex = (_chartIndex + delta + charts.Count) % charts.Count; SyncChartUi(); }
-    private void CycleChartType() { var chart = CurrentChart(); if (chart is null) return; CaptureSpreadsheetUndo(); chart.Type = (DataChartType)(((int)chart.Type + 1) % Enum.GetValues<DataChartType>().Length); MarkDirty(); SyncChartUi(); }
-    private void ToggleChartLegend() { var chart = CurrentChart(); if (chart is null) return; CaptureSpreadsheetUndo(); chart.ShowLegend = !chart.ShowLegend; MarkDirty(); SyncChartUi(); }
-    private void DeleteCurrentChart() { if (Workbook is null || CurrentChart() is not { } chart) return; CaptureSpreadsheetUndo(); Workbook.Charts.Remove(chart); _chartIndex = Math.Max(0, _chartIndex - 1); MarkDirty(); SyncChartUi(); _route.SetStatus("Deleted chart."); }
+    private void InsertChartDraft()
+    {
+        if (_disposed || _busy || _chartDraft is null) return;
+        if (!IsCurrentChartDraft())
+        { ClearChartDraft(); SyncChartUi(); _route.SetStatus("The workbook or sheet changed. No chart was inserted."); return; }
+        UpdateChartFromInputs();
+        if (_chartInputError is not null || _chartDraft is null) return;
+        if (RefuseChartMutationDuringSave()) return;
+        var chart = CloneChartDefinition(_chartDraft);
+        var activity = BeginDataActivity("Insert spreadsheet chart", $"Inserting a live chart from {CurrentSheet!.Name}!{chart.SourceRange}.");
+        CaptureSpreadsheetUndo(); Workbook!.Charts.Add(chart);
+        _chartIndex = Workbook.Charts.Count(value => value.SheetId == chart.SheetId) - 1;
+        ClearChartDraft(); MarkDirty(); SyncChartUi();
+        var status = $"Inserted live chart from {chart.SourceRange}."; _route.SetStatus(status); CompleteDataActivity(activity, status);
+    }
+
+    private void ClearChartDraft()
+    { _chartDraft = null; _chartDraftWorkbook = null; _chartDraftSheet = null; _chartInputsFor = null; _chartInputError = null; _chartSaveBlocked = false; }
+    private void CancelChartDraft()
+    { if (_chartDraft is null) return; ClearChartDraft(); SyncChartUi(); _route.SetStatus("Chart preview closed. No chart was inserted."); }
+
+    private IReadOnlyList<DataChartDefinition> CurrentSheetCharts() => Workbook is null || CurrentSheet is null ? [] : Workbook.Charts.Where(chart => chart.SheetId == CurrentSheet.Id).ToArray();
+    private DataChartDefinition? CurrentChart() { if (_chartDraft is not null) return IsCurrentChartDraft() ? _chartDraft : null; var charts = CurrentSheetCharts(); if (charts.Count == 0) return null; _chartIndex = Math.Clamp(_chartIndex, 0, charts.Count - 1); return charts[_chartIndex]; }
+
+    private void MoveChart(int delta) { if (_chartDraft is not null) return; var charts = CurrentSheetCharts(); if (charts.Count == 0) return; _chartIndex = (_chartIndex + delta + charts.Count) % charts.Count; SyncChartUi(); }
+    private void CycleChartType() => ChangeChartOption(chart => chart.Type = (DataChartType)(((int)chart.Type + 1) % Enum.GetValues<DataChartType>().Length));
+    private void ToggleChartLegend() => ChangeChartOption(chart => chart.ShowLegend = !chart.ShowLegend);
+    private void ToggleChartHeaders() => ChangeChartOption(chart => chart.FirstRowIsHeaders = !chart.FirstRowIsHeaders);
+    private void ChangeChartOption(Action<DataChartDefinition> change)
+    { if (_disposed || _busy || CurrentChart() is not { } chart) return; if (_chartDraft is null) { if (RefuseChartMutationDuringSave()) return; CaptureSpreadsheetUndo(); } change(chart); if (_chartDraft is null) MarkDirty(); UpdateChartFromInputs(); SyncChartUi(); }
+    private void DeleteCurrentChart() { if (_disposed || _busy || _chartDraft is not null || Workbook is null || CurrentChart() is not { } chart) return; if (RefuseChartMutationDuringSave()) return; CaptureSpreadsheetUndo(); Workbook.Charts.Remove(chart); _chartIndex = Math.Max(0, _chartIndex - 1); MarkDirty(); SyncChartUi(); _route.SetStatus("Deleted chart."); }
+
+    private bool RefuseChartMutationDuringSave()
+    {
+        if (Volatile.Read(ref _saveRunning) == 0) { _chartSaveBlocked = false; return false; }
+        // The repository saves a detached snapshot. Adding or editing a saved chart
+        // now would not enter that snapshot, but its completion clears the dirty flag.
+        // Keep the preview/raw fields intact and let the user retry after settlement.
+        _chartSaveBlocked = true;
+        _route.SetStatus("The workbook is being saved. Chart changes were not applied; retry after saving finishes.");
+        UpdateChartReviewState();
+        return true;
+    }
 
     private void UpdateChartFromInputs()
     {
-        if (_syncingChartUi || CurrentChart() is not { } chart) return;
+        if (_syncingChartUi || _disposed || _busy || CurrentChart() is not { } chart) return;
+        if (!TryReadChartInputs(chart, out var range, out var category, out var series, out var error))
+        {
+            _chartInputError = error;
+            UpdateChartReviewState();
+            return;
+        }
+        _chartInputError = null;
         var title = (_chartTitleInput?.Text ?? string.Empty).Trim(); if (title.Length == 0) title = chart.Title;
         var xAxis = (_chartXAxisInput?.Text ?? string.Empty).Trim();
         var yAxis = (_chartYAxisInput?.Text ?? string.Empty).Trim();
-        var hasRange = DataCellRange.TryParse(_chartRangeInput?.Text, out var range);
-        var rangeChanged = hasRange && range.ToString() != chart.SourceRange.ToString();
-        if (string.Equals(title, chart.Title, StringComparison.Ordinal) && string.Equals(xAxis, chart.XAxisTitle, StringComparison.Ordinal) && string.Equals(yAxis, chart.YAxisTitle, StringComparison.Ordinal) && !rangeChanged) return;
-        CaptureSpreadsheetUndo();
-        chart.Title = title; chart.XAxisTitle = xAxis; chart.YAxisTitle = yAxis;
-        if (rangeChanged)
+        var changed = !string.Equals(title, chart.Title, StringComparison.Ordinal) ||
+            !string.Equals(xAxis, chart.XAxisTitle, StringComparison.Ordinal) ||
+            !string.Equals(yAxis, chart.YAxisTitle, StringComparison.Ordinal) ||
+            range.ToString() != chart.SourceRange.ToString() || category != chart.CategoryColumn ||
+            !series.SequenceEqual(chart.SeriesColumns);
+        if (changed)
         {
-            chart.SourceRange = range; chart.CategoryColumn = range.StartColumn; chart.SeriesColumns = Enumerable.Range(range.StartColumn, range.ColumnCount).Where(column => column != range.StartColumn).ToList(); if (chart.SeriesColumns.Count == 0) chart.SeriesColumns.Add(range.StartColumn);
+            if (_chartDraft is null) { if (RefuseChartMutationDuringSave()) return; CaptureSpreadsheetUndo(); }
+            chart.Title = title; chart.XAxisTitle = xAxis; chart.YAxisTitle = yAxis;
+            chart.SourceRange = range; chart.CategoryColumn = category; chart.SeriesColumns = series;
+            if (_chartDraft is null) MarkDirty();
+            UpdateChartSurface(chart);
         }
-        chart.Normalize(); MarkDirty(); UpdateChartSurface(chart);
+        UpdateChartReviewState();
+    }
+
+    private bool TryReadChartInputs(DataChartDefinition chart, out DataCellRange range, out int category, out List<int> series, out string? error)
+    {
+        category = 0; series = []; error = null;
+        if (!DataCellRange.TryParse(_chartRangeInput?.Text, out range))
+        { error = "Enter a source range such as A1:C10."; return false; }
+        if (range.EndRow >= DataSpreadsheetSurface.MaximumRows || range.EndColumn >= DataSpreadsheetSurface.MaximumColumns ||
+            (long)range.RowCount * range.ColumnCount > 100_000)
+        { error = "Choose a range within the sheet containing at most 100,000 cells."; return false; }
+        if (!TryReadChartColumn(_chartCategoryInput?.Text, out category) || category < range.StartColumn || category > range.EndColumn)
+        { error = "Choose a category column inside the source range, such as A."; return false; }
+        foreach (var value in (_chartSeriesInput?.Text ?? string.Empty).Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (!TryReadChartColumn(value, out var column) || column < range.StartColumn || column > range.EndColumn)
+            { error = "Choose series columns inside the source range, separated by commas, such as B, C."; return false; }
+            if (!series.Contains(column)) series.Add(column);
+        }
+        if (chart.FirstRowIsHeaders && range.RowCount < 2)
+        { error = "Include a data row below the headers, or turn off First row as headers."; return false; }
+        return true;
+    }
+
+    private static bool TryReadChartColumn(string? value, out int column)
+    {
+        column = 0; var text = (value ?? string.Empty).Trim().ToUpperInvariant();
+        if (text.Length is < 1 or > 3 || text.Any(letter => letter is < 'A' or > 'Z')) return false;
+        if (!DataCellRange.TryParse(text + "1", out var cell) || cell.StartColumn >= DataSpreadsheetSurface.MaximumColumns) return false;
+        column = cell.StartColumn; return true;
+    }
+
+    private static string ChartColumnName(int column) => new DataCellRange { StartColumn = column, EndColumn = column }.ToString().Split(':')[0][..^1];
+
+    private void UpdateChartReviewState()
+    {
+        var chart = CurrentChart();
+        if (_chartContext is not null && chart is not null)
+            _chartContext.Content = $"{Workbook?.Title} · {CurrentSheet?.Name}!{chart.SourceRange} · Category {ChartColumnName(chart.CategoryColumn)} · Series {string.Join(", ", chart.SeriesColumns.Select(ChartColumnName))}";
+        if (_chartReviewStatus is not null)
+            _chartReviewStatus.Content = _chartInputError ?? (_chartSaveBlocked
+                ? (_chartDraft is not null
+                    ? "Saving prevented insertion. Your preview and fields were kept. Select Insert chart again after saving finishes."
+                    : "Saving prevented the chart change. Your fields were kept; after saving finishes, retry the action or edit a field to apply the settings.")
+                : _chartDraft is not null
+                ? "Preview only. Insert chart saves these settings and keeps the chart linked to the source cells."
+                : "This chart is linked to the source cells. Edits update the workbook.");
+        // Busy execution is checked again by InsertChartDraft; it must not leave this
+        // button disabled after a background query or save finishes.
+        _chartInsertButton?.SetValue(HavenProperties.Enabled, IsCurrentChartDraft() && _chartInputError is null);
     }
 
     private void SyncChartUi()
     {
-        if (_chartCard is null || _chartHost is null) return; var chart = CurrentChart(); _chartCard.SetValue(HavenProperties.Visibility, chart is null ? HavenVisibility.Collapsed : HavenVisibility.Visible); if (chart is null) { _chartHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); _chartSurface = null; return; }
+        if (_chartCard is null || _chartHost is null) return;
+        if (_chartDraft is not null && !IsCurrentChartDraft())
+        { ClearChartDraft(); _route.SetStatus("The workbook or sheet changed. The chart preview was discarded; no chart was inserted."); }
+        var chart = CurrentChart();
+        _chartCard.SetValue(HavenProperties.Visibility, chart is null ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        if (chart is null)
+        {
+            _chartHost.Children.ToList().ForEach(child => child.Parent?.Remove(child));
+            _chartSurface = null; _chartInputsFor = null; _chartInputError = null; _chartSaveBlocked = false;
+            _chartInsertButton?.SetValue(HavenProperties.Enabled, false);
+            return;
+        }
         _syncingChartUi = true;
         try
         {
-            if (_chartTitleInput is not null) _chartTitleInput.Text = chart.Title; if (_chartRangeInput is not null) _chartRangeInput.Text = chart.SourceRange.ToString(); if (_chartXAxisInput is not null) _chartXAxisInput.Text = chart.XAxisTitle; if (_chartYAxisInput is not null) _chartYAxisInput.Text = chart.YAxisTitle;
-            if (_chartTypeButton is not null) _chartTypeButton.Content = chart.Type.ToString(); if (_chartLegendButton is not null) _chartLegendButton.Content = chart.ShowLegend ? "Legend on" : "Legend off"; UpdateChartSurface(chart);
+            // Refreshing cells must not overwrite unfinished or invalid form values.
+            if (!ReferenceEquals(_chartInputsFor, chart))
+            {
+                _chartInputsFor = chart; _chartInputError = null; _chartSaveBlocked = false;
+                if (_chartTitleInput is not null) _chartTitleInput.Text = chart.Title;
+                if (_chartRangeInput is not null) _chartRangeInput.Text = chart.SourceRange.ToString();
+                if (_chartCategoryInput is not null) _chartCategoryInput.Text = ChartColumnName(chart.CategoryColumn);
+                if (_chartSeriesInput is not null) _chartSeriesInput.Text = string.Join(", ", chart.SeriesColumns.Select(ChartColumnName));
+                if (_chartXAxisInput is not null) _chartXAxisInput.Text = chart.XAxisTitle;
+                if (_chartYAxisInput is not null) _chartYAxisInput.Text = chart.YAxisTitle;
+            }
+            var preview = _chartDraft is not null;
+            if (_chartHeading is not null) _chartHeading.Content = preview ? "Insert chart" : "Chart";
+            _chartSavedActions?.SetValue(HavenProperties.Visibility, preview ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+            _chartDraftActions?.SetValue(HavenProperties.Visibility, preview ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            if (_chartTypeButton is not null) _chartTypeButton.Content = chart.Type.ToString();
+            if (_chartLegendButton is not null) _chartLegendButton.Content = chart.ShowLegend ? "Legend on" : "Legend off";
+            if (_chartHeadersButton is not null) _chartHeadersButton.Content = chart.FirstRowIsHeaders ? "First row as headers: on" : "First row as headers: off";
+            UpdateChartSurface(chart); UpdateChartReviewState();
         }
         finally { _syncingChartUi = false; }
     }

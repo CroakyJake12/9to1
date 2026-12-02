@@ -52,6 +52,8 @@ public sealed record CuiPalette(
     CuiTheme Theme = CuiTheme.Glow,
     Color? SurfaceAccent = null)
 {
+    internal CuiGlowMaterialOrigin? GlowOrigin { get; init; }
+    public CuiGlowFieldBrush? GlowField { get; init; }
     /// <summary>Ink for an opaque primitive button, using existing palette roles only.</summary>
     public Color ButtonForeground => ResolveButtonForeground(Button);
     public Color ButtonHoverForeground => ResolveButtonForeground(ButtonHover);
@@ -188,7 +190,11 @@ public static class CuiSurfacePaletteCatalog
         if (theme == CuiTheme.Cinematic)
             return Comic(palette with { Accent = accent, AccentSecondary = secondary, AccentStrong = strong },
                 appearance, accentOverride is not null);
+        if (theme is CuiTheme.Playful or CuiTheme.FrostedGlass)
+            return ReferenceMaterial(palette, appearance, accent);
         if (theme != CuiTheme.Glow) return Express(palette, appearance);
+        if (appearance is CuiAppearance.Bright or CuiAppearance.Dark)
+            return CuiAtlasGlowMaterial.Resolve(palette, appearance, accent);
         return appearance is CuiAppearance.Dark or CuiAppearance.SuperDark
             ? GlowDark(palette, appearance, surfaceAccent ?? accent) : palette;
     }
@@ -313,44 +319,21 @@ public static class CuiSurfacePaletteCatalog
                 Button = Color.Parse("#F0F6F4E9"), ButtonHover = Blend(Color.Parse("#F6F4E9"), palette.Accent, .09),
                 ButtonPressed = Blend(Color.Parse("#F6F4E9"), palette.Accent, .15)
             }),
-            CuiTheme.Bubble => palette with
+            CuiTheme.Bubble => FinishPreset(palette with
             {
-                Panel = WithAlpha(palette.Panel, isDark ? (byte)0xE8 : (byte)0xE4),
-                Panel2 = WithAlpha(palette.Panel2, isDark ? (byte)0xDE : (byte)0xDA),
-                Line = Blend(palette.Line, palette.Panel2, 0.30),
-                ButtonHover = Blend(palette.ButtonHover, palette.AccentSoft, 0.45),
-                ButtonPressed = Blend(palette.ButtonPressed, palette.AccentStrong, 0.25),
-                Focus = WithAlpha(palette.Focus, 0xD8)
-            },
-            CuiTheme.Retro => palette with
-            {
-                Line = Blend(palette.LineStrong, palette.Accent, 0.38),
-                LineStrong = Blend(palette.LineStrong, palette.Accent, 0.55),
-                Button = Blend(palette.Button, palette.TideBase, isDark ? 0.42 : 0.30),
-                ButtonHover = WithAlpha(palette.Accent, isDark ? (byte)0x30 : (byte)0x24),
-                ButtonPressed = WithAlpha(palette.AccentStrong, (byte)0x40),
-                Focus = WithAlpha(palette.AccentSecondary, 0xEE)
-            },
-            CuiTheme.Playful when isDark => FinishPreset(palette with
-            {
-                TideBase = Color.Parse("#171825"), TideColour = Color.Parse("#211F29"),
-                Panel = Color.Parse("#202337"), Panel2 = Color.Parse("#2A315B"), Panel3 = Color.Parse("#191B2D"),
-                PanelHover = Blend(Color.Parse("#2A315B"), palette.Accent, .10),
-                Text = Color.Parse("#F7F0FB"), TextSoft = Color.Parse("#AEB8D6"), Muted = Color.Parse("#AEB8D6"),
-                Button = Color.Parse("#2A315B"), ButtonHover = Blend(Color.Parse("#2A315B"), palette.Accent, .12),
-                ButtonPressed = Blend(Color.Parse("#2A315B"), palette.Accent, .20)
+                // Final V6 Bubble material table (15460–15461). The dark material
+                // remains independent of the app/action accent, as its light peer does.
+                TideBase = Color.Parse("#2B1D35"), TideColour = Blend(Color.Parse("#2B1D35"), palette.Accent, .07),
+                Panel = Color.Parse("#E84B344F"), Panel2 = Color.Parse("#E8694C6C"), Panel3 = Color.Parse("#22172A"),
+                PanelHover = Blend(Color.Parse("#694C6C"), Colors.White, .06),
+                Text = Color.Parse("#FFF1FD"), TextSoft = Color.Parse("#DAC1DF"),
+                Muted = Color.Parse("#DAC1DF"), Muted2 = Color.Parse("#DAC1DF"),
+                Line = Color.Parse("#26DAC1DF"), LineStrong = Blend(Color.Parse("#4B344F"), Color.Parse("#DAC1DF"), .40),
+                Button = Color.Parse("#694C6C"), ButtonHover = Blend(Color.Parse("#694C6C"), Colors.White, .06),
+                ButtonPressed = Blend(Color.Parse("#694C6C"), Colors.Black, .12)
             }),
-            CuiTheme.Playful => palette with
-            {
-                Panel = WithAlpha(palette.Panel, 0xFF),
-                Panel2 = WithAlpha(palette.Panel2, 0xFF),
-                Line = Blend(palette.Line, palette.Panel3, 0.35),
-                ButtonHover = WithAlpha(Blend(palette.AccentSoft, palette.Accent, 0.40), 0xFF),
-                ButtonPressed = WithAlpha(Blend(palette.AccentSoft, palette.AccentStrong, 0.55), 0xFF),
-                Focus = WithAlpha(palette.AccentSecondary, 0xE6)
-            },
+            CuiTheme.Retro => Retro(palette, appearance),
             CuiTheme.Professional => Professional(palette, appearance),
-            CuiTheme.FrostedGlass => FrostedGlass(palette, appearance),
             CuiTheme.Metallic => Metallic(palette, appearance),
             CuiTheme.Western => Western(palette, appearance),
             _ => palette
@@ -397,22 +380,22 @@ public static class CuiSurfacePaletteCatalog
         var deep = appearance == CuiAppearance.SuperDark;
         var white = appearance == CuiAppearance.SuperBright;
         var accent = palette.Accent;
-        var background = Color.Parse(dark ? deep ? "#FF171819" : "#FF18191C" : white ? "#FFFCFCFD" : "#FFF0F1F3");
-        // Atlas v4 Professional Dark uses a neutral workspace, matching chrome and card tints,
+        var background = Color.Parse(dark ? deep ? "#FF171819" : "#FF17181B" : white ? "#FFFCFCFD" : "#FFF3F4F7");
+        // Atlas v6 Professional uses a neutral workspace, matching chrome and card tints,
         // and a raised panel. The legacy SuperDark palette retains its deeper surface hierarchy.
-        var panel = Color.Parse(dark ? deep ? "#FF1C1C1E" : "#FF212329" : white ? "#FFFFFFFF" : "#FFF5F5F7");
-        var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2B2E35" : "#FFFFFFFF");
+        var panel = Color.Parse(dark ? deep ? "#FF1C1C1E" : "#FF212329" : "#FFFFFFFF");
+        var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2B2E35" : "#FFE7E9EE");
         return palette with
         {
             TideBase = background,
-            TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF17181B" : white ? "#FFFFFFFF" : "#FFFAFAFC"),
+            TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF17181B" : white ? "#FFFFFFFF" : "#FFF3F4F7"),
             Accent = accent, AccentSecondary = accent, AccentStrong = accent,
             AccentSoft = Blend(panel, accent, dark ? .16 : .10),
             AccentInk = CuiContrast.Ratio(Colors.Black, accent) >= CuiContrast.Ratio(Colors.White, accent) ? Colors.Black : Colors.White,
-            Text = Color.Parse(dark ? deep ? "#FFE5E5E7" : "#FFF5F6FA" : "#FF252628"),
-            TextSoft = Color.Parse(dark ? deep ? "#FFC3C4C7" : "#FFADB4C3" : "#FF55575D"),
-            Muted = Color.Parse(dark ? "#FFA0A1A6" : "#FF696B72"),
-            Muted2 = Color.Parse(dark ? deep ? "#FF929399" : "#FF95969C" : "#FF75777E"),
+            Text = Color.Parse(dark ? deep ? "#FFE5E5E7" : "#FFF5F6FA" : "#FF191C25"),
+            TextSoft = Color.Parse(dark ? deep ? "#FFC3C4C7" : "#FFADB4C3" : "#FF535C70"),
+            Muted = Color.Parse(dark ? "#FFADB4C3" : "#FF535C70"),
+            Muted2 = Color.Parse(dark ? deep ? "#FF929399" : "#FFADB4C3" : "#FF535C70"),
             Panel = panel, Panel2 = panel2,
             Panel3 = Color.Parse(dark ? deep ? "#FF2B2B2E" : "#FF353537" : white ? "#FFF2F2F4" : "#FFEBEBED"),
             PanelHover = Color.Parse(dark ? deep ? "#FF313133" : "#FF3B3B3E" : white ? "#FFEAEAEC" : "#FFE2E2E5"),
@@ -423,26 +406,76 @@ public static class CuiSurfacePaletteCatalog
         };
     }
 
-    private static CuiPalette FrostedGlass(CuiPalette palette, CuiAppearance appearance)
+    // Atlas v6 buildReferenceMaterial: material lightness belongs to the theme,
+    // while the user's app/global accent supplies hue independently in both modes.
+    private static CuiPalette ReferenceMaterial(CuiPalette palette, CuiAppearance appearance, Color accent)
     {
-        var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
-        var canvas = Color.Parse(dark ? "#1A1B22" : "#EFEDEF");
-        if (appearance == CuiAppearance.SuperDark) canvas = Blend(canvas, Colors.Black, .16);
-        if (appearance == CuiAppearance.SuperBright) canvas = Blend(canvas, Colors.White, .35);
-        var pane = Color.Parse(dark ? "#14B7BCC6" : "#52FFFFFF");
-        var floating = Color.Parse(dark ? "#1FC0C4CE" : "#70FAF9FC");
-        var ink = Color.Parse(dark ? "#F7F7FB" : "#1D2028");
-        var softInk = Color.Parse(dark ? "#D8DBE3" : "#434650");
-        var backdrop = Blend(dark ? canvas : Colors.White, palette.Accent, dark ? .08 : .16);
-        var control = Blend(backdrop, floating, floating.A / 255d);
+        var light = appearance is CuiAppearance.Bright or CuiAppearance.SuperBright;
+        var frosted = palette.Theme == CuiTheme.FrostedGlass;
+        var hue = accent.ToHsl();
+        Color Tone(double saturation, double level, double alpha = 1) =>
+            new HslColor(alpha, hue.H, hue.S * saturation, level).ToRgb();
+        var canvas = frosted ? Tone(light ? .19 : .20, light ? .94 : .125)
+            : Tone(light ? .20 : .24, light ? .925 : .18);
+        var panel = frosted ? Tone(light ? .10 : .14, light ? .995 : .47, light ? .48 : .22)
+            : Tone(light ? .18 : .25, light ? .975 : .115, .92);
+        var raised = frosted ? Tone(light ? .12 : .13, light ? .99 : .58, light ? .67 : .25)
+            : Tone(light ? .32 : .22, light ? .865 : .235, .94);
+        var inset = frosted ? Tone(light ? .08 : .12, light ? .995 : .68, light ? .30 : .12)
+            : Tone(.26, light ? .89 : .105);
+        var ambient = frosted ? Tone(light ? .64 : .44, light ? .835 : .27)
+            : Tone(light ? .48 : .38, light ? .82 : .285);
+        var surfaces = new[] { canvas, panel, raised, inset, ambient }
+            .Select(colour => Blend(canvas, colour, colour.A / 255d)).ToArray();
+        Color Ink(Color colour, double ratio) => CuiContrast.EnsureForegroundContrast(colour,
+            surfaces.MinBy(surface => CuiContrast.Ratio(colour, surface)), ratio);
+        var text = Ink(frosted ? Tone(light ? .25 : .10, light ? .125 : .97)
+            : Tone(light ? .30 : .14, light ? .13 : .95), 7);
+        var muted = Ink(frosted ? Tone(light ? .16 : .12, light ? .29 : .86)
+            : Tone(light ? .20 : .18, light ? .32 : .80), 4.6);
+        var subtle = Ink(frosted ? Tone(light ? .14 : .10, light ? .35 : .80)
+            : Tone(light ? .17 : .16, light ? .38 : .74), 4.6);
+        var control = Blend(canvas, raised, raised.A / 255d);
         return FinishPreset(palette with
         {
-            TideBase = canvas, TideColour = backdrop, Panel = pane, Panel2 = floating,
-            Panel3 = Color.Parse(dark ? "#0DFFFFFF" : "#38FFFFFF"), PanelHover = Blend(control, palette.Accent, .09),
-            Text = ink, TextSoft = softInk, Muted = softInk, Muted2 = softInk,
-            Line = Colors.Transparent, LineStrong = Blend(canvas, softInk, .4),
-            Button = control, ButtonHover = Blend(control, palette.Accent, .09), ButtonPressed = Blend(control, palette.Accent, .16),
-            AccentSoft = Blend(canvas, palette.Accent, .18)
+            TideBase = canvas, TideColour = ambient, Panel = panel, Panel2 = raised, Panel3 = inset,
+            PanelHover = Blend(control, light ? Colors.Black : Colors.White, .06),
+            Text = text, TextSoft = muted, Muted = muted, Muted2 = subtle,
+            Line = Colors.Transparent, LineStrong = Blend(canvas, muted, .40),
+            Button = control, ButtonHover = Blend(control, light ? Colors.Black : Colors.White, .06),
+            ButtonPressed = Blend(control, accent, .16), AccentSoft = Blend(canvas, accent, light ? .12 : .18)
+        });
+    }
+
+    // Atlas v5.2's final appearance material table selects Amber Console for
+    // Retro. Material and reading colours stay independent of the app accent;
+    // the Light appearance is warm cream, not a forced dark-mode setting.
+    private static CuiPalette Retro(CuiPalette palette, CuiAppearance appearance)
+    {
+        var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
+        var canvas = Color.Parse(dark ? "#18120B" : "#F2DFB8");
+        if (appearance == CuiAppearance.SuperDark) canvas = Blend(canvas, Colors.Black, .16);
+        if (appearance == CuiAppearance.SuperBright) canvas = Blend(canvas, Colors.White, .35);
+        var panel = Color.Parse(dark ? "#271D0F" : "#FFEDC8");
+        var raised = Color.Parse(dark ? "#382B17" : "#E7CC96");
+        var text = Color.Parse(dark ? "#FFDC94" : "#4A2D0B");
+        // The reference's light muted ink is fractionally below 4.5:1 over
+        // its raised panel after byte rounding. Keep its hue, with the minimum
+        // tonal correction needed for the actually rendered supporting text.
+        var muted = CuiContrast.EnsureForegroundContrast(
+            Color.Parse(dark ? "#CAA763" : "#76521F"), raised, 4.5);
+        var inset = Blend(canvas, dark ? Colors.Black : Colors.White, dark ? .20 : .15);
+        return FinishPreset(palette with
+        {
+            TideBase = canvas, TideColour = inset,
+            Panel = panel, Panel2 = raised, Panel3 = inset,
+            PanelHover = Blend(raised, Colors.White, .06),
+            Text = text, TextSoft = muted, Muted = muted, Muted2 = muted,
+            Line = Blend(panel, muted, .24), LineStrong = Blend(panel, muted, .56),
+            Button = raised,
+            ButtonHover = Blend(raised, Colors.White, .06),
+            ButtonPressed = Blend(raised, Colors.Black, dark ? .13 : .07),
+            AccentSoft = Blend(panel, palette.Accent, dark ? .18 : .12)
         });
     }
 

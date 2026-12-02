@@ -7,6 +7,7 @@ using Haven.Application;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Apps.Sites.Domain;
+using HavenOS.Apps.Sites.Infrastructure;
 using HavenOS.Apps.Sites.NativeUI;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
@@ -239,6 +240,396 @@ public sealed class SitesNativeAuthoringSessionTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Native_outline_traverses_real_children_and_named_slots_without_substituting_source_components()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        var observed = Assert.IsType<SiteProject>(NativeField<ListBox>(surface, "_projects").SelectedItem);
+        var rows = OutlineRows(surface);
+
+        Assert.Equal(new[] { seeded.SectionId, seeded.HeadingId, seeded.RuntimeId, seeded.SlotId }, rows.Select(row => row.Component!.ComponentId));
+        Assert.Equal(new[] { 0, 1, 1, 1 }, rows.Select(row => row.Depth));
+        foreach (var row in rows) Assert.Same(observed.Components.Single(component => component.ComponentId == row.Component!.ComponentId), row.Component);
+        Assert.Contains("Slot caption", rows[^1].Label, StringComparison.Ordinal);
+        Assert.DoesNotContain(rows, row => row.Component?.ComponentId == seeded.OtherPageComponentId);
+        NativeField<ListBox>(surface, "_components").SelectedItem = rows[0];
+        Assert.False(surface.IsActionAvailable("9to1.Sites.SaveText"));
+        Assert.True(surface.IsActionAvailable("9to1.Sites.InspectMobile"));
+        Assert.Contains("Native text editing is unavailable", BindingText(surface, "SelectedComponent"), StringComparison.Ordinal);
+
+        NativeField<ListBox>(surface, "_components").SelectedItem = rows[1];
+        Assert.True(surface.IsActionAvailable("9to1.Sites.SaveText"));
+        Assert.Equal("Nested heading", NativeField<TextBox>(surface, "_text").Text);
+        Assert.Contains("pages/home.tsx", BindingText(surface, "ComponentSource"), StringComparison.Ordinal);
+        Assert.Contains("line 12", BindingText(surface, "ComponentSource"), StringComparison.Ordinal);
+        await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+        await surface.DispatchAsync("9to1.Sites.Preview", null, token);
+        Assert.Same(rows[1], NativeField<ListBox>(surface, "_components").SelectedItem);
+        Assert.Contains("mobile", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        Assert.Contains("Nested heading", NativeField<TextBox>(surface, "_html").Text, StringComparison.Ordinal);
+        Assert.Contains(NativeField<StackPanel>(surface, "_preview").Children.OfType<TextBlock>(), text => text.Text == "Nested heading");
+        Assert.Contains("registered runtime provider", BindingText(surface, "Status"), StringComparison.Ordinal);
+        var stored = Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token));
+        Assert.Equal(seeded.Project.Revision, stored.Revision);
+        Assert.Empty(await seeded.Store.ReadAsync(state => state.Deployments, token));
+    }
+
+    [AvaloniaFact]
+    public async Task Native_responsive_review_apply_reset_and_refresh_keep_the_same_nested_component_and_breakpoint()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        var oldRow = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        NativeField<ListBox>(surface, "_components").SelectedItem = oldRow;
+        await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+        Assert.Contains("inherited from tablet", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        NativeField<TextBox>(surface, "_maximumWidth").Text = "36rem";
+        await surface.DispatchAsync("9to1.Sites.SetMaximumWidth", null, token);
+        var prepared = NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending");
+        Assert.Contains(seeded.HeadingId.ToString("N"), BindingText(surface, "PendingChange"), StringComparison.Ordinal);
+        Assert.Equal(seeded.Project.Revision, Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token)).Revision);
+        await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+        Assert.Same(prepared, NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"));
+        await h.ApproveAsync(prepared, token);
+        await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+
+        var savedRow = Assert.IsType<SitesComponentOutlineRow>(NativeField<ListBox>(surface, "_components").SelectedItem);
+        Assert.Equal(seeded.HeadingId, savedRow.Component!.ComponentId);
+        Assert.NotSame(oldRow.Component, savedRow.Component);
+        Assert.Equal(seeded.PageId, Assert.IsType<SitePage>(NativeField<ListBox>(surface, "_pages").SelectedItem).PageId);
+        Assert.Equal("36rem", NativeField<TextBox>(surface, "_maximumWidth").Text);
+        Assert.Contains("mobile", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        Assert.Contains("36rem (override)", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        Assert.Equal("100%", savedRow.Component.Layout.BreakpointOverrides["tablet"].ChangedProperties["max-width"].GetString());
+
+        await surface.DispatchAsync("9to1.Sites.ResetMaximumWidth", null, token);
+        await h.ApproveAsync(NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"), token);
+        await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+        await surface.DispatchAsync("9to1.Sites.Refresh", null, token);
+
+        var retained = Assert.IsType<SitesComponentOutlineRow>(NativeField<ListBox>(surface, "_components").SelectedItem);
+        Assert.Equal(seeded.HeadingId, retained.Component!.ComponentId);
+        Assert.False(retained.Component.Layout.BreakpointOverrides.ContainsKey("mobile"));
+        Assert.Equal("", NativeField<TextBox>(surface, "_maximumWidth").Text);
+        Assert.Contains("inherited from tablet", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        Assert.Contains("mobile", BindingText(surface, "ResponsiveLayout"), StringComparison.Ordinal);
+        var stored = Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token));
+        Assert.Equal(seeded.Project.Revision + 2, stored.Revision);
+        Assert.Equal(seeded.Project.ProjectId, stored.ProjectId);
+        Assert.Equal(seeded.Project.Source.SourceRevision, stored.Source.SourceRevision);
+        Assert.All(stored.Routes, route => Assert.False(route.IsPublished));
+        Assert.Empty(await seeded.Store.ReadAsync(state => state.Deployments, token));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_refresh_clears_a_removed_selected_component_without_retargeting_the_inspector(bool hasTextDraft)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        NativeField<ListBox>(surface, "_components").SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        if (hasTextDraft) NativeField<TextBox>(surface, "_text").Text = "Draft for the removed source";
+        await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+        Good(await seeded.Projects.UpdateProjectAsync(seeded.Project.SiteId, seeded.Project.Revision, project => project with
+        {
+            Components = project.Components.Where(component => component.ComponentId != seeded.HeadingId).Select(component => component with
+            { ChildIds = component.ChildIds.Where(child => child != seeded.HeadingId).ToArray() }).ToArray()
+        }, token));
+
+        await surface.DispatchAsync("9to1.Sites.Refresh", null, token);
+
+        Assert.Null(NativeField<ListBox>(surface, "_components").SelectedItem);
+        Assert.Equal(seeded.PageId, Assert.IsType<SitePage>(NativeField<ListBox>(surface, "_pages").SelectedItem).PageId);
+        Assert.False(surface.IsActionAvailable("9to1.Sites.InspectMobile"));
+        Assert.False(surface.IsActionAvailable("9to1.Sites.SetMaximumWidth"));
+        Assert.Equal("", NativeField<TextBox>(surface, "_maximumWidth").Text);
+        Assert.Equal(hasTextDraft ? "Draft for the removed source" : "", NativeField<TextBox>(surface, "_text").Text);
+        Assert.False(surface.IsActionAvailable("9to1.Sites.SaveText"));
+        if (hasTextDraft) Assert.Contains("Your unsaved text draft is retained", BindingText(surface, "TextDraftStatus"), StringComparison.Ordinal);
+        Assert.Contains("no longer on this page", BindingText(surface, "Status"), StringComparison.Ordinal);
+        Assert.DoesNotContain(OutlineRows(surface), row => row.Component?.ComponentId == seeded.HeadingId);
+    }
+
+    [AvaloniaFact]
+    public async Task Native_pending_review_cannot_apply_after_the_visible_component_is_replaced()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        var components = NativeField<ListBox>(surface, "_components");
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        var authoringInputs = AuthoringInputs(surface);
+        var maximumWidth = NativeField<TextBox>(surface, "_maximumWidth");
+        Assert.All(authoringInputs, input => Assert.True(input.IsEnabled));
+        Assert.False(maximumWidth.IsEnabled);
+        await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+        Assert.True(maximumWidth.IsEnabled);
+        maximumWidth.Text = "36rem";
+        await surface.DispatchAsync("9to1.Sites.SetMaximumWidth", null, token);
+        var pending = NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending");
+        Assert.All(authoringInputs, input => Assert.False(input.IsEnabled));
+        Assert.False(maximumWidth.IsEnabled);
+        await h.ApproveAsync(pending, token);
+        Assert.All(authoringInputs, input => Assert.False(input.IsEnabled));
+        // A late selection callback must not make the approved source target follow another row.
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.SlotId);
+
+        Assert.Equal(seeded.SlotId, Assert.IsType<SitesComponentOutlineRow>(components.SelectedItem).Component!.ComponentId);
+        Assert.Same(pending, NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"));
+        Assert.All(authoringInputs, input => Assert.False(input.IsEnabled));
+        Assert.False(surface.IsActionAvailable("9to1.Sites.Apply"));
+        Assert.Contains(seeded.HeadingId.ToString("N"), BindingText(surface, "PendingChange"), StringComparison.Ordinal);
+        await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+        Assert.Equal(seeded.Project.Revision, Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token)).Revision);
+        await surface.DispatchAsync("9to1.Sites.CancelReview", null, token);
+        Assert.All(authoringInputs, input => Assert.True(input.IsEnabled));
+        Assert.False(maximumWidth.IsEnabled);
+        Assert.Equal("Caption from a named slot", NativeField<TextBox>(surface, "_text").Text);
+        Assert.True(surface.IsActionAvailable("9to1.Sites.SaveText"));
+    }
+
+    [AvaloniaFact]
+    public async Task Native_outline_reports_missing_and_cyclic_references_as_uneditable_diagnostics()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        var missing = Guid.NewGuid();
+        Good(await seeded.Projects.UpdateProjectAsync(seeded.Project.SiteId, seeded.Project.Revision, project => project with
+        {
+            Components = project.Components.Select(component => component.ComponentId == seeded.SectionId
+                ? component with { ChildIds = [.. component.ChildIds, seeded.SectionId, missing] } : component).ToArray()
+        }, token));
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+
+        var diagnostics = OutlineRows(surface).Where(row => row.Issue is not null).ToArray();
+        Assert.Equal(2, diagnostics.Length);
+        Assert.Contains(diagnostics, row => row.Issue!.Contains("Cyclic", StringComparison.Ordinal));
+        Assert.Contains(diagnostics, row => row.Issue!.Contains(missing.ToString("N"), StringComparison.Ordinal));
+        foreach (var row in diagnostics)
+        {
+            Assert.Null(row.Component);
+            NativeField<ListBox>(surface, "_components").SelectedItem = row;
+            Assert.False(surface.IsActionAvailable("9to1.Sites.SaveText"));
+            Assert.False(surface.IsActionAvailable("9to1.Sites.InspectDesktop"));
+        }
+        Assert.Contains("Missing source component", BindingText(surface, "OutlineStatus"), StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task Native_apply_settles_the_exact_committed_receipt_after_a_late_selection_callback()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var completion = new SitesCompletionObserver();
+        await using var h = await Harness.CreateAsync(token, completion);
+        completion.Store = h.Home;
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        var components = NativeField<ListBox>(surface, "_components");
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+        NativeField<TextBox>(surface, "_maximumWidth").Text = "36rem";
+        await surface.DispatchAsync("9to1.Sites.SetMaximumWidth", null, token);
+        await h.ApproveAsync(NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"), token);
+        completion.Armed = true;
+        var apply = surface.DispatchAsync("9to1.Sites.Apply", null, token).AsTask();
+        try
+        {
+            await Task.WhenAny(completion.Entered.Task, apply).WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.True(completion.Entered.Task.IsCompleted, "The actual persisted Sites completion was not observed.");
+            Assert.False(apply.IsCompleted);
+            Assert.All(AuthoringInputs(surface), input => Assert.False(input.IsEnabled));
+            Assert.False(NativeField<TextBox>(surface, "_maximumWidth").IsEnabled);
+            var committed = Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token));
+            Assert.Equal(seeded.Project.Revision + 1, committed.Revision);
+            Assert.Equal("36rem", committed.Components.Single(component => component.ComponentId == seeded.HeadingId)
+                .Layout.BreakpointOverrides["mobile"].ChangedProperties["max-width"].GetString());
+            components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.SlotId);
+            completion.Release.TrySetResult();
+            await apply;
+
+            Assert.Null(typeof(SitesNativeAuthoringSurface).GetField("_pending", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface));
+            Assert.True(components.IsEnabled);
+            Assert.True(surface.IsActionAvailable("9to1.Sites.Refresh"));
+            Assert.False(surface.IsActionAvailable("9to1.Sites.Apply"));
+            Assert.Equal(seeded.SlotId, Assert.IsType<SitesComponentOutlineRow>(components.SelectedItem).Component!.ComponentId);
+            await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+            await surface.DispatchAsync("9to1.Sites.Refresh", null, token);
+            Assert.Equal(committed.Revision, Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token)).Revision);
+        }
+        finally { completion.Release.TrySetResult(); await apply; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_text_draft_survives_refresh_or_an_unrelated_responsive_save(bool saveResponsive)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        var components = NativeField<ListBox>(surface, "_components");
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        NativeField<TextBox>(surface, "_text").Text = "An authored unsaved heading";
+        if (saveResponsive)
+        {
+            await surface.DispatchAsync("9to1.Sites.InspectMobile", null, token);
+            NativeField<TextBox>(surface, "_maximumWidth").Text = "36rem";
+            await surface.DispatchAsync("9to1.Sites.SetMaximumWidth", null, token);
+            await h.ApproveAsync(NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"), token);
+            await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+        }
+        else await surface.DispatchAsync("9to1.Sites.Refresh", null, token);
+
+        Assert.Equal(seeded.HeadingId, Assert.IsType<SitesComponentOutlineRow>(components.SelectedItem).Component!.ComponentId);
+        Assert.Equal("An authored unsaved heading", NativeField<TextBox>(surface, "_text").Text);
+        Assert.Contains("Unsaved text draft retained", BindingText(surface, "TextDraftStatus"), StringComparison.Ordinal);
+        Assert.Equal("", BindingText(surface, "SavedTextForReview"));
+        var stored = Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token));
+        Assert.Equal("Nested heading", stored.Components.Single(component => component.ComponentId == seeded.HeadingId).Properties["text"].GetString());
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.SlotId);
+        Assert.Equal("Caption from a named slot", NativeField<TextBox>(surface, "_text").Text);
+        components.SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        Assert.Equal("An authored unsaved heading", NativeField<TextBox>(surface, "_text").Text);
+
+        await surface.DispatchAsync("9to1.Sites.SaveText", null, token);
+        await h.ApproveAsync(NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending"), token);
+        await surface.DispatchAsync("9to1.Sites.Apply", null, token);
+        Assert.Equal("", BindingText(surface, "TextDraftStatus"));
+        var saved = Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token));
+        Assert.Equal("An authored unsaved heading", saved.Components.Single(component => component.ComponentId == seeded.HeadingId).Properties["text"].GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task Native_text_draft_remains_visible_with_stale_source_evidence_after_concurrent_text_changes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var seeded = await SeedOutlineAsync(h, token);
+        await using var surface = new SitesNativeAuthoringSurface(h.Session, h.Actor, new NativeUnitReadiness(h), token);
+        await surface.InitializeAsync(token);
+        SelectSourcePage(surface, seeded.Project.SiteId, seeded.PageId);
+        NativeField<ListBox>(surface, "_components").SelectedItem = OutlineRows(surface).Single(row => row.Component?.ComponentId == seeded.HeadingId);
+        NativeField<TextBox>(surface, "_text").Text = "My retained draft";
+        var changed = Good(await new SiteAuthoringService(seeded.Projects).UpdateComponentAsync(seeded.Project.SiteId,
+            seeded.Project.Revision, seeded.HeadingId, component => component with { Properties = TextProperties("Newly saved source text") }, token));
+
+        await surface.DispatchAsync("9to1.Sites.Refresh", null, token);
+
+        Assert.Equal("My retained draft", NativeField<TextBox>(surface, "_text").Text);
+        Assert.Contains("Saved text changed", BindingText(surface, "TextDraftStatus"), StringComparison.Ordinal);
+        Assert.Contains("Newly saved source text", BindingText(surface, "SavedTextForReview"), StringComparison.Ordinal);
+        Assert.Equal(changed.Revision, Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token)).Revision);
+        await surface.DispatchAsync("9to1.Sites.SaveText", null, token);
+        Assert.Equal(HomePermissionRequestState.PendingApproval, NativeField<SiteNativeAuthoringSession.PreparedEdit>(surface, "_pending").Approval.State);
+        await surface.DispatchAsync("9to1.Sites.CancelReview", null, token);
+        Assert.Equal("My retained draft", NativeField<TextBox>(surface, "_text").Text);
+        Assert.Equal(changed.Revision, Good(await seeded.Projects.GetProjectAsync(seeded.Project.SiteId, token)).Revision);
+    }
+
+    private static T NativeField<T>(SitesNativeAuthoringSurface surface, string name) where T : class =>
+        Assert.IsType<T>(typeof(SitesNativeAuthoringSurface).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface));
+    private static Control[] AuthoringInputs(SitesNativeAuthoringSurface surface) =>
+    [
+        NativeField<ListBox>(surface, "_projects"), NativeField<ListBox>(surface, "_pages"), NativeField<ListBox>(surface, "_components"),
+        NativeField<TextBox>(surface, "_name"), NativeField<TextBox>(surface, "_path"), NativeField<TextBox>(surface, "_text")
+    ];
+    private static SitesComponentOutlineRow[] OutlineRows(SitesNativeAuthoringSurface surface) =>
+        NativeField<ListBox>(surface, "_components").Items.Cast<SitesComponentOutlineRow>().ToArray();
+    private static string BindingText(SitesNativeAuthoringSurface surface, string path)
+    { Assert.True(surface.TryGetValue(path, out var value)); return Assert.IsType<string>(value); }
+    private static void SelectSourcePage(SitesNativeAuthoringSurface surface, Guid siteId, Guid pageId)
+    {
+        var projects = NativeField<ListBox>(surface, "_projects");
+        projects.SelectedItem = projects.Items.Cast<SiteProject>().Single(project => project.SiteId == siteId);
+        var pages = NativeField<ListBox>(surface, "_pages");
+        pages.SelectedItem = pages.Items.Cast<SitePage>().Single(page => page.PageId == pageId);
+    }
+    private static SiteProject Good(SiteApiResult<SiteProject> result) => result.Value ?? throw new InvalidOperationException(result.Error?.Message);
+    private sealed record OutlineFixture(FileSiteWorkspaceStore Store, SiteProjectService Projects, SiteProject Project,
+        Guid PageId, Guid SectionId, Guid HeadingId, Guid SlotId, Guid RuntimeId, Guid OtherPageComponentId);
+    private static async Task<OutlineFixture> SeedOutlineAsync(Harness h, CancellationToken token)
+    {
+        var binding = await h.Graph.GetRequiredService<ISiteNativeWorkspaceAuthority>().GetCurrentAsync(token)
+            ?? throw new InvalidOperationException("The original Sites source is unavailable.");
+        var store = new FileSiteWorkspaceStore(binding.RootDirectory);
+        var projects = new SiteProjectService(store); var authoring = new SiteAuthoringService(projects);
+        // Seed actual persisted source before the native session observes it. UI edits below
+        // still require the existing original session, Home review and maintained coordinator.
+        var project = Good(await projects.CreateProjectAsync(new(binding.FilesFolderId, null, null, binding.FolderRevision,
+            "Nested source", "9to1-native", "nested-source"), token));
+        project = Good(await authoring.CreatePageAsync(project.SiteId, project.Revision, "Home", "/", token));
+        var pageId = project.Pages.Single().PageId;
+        project = Good(await authoring.AddComponentAsync(project.SiteId, project.Revision, pageId, null, "section", TextProperties("Hero"), token));
+        var section = project.Components.Last().ComponentId;
+        project = Good(await authoring.AddComponentAsync(project.SiteId, project.Revision, pageId, section, "heading", TextProperties("Nested heading"), token));
+        var heading = project.Components.Last().ComponentId;
+        project = Good(await authoring.AddComponentAsync(project.SiteId, project.Revision, pageId, section, "custom-runtime-widget", TextProperties("Runtime component"), token));
+        var runtime = project.Components.Last().ComponentId;
+        project = Good(await authoring.AddComponentAsync(project.SiteId, project.Revision, pageId, null, "text", TextProperties("Caption from a named slot"), token));
+        var slot = project.Components.Last().ComponentId;
+        project = Good(await projects.UpdateProjectAsync(project.SiteId, project.Revision, source => source with
+        {
+            Pages = source.Pages.Select(page => page with { RootComponentIds = page.RootComponentIds.Where(id => id != slot).ToArray() }).ToArray(),
+            Components = source.Components.Select(component => component.ComponentId == section
+                ? component with { Slots = new Dictionary<string, IReadOnlyList<Guid>> { ["caption"] = new[] { slot } } }
+                : component.ComponentId == heading ? component with { SourceMapping = new("pages/home.tsx", "HeroTitle", 12, 14, false) } : component).ToArray()
+        }, token));
+        project = Good(await authoring.SetResponsiveOverrideAsync(project.SiteId, project.Revision, heading, "tablet",
+            new Dictionary<string, JsonElement> { ["max-width"] = JsonSerializer.SerializeToElement("100%") }, token));
+        project = Good(await authoring.CreatePageAsync(project.SiteId, project.Revision, "Other page", "/other", token));
+        project = Good(await authoring.AddComponentAsync(project.SiteId, project.Revision, project.Pages.Last().PageId, null,
+            "text", TextProperties("Not in Home"), token));
+        return new(store, projects, project, pageId, section, heading, slot, runtime, project.Components.Last().ComponentId);
+    }
+    private static IReadOnlyDictionary<string, JsonElement> TextProperties(string text) =>
+        new Dictionary<string, JsonElement> { ["text"] = JsonSerializer.SerializeToElement(text) };
+
+    private sealed class SitesCompletionObserver : IHomePersistedWriteObserver
+    {
+        internal FileHomeCoreStateStore? Store;
+        internal bool Armed;
+        private int _held;
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task OnPersistedWriteAsync(string id, long revision, CancellationToken token)
+        {
+            if (!Armed || Store is null) return;
+            var observed = await Store.ReadAsync(token);
+            var record = observed.State?.Records.SingleOrDefault(item => item.RecordId == id && item.Revision == revision);
+            if (record?.RecordType != "home.permissions-trust" ||
+                !record.Payload.GetRawText().Contains("SitesWriteCommitted", StringComparison.Ordinal) ||
+                Interlocked.CompareExchange(ref _held, 1, 0) != 0) return;
+            // The real source mutation and Home atomic audit are persisted; only acknowledgement
+            // is held. Releasing continues the SAME original session Apply task and receipt.
+            Entered.TrySetResult(); await Release.Task;
+        }
+    }
+
     // This unit-only scene observation uses the real persistent session/actor.
     // It is not a Windows Home bootstrap observation or an authorization grant.
     private sealed class NativeUnitReadiness(Harness original) : ICuiSceneReadiness
@@ -275,6 +666,7 @@ public sealed class SitesNativeAuthoringSessionTests
         public required string Root { get; init; }
         public required ServiceProvider Graph { get; init; }
         public required HomePermissionTrustService Permissions { get; init; }
+        public required FileHomeCoreStateStore Home { get; init; }
         public required AuthenticatedResourceActor Actor { get; init; }
         public required SiteNativeAuthoringSession Session { get; init; }
         public SiteNativeAuthoringSession NewSession() => new(Graph.GetRequiredService<ISiteNativeWorkspaceAuthority>(),
@@ -283,13 +675,14 @@ public sealed class SitesNativeAuthoringSessionTests
         public async Task ApproveAsync(SiteNativeAuthoringSession.PreparedEdit sameOriginal, CancellationToken token) =>
             Assert.True((await Permissions.DecideAsync(sameOriginal.Approval.RequestId, HomeApprovalChoice.Accept,
                 cancellationToken: token)).Succeeded);
-        public static async Task<Harness> CreateAsync(CancellationToken token)
+        public static async Task<Harness> CreateAsync(CancellationToken token, IHomePersistedWriteObserver? observer = null)
         {
             var root = Path.Combine(Path.GetTempPath(), "astra-sites-native-authoring-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
-                var home = new FileHomeCoreStateStore(Path.Combine(root, "home.json"));
+                var home = observer is null ? new FileHomeCoreStateStore(Path.Combine(root, "home.json"))
+                    : new FileHomeCoreStateStore(Path.Combine(root, "home.json"), observer);
                 var profiles = new HomeLocalProfileIdentity(home, new OperatingSystemPrincipalSource());
                 var policy = new SiteNativeActionPolicies();
                 var permissions = new HomePermissionTrustService(home, policy.TryGet);
@@ -315,7 +708,7 @@ public sealed class SitesNativeAuthoringSessionTests
                         ?? throw new InvalidOperationException("The actual Home/Files setup has no original workspace.");
                     var session = new SiteNativeAuthoringSession(graph.GetRequiredService<ISiteNativeWorkspaceAuthority>(),
                         profiles, graph.GetRequiredService<ResourceAuthorizationService>(), graph.GetRequiredService<HomeResourceOperationBroker>());
-                    return new() { Root = root, Graph = graph, Permissions = permissions, Actor = workspace.Actor, Session = session };
+                    return new() { Root = root, Graph = graph, Permissions = permissions, Home = home, Actor = workspace.Actor, Session = session };
                 }
                 catch { await graph.DisposeAsync(); throw; }
             }

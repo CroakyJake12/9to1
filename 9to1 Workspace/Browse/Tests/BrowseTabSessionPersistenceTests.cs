@@ -48,11 +48,87 @@ public sealed partial class BrowseNativeOwnershipTests
         ], first));
         await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), tabSessionPersistence: session);
         var actualSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); session.NextSave = actualSave.Task;
+        var observations = new List<Guid>();
+        chrome.StateChanged += (_, snapshot) => observations.Add(snapshot.SelectedTabId);
         var selection = chrome.SelectTabAsync(second);
-        Assert.False(selection.IsCompleted); Assert.Contains(actualSave.Task, chrome.OriginalNativeSources);
-        Assert.Equal(second, session.Saves[^1].SelectedTabId);
-        actualSave.SetResult(); await selection;
+        try
+        {
+            Assert.False(selection.IsCompleted); Assert.Contains(actualSave.Task, chrome.OriginalNativeSources);
+            Assert.Equal(second, session.Saves[^1].SelectedTabId);
+            // The actual selection is observable before the storage owner replies,
+            // without treating that observation as a successful save.
+            Assert.Equal(second, Assert.Single(observations));
+            Assert.False(actualSave.Task.IsCompleted);
+        }
+        finally { actualSave.TrySetResult(); await selection; }
+        Assert.Equal(new[] { second, second }, observations);
         Assert.Equal(second, chrome.State.SelectedTabId);
+    }
+
+    [Fact]
+    public async Task Canonical_pending_selection_joins_save_even_if_early_observer_fails()
+    {
+        var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        var session = new TabSessionFixture(new([
+            new(first, "First", "https://first.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow),
+            new(second, "Second", "https://second.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow)
+        ], first));
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), tabSessionPersistence: session);
+        var actualSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.NextSave = actualSave.Task;
+        var originalFailure = new IOException("Selection observer failed");
+        EventHandler<BrowseChromeSnapshot> observer = (_, _) => throw originalFailure;
+        chrome.StateChanged += observer;
+        var selection = chrome.SelectTabAsync(second);
+        try
+        {
+            Assert.False(selection.IsCompleted);
+            Assert.Contains(actualSave.Task, chrome.OriginalNativeSources);
+            Assert.Equal(second, session.Saves[^1].SelectedTabId);
+            actualSave.SetResult();
+            Assert.Same(originalFailure, await Assert.ThrowsAsync<IOException>(() => selection));
+        }
+        finally
+        {
+            chrome.StateChanged -= observer;
+            actualSave.TrySetResult();
+        }
+        Assert.Equal(second, chrome.State.SelectedTabId);
+    }
+
+    [Fact]
+    public async Task Canonical_pending_selection_retains_both_observer_and_save_failures()
+    {
+        var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        var session = new TabSessionFixture(new([
+            new(first, "First", "https://first.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow),
+            new(second, "Second", "https://second.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow)
+        ], first));
+        var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), tabSessionPersistence: session);
+        RetainedFailedOwners.Add(chrome);
+        var actualSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.NextSave = actualSave.Task;
+        var observerFailure = new IOException("Selection observer failed");
+        var saveFailure = new IOException("Selection save failed");
+        EventHandler<BrowseChromeSnapshot> observer = (_, _) => throw observerFailure;
+        chrome.StateChanged += observer;
+        var selection = chrome.SelectTabAsync(second);
+        try
+        {
+            Assert.False(selection.IsCompleted);
+            Assert.Contains(actualSave.Task, chrome.OriginalNativeSources);
+            actualSave.SetException(saveFailure);
+            var failure = await Assert.ThrowsAsync<AggregateException>(() => selection);
+            Assert.Contains(observerFailure, failure.InnerExceptions);
+            Assert.Contains(saveFailure, failure.InnerExceptions);
+        }
+        finally
+        {
+            chrome.StateChanged -= observer;
+            actualSave.TrySetException(saveFailure);
+        }
+        var retirement = await Assert.ThrowsAsync<AggregateException>(() => chrome.DisposeAsync().AsTask());
+        Assert.Contains(saveFailure, retirement.Flatten().InnerExceptions);
     }
 
     [Fact]

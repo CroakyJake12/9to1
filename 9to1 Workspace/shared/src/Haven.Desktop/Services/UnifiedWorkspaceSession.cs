@@ -121,7 +121,7 @@ internal sealed class UnifiedWorkspaceSession : IWorkspaceSessionSource
                         var profile = string.IsNullOrEmpty(tab.ProfileId) ? ProfileId : tab.ProfileId;
                         var browserTab = new BrowserTabState(tab.Id, tab.Title, tab.Address,
                             BrowserTabPrivacy.Standard, tab.GroupId?.ToString("D") ?? string.Empty, tab.ClosedAt)
-                        { ProfileId = profile, IsPinned = tab.IsPinned };
+                        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride };
                         var engine = Enum.TryParse<BrowseEngineKind>(tab.EngineOverride, ignoreCase: true, out var parsed) &&
                             Enum.IsDefined(parsed) ? parsed : (BrowseEngineKind?)null;
                         return new BrowseClosedTabProjection(browserTab, tab.Index, engine);

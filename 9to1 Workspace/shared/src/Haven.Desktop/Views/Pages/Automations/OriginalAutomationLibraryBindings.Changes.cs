@@ -174,8 +174,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                        CancellationToken.None).AsTask()) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
+                    var actor = await ReadActorAsync(command, CancellationToken.None) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() => DemandActualRow(target, actor));
                     var prepared = await command.Read(() => edit is not null
                         ? _writer.PrepareOriginalEditProcessWithinSourceAsync(target.Observation, target.Row, edit, operation,

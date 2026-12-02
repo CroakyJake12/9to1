@@ -1,41 +1,155 @@
 using System.ComponentModel;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using Haven.Application;
+using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Study;
 
-internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject }
-internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute Route, Guid? SubjectId = null, Guid? LessonId = null);
-internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail, string OpenLabel, StudyWorkspaceIntent? Intent);
+internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject, AddTopic, RenameTopic }
+internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute Route, Guid? SubjectId = null, Guid? LessonId = null)
+{
+    internal ContainerDefinition? OriginalSubject { get; init; }
+    internal Lesson? OriginalTopic { get; init; }
+}
+internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail, string OpenLabel, StudyWorkspaceIntent? Intent)
+{
+    internal StudyWorkspaceIntent? Rename { get; init; }
+    internal string TopicName { get; init; } = "";
+    internal string Section { get; init; } = "";
+    internal string Evidence { get; init; } = "";
+}
 internal sealed record StudyWorkspaceSnapshot(long Generation, string Title, string Summary, string EmptyMessage,
     bool CanCreateSubject, bool UseCards, IReadOnlyList<StudyWorkspaceRow> Rows, StudyWorkspaceIntent NewSession, StudyWorkspaceIntent CreateSubject)
 {
+    internal StudyWorkspaceIntent? AddTopic { get; init; }
     internal bool Owns(StudyWorkspaceIntent intent) => intent.Generation == Generation &&
-        (ReferenceEquals(intent, NewSession) || ReferenceEquals(intent, CreateSubject) || Rows.Any(row => ReferenceEquals(row.Intent, intent)));
+        (ReferenceEquals(intent, NewSession) || ReferenceEquals(intent, CreateSubject) || ReferenceEquals(intent, AddTopic) ||
+         Rows.Any(row => ReferenceEquals(row.Intent, intent) || ReferenceEquals(row.Rename, intent)));
+}
+
+internal sealed record StudyTopicEditRequest(StudyWorkspaceIntent Intent, Guid TopicId,
+    string Name, string Section, DateTimeOffset RequestedAt);
+internal sealed class StudyTopicEditRefusal(string message) : InvalidOperationException(message) { }
+
+// The canonical repository owns both atomic topic writes. Add never replaces an
+// existing identity, and Rename changes only the name and update time.
+internal static class StudyTopicEditing
+{
+    internal static string? Validate(string name, string section) =>
+        string.IsNullOrWhiteSpace(name) ? "Enter a topic name." :
+        name.Trim().Length > 200 ? "Use a topic name of 200 characters or fewer." :
+        section.Trim().Length > 200 ? "Use a section of 200 characters or fewer." : null;
+
+    internal static async Task<Lesson> SaveAsync(IContainerRepository repository, StudyTopicEditRequest edit,
+        Func<CancellationToken, Task> demandCurrent, CancellationToken token)
+    {
+        var intent = edit.Intent;
+        if (Validate(edit.Name, intent.Route == StudyWorkspaceRoute.RenameTopic ? "" : edit.Section) is { } validation)
+            throw new StudyTopicEditRefusal(validation);
+        var subject = intent.OriginalSubject;
+        if (subject is null || subject.Id == Guid.Empty || subject.Id != intent.SubjectId ||
+            subject.Mode != HavenMode.Study || subject.IsArchived || edit.TopicId == Guid.Empty ||
+            intent.Route is not (StudyWorkspaceRoute.AddTopic or StudyWorkspaceRoute.RenameTopic))
+            throw new StudyTopicEditRefusal("Reopen the subject before editing its topics.");
+        if (repository is not IStudyTopicRepository topics)
+            throw new StudyTopicEditRefusal("This subject store cannot safely edit topics. Its records are unchanged.");
+        await demandCurrent(token);
+        var subjects = await repository.GetByModeAsync(HavenMode.Study, token);
+        if (subjects.SingleOrDefault(item => item.Id == subject.Id) != subject)
+            throw new StudyTopicEditRefusal("The subject changed or is unavailable. Reopen it before saving.");
+        var name = edit.Name.Trim();
+        var section = edit.Section.Trim();
+        if (intent.Route == StudyWorkspaceRoute.RenameTopic)
+        {
+            var original = intent.OriginalTopic;
+            if (original is null || original.Id != edit.TopicId || original.SubjectId != subject.Id || intent.LessonId != original.Id)
+                throw new StudyTopicEditRefusal("This rename does not identify the original topic.");
+            var lessons = await repository.GetLessonsAsync(subject.Id, token);
+            var current = lessons.SingleOrDefault(item => item.Id == edit.TopicId);
+            // A lost acknowledgement can be retried without writing the same label
+            // again or changing evidence saved since the first successful rename.
+            if (current is not null && current.Name == name && original.Name != name)
+            { await demandCurrent(token); return current; }
+            if (current != original)
+                throw new StudyTopicEditRefusal("The topic changed or was removed. Close this dialog and reopen Rename; your draft is retained here.");
+            if (name == original.Name) { await demandCurrent(token); return original; }
+            await demandCurrent(token);
+            return await topics.RenameTopicAsync(subject.Id, original.Id, original.Name, name, DateTimeOffset.UtcNow, token)
+                ?? throw new StudyTopicEditRefusal("The topic or subject changed before its name was saved. Your draft is retained; reopen Rename to review the current topic.");
+        }
+        else
+        {
+            if (intent.OriginalTopic is not null || intent.LessonId is not null)
+                throw new StudyTopicEditRefusal("Reopen Add a topic for this subject.");
+            // The store checks this stable identity globally in the same transaction
+            // as its insert. A lost acknowledgement followed by a move or evidence
+            // write must not recreate, reparent or overwrite the existing topic.
+            await demandCurrent(token);
+            return await topics.CreateTopicAsync(subject.Id, edit.TopicId, name, section, edit.RequestedAt, token)
+                ?? throw new StudyTopicEditRefusal("The topic could not be added safely to this subject. Your draft is retained; reopen the subject to review its saved topics.");
+        }
+    }
 }
 
 // Authoring lives in StudyWorkspace.cui. This adapter provides typed values and
 // delegates every command to the original Spaces session's serial work owner.
-internal sealed class StudyWorkspaceView : UserControl, ICuiWritableBindingContext, ICuiActionDispatcher,
+internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     private readonly CuiSceneHost _host = new();
     private readonly Func<StudyWorkspaceIntent, string, CancellationToken, Task> _execute;
+    private readonly Func<StudyTopicEditRequest, CancellationToken, Task>? _editTopic;
     private readonly Func<bool> _current;
     private readonly Func<bool> _lifetime;
     private StudyWorkspaceSnapshot _snapshot;
     private string _subjectName = "";
+    private string _topicName = "", _topicSection = "", _topicStatus = "", _renameName = "", _renameError = "";
+    private Guid _newTopicId = Guid.NewGuid();
+    private DateTimeOffset _topicRequestedAt = DateTimeOffset.UtcNow, _renameRequestedAt;
+    private Guid? _topicDraftSubject;
+    private StudyWorkspaceIntent? _rename;
+    private StudyTopicEditRequest? _pendingEdit;
+    private Control? _renameReturnFocus;
+    private bool _retiring;
+    private bool _wideTopics;
+    private double _dialogWidth = 440, _dialogHeight = 420;
+    private double _topicFieldWidth = 240;
+    private double _cardWidth = 330;
+    private Task? _close;
     private Task<CuiSceneAvailability>? _show;
-    internal StudyWorkspaceView(StudyWorkspaceSnapshot snapshot, Func<StudyWorkspaceIntent, string, CancellationToken, Task> execute, Func<bool> current, Func<bool> lifetime)
-    { _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; Content = _host; }
+    internal StudyWorkspaceView(StudyWorkspaceSnapshot snapshot, Func<StudyWorkspaceIntent, string, CancellationToken, Task> execute,
+        Func<bool> current, Func<bool> lifetime, Func<StudyTopicEditRequest, CancellationToken, Task>? editTopic = null,
+        Func<StudyTopicImportRequest, CancellationToken, Task>? importTopics = null)
+    {
+        _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; Content = _host;
+        AddHandler(InputElement.KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
+        LayoutUpdated += OnEditorLayout;
+    }
     public new event PropertyChangedEventHandler? PropertyChanged;
     internal string SubjectName => _subjectName;
-    internal bool HasDraft => !string.IsNullOrWhiteSpace(_subjectName);
+    internal bool HasDraft => !string.IsNullOrWhiteSpace(_subjectName) || HasTopicDraft || _rename is not null || _importOpen;
+    private bool HasTopicDraft => !string.IsNullOrEmpty(_topicName) || !string.IsNullOrEmpty(_topicSection);
+    private bool CanInteract => !_retiring && _pendingEdit is null && _pendingImport is null && _rename is null && _current();
+    internal bool IsRenaming => _rename is not null;
     internal long Generation => _snapshot.Generation;
     internal void ClearSavedDraft(string saved) { if (_subjectName == saved) _subjectName = ""; }
-    internal void Update(StudyWorkspaceSnapshot snapshot) { _snapshot = snapshot; PropertyChanged?.Invoke(this, new(null)); }
+    internal void Update(StudyWorkspaceSnapshot snapshot)
+    {
+        _snapshot = snapshot;
+        if (_importOpen && (_importIntent is null || !Owns(_importIntent)))
+        { _importError = "The subject view changed. Dismiss the review and reopen Import structure."; }
+        if (_rename is { } rename && !Owns(rename)) _renameError = "The topic view changed. Close this dialog and reopen Rename; your draft is retained here.";
+        Notify();
+    }
     internal Task<CuiSceneAvailability> ShowAsync(ICuiSceneReadiness readiness, CancellationToken token)
     {
         if (_show is not null) return _show;
@@ -46,30 +160,121 @@ internal sealed class StudyWorkspaceView : UserControl, ICuiWritableBindingConte
         return _show = _host.ShowAsync(new("study.workspace", "Study", "Study", document, this, this, readiness)
             { IsPublicationCurrent = _lifetime }, token);
     }
-    internal Task CloseAsync() => _host.CloseOriginalAsync();
+    internal Task CloseAsync()
+    {
+        if (_close is not null) return _close;
+        _retiring = true; _rename = null;
+        RemoveHandler(InputElement.KeyDownEvent, OnEditorKeyDown); LayoutUpdated -= OnEditorLayout;
+        return _close = _host.CloseOriginalAsync();
+    }
+    internal Task CaptureActionSettlement() => _show?.IsCompletedSuccessfully == true &&
+        _show.Result.State == CuiSceneAvailabilityState.Ready && !_retiring
+            ? _host.CaptureOriginalActionSettlement(_show)
+            : throw new InvalidOperationException("The current Study action owner is unavailable.");
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryGetImportValue(path, out value)) return true;
         value = path switch
         {
             "study.title" => _snapshot.Title, "study.summary" => _snapshot.Summary,
             "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards, "study.empty" => _snapshot.Rows.Count == 0,
             "study.emptyMessage" => _snapshot.EmptyMessage, "study.canCreateSubject" => _snapshot.CanCreateSubject,
             "study.subjectName" => _subjectName, "study.newSession" => _snapshot.NewSession,
-            "study.createSubject" => _snapshot.CreateSubject, _ => null
+            "study.createSubject" => _snapshot.CreateSubject,
+            "study.canInteract" => CanInteract, "study.topicManagement" => _snapshot.AddTopic is not null,
+            "study.canEditTopics" => CanInteract && !_importOpen && _editTopic is not null,
+            "study.topicName" => _topicName, "study.topicSection" => _topicSection, "study.addTopic" => _snapshot.AddTopic,
+            "study.topicStatus" => _topicStatus, "study.hasTopicStatus" => _topicStatus.Length != 0,
+            "study.renameOpen" => _rename is not null, "study.renameName" => _renameName,
+            "study.renameSubject" => _rename?.OriginalSubject?.Name ?? "",
+            "study.renameError" => _renameError, "study.hasRenameError" => _renameError.Length != 0,
+            "study.canEditRename" => !_retiring && _pendingEdit is null && _current(),
+            "study.dialogWidth" => _dialogWidth, "study.dialogHeight" => _dialogHeight,
+            "study.cardWidth" => _cardWidth, "study.topicNameWidth" => _topicFieldWidth, "study.topicSectionWidth" => Math.Min(200, _topicFieldWidth),
+            "study.topicWide" => _wideTopics, "study.topicNarrow" => !_wideTopics,
+            "study.topicColumns" => _wideTopics ? "120 2fr 3fr Auto" : "1fr",
+            "study.topicNameColumn" => _wideTopics ? 1 : 0, "study.topicNameRow" => _wideTopics ? 0 : 1,
+            "study.topicEvidenceColumn" => _wideTopics ? 2 : 0, "study.topicEvidenceRow" => _wideTopics ? 0 : 2,
+            "study.topicActionsColumn" => _wideTopics ? 3 : 0, "study.topicActionsRow" => _wideTopics ? 0 : 3,
+            _ => null
         };
         return value is not null;
     }
     public bool TrySetValue(string path, object? value)
     {
-        if (path != "study.subjectName" || !_current()) return false;
-        _subjectName = value as string ?? ""; PropertyChanged?.Invoke(this, new(path)); return true;
+        if (_retiring || !_current() || _pendingEdit is not null || _pendingImport is not null) return false;
+        if (path == "study.importText") return SetImportText(value as string ?? "");
+        if (_importOpen) return false;
+        var text = value as string ?? "";
+        switch (path)
+        {
+            case "study.subjectName" when _rename is null: _subjectName = text; break;
+            case "study.topicName" when _rename is null && _snapshot.AddTopic is not null:
+                _topicDraftSubject ??= _snapshot.AddTopic.SubjectId; _topicName = text; break;
+            case "study.topicSection" when _rename is null && _snapshot.AddTopic is not null:
+                _topicDraftSubject ??= _snapshot.AddTopic.SubjectId; _topicSection = text; break;
+            case "study.renameName" when _rename is not null: _renameName = text; break;
+            default: return false;
+        }
+        if ((path is "study.topicName" or "study.topicSection") && !HasTopicDraft) ClearTopicDraft();
+        PropertyChanged?.Invoke(this, new(path)); return true;
     }
-    public bool? IsActionAvailable(string command) => command == "spaces.study.open" ? _current() : null;
+    public bool? IsActionAvailable(string command) => command switch
+    {
+        "spaces.study.open" => CanInteract && !_importOpen,
+        "study.import.open" => CanInteract && !_importOpen && _importTopics is not null && _snapshot.AddTopic is not null,
+        "study.import.preview" => CanInteract && ImportCurrent && !_importAttempted,
+        "study.import.commit" => CanInteract && ImportCurrent && _importPreview is not null,
+        "study.import.cancel" => !_retiring && _importOpen && _pendingImport is null,
+        "study.topic.add" or "study.topic.rename" or "study.topic.clear" => CanInteract && !_importOpen && _editTopic is not null,
+        "study.topic.save" => !_retiring && _rename is not null && _pendingEdit is null && _current() && _editTopic is not null,
+        "study.topic.cancel" => !_retiring && _rename is not null && _pendingEdit is null,
+        _ => null
+    };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
+        if (command.StartsWith("study.import.", StringComparison.Ordinal)) return DispatchImportAsync(command, parameter, token);
+        if (command.StartsWith("study.topic.", StringComparison.Ordinal))
+        {
+            if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+            if (parameter is CuiInputSubmitRequest submit)
+            {
+                if (submit.Key != Key.Enter || submit.Modifiers != CuiInputSubmitModifiers.None ||
+                    !submit.Sender.IsAttachedToVisualTree() || !submit.Sender.IsEffectivelyEnabled ||
+                    !submit.Sender.IsEffectivelyVisible || submit.Sender.IsReadOnly) return ValueTask.CompletedTask;
+                // CUI supplies the actual input event instead of a button's typed
+                // parameter. Only these current editors may resolve that event to
+                // the existing Add target or the retained original Rename target.
+                if (command == "study.topic.add" &&
+                    (ReferenceEquals(submit.Sender, FindEditorControl("study-topic-name")) ||
+                     ReferenceEquals(submit.Sender, FindEditorControl("study-topic-section"))))
+                    parameter = _snapshot.AddTopic;
+                else if (command != "study.topic.save" ||
+                    !ReferenceEquals(submit.Sender, FindEditorControl("study-topic-rename-name")))
+                    return ValueTask.CompletedTask;
+            }
+            if (command == "study.topic.cancel") { CloseRename(); return ValueTask.CompletedTask; }
+            if (command == "study.topic.clear") { ClearTopicDraft(); _topicStatus = ""; Notify(); return ValueTask.CompletedTask; }
+            if (command == "study.topic.save") return SaveTopicAsync(_rename!, true, token);
+            if (parameter is not StudyWorkspaceIntent target || !Owns(target)) return ValueTask.CompletedTask;
+            if (command == "study.topic.rename" && target.Route == StudyWorkspaceRoute.RenameTopic && target.OriginalTopic is { } topic)
+            {
+                _renameReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+                _rename = target; _renameName = topic.Name; _renameError = ""; _renameRequestedAt = DateTimeOffset.UtcNow;
+                Notify();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_retiring || !_current() || !ReferenceEquals(_rename, target)) return;
+                    if (FindEditorControl("study-topic-rename-name") is TextBox input) { input.Focus(); input.SelectAll(); }
+                }, DispatcherPriority.Input);
+                return ValueTask.CompletedTask;
+            }
+            if (command == "study.topic.add" && target.Route == StudyWorkspaceRoute.AddTopic) return SaveTopicAsync(target, false, token);
+            return ValueTask.CompletedTask;
+        }
         if (command != "spaces.study.open" || parameter is not StudyWorkspaceIntent intent)
             throw new InvalidOperationException("The Study action has no typed workspace target.");
-        if (!_current() || !Owns(intent)) return ValueTask.CompletedTask;
+        if (!CanInteract || _importOpen || !Owns(intent)) return ValueTask.CompletedTask;
         return new(_execute(intent, _subjectName, token));
     }
     internal bool Owns(StudyWorkspaceIntent intent) => _snapshot.Owns(intent);
@@ -79,11 +284,96 @@ internal sealed class StudyWorkspaceView : UserControl, ICuiWritableBindingConte
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is StudyTopicImportRow importRow) return TryGetImportRow(importRow, path, out value);
         value = null;
         if (item is not StudyWorkspaceRow row || !_snapshot.Rows.Any(actual => ReferenceEquals(actual, row))) return false;
         value = path switch { "id" => row.Id, "title" => row.Title, "detail" => row.Detail,
-            "openLabel" => row.OpenLabel, "intent" => row.Intent, "canOpen" => row.Intent is not null, _ => null };
+            "openLabel" => row.OpenLabel, "intent" => row.Intent, "canOpen" => row.Intent is not null,
+            "rename" => row.Rename, "canRename" => row.Rename is not null && _editTopic is not null,
+            "renameLabel" => "Rename " + row.TopicName, "topicName" => row.TopicName,
+            "section" => string.IsNullOrWhiteSpace(row.Section) ? "Unsectioned" : row.Section, "evidence" => row.Evidence, _ => null };
         return value is not null;
+    }
+
+    private async ValueTask SaveTopicAsync(StudyWorkspaceIntent target, bool rename, CancellationToken token)
+    {
+        var name = rename ? _renameName : _topicName;
+        var section = rename ? target.OriginalTopic?.TopicGroup ?? "" : _topicSection;
+        var issue = !Owns(target) || !rename && _topicDraftSubject is { } subject && subject != target.SubjectId
+            ? "This topic draft belongs to an older subject view. Reopen that subject or clear the draft."
+            : StudyTopicEditing.Validate(name, rename ? "" : section);
+        if (issue is not null) { SetTopicError(rename, issue); return; }
+        var request = new StudyTopicEditRequest(target, rename ? target.LessonId!.Value : _newTopicId,
+            name, section, rename ? _renameRequestedAt : _topicRequestedAt);
+        _pendingEdit = request; Notify();
+        try { await _editTopic!(request, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { SetTopicError(rename, "Saving was interrupted. The draft is retained; reopen the subject to check the saved topic."); }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
+        { SetTopicError(rename, error.Message); }
+        finally
+        {
+            if (ReferenceEquals(_pendingEdit, request)) _pendingEdit = null;
+            Notify();
+            if (rename && _rename is null && !_retiring && _current()) FindEditorControl("study-topic-name")?.Focus();
+        }
+    }
+
+    internal void AcknowledgeTopicSaved(StudyTopicEditRequest request, Lesson saved)
+    {
+        if (!ReferenceEquals(_pendingEdit, request) || saved.Id != request.TopicId || saved.SubjectId != request.Intent.SubjectId) return;
+        _topicStatus = request.Intent.Route == StudyWorkspaceRoute.RenameTopic ? "Topic renamed. Its saved study records are retained." : "Topic added. It is Not assessed.";
+        if (request.Intent.Route == StudyWorkspaceRoute.RenameTopic) CloseRename();
+        else ClearTopicDraft();
+        Notify();
+    }
+    internal void ReportTopicFailure(StudyTopicEditRequest request, string error)
+    { if (ReferenceEquals(_pendingEdit, request)) SetTopicError(request.Intent.Route == StudyWorkspaceRoute.RenameTopic && _rename is not null, error); }
+    private void SetTopicError(bool rename, string error) { if (rename) _renameError = error; else _topicStatus = error; Notify(); }
+    private void ClearTopicDraft()
+    { _topicName = ""; _topicSection = ""; _topicDraftSubject = null; _newTopicId = Guid.NewGuid(); _topicRequestedAt = DateTimeOffset.UtcNow; }
+    private void Notify() => PropertyChanged?.Invoke(this, new(null));
+    private Control? FindEditorControl(string id) => _host.GetVisualDescendants().OfType<Control>()
+        .FirstOrDefault(control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
+    private void CloseRename()
+    {
+        _rename = null; _renameError = ""; var previous = _renameReturnFocus; _renameReturnFocus = null; Notify();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_retiring || !_current() || _rename is not null) return;
+            if (previous?.IsAttachedToVisualTree() == true && previous.IsEffectivelyEnabled) previous.Focus();
+            else FindEditorControl("study-topic-name")?.Focus();
+        }, DispatcherPriority.Input);
+    }
+    private void OnEditorKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_rename is null || _retiring) return;
+        if (e.Key == Key.Escape) { if (_pendingEdit is null) CloseRename(); e.Handled = true; return; }
+        if (e.Key != Key.Tab) return;
+        var controls = new[] { "study-topic-rename-name", "study-topic-rename-save", "study-topic-rename-cancel", "study-topic-rename-close" }
+            .Select(FindEditorControl).OfType<Control>().Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled).ToArray();
+        if (controls.Length != 0)
+        {
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            var index = Array.FindIndex(controls, control => ReferenceEquals(control, focused));
+            var reverse = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            var next = index < 0 ? (reverse ? controls.Length - 1 : 0)
+                : (index + (reverse ? controls.Length - 1 : 1)) % controls.Length;
+            controls[next].Focus();
+        }
+        e.Handled = true;
+    }
+    private void OnEditorLayout(object? sender, EventArgs e)
+    {
+        if (_retiring) return;
+        var scale = CuiInterfaceScale.For(_host);
+        var width = Math.Max(1, Math.Min(480, Bounds.Width / scale - 32));
+        var height = Math.Max(1, Bounds.Height / scale - 32);
+        var fieldWidth = Math.Max(1, Math.Min(240, Bounds.Width / scale - 84));
+        var cardWidth = Math.Clamp(Bounds.Width / scale - 64, 1, 330);
+        var wide = Bounds.Width / scale >= 760;
+        if (Math.Abs(width - _dialogWidth) < .5 && Math.Abs(height - _dialogHeight) < .5 &&
+            Math.Abs(fieldWidth - _topicFieldWidth) < .5 && Math.Abs(cardWidth - _cardWidth) < .5 && wide == _wideTopics) return;
+        _dialogWidth = width; _dialogHeight = height; _topicFieldWidth = fieldWidth; _cardWidth = cardWidth; _wideTopics = wide; Notify();
     }
 }
 
@@ -96,6 +386,7 @@ internal static class StudyWorkspaceProjection
         var reviewed = state.LastReviewedAt?.ToLocalTime().ToString("g") ?? "Never reviewed";
         return new(lesson.Id.ToString("N"), subject.Name + " · " + lesson.Name,
             $"{StudyLessonMetadata.RagLabel(state.Rag)} · {reviewed} · {state.Sessions.Count} recorded sessions · {state.TotalMinutes} minutes",
-            "Start Study session", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id));
+            "Start Study session", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id))
+        { TopicName = lesson.Name, Section = lesson.TopicGroup, Evidence = lesson.StructureJson.Trim() == "{}" ? "Not assessed" : "Saved study records" };
     }
 }

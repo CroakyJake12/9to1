@@ -96,7 +96,7 @@ public sealed partial class WorkspaceToolService
                     throw new Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), "The original anonymous inode could not be linked.");
                 linked = true;
                 if (LinuxRenameAt2(LinuxDescriptor(parent), stageName, LinuxDescriptor(parent), leaf,
-                    manualFence?.RequiresAbsentTarget == true ? 1U : 0U) != 0) // RENAME_NOREPLACE for CREATE only.
+                    manualFence?.RequiresAbsentTarget == true || invocation.ReviewRequiresAbsentTarget(path) ? 1U : 0U) != 0) // RENAME_NOREPLACE for CREATE only.
                     throw new Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), "The original Linux target swap failed.");
                 renamed = true;
                 return true;

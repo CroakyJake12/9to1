@@ -241,7 +241,34 @@ internal sealed partial class HomeDulchePanel
                 return;
             case "training":
                 var training = await _client.GetAsync("training/status", token);
+                if (!_active || token.IsCancellationRequested) return;
                 Text("training-status", TrainingSummary(training));
+                try
+                {
+                    var objectives = await _client.GetAsync("training/objectives", token);
+                    if (!_active || token.IsCancellationRequested) return;
+                    if (objectives["items"] is not JsonArray)
+                        throw new InvalidDataException("Objective list was not returned.");
+                    var prepared = Rows(objectives["items"]).ToArray();
+                    var lines = prepared.Select(row => string.Join(" · ", new[]
+                    {
+                        Value(row, "id"), Value(row, "state"), Value(row, "stage"), Value(row, "reason")
+                    }.Where(value => value.Length > 0)));
+                    Text("training-status", TrainingSummary(training) + "\nObjective preparation: " +
+                        (prepared.Length == 0 ? "No saved objectives." : "\n" + string.Join("\n", lines)) +
+                        "\nPrepared text is not eligible training data or a trained model.");
+                }
+                catch (Exception error) when (error is IOException or HttpRequestException)
+                {
+                    if (_active && !token.IsCancellationRequested)
+                        Text("training-status", TrainingSummary(training) + "\nObjective preparation status unavailable: " + error.Message);
+                }
+                return;
+            case "schedule-refresh":
+            case "schedule-enable":
+            case "schedule-disable":
+            case "schedule-check":
+                await ManageSchedulesAsync(intent, token);
                 return;
             case "load-policy-apply":
                 if (_generating || HasActiveInferenceOperation)
@@ -269,6 +296,76 @@ internal sealed partial class HomeDulchePanel
                 throw new ArgumentOutOfRangeException(nameof(command));
         }
         Text("message", "Dulche accepted the operation.");
+    }
+
+    private bool _schedulesObserved;
+    private string _scheduleNotice = "Refresh to read saved schedules from Dulche.";
+
+    private void RenderSchedules()
+    {
+        var selected = Select("schedules").SelectedItem as Item;
+        var enabled = selected?.Data["enabled"] is JsonValue flag && flag.TryGetValue<bool>(out var value)
+            ? (bool?)value : null;
+        var available = _active && _connected && !_operating && !_generating && !_runStopUnconfirmed;
+        State(_controls["schedule-refresh"], "IsEnabled", available);
+        State(_controls["schedules"], "IsEnabled", available && _schedulesObserved);
+        State(_controls["schedule-enable"], "IsEnabled", available && _schedulesObserved && enabled == false && _acceptingRequests);
+        State(_controls["schedule-disable"], "IsEnabled", available && _schedulesObserved && enabled == true);
+        State(_controls["schedule-check"], "IsEnabled", available && _schedulesObserved && enabled == true && _acceptingRequests);
+        var detail = selected is null || !_schedulesObserved ? "" : "\n" + string.Join(" · ", new[]
+        {
+            "Schedule " + selected.Id,
+            Value(selected.Data, "phase"),
+            Value(selected.Data, "reason"),
+            Value(selected.Data, "active_run") is { Length: > 0 } run ? "Active run " + run : "",
+            Value(selected.Data["latest_occurrence"], "run_state") is { Length: > 0 } state ? "Last run " + state : ""
+        }.Where(value => value.Length > 0));
+        Text("schedule-status", _scheduleNotice + detail);
+    }
+
+    private async Task ManageSchedulesAsync(CommandIntent intent, CancellationToken token)
+    {
+        var selected = intent.Selected("schedules");
+        var command = intent.Command;
+        if (command != "schedule-refresh" &&
+            (!_schedulesObserved || selected is null || !ReferenceEquals(selected, Select("schedules").SelectedItem)))
+            throw new InvalidOperationException("Refresh and select the exact schedule first.");
+        _schedulesObserved = false;
+        _scheduleNotice = "Reading current schedule state…";
+        RenderSchedules();
+        try
+        {
+            if (command != "schedule-refresh")
+            {
+                var route = "agents/schedules/" + Esc(selected!.Id);
+                if (command == "schedule-check")
+                    await _client.PostAsync(route + "/check-now", new { }, token);
+                else
+                    await _client.PostAsync(route + "/enable", new { enabled = command == "schedule-enable" }, token);
+            }
+            var page = await _client.GetAsync("agents/schedules?limit=100&offset=0", token);
+            if (!_active || token.IsCancellationRequested) return;
+            if (page["items"] is not JsonArray)
+                throw new InvalidDataException("Schedule list was not returned.");
+            var rows = Rows(page["items"]).OfType<JsonObject>().Select(row => new Item(
+                Value(row, "id"), Value(row, "title") + " · " + Value(row, "phase"), row)).ToArray();
+            if (rows.Any(row => string.IsNullOrWhiteSpace(row.Id)) ||
+                rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != rows.Length)
+                throw new InvalidDataException("Schedule list contains invalid identities.");
+            Replace("schedules", rows, selected?.Id);
+            _schedulesObserved = true;
+            _scheduleNotice = rows.Length == 0 ? "No saved schedules." :
+                $"{rows.Length} saved schedules shown (up to 100). Select one to inspect its last observed state.";
+        }
+        catch
+        {
+            _scheduleNotice = "Schedule state unconfirmed. Refresh before making another change.";
+            throw;
+        }
+        finally
+        {
+            if (_active && !token.IsCancellationRequested) RenderSchedules();
+        }
     }
 
     private void ShowCandidate()

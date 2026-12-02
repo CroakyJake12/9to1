@@ -36,12 +36,22 @@ internal sealed class DataSpreadsheetChromeController
 
     private void ConfigureChrome()
     {
-        _nameBox.Accessibility.AccessibleName = "Name box"; _nameBox.SetValue(HavenProperties.Width, HavenLength.Px(100)); _nameBox.SetValue(HavenProperties.MinWidth, HavenLength.Px(90));
-        _formulaBar.SetValue(HavenProperties.Background, "SurfaceRaised"); _formulaBar.SetValue(HavenProperties.BorderColor, "Border"); _formulaBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); _formulaBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12))); _formulaBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px")); _formulaBar.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        _nameBox.Accessibility.AccessibleName = "Name box"; _nameBox.SetValue(HavenProperties.Width, HavenLength.Px(90)); _nameBox.SetValue(HavenProperties.MinWidth, HavenLength.Px(90));
+        _formulaBar.SetValue(HavenProperties.Background, "SurfaceRaised"); _formulaBar.SetValue(HavenProperties.BorderColor, "Border"); _formulaBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); _formulaBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0))); _formulaBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px")); _formulaBar.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         foreach (var element in new HavenElement[] { _route.SelectedCellText, _route.CellValueInput, _route.CellFormulaInput, _route.FormulaStatusText }) if (element.Parent is not null) element.Parent.Remove(element);
-        _formulaBar.Add(_route.SelectedCellText);
-        var inputs = new Container { Name = "Data.Grid.FormulaInputs", Layout = HavenLayout.Grid, Columns = "100px 1fr 2fr", Rows = "Auto" }; inputs.SetValue(HavenProperties.Gap, HavenLength.Px(8)); _nameBox.SetValue(HavenProperties.Column, 0); _route.CellValueInput.SetValue(HavenProperties.Column, 1); _route.CellFormulaInput.SetValue(HavenProperties.Column, 2); inputs.Add(_nameBox); inputs.Add(_route.CellValueInput); inputs.Add(_route.CellFormulaInput); _formulaBar.Add(inputs); _formulaBar.Add(_route.FormulaStatusText);
-        _sheetTabs.SetValue(HavenProperties.Gap, HavenLength.Px(6)); _sheetTabs.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); _sheetTabs.SetValue(HavenProperties.MinHeight, HavenLength.Px(42));
+        // Native retained controls keep their original input/change handlers. Atlas: name box, fx, expression, active cell.
+        var inputs = new Container { Name = "Data.Grid.FormulaInputs", Layout = HavenLayout.Grid, Columns = "90px Auto 1fr 2fr Auto", Rows = "Auto" };
+        inputs.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        inputs.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        _nameBox.SetValue(HavenProperties.Column, 0);
+        var fx = new Haven.UI.Components.Text("fx") { Name = "Data.Grid.FormulaLabel", Level = TextLevel.Caption };
+        fx.SetValue(HavenProperties.Column, 1); fx.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        fx.SetValue(HavenProperties.Foreground, "TextSecondary"); fx.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 10px"));
+        _route.CellValueInput.SetValue(HavenProperties.Column, 2); _route.CellFormulaInput.SetValue(HavenProperties.Column, 3);
+        _route.SelectedCellText.SetValue(HavenProperties.Column, 4); _route.SelectedCellText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        inputs.Add(_nameBox); inputs.Add(fx); inputs.Add(_route.CellValueInput); inputs.Add(_route.CellFormulaInput); inputs.Add(_route.SelectedCellText);
+        _formulaBar.Add(inputs); _route.FormulaStatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("3px 12px")); _formulaBar.Add(_route.FormulaStatusText);
+        _sheetTabs.SetValue(HavenProperties.Gap, HavenLength.Px(8)); _sheetTabs.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 10px")); _sheetTabs.SetValue(HavenProperties.Background, "SurfaceRaised"); _sheetTabs.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); _sheetTabs.SetValue(HavenProperties.MinHeight, HavenLength.Px(42));
 
         var oldCellEditor = _route.Editor.Children.FirstOrDefault(child => child.Name == "Data.Cell.Editor"); var current = _route.Editor.Children.ToArray(); foreach (var child in current) _route.Editor.Remove(child);
         foreach (var child in current)
@@ -64,7 +74,7 @@ internal sealed class DataSpreadsheetChromeController
     private void RefreshSheetTabs()
     {
         _sheetTabs.Children.ToList().ForEach(child => _sheetTabs.Remove(child)); var workbook = _workbook(); if (workbook is null) return; var selected = Math.Clamp(_selectedSheet(), 0, Math.Max(0, workbook.Sheets.Count - 1));
-        for (var index = 0; index < workbook.Sheets.Count; index++) { var captured = index; var sheet = workbook.Sheets[index]; var button = new HavenButton { Name = $"Data.Sheet.Tab.{sheet.Id:N}", Content = sheet.Name, Variant = index == selected ? ButtonVariant.Primary : ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = $"Sheet {sheet.Name}"; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(36)); button.Invoked += (_, _) => SelectSheet(captured); _sheetTabs.Add(button); }
+        for (var index = 0; index < workbook.Sheets.Count; index++) { var captured = index; var sheet = workbook.Sheets[index]; var button = new HavenButton { Name = $"Data.Sheet.Tab.{sheet.Id:N}", Content = sheet.Name, Variant = index == selected ? ButtonVariant.Primary : ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = $"Sheet {sheet.Name}"; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8))); button.Invoked += (_, _) => SelectSheet(captured); _sheetTabs.Add(button); }
     }
 
     private void EnsureSurfaceBindings()

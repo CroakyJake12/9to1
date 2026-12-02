@@ -77,12 +77,16 @@ public sealed class CanvasBorrowedHomeLaunchTests
             var surface = new CanvasHostSurface(provider, rig.Process.Token, null,
                 body => CloudflareOriginalExecutionGuard.InvokeOriginal(parent, () => { body(); return true; }));
             var observations = 0;
+            Task? returnedClose = null;
             provider.OnGet = type =>
             {
                 if (type != typeof(HomeCoreRuntime)) return;
                 ExecutionContext.Run(early.CreateCopy(), _ =>
                 {
-                    Assert.Throws<InvalidOperationException>(() => surface.CloseAndDrainAsync());
+                    // The admission guard throws synchronously, before issuing a Task.
+                    // Retain any unexpected returned Task for the outer owning teardown.
+                    Assert.Throws<InvalidOperationException>(() => { returnedClose = surface.CloseAndDrainAsync(); });
+                    Assert.Null(returnedClose);
                     Assert.Throws<InvalidOperationException>(() => CloudflareOriginalExecutionGuard.DemandExternalJoin(parent));
                     Assert.Null(surface.OriginalCloseTask);
                     observations++;
@@ -91,7 +95,7 @@ public sealed class CanvasBorrowedHomeLaunchTests
             var host = new Window { Content = surface };
             host.Show();
             try { await surface.InitializeAsync(); Assert.True(observations > 0); }
-            finally { provider.OnGet = null; await surface.CloseAndDrainAsync(); host.Close(); }
+            finally { provider.OnGet = null; await (returnedClose ?? surface.CloseAndDrainAsync()); host.Close(); }
             Assert.Null(rig.Home.OriginalCloseTask);
             return true;
         }, CancellationToken.None);

@@ -47,6 +47,7 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
     private bool _graphView = true;
     private bool _disposed;
     private int _liveRefreshQueued;
+    private long _detailsGeneration;
 
     public ActionGraphPage(
         ExecutionTraceService traces,
@@ -304,9 +305,14 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
 
     private async Task RenderDetailsAsync()
     {
+        var generation = Interlocked.Increment(ref _detailsGeneration);
         var action = _selectedActionId is { } id ? _events.FirstOrDefault(item => item.ActionId == id) : null;
+        bool IsCurrent() => !_disposed && generation == Volatile.Read(ref _detailsGeneration) &&
+            (action is null ? _selectedActionId is null :
+                _selectedExecution?.ExecutionId == action.ExecutionId && _selectedActionId == action.ActionId);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (!IsCurrent()) return;
             ClearChildren(_scene.DetailsSections);
             ClearChildren(_scene.FeedbackSection);
             ClearChildren(_scene.RemediationSection);
@@ -320,13 +326,30 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
             }
             RenderActionDetails(action);
         });
-        if (action is null) return;
+        if (action is null || !IsCurrent()) return;
         try
         {
-            _selectedFeedback = await _feedback.GetAsync(action.ExecutionId, action.ActionId, _lifetime.Token);
+            var feedback = await _feedback.GetAsync(action.ExecutionId, action.ActionId, _lifetime.Token);
+            var remediation = action.RemediationId is { } remediationId
+                ? await _remediations.GetAsync(remediationId, _lifetime.Token) : null;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!IsCurrent()) return;
+                _selectedFeedback = feedback;
+                RenderCurrentFeedbackSection();
+                if (remediation is null) return;
+                if (remediation.ExecutionId != action.ExecutionId ||
+                    (remediation.ActionId != action.ActionId && remediation.ActionId != action.ParentActionId &&
+                     remediation.ActionId != action.RecoveryOfActionId))
+                {
+                    _scene.RemediationSection.Add(BodyText("The saved approval does not belong to this action.",
+                        "ActionGraph.Remediation.OwnerMismatch"));
+                    return;
+                }
+                RenderRemediation(remediation);
+            });
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-        await Dispatcher.UIThread.InvokeAsync(RenderCurrentFeedbackSection);
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
     private void RenderActionDetails(ExecutionEvent action)
@@ -512,12 +535,14 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
             if (canResumeNow)
             {
                 var approve = NewButton("ActionGraph.Remediation.Approve", "Approve & retry", ButtonVariant.Primary);
-                approve.Invoked += async (_, _) =>
-                {
-                    await _remediationCoordinator.ApproveAndResolveAsync(request.Id, _lifetime.Token);
-                    await RenderDetailsAsync();
-                };
+                approve.Invoked += async (_, _) => await ResolvePermissionAsync(request.Id, cancel: false);
                 card.Add(approve);
+            }
+            if (RemediationCoordinator.CanCancel(request))
+            {
+                var cancel = NewButton("ActionGraph.Remediation.Cancel", "Cancel");
+                cancel.Invoked += async (_, _) => await ResolvePermissionAsync(request.Id, cancel: true);
+                card.Add(cancel);
             }
             section.Add(card);
             return;
@@ -544,6 +569,24 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
             card.Add(retry);
         }
         section.Add(card);
+    }
+
+    private async Task ResolvePermissionAsync(Guid remediationId, bool cancel)
+    {
+        try
+        {
+            if (cancel)
+                await _remediationCoordinator.CancelAsync(remediationId, _lifetime.Token);
+            else
+                await _remediationCoordinator.ApproveAndResolveAsync(remediationId, _lifetime.Token);
+            if (!_disposed) await RenderDetailsAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+                _scene.SetStatus(SensitiveTextRedactor.Redact(ex.Message, 500));
+        }
     }
 
     // ---------- Feedback persistence ----------

@@ -223,12 +223,24 @@ def park_native(manager, prior):
 def parked_native(manager, prior):
     try:
         name, unit, pid, _, _ = _native(manager, prior["model"], prior)
+        # Recheck the same allocation owners used by park_native, not just
+        # the retained wrapper. A former child may no longer be in the unit
+        # yet still hold GPU memory. Missing legacy evidence is not release.
+        resident = prior["resident_pids"]
+        if (not isinstance(resident, list) or not resident
+                or any(type(p) is not int or p <= 0 for p in resident)
+                or pid not in resident):
+            return False
+        if _freeze_state(name) != "frozen":
+            return False
+        members = _members(unit)
         return (
-            _freeze_state(name) == "frozen"
-            and _members(unit) == {pid}
-            and _attributed(_members(unit)) == 0
+            members == {pid}
+            and _attributed(set(resident) | members) == 0
+            and _members(unit) == members
+            and _freeze_state(name) == "frozen"
         )
-    except (Fault, OSError, ValueError, RuntimeError):
+    except (Fault, OSError, ValueError, RuntimeError, KeyError, TypeError):
         return False
 
 

@@ -1,0 +1,46 @@
+namespace Haven.Application.Games;
+
+public enum GodotFileKind { Script, Scene, Resource, Asset, Project }
+public enum GodotLaunchMode { Editor, Run, Check }
+
+/// <summary>A view of an existing Godot project, never a conversion into the native scene format.</summary>
+public sealed record GodotProjectFile(string RelativePath, GodotFileKind Kind, long Bytes, bool CanEdit);
+public sealed record GodotProjectSnapshot(string Root, string Name, string? MainScene,
+    IReadOnlyList<GodotProjectFile> Files, bool Truncated);
+public sealed record GodotSourceSnapshot(string RelativePath, string Text, string Sha256, bool Utf8Bom);
+public sealed record GodotRunResult(GodotLaunchMode Mode, int ProcessId, int ExitCode, string Output, bool Stopped, bool OutputTruncated = false);
+/// <summary>Original encoded image bytes with bounded header dimensions; the UI owns decoding and disposal.</summary>
+public sealed record GodotAssetPreview(string RelativePath, string MimeType, byte[] Bytes, int Width, int Height);
+/// <summary>A live, owned native child window and its current pixel dimensions, held for the entire play process.</summary>
+public sealed record GodotEmbeddedWindow(nint Handle, string HandleDescriptor, int Width, int Height);
+/// <summary>Identity captured from the exact process started by the owned Godot runner.</summary>
+public sealed record GodotOwnedProcess(int ProcessId, long StartTimeUtcTicks);
+
+/// <summary>Only a user-selected project root is admitted. Opening and indexing execute no project code.</summary>
+public interface IGodotProjectWorkspace
+{
+    Task<GodotProjectSnapshot> OpenAsync(string selectedPath, CancellationToken token = default);
+    Task<GodotSourceSnapshot> ReadAsync(string root, string relativePath, CancellationToken token = default);
+    Task<GodotSourceSnapshot> SaveAsync(string root, GodotSourceSnapshot expected, string text, CancellationToken token = default);
+}
+
+/// <summary>Explicit, non-overwriting additions to an existing Godot project. Parent folders must already exist.</summary>
+public interface IGodotProjectFileOperations
+{
+    Task<GodotSourceSnapshot> CreateSourceAsync(string root, string relativePath, string text, CancellationToken token = default);
+    Task CreateDirectoryAsync(string root, string relativePath, CancellationToken token = default);
+    Task<GodotProjectFile> ImportAssetAsync(string root, string sourcePath, string relativePath, CancellationToken token = default);
+    Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
+}
+
+/// <summary>
+/// Optional admission information from the actual source-file writer. This is the maximum
+/// UTF-8 byte count of the text supplied to CreateSourceAsync; the writer must already reserve
+/// any BOM or other encoding overhead. It is not a write grant or a capacity reservation, and
+/// CreateSourceAsync remains authoritative for content, path, cancellation and publication.
+/// Absence of this capability means the writer has not advertised a source capacity.
+/// </summary>
+public interface IGodotSourceWriteCapacity
+{
+    long MaximumSourceUtf8Bytes { get; }
+}

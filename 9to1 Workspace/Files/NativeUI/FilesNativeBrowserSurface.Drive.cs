@@ -282,19 +282,17 @@ public sealed partial class FilesNativeBrowserSurface
     private async Task DriveOpenFileAsync(HostedItemMetadata item, CancellationToken token)
     {
         _status = $"Downloading ‘{item.Name}’ from Google Drive…"; Changed();
-        var request = new HttpRequestMessage(HttpMethod.Get,
+        using var request = new HttpRequestMessage(HttpMethod.Get,
             "https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(DriveGoogleId(item)) + "?alt=media&supportsAllDrives=true");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await DriveAccessTokenAsync(token));
         using var response = await DriveHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode) { _status = $"Google Drive could not open ‘{item.Name}’ ({(int)response.StatusCode})."; Changed(); return; }
-        var safeName = string.Join("_", item.Name.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
-        if (safeName.Length == 0) safeName = "drive-item";
-        var path = Path.Combine(Path.GetTempPath(), "9to1-drive", DriveGuid(DriveGoogleId(item)).ToString("N") + "-" + safeName);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await using (var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-            await response.Content.CopyToAsync(target, token);
+        await using var content = await response.Content.ReadAsStreamAsync(token);
+        var path = await FilesDriveDownload.SaveAsync(content, item.Name,
+            Path.Combine(Path.GetTempPath(), "9to1-drive"), response.Content.Headers.ContentLength, token);
+        token.ThrowIfCancellationRequested();
         _status = $"Downloaded ‘{item.Name}’ from Google Drive. Opening with the system default application…"; Changed();
-        try { Process.Start(new ProcessStartInfo("xdg-open", $"\"{path}\"") { UseShellExecute = false, CreateNoWindow = true }); }
+        try { Process.Start(FilesDriveDownload.CreateOpenRequest(path)); }
         catch (Exception error) { _status = $"‘{item.Name}’ is saved at {path}, but no system application opened it: {error.Message}"; }
     }
 

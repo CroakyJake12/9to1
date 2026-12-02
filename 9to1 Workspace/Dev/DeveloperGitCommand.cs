@@ -30,8 +30,8 @@ public sealed record DeveloperGitCommand(DeveloperProjectReference Project, Deve
                 "This project root has no current Git repository binding.", project.Reference.RootId.ToString("D"));
         string[] arguments = operation switch
         {
-            DeveloperGitOperation.Status => ["status", "--porcelain=v1", "--branch"],
-            DeveloperGitOperation.Diff => ["diff", "--no-ext-diff", "--no-textconv", "--"],
+            DeveloperGitOperation.Status => ["status", "--porcelain=v1", "--branch", "--untracked-files=all"],
+            DeveloperGitOperation.Diff => ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--"],
             DeveloperGitOperation.Branches => ["branch", "--list", "--no-color"],
             DeveloperGitOperation.CreateBranch => ["branch", "--", ValidateBranch(branchName)],
             DeveloperGitOperation.SwitchBranch => ["switch", "--no-guess", "--", ValidateBranch(branchName)],

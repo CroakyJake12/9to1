@@ -15,6 +15,97 @@ namespace Haven.Desktop.Tests;
 
 public sealed partial class CanonicalCompatibleTaskContextCompositionTests
 {
+    [AvaloniaTheory]
+    [InlineData("TemplateProjectName", "")]
+    [InlineData("TemplateProjectName", "../different-project")]
+    [InlineData("TemplateProjectName", "invalid?name")]
+    [InlineData("TemplateProjectName", " retained spaces ")]
+    [InlineData("TemplateDestinationParent", "")]
+    [InlineData("TemplateDestinationParent", "relative-location")]
+    [InlineData("TemplateDestinationParent", " ")]
+    public Task Build_setup_invalid_input_retains_text_and_cannot_create_the_previously_reviewed_target(
+        string field, string invalid) => Run(async rig =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var files = new BuildStartTestFiles();
+        var preferences = new BuildProjectStartPreferences(new VersionedAtomicSettingsStore(files), "profile", BuildSetupAdmit);
+        var census = new NavigationMetadataStore([]); var probe = new BuildSetupProbe();
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var page = BuildSetupPage(rig, census, preferences, probe, connection.Token, window.Token);
+        var folder = Path.Combine(rig.Root, "Reviewed target");
+        try
+        {
+            await page.ActivateAsync(token);
+            await EnterBuildSetupAsync(page, "Saved choices", folder, token);
+            await page.DispatchAsync("dev.templates.review", null, token);
+            Assert.True(page.IsActionAvailable("dev.templates.create"));
+            var valid = BuildSetupValue<string>(page, field);
+
+            Assert.True(page.TrySetValue(field, invalid));
+            Assert.Equal(invalid, BuildSetupValue<string>(page, field));
+            Assert.Equal("", BuildSetupValue<string>(page, "ManualFolderPath"));
+            Assert.NotEmpty(BuildSetupValue<string>(page, "StartCreationHint"));
+            Assert.False(page.IsActionAvailable("dev.templates.review"));
+            Assert.False(page.IsActionAvailable("dev.templates.create"));
+            Assert.False(page.IsActionAvailable("dev.templates.check-and-create"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.templates.create", null, token).AsTask());
+
+            // Restoring the old text permits another review; it must not resurrect the old one.
+            Assert.True(page.TrySetValue(field, valid));
+            Assert.Equal(folder, BuildSetupValue<string>(page, "ManualFolderPath"));
+            Assert.True(page.IsActionAvailable("dev.templates.review"));
+            Assert.False(page.IsActionAvailable("dev.templates.create"));
+            await page.DispatchAsync("dev.templates.review", null, token);
+            Assert.True(page.IsActionAvailable("dev.templates.create"));
+            Assert.Equal(2, probe.FileReads); Assert.Equal(0, probe.Creates); Assert.Equal(0, probe.Opens);
+            Assert.Equal(0, census.Writes); Assert.False(Directory.Exists(folder));
+        }
+        finally { await page.CloseAndDrainAsync(); }
+    });
+
+    [AvaloniaFact]
+    public Task Build_setup_resume_restores_its_destination_parent_before_another_name_edit() => Run(async rig =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var files = new BuildStartTestFiles();
+        var preferences = new BuildProjectStartPreferences(new VersionedAtomicSettingsStore(files), "profile", BuildSetupAdmit);
+        var census = new NavigationMetadataStore([]); var probe = new BuildSetupProbe();
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var page = BuildSetupPage(rig, census, preferences, probe, connection.Token, window.Token);
+        var savedParent = Path.Combine(rig.Root, "saved-location");
+        var otherParent = Path.Combine(rig.Root, "other-location");
+        Directory.CreateDirectory(savedParent); Directory.CreateDirectory(otherParent);
+        var savedFolder = Path.Combine(savedParent, "Original project");
+        try
+        {
+            await page.ActivateAsync(token);
+            await EnterBuildSetupAsync(page, "Retained draft", savedFolder, token);
+            await page.DispatchAsync("dev.setup.save", null, token);
+            var saved = Assert.Single((await preferences.ReadAsync(token)).List.Drafts);
+            Assert.True(page.TrySetValue("TemplateDestinationParent", otherParent));
+            Assert.True(page.TrySetValue("TemplateProjectName", "Different unsaved project"));
+            await page.DispatchAsync("dev.setup.drafts", null, token);
+            await page.DispatchAsync("dev.setup.resume", saved.Id.ToString("D"), token);
+
+            Assert.Equal(savedParent, BuildSetupValue<string>(page, "TemplateDestinationParent"));
+            Assert.Equal("Original project", BuildSetupValue<string>(page, "TemplateProjectName"));
+            Assert.Equal(savedFolder, BuildSetupValue<string>(page, "ManualFolderPath"));
+            Assert.False(page.IsActionAvailable("dev.templates.create"));
+            Assert.True(page.TrySetValue("TemplateProjectName", "Renamed project"));
+            var renamedFolder = Path.Combine(savedParent, "Renamed project");
+            Assert.Equal(renamedFolder, BuildSetupValue<string>(page, "ManualFolderPath"));
+            await page.DispatchAsync("dev.setup.save", null, token);
+            var updated = Assert.Single((await preferences.ReadAsync(token)).List.Drafts);
+            Assert.Equal(saved.Id, updated.Id); Assert.Equal(renamedFolder, updated.Destination);
+            Assert.Equal(0, probe.Creates); Assert.Equal(0, probe.Opens); Assert.Equal(0, probe.FileReads);
+            Assert.False(Directory.Exists(savedFolder)); Assert.False(Directory.Exists(renamedFolder));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(otherParent));
+        }
+        finally { await page.CloseAndDrainAsync(); }
+    });
+
     [AvaloniaFact]
     public async Task Build_setup_save_update_reopen_and_missing_template_keep_one_draft_without_source_effects()
     {

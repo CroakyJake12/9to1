@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Apps.Boards.Contract;
@@ -83,23 +82,22 @@ public sealed class BoardsTabberDraftTests
     }
 
     [Fact]
-    public async Task Pending_pane_database_creation_and_unlinked_artifact_both_refuse_replacement()
+    public async Task Retained_inflight_and_unlinked_pane_artifacts_still_refuse_replacement_after_new_creation_is_retired()
     {
         await using var data = await OpenData();
-        var source = new Source(data, delayed: true);
+        var source = new Source(data);
         await BoardsRelativeInsertionTests.Run(async (adapter, _) =>
         {
             var vm = TestUiThread.Run(() => new BoardsViewModel(adapter, databaseSource: source));
             var parentId = vm.SelectedPageId;
             var owner = vm.PageBlocks.First(block => block.Kind == "tabber");
-            Window? window = null; Task? creating = null; Action? refreshToolbar = null;
+            Window? window = null; BoardsViewModel? pane = null; Action? refreshToolbar = null;
             try
             {
                 TestUiThread.Run(() =>
                 {
-                    // This Data-port component fixture now supplies the one host toolbar;
-                    // a pane no longer owns a duplicate. Keep the real insertion menu
-                    // and all pending-artifact/owner-loss assertions below unchanged.
+                    // A retained pane still owns its pending work, while its shared
+                    // toolbar must no longer offer new legacy database creation.
                     var toolbar = new StackPanel();
                     refreshToolbar = () => ToolbarBuilder.Rebuild(toolbar, vm);
                     vm.ToolbarChanged += refreshToolbar;
@@ -108,31 +106,44 @@ public sealed class BoardsTabberDraftTests
                     BoardsTabberLifetimeTests.Settle(window, () => window.GetVisualDescendants().OfType<TextBox>().Any(box =>
                         AutomationProperties.GetName(box) == "Paragraph editor"));
                     window.GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Paragraph editor").Focus();
+                    pane = vm.ToolbarTarget; Assert.NotSame(vm, pane);
                     refreshToolbar();
                     Button? insert = null;
                     BoardsTabberLifetimeTests.Settle(window, () => (insert = toolbar.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
                         ToolbarBuilder.HasInsertMenu(button) && ToolbarBuilder.InsertMenuFor(button)?.AnchorBlockId is null)) is not null);
                     var menu = Assert.IsType<InsertMenuContext>(ToolbarBuilder.InsertMenuFor(insert!));
                     Assert.True(menu.Open()); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
-                    var create = menu.Popup.Child!.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Insert New database");
-                    create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
-                    Assert.Equal(1, source.Creates); creating = menu.WhenActionsIdleAsync(); Assert.False(creating.IsCompleted);
+                    var dataLinked = menu.Popup.Child!.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Insert Data-linked block");
+                    Assert.False(dataLinked.IsEnabled);
+                    Assert.Contains("authorised Data source picker", AutomationProperties.GetHelpText(dataLinked));
+                    menu.Close();
+                    // An operation admitted before retirement may still be draining.
+                    // Arrange that compatibility state without invoking new creation.
+                    BoardsDatabaseInsertionTests.SetLegacyState(pane, "_creatingDatabase", true);
                 });
                 var before = adapter.Snapshot;
+                Assert.True(vm.HasUnsettledDatabaseWork);
+                BoardsTabberInsertionTests.OnUi(() => pane!.InsertKindAsync("database"));
+                Assert.Contains("authorised Data source picker", pane!.Get("StatusText")?.ToString());
+                Assert.Equal(0, source.Creates);
                 BoardsTabberInsertionTests.OnUi(() => vm.ReplaceBlockWithKindAsync("paragraph", owner.Id));
                 Assert.Equal(before, adapter.Snapshot); Assert.False(adapter.CanUndo);
+                TestUiThread.Run(() =>
+                {
+                    BoardsDatabaseInsertionTests.SetLegacyState(pane!, "_creatingDatabase", false);
+                    BoardsDatabaseInsertionTests.RetainLegacyPending(pane!, data);
+                });
                 TestUiThread.Run(() => vm.SelectPageById("other"));
-                source.Creation.SetResult(data); BoardsTabberInsertionTests.OnUi(() => creating!);
                 TestUiThread.Run(() => vm.SelectPageById(parentId));
                 Assert.True(vm.HasUnsettledDatabaseWork);
                 BoardsTabberInsertionTests.OnUi(() => vm.ReplaceBlockWithKindAsync("tabber", owner.Id));
                 Assert.Equal(before, adapter.Snapshot); Assert.False(adapter.CanUndo);
-                Assert.NotEmpty(data.Snapshot.RecordViews); // returned artifact still has a live owner
+                Assert.NotEmpty(data.Snapshot.RecordViews); // retained artifact still has a live owner
+                Assert.Equal(0, source.Creates);
             }
             finally
             {
-                source.Creation.TrySetResult(data);
-                if (creating is not null) BoardsTabberInsertionTests.OnUi(() => creating);
+                if (pane is not null) TestUiThread.Run(() => BoardsDatabaseInsertionTests.SetLegacyState(pane, "_creatingDatabase", false));
                 TestUiThread.Run(() => { vm.ToolbarChanged -= refreshToolbar; window?.Close(); });
                 BoardsTabberInsertionTests.OnUi(() => vm.DisposeDatabasesAsync().AsTask());
                 TestUiThread.Run(vm.Dispose);
@@ -154,12 +165,11 @@ public sealed class BoardsTabberDraftTests
         var session = new DataRecordSession(repository, new Authority(), new Actors());
         await session.OpenAsync(new(repository.Store, workbook.Id, workbook.Version, workbook.RevisionId)); return session;
     }
-    private sealed class Source(DataRecordSession data, bool delayed = false) : IBoardsDatabaseSource
+    private sealed class Source(DataRecordSession data) : IBoardsDatabaseSource
     {
         internal int Creates;
-        internal TaskCompletionSource<DataRecordSession> Creation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<DataRecordSession> CreateDatabaseAsync(string title, CancellationToken token = default)
-        { Creates++; return delayed ? Creation.Task : Task.FromResult(data); }
+        { Creates++; return Task.FromException<DataRecordSession>(new InvalidOperationException("Retired Boards creation reached the Data provider.")); }
         public Task<DataRecordSession> OpenDatabaseAsync(Guid id, CancellationToken token = default) => Task.FromResult(data);
     }
     // Only repository/authority ports are substituted. The Data session, canonical record,

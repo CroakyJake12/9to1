@@ -16,6 +16,8 @@ internal sealed partial class HomeDulcheSwarm
             Choices(key, [new("yes", "Yes"), new("no", "No")]);
         Dictionary<string, string> defaults = new()
         {
+            ["rag-chars"] = "6000",
+            ["rag-top"] = "5",
             ["mentor-context"] = "32768",
             ["worker-context"] = "32768",
             ["role"] = "developer",
@@ -24,9 +26,9 @@ internal sealed partial class HomeDulcheSwarm
             ["token-count"] = "8192",
             ["concurrency"] = "2",
             ["task-limit"] = "32",
-            ["time-limit"] = "3600",
+            ["time-limit"] = "",
             ["output"] = "2048",
-            ["review-limit"] = "12",
+            ["review-limit"] = "",
             ["min-ram"] = "1536",
             ["min-disk"] = "60",
             ["max-gpu"] = "0"
@@ -44,11 +46,20 @@ internal sealed partial class HomeDulcheSwarm
             ("criteria","completion_criteria"), ("concurrency","max_workers") })
             Input(field.Item1).Text = Str(saved, field.Item2);
         Input("references").Text = string.Join(", ", Rows(saved["references"]).Select(r => r.ToString()));
+        var retrieval = saved["retrieval"];
+        Input("rag-corpus").Text = Str(retrieval, "corpus");
+        Input("rag-query").Text = Str(retrieval, "query");
+        Input("rag-pin").Text = Str(retrieval, "pin");
+        Input("rag-chars").Text = retrieval?["max_chars"]?.ToString() ?? "6000";
+        Input("rag-top").Text = retrieval?["top_k"]?.ToString() ?? "5";
         var limits = saved["limits"];
-        foreach (var field in new[] { ("task-limit","max_tasks"), ("time-limit","max_seconds"), ("output","max_output_tokens"),
-            ("review-limit","max_check_ins"), ("min-ram","min_free_ram_mib"), ("min-disk","min_free_disk_gib"), ("max-gpu","max_gpu_used_mib") })
+        foreach (var field in new[] { ("task-limit","max_tasks"), ("output","max_output_tokens"),
+            ("min-ram","min_free_ram_mib"), ("min-disk","min_free_disk_gib"), ("max-gpu","max_gpu_used_mib") })
             if (limits?[field.Item2] is { } value)
                 Input(field.Item1).Text = value.ToString();
+        // Missing or explicitly null is unlimited; never retain another run’s deadline.
+        Input("time-limit").Text = limits?["max_seconds"]?.ToString() ?? "";
+        Input("review-limit").Text = limits?["max_check_ins"]?.ToString() ?? "";
         var mentor = saved["mentor"];
         Choose("mentor-model", Str(mentor, "model"));
         await ReadProfilesAsync("mentor", token);
@@ -73,6 +84,27 @@ internal sealed partial class HomeDulcheSwarm
             throw new InvalidOperationException($"{FieldLabel(key)} must be between {minimum:N0} and {maximum:N0}.");
         return value;
     }
+    private JsonNode? OptionalElapsedLimit()
+    {
+        var text = Input("time-limit").Text;
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        // Int64 is the serialization representation, not a product time budget.
+        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var seconds) || seconds < 1)
+            throw new InvalidOperationException("Time limit must be blank (no total time limit) or a positive whole number of seconds representable as a signed 64-bit integer.");
+        return JsonValue.Create(seconds);
+    }
+
+    private JsonNode? OptionalCheckInLimit()
+    {
+        var text = Input("review-limit").Text;
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var count) || count < 0)
+            throw new InvalidOperationException("Check-in limit must be blank (no cumulative limit) or a nonnegative whole number representable as a signed 64-bit integer.");
+        return JsonValue.Create(count);
+    }
+
     private static string FieldLabel(string key) => key switch
     {
         "mentor-context" => "Mentor context",
@@ -212,6 +244,31 @@ internal sealed partial class HomeDulcheSwarm
             }
         };
     }
+    private JsonObject? RetrievalConfiguration()
+    {
+        var corpus = Input("rag-corpus").Text?.Trim() ?? "";
+        var query = Input("rag-query").Text?.Trim() ?? "";
+        var pin = Input("rag-pin").Text?.Trim() ?? "";
+        if (corpus.Length == 0 && query.Length == 0 && pin.Length == 0)
+            return null;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(corpus, @"\A[a-z0-9][a-z0-9-]{0,63}\z"))
+            throw new InvalidOperationException("Enter a valid retrieval corpus ID (lowercase letters, digits and hyphens).");
+        if (query.Length is 0 or > 4000)
+            throw new InvalidOperationException("Enter a retrieval query of 1 to 4,000 characters.");
+        if (pin.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(pin, @"\A[0-9a-f]{64}\z"))
+            throw new InvalidOperationException("Expected retrieval pin must be a 64-character lowercase SHA-256.");
+        var result = new JsonObject
+        {
+            ["corpus"] = corpus,
+            ["query"] = query,
+            ["max_chars"] = Number("rag-chars", 512, 12000),
+            ["top_k"] = Number("rag-top", 1, 12)
+        };
+        if (pin.Length > 0)
+            result["expected_pin"] = pin;
+        return result;
+    }
+
     internal JsonObject CreateConfiguration()
     {
         var config = ResidencyAndSchedule();
@@ -224,15 +281,17 @@ internal sealed partial class HomeDulcheSwarm
         config["completion_criteria"] = Required("criteria");
         config["working_directory"] = Required("working-directory");
         config["references"] = JsonSerializer.SerializeToNode(Terms("references"));
+        if (RetrievalConfiguration() is { } retrieval)
+            config["retrieval"] = retrieval;
         config["mentor"] = mentor;
         config["workers"] = new JsonArray(_workers.Select(w => w.Record!.DeepClone()).ToArray());
         config["max_workers"] = Number("concurrency", 1, 12);
         config["limits"] = new JsonObject
         {
             ["max_tasks"] = Number("task-limit", 1, 128),
-            ["max_seconds"] = Number("time-limit", 1, 86400),
+            ["max_seconds"] = OptionalElapsedLimit(),
             ["max_output_tokens"] = Number("output", 64, 8192),
-            ["max_check_ins"] = Number("review-limit", 0, 64),
+            ["max_check_ins"] = OptionalCheckInLimit(),
             ["min_free_ram_mib"] = Number("min-ram", 1536, 1048576),
             ["min_free_disk_gib"] = Number("min-disk", 60, 65536),
             ["max_gpu_used_mib"] = Number("max-gpu", 0, 1048576)

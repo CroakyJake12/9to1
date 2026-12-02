@@ -214,6 +214,8 @@ def run_prepared(spec_path, *, spec_sha256):
         raise ValueError("The actual control client differs from the admitted job")
     weights = None
     try:
+        from .runner_reload import reload_options, seal_reload_evidence
+        options = reload_options(spec, job)
         weights = GGUFWeightStore(
             [Path(pin["path"]) for pin in spec["shards"]],
             expected_shards={Path(pin["path"]).name:
@@ -221,7 +223,8 @@ def run_prepared(spec_path, *, spec_sha256):
                              for pin in spec["shards"]},
             max_decoded_bytes=settings["max_decoded_bytes"],
             max_read_bytes=settings["max_read_bytes"],
-            max_fingerprints=settings["max_fingerprints"])
+            max_fingerprints=settings["max_fingerprints"], **options)
+        reload_evidence = seal_reload_evidence(weights, job.output, spec["shards"])
         if profile.base_model_sha256 != weights.source_identity:
             raise ValueError("The retained activation profile describes different base GGUF weights")
         selected = profile.select(settings["experts_per_layer"], require_all_categories=True)
@@ -256,7 +259,9 @@ def run_prepared(spec_path, *, spec_sha256):
             "attempt": asdict(attempt), "identity": session.identity,
             "category_counts": counts, "training_samples": sum(counts.values()),
             "imported_resume": asdict(imported) if imported else None,
-            "loader": model.alora_loader_report, "fresh_full_file_hash_verified": False,
+            "loader": model.alora_loader_report,
+            "fresh_full_file_hash_verified": reload_evidence["fresh_full_file_hash_verified"],
+            "verified_reload": reload_evidence,
             "candidate_only": True,
         }) + b"\n", mode=0o600)
         result = run_training(session, dataset, publisher, control,
@@ -266,7 +271,9 @@ def run_prepared(spec_path, *, spec_sha256):
                    ("phase", "updates", "checkpoint_sha256", "checkpoint_path")}
         receipt.update({"schema": 1, "purpose": "real_training", "candidate_only": True,
                         "job_id": job.job_id, "attempt": asdict(attempt),
-                        "weight_store_stats": weights.stats, "fresh_full_file_hash_verified": False})
+                        "weight_store_stats": weights.stats,
+                        "fresh_full_file_hash_verified": reload_evidence["fresh_full_file_hash_verified"],
+                        "verified_reload": reload_evidence})
         _write(job.output / "runner-result.json", canonical(receipt) + b"\n", mode=0o600)
         return receipt
     except BaseException as error:

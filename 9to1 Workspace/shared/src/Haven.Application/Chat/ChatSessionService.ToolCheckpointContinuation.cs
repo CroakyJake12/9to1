@@ -337,6 +337,7 @@ public sealed partial class ChatSessionService
             var request = boundary.OriginalRequest with
             {
                 Model = requestModel, Messages = Array.AsReadOnly(turns.ToArray()), Options = continuedSpaceOptions,
+                SystemPrompt = NativeClock.WithFreshSnapshot(boundary.OriginalRequest.SystemPrompt),
                 ExecutionContext = new(current.TaskId, current.ContextId, current.ExecutionId, issued.AttemptId,
                     current.PersistenceRevision, responseOriginal.ActionId)
                 { RequestedCandidate = binding.Candidate, SelectedCandidate = binding.Candidate }

@@ -45,7 +45,7 @@ public static class CuiHoverTintPolicy
         Modes.TryGetValue(control, out var entry) ? entry.Value : DefaultMode;
 
     /// <summary>False means the shared hover feedback must not paint a fill on this control.</summary>
-    public static bool PaintsFill(Control control) => !ModeOf(control).Equals(NoneMode, StringComparison.OrdinalIgnoreCase);
+    public static bool PaintsFill(Control control) => ModeOf(control).Equals(DefaultMode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True when the control asked for an accent outline instead of a fill on hover.</summary>
     public static bool WantsOutline(Control control) => ModeOf(control).Equals(OutlineMode, StringComparison.OrdinalIgnoreCase);

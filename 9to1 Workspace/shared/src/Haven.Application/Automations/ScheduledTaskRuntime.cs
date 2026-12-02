@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Haven.Core;
 
@@ -50,7 +52,10 @@ public static class ScheduledTaskScheduleComposer
         DateTimeOffset now)
     {
         if (kind == AutomationScheduleKind.Unscheduled) throw new InvalidOperationException("Configure a real graph trigger before scheduling this Draft.");
-        var fallback = new ScheduledTaskScheduleDraft(now.AddHours(1), new TimeOnly(8, 0), DayOfWeek.Monday, 1, 60);
+        var fallbackAt = now.AddHours(1);
+        var fallback = new ScheduledTaskScheduleDraft(fallbackAt,
+            kind == AutomationScheduleKind.Once ? TimeOnly.FromDateTime(fallbackAt.LocalDateTime) : new TimeOnly(8, 0),
+            DayOfWeek.Monday, 1, 60);
         if (string.IsNullOrWhiteSpace(scheduleJson)) return fallback;
         try
         {
@@ -60,10 +65,14 @@ public static class ScheduledTaskScheduleComposer
                        && DateTimeOffset.TryParse(at.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedAt)
                 ? parsedAt.ToLocalTime()
                 : fallback.OnceAt;
-            var time = root.TryGetProperty("time", out var timeValue)
-                       && TimeOnly.TryParse(timeValue.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime)
-                ? parsedTime
-                : fallback.Time;
+            // The one-time editor stores only "at". Reopening it must display the same
+            // local clock time, rather than the default daily 08:00 or a stray legacy "time".
+            var time = kind == AutomationScheduleKind.Once
+                ? TimeOnly.FromDateTime(once.LocalDateTime)
+                : root.TryGetProperty("time", out var timeValue)
+                  && TimeOnly.TryParse(timeValue.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime)
+                    ? parsedTime
+                    : fallback.Time;
             var day = root.TryGetProperty("dayOfWeek", out var dayValue)
                       && Enum.TryParse<DayOfWeek>(dayValue.GetString(), true, out var parsedDay)
                 ? parsedDay
@@ -193,6 +202,35 @@ public interface IAutomationDueRunOwner
         CancellationToken cancellationToken);
 }
 
+/// <summary>Exact terminal evidence and whether its original definition lease is
+/// still held. A history row alone does not prove definition settlement.</summary>
+public sealed record AutomationRunSettlementObservation(AutomationRun Run, bool OriginalLeaseHeld);
+
+/// <summary>Exact evidence observation on the existing compatibility Run store.
+/// This is not execution admission or permission to resume a canonical graph.</summary>
+public interface IAutomationRunSettlementReader
+{
+    Task<AutomationRunSettlementObservation?> ReadRunSettlementAsync(Guid runId, CancellationToken cancellationToken);
+}
+
+/// <summary>Completes an already-executed manual Run against its captured legacy
+/// definition. This protects newer schedule edits; it does not admit execution.</summary>
+public interface IAutomationObservedRunSettlementOwner
+{
+    Task CompleteObservedRunAsync(AutomationDefinition observed, AutomationRun run, DateTimeOffset? nextRunAt,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>The executor's outcome is retained, but its terminal persistence is unconfirmed.
+/// Retrying settlement must use this same Run, never repeat its execution.</summary>
+public sealed class ScheduledTaskSettlementException(AutomationRun run, DateTimeOffset? nextRunAt, Exception innerException)
+    : InvalidOperationException("The Task's execution outcome is retained, but saving its result is not confirmed. " +
+        "This runner will reconcile that result before another execution.", innerException)
+{
+    public AutomationRun Run { get; } = run;
+    public DateTimeOffset? NextRunAt { get; } = nextRunAt;
+}
+
 /// <summary>
 /// Executes persisted scheduled Tasks on demand. It deliberately owns no timer,
 /// OS scheduler registration, worker process, or hidden background loop.
@@ -205,9 +243,40 @@ public sealed class ScheduledTaskRunner(
     BuiltInAutomationActionNodeExecutor? builtInExecutor = null)
 {
     private const int MaximumAttempts = 3;
+    // These gates and pending results belong to this runner lifetime. They do not
+    // claim crash recovery or cross-process exactly-once execution: the legacy
+    // store has no durable pre-execution admission record.
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _definitionGates = new();
+    private readonly ConcurrentDictionary<Guid, PendingSettlement> _pendingSettlements = new();
+
+    private sealed class PendingSettlement(AutomationDefinition definition, AutomationRun run,
+        DateTimeOffset? nextRunAt, IAutomationDueRunOwner? dueOwner, Exception? scheduleError)
+    {
+        internal AutomationDefinition Definition { get; } = definition;
+        internal AutomationRun Run { get; } = run;
+        internal DateTimeOffset? NextRunAt { get; } = nextRunAt;
+        internal IAutomationDueRunOwner? DueOwner { get; } = dueOwner;
+        internal Exception? ScheduleError { get; } = scheduleError;
+        internal bool Attempted { get; set; }
+        internal bool Confirmed { get; set; }
+    }
 
     public async Task<ScheduledTaskBatchResult> RunDueAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // A failed result save may outlive its 15-minute lease. Reconcile retained
+        // outcomes before scanning or claiming again, even if the scan would now
+        // return their expired occurrences as due.
+        foreach (var id in _pendingSettlements.Keys)
+        {
+            var pendingGate = _definitionGates.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+            await pendingGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_pendingSettlements.TryGetValue(id, out var pending))
+                    await SettlePendingAsync(pending).ConfigureAwait(false);
+            }
+            finally { pendingGate.Release(); }
+        }
         var due = await repository.GetDueAsync(now, cancellationToken).ConfigureAwait(false);
         if (repository is not IAutomationDueRunOwner dueOwner)
             return new ScheduledTaskBatchResult(due.Count, 0, 0, 0, due.Count);
@@ -221,19 +290,27 @@ public sealed class ScheduledTaskRunner(
             if (!task.IsEnabled || !Enum.IsDefined(task.ScheduleKind) || task.ScheduleKind == AutomationScheduleKind.Unscheduled ||
                 CanonicalAutomationGraphReferenceCodec.IsReference(task.Instruction))
             { skipped++; continue; } // No lease, Run record, model request or fallback for an unconfigured canonical graph.
-            // Keep the eligible batch frozen at the scan, but give each row a full lease
-            // starting when it is actually claimed, after earlier items have finished.
-            var claimingAt = DateTimeOffset.UtcNow;
-            var leaseToken = Guid.NewGuid().ToString("N");
-            if (!await dueOwner.TryAcquireDueLeaseAsync(task, now, claimingAt, leaseToken, claimingAt.AddMinutes(15), cancellationToken).ConfigureAwait(false))
+            var gate = _definitionGates.GetOrAdd(task.Id, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                skipped++;
-                continue;
+                if (_pendingSettlements.TryGetValue(task.Id, out var pending))
+                { await SettlePendingAsync(pending).ConfigureAwait(false); skipped++; continue; }
+                // Keep the eligible batch frozen at the scan, but give each row a full lease
+                // starting when it is actually claimed, after earlier items have finished.
+                var claimingAt = DateTimeOffset.UtcNow;
+                var leaseToken = Guid.NewGuid().ToString("N");
+                if (!await dueOwner.TryAcquireDueLeaseAsync(task, now, claimingAt, leaseToken, claimingAt.AddMinutes(15), cancellationToken).ConfigureAwait(false))
+                {
+                    skipped++;
+                    continue;
+                }
+                started++;
+                var run = await CompleteLeasedRunAsync(task, leaseToken, task.NextRunAt ?? now, cancellationToken, dueOwner).ConfigureAwait(false);
+                if (run.Status == AutomationRunStatus.Succeeded) succeeded++;
+                else if (run.Status == AutomationRunStatus.Failed) failed++;
             }
-            started++;
-            var run = await CompleteLeasedRunAsync(task, leaseToken, task.NextRunAt ?? now, cancellationToken, dueOwner).ConfigureAwait(false);
-            if (run.Status == AutomationRunStatus.Succeeded) succeeded++;
-            else if (run.Status == AutomationRunStatus.Failed) failed++;
+            finally { gate.Release(); }
         }
         return new ScheduledTaskBatchResult(due.Count, started, succeeded, failed, skipped);
     }
@@ -244,13 +321,28 @@ public sealed class ScheduledTaskRunner(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(task);
-        if (!Enum.IsDefined(task.ScheduleKind) || task.ScheduleKind == AutomationScheduleKind.Unscheduled ||
-            CanonicalAutomationGraphReferenceCodec.IsReference(task.Instruction))
-            throw new InvalidOperationException("Configure this canonical graph Draft before requesting a run; no lease or Run was created.");
-        var leaseToken = Guid.NewGuid().ToString("N");
-        if (!await repository.TryAcquireLeaseAsync(task.Id, leaseToken, requestedAt.AddMinutes(15), cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException("This Task is already running in another 9to1 process.");
-        return await CompleteLeasedRunAsync(task, leaseToken, requestedAt, cancellationToken).ConfigureAwait(false);
+        var gate = _definitionGates.GetOrAdd(task.Id, _ => new SemaphoreSlim(1, 1));
+        _pendingSettlements.TryGetValue(task.Id, out var retainedAtRequest);
+        if (retainedAtRequest is not null)
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        else if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("This Task is already running in this 9to1 process.");
+        try
+        {
+            // Repeating Run while settlement is pending completes that existing
+            // request; it does not grant another execution of the instruction.
+            if (retainedAtRequest?.Confirmed == true) return retainedAtRequest.Run;
+            if (_pendingSettlements.TryGetValue(task.Id, out var pending))
+                return await SettlePendingAsync(pending).ConfigureAwait(false);
+            if (!Enum.IsDefined(task.ScheduleKind) || task.ScheduleKind == AutomationScheduleKind.Unscheduled ||
+                CanonicalAutomationGraphReferenceCodec.IsReference(task.Instruction))
+                throw new InvalidOperationException("Configure this canonical graph Draft before requesting a run; no lease or Run was created.");
+            var leaseToken = Guid.NewGuid().ToString("N");
+            if (!await repository.TryAcquireLeaseAsync(task.Id, leaseToken, DateTimeOffset.UtcNow.AddMinutes(15), cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("This Task is already running in another 9to1 process.");
+            return await CompleteLeasedRunAsync(task, leaseToken, requestedAt, cancellationToken).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
     }
 
     private async Task<AutomationRun> CompleteLeasedRunAsync(
@@ -260,33 +352,102 @@ public sealed class ScheduledTaskRunner(
         CancellationToken cancellationToken,
         IAutomationDueRunOwner? dueOwner = null)
     {
-        Task SettleAsync(AutomationRun run, DateTimeOffset completedAt, CancellationToken token) =>
-            dueOwner is null
-                ? repository.CompleteRunAsync(run, NextRun(task, completedAt), token)
-                : dueOwner.CompleteDueRunAsync(task, run, NextRun(task, completedAt), token);
         var startedAt = DateTimeOffset.UtcNow;
+        var runId = Guid.NewGuid();
+        AutomationRun run;
+        OperationCanceledException? executionCancellation = null;
         try
         {
             var result = await ExecuteWithRetryAsync(task, cancellationToken).ConfigureAwait(false);
             var completedAt = DateTimeOffset.UtcNow;
-            var run = new AutomationRun(Guid.NewGuid(), task.Id, AutomationRunStatus.Succeeded, scheduledFor, startedAt, completedAt, result, null, leaseToken);
-            await SettleAsync(run, completedAt, cancellationToken).ConfigureAwait(false);
-            return run;
+            run = new AutomationRun(runId, task.Id, AutomationRunStatus.Succeeded, scheduledFor, startedAt, completedAt, result, null, leaseToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
         {
             var completedAt = DateTimeOffset.UtcNow;
-            var run = new AutomationRun(Guid.NewGuid(), task.Id, AutomationRunStatus.Cancelled, scheduledFor, startedAt, completedAt, null, "Cancelled.", leaseToken);
-            await SettleAsync(run, completedAt, CancellationToken.None).ConfigureAwait(false);
-            throw;
+            run = new AutomationRun(runId, task.Id, AutomationRunStatus.Cancelled, scheduledFor, startedAt, completedAt, null, "Cancelled.", leaseToken);
+            executionCancellation = exception;
         }
         catch (Exception exception)
         {
             var completedAt = DateTimeOffset.UtcNow;
-            var run = new AutomationRun(Guid.NewGuid(), task.Id, AutomationRunStatus.Failed, scheduledFor, startedAt, completedAt, null, exception.Message, leaseToken);
-            await SettleAsync(run, completedAt, CancellationToken.None).ConfigureAwait(false);
-            return run;
+            run = new AutomationRun(runId, task.Id, AutomationRunStatus.Failed, scheduledFor, startedAt, completedAt, null, exception.Message, leaseToken);
         }
+
+        // Only execution decides the outcome above. Schedule calculation, storage
+        // cancellation or lost commit acknowledgement must never relabel it.
+        DateTimeOffset? nextRunAt = null;
+        Exception? scheduleError = null;
+        try { nextRunAt = NextRun(task, run.CompletedAt!.Value); }
+        catch (Exception exception) { scheduleError = exception; }
+        var pending = new PendingSettlement(task, run, nextRunAt, dueOwner, scheduleError);
+        _pendingSettlements[task.Id] = pending;
+        var settled = await SettlePendingAsync(pending).ConfigureAwait(false);
+        if (executionCancellation is not null) ExceptionDispatchInfo.Capture(executionCancellation).Throw();
+        return settled;
+    }
+
+    // Called only while holding the definition gate. Exactly one immutable Run
+    // and next-run decision are retained until its existing store confirms them.
+    private async Task<AutomationRun> SettlePendingAsync(PendingSettlement pending)
+    {
+        var reader = repository as IAutomationRunSettlementReader;
+        if (pending.Attempted || pending.ScheduleError is not null)
+        {
+            try
+            {
+                if (reader is null)
+                    throw new InvalidOperationException("This Run store cannot observe an exact settlement receipt.");
+                if (await IsSettledAsync(reader, pending.Run).ConfigureAwait(false)) return ConfirmSettlement(pending);
+                if (pending.ScheduleError is not null) throw pending.ScheduleError;
+            }
+            catch (Exception exception)
+            { throw new ScheduledTaskSettlementException(pending.Run, pending.NextRunAt, exception); }
+        }
+        pending.Attempted = true;
+        try
+        {
+            // Once execution has returned, caller cancellation may stop future
+            // work but cannot revoke custody of the result already obtained.
+            if (pending.DueOwner is not null)
+                await pending.DueOwner.CompleteDueRunAsync(pending.Definition, pending.Run, pending.NextRunAt, CancellationToken.None).ConfigureAwait(false);
+            else if (repository is IAutomationObservedRunSettlementOwner observedOwner)
+                await observedOwner.CompleteObservedRunAsync(pending.Definition, pending.Run, pending.NextRunAt, CancellationToken.None).ConfigureAwait(false);
+            else
+                // Compatibility stores keep their original completion API. They
+                // cannot promise observed-definition schedule protection here.
+                await repository.CompleteRunAsync(pending.Run, pending.NextRunAt, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Exception failure = exception;
+            if (reader is not null)
+            {
+                try
+                {
+                    if (await IsSettledAsync(reader, pending.Run).ConfigureAwait(false)) return ConfirmSettlement(pending);
+                }
+                catch (Exception observationError) { failure = new AggregateException(exception, observationError); }
+            }
+            throw new ScheduledTaskSettlementException(pending.Run, pending.NextRunAt, failure);
+        }
+        return ConfirmSettlement(pending);
+    }
+
+    private static async Task<bool> IsSettledAsync(IAutomationRunSettlementReader reader, AutomationRun expected)
+    {
+        var observed = await reader.ReadRunSettlementAsync(expected.Id, CancellationToken.None).ConfigureAwait(false);
+        if (observed is null) return false;
+        if (observed.Run != expected)
+            throw new InvalidOperationException("The Run receipt conflicts with the retained execution evidence.");
+        return !observed.OriginalLeaseHeld;
+    }
+
+    private AutomationRun ConfirmSettlement(PendingSettlement pending)
+    {
+        pending.Confirmed = true;
+        _pendingSettlements.TryRemove(pending.Run.AutomationId, out _);
+        return pending.Run;
     }
 
     private DateTimeOffset? NextRun(AutomationDefinition task, DateTimeOffset completedAt) =>

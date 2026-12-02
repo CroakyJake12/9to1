@@ -130,6 +130,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _search.TextChanged += (_, _) => FilterCategories();
         _bindings.PropertyChanged += NativeHomeThemePreferences.UpdateDisplayReadout;
         _bindings.PropertyChanged += OnCreatorOpenChanged;
+        AttachLiveDisplay();
         _source.Changed += OnSourceChanged;
         RefreshBindings();
     }
@@ -138,7 +139,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal Task? OriginalInitialization => _initialization;
     internal Task? OriginalClose => _work.OriginalClose;
     internal Task WhenActionsIdleAsync() => Task.WhenAll(_loader.WhenActionsIdleAsync(), _creator.WhenIdleAsync(),
-        _accentEditor.WhenIdleAsync(), _interfaceScalePreview, _accessibilitySwitchWrite);
+        _accentEditor.WhenIdleAsync(), _interfaceScalePreview, _accessibilitySwitchWrite, _displaySave);
     internal NativeHomeThemePreferences.SettingsWriteOutcome? LastWrite { get; private set; }
     internal Func<bool, CancellationToken, Task>? NavigateHomeAsync { get; set; }
     internal Func<AppContentAddress, CancellationToken, Task<bool>>? NavigateContentAsync { get; set; }
@@ -239,7 +240,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         return _work.RunAsync(original => RefreshAsync(original, token), actual => _initialization ??= actual);
     }
     internal void Deactivate()
-    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
+    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
 
     private Task RunAuthorizedAsync(Func<CancellationToken, Task> body, CancellationToken token) => _work.RunAsync(async original =>
     {
@@ -382,6 +383,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         var scale = command == "SettingsInterfaceScaleApply" ? InterfaceScaleWrite : null;
         var scaleRequest = _interfaceScaleRequest;
         var accessibilitySwitch = command == "ApplyHomeAppearance" && IsAccessibilitySwitchIntent(parameter);
+        var displayChange = command == "ApplyHomeAppearance" && ReferenceEquals(parameter, _bindings.Get("HomeDisplayTarget"));
         switch (command)
         {
             case "SettingsInterfaceScaleRevert":
@@ -484,6 +486,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                         "Appearance changed. Refresh before choosing again.";
                     if (accessibilitySwitch && receipt.Code == "PermissionDenied") _unavailable = true;
                     if (scale is not null) CompleteInterfaceScaleWrite(scale, receipt);
+                    if (displayChange)
+                    {
+                        _bindings.Set("HomeDisplaySaveFailed", !receipt.Succeeded);
+                        _bindings.Set("HomeDisplayStatus", receipt.Succeeded ? "Display settings saved" : "Display settings could not be saved. Retry or reload saved levels.");
+                    }
                     RefreshBindings();
                 });
             }
@@ -623,17 +630,18 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsContentRow", narrow ? 1 : 0);
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
         _bindings.Set("SettingsNavHeight", shallow ? Math.Min(116d, logicalHeight * .46) : narrow ? 176d : double.PositiveInfinity);
-        _bindings.Set("SettingsNavPadding", shallow ? "8 5" : "13 10");
-        _bindings.Set("SettingsNavGap", shallow ? 5d : 10d);
+        _bindings.Set("SettingsNavPadding", shallow ? "8 5" : narrow ? "13 6" : "13 0 13 12");
+        _bindings.Set("SettingsNavGap", shallow ? 5d : 8d);
+        _bindings.Set("SettingsNavTitleHeight", shallow ? 30d : narrow ? 36d : 64d);
         _bindings.Set("SettingsNavHeaderColumns", shallow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsNavHeaderRows", shallow ? "Auto" : "Auto Auto");
         _bindings.Set("SettingsNavShowTitle", !shallow || width >= 300);
         _bindings.Set("SettingsNavSearchRow", shallow ? 0 : 1);
         _bindings.Set("SettingsNavSearchColumn", shallow ? 1 : 0);
         _bindings.Set("SettingsInterfaceScaleWidth", Math.Clamp(width - 44, 64, 300));
-        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "30 25 42 32");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "48 25 36 32");
-        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "30 26 30 32");
+        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "30 22 30 92");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "30 22 30 92");
+        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "30 22 30 92");
         _bindings.Set("SettingsOptionsRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsOptionsColumns", narrow ? "1fr" : "1fr Auto");
         _bindings.Set("SettingsOptionsControlRow", narrow ? 1 : 0);
@@ -706,9 +714,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
             ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
             ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
-            ["Height"] = row.Parent is null ? 52d : row.Icon is null ? 33d : 39d,
-            ["Weight"] = row.Parent is null || row.Selected ? 750 : row.Icon is null ? 600 : 650,
-            ["Indent"] = row.Parent is not null && row.Icon is null ? "24 0 0 0" : "0 0 0 0",
+            ["Height"] = row.Parent is null ? 48d : row.Icon is null ? 35d : 40d,
+            ["FontSize"] = row.Parent is not null && row.Icon is null ? 12d : 13d,
+            ["Padding"] = row.Parent is null ? "10 9" : row.Icon is null ? "10 8" : "11 9",
+            ["Radius"] = row.Parent is null ? 7d : row.Icon is null ? 8d : 10d,
+            ["Weight"] = row.Parent is null ? 750 : row.Selected ? 850 : row.Icon is null ? 750 : 650,
+            ["Indent"] = row.Parent is not null && row.Icon is null ? "36 0 0 0" : "0 0 0 0",
             ["Connector"] = row.Parent is not null && row.Icon is null ? "1 0 0 0" : "0",
             ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
         }).ToArray());
@@ -734,7 +745,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         PublishKeyboardReference();
         var globalGeneral = item.Key == "global-general";
         _bindings.Set("SettingsGlobalGeneralSelected", globalGeneral);
-        _bindings.Set("SettingsShowCatalogDescription", !globalGeneral);
+        _bindings.Set("SettingsShowCatalogDescription", true);
         _bindings.Set("SettingsCatalogRowHeight", globalGeneral ? 76d : 64d);
         _bindings.Set("SettingsCatalogAvailability", item.Availability);
         _bindings.Set("SettingsDulcheLifecycleVisible", _dulche is not null && IsDulcheLifecyclePage);
@@ -1044,7 +1055,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         UpdatePageCommand();
         Dispatcher.UIThread.VerifyAccess();
         if (_active && !_unavailable)
-            _source.ApplyEditorBindings(_bindings);
+        {
+            _applyingDisplayBindings = true;
+            try { _source.ApplyEditorBindings(_bindings); }
+            finally { _applyingDisplayBindings = false; }
+        }
         else
         {
             _bindings.Set("HomeAppearanceScope", "Applies to this device profile.");
@@ -1066,6 +1081,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         var available = _active && IsAlive && !IsBusy && !_unavailable;
         _bindings.Set("HomeAppearanceAvailable", available);
+        _bindings.Set("HomeDisplayLevelsAvailable", available && _bindings.Get("HomeHighContrastActive") is not true);
         _bindings.Set("HomeAppearanceCanRefresh", available);
         // The original standalone fragment remains available to its own owner. The
         // hosted Settings route displays the lifecycle controls only on the device pages.
@@ -1127,6 +1143,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         DeactivateAdditionalOwners();
         RetireInterfaceScale();
+        RetireLiveDisplay();
         RetireAccessibilitySwitches();
         _source.Changed -= OnSourceChanged;
         _bindings.PropertyChanged -= OnCreatorOpenChanged;

@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Desktop.Controls;
 using Haven.Desktop.Events;
 using Haven.Desktop.Services;
@@ -26,6 +27,7 @@ public sealed partial class TopRail : UserControl, IDisposable
     private Flyout? _notificationFlyout;
     private Flyout? _appLauncherFlyout;
     private AppLauncherControl? _appLauncherControl;
+    private TopLevel? _appLauncherOwner;
     private Flyout? _searchFlyout;
     private UniversalSearchControl? _searchControl;
     private NotificationService? _notificationService;
@@ -36,6 +38,11 @@ public sealed partial class TopRail : UserControl, IDisposable
     {
         InitializeComponent();
         WireControlEvents();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _appLauncherFlyout?.Hide();
+            DetachAppLauncherOwner();
+        };
     }
 
     public TopRail(HavenEventBus eventBus) : this() => AttachEventBus(eventBus);
@@ -55,6 +62,8 @@ public sealed partial class TopRail : UserControl, IDisposable
     public event EventHandler<TabCommandRequestedEventArgs>? TabCommandRequested;
     public event EventHandler<HavenNavigationTarget>? NotificationOpenRequested;
     public event EventHandler? NotificationSettingsRequested;
+
+    internal Flyout? AppLauncherPopup => _appLauncherFlyout;
 
     /// <summary>Attaches the one application event bus used by the entire shell.</summary>
     public void AttachEventBus(HavenEventBus eventBus)
@@ -195,7 +204,11 @@ public sealed partial class TopRail : UserControl, IDisposable
     {
         _appLauncherFlyout?.Hide();
         _appLauncherFlyout?.Content = null;
+        DetachAppLauncherOwner();
+        EnsureHavenOwnedScene();
+        HavenScene.UpdateLayout();
         _appLauncherControl = new AppLauncherControl();
+        _appLauncherControl.EscapeRequested += OnAppLauncherEscapeRequested;
         _appLauncherControl.Configure(
             apps,
             pinnedIds,
@@ -214,11 +227,97 @@ public sealed partial class TopRail : UserControl, IDisposable
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
             FlyoutPresenterTheme = FloatingPresenterTheme(),
+            OverlayDismissEventPassThrough = true,
             Content = _appLauncherControl
         };
-        // The platform popup still owns placement; the visible launcher body and focus are Haven.UI-owned.
-        _appLauncherFlyout.ShowAt(AppsButton);
+        _appLauncherOwner = TopLevel.GetTopLevel(this);
+        if (_appLauncherOwner is not null)
+            _appLauncherOwner.SizeChanged += OnAppLauncherOwnerSizeChanged;
+        HavenScene.LayoutUpdated += OnAppLauncherAnchorLayoutUpdated;
+        _appLauncherFlyout.Closed += OnAppLauncherClosed;
+        UpdateAppLauncherAvailableSize();
+        // Use the visible scene as the platform target and its semantic Apps
+        // rectangle as the anchor; the hidden migration layer is not an opener.
+        if (_havenOwnedScene is { } scene)
+            HavenScene.FocusElement(scene.AppsButton);
+        _appLauncherFlyout.ShowAt(HavenScene);
         _appLauncherControl.FocusSearch();
+    }
+
+    private void OnAppLauncherEscapeRequested(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(sender, _appLauncherControl) || _appLauncherFlyout is not { IsOpen: true } flyout)
+            return;
+        flyout.Hide();
+        // Only keyboard dismissal restores the opener. A normal close may be
+        // an outside click or a successful launch and must keep its new focus.
+        if (!flyout.IsOpen && !_disposed && this.IsAttachedToVisualTree() && _havenOwnedScene is { } scene)
+            HavenScene.FocusElement(scene.AppsButton);
+    }
+
+    private void OnAppLauncherClosed(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, _appLauncherFlyout))
+            DetachAppLauncherOwner();
+    }
+
+    private void OnAppLauncherOwnerSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        UpdateAppLauncherAvailableSize();
+        // The rail may itself have moved during this arrange (for example a
+        // bottom taskbar). Re-read its final anchor instead of retaining stale
+        // room-above/room-below measurements after the owner is resized.
+        Dispatcher.UIThread.Post(UpdateAppLauncherAvailableSize, DispatcherPriority.Loaded);
+    }
+
+    private void OnAppLauncherAnchorLayoutUpdated(object? sender, EventArgs e) => UpdateAppLauncherAvailableSize();
+
+    private void UpdateAppLauncherAvailableSize()
+    {
+        if (_appLauncherOwner is not { } owner || _appLauncherControl is not { } launcher
+            || _appLauncherFlyout is not { } flyout || _havenOwnedScene is not { } scene)
+            return;
+        var bounds = scene.AppsButton.Bounds;
+        var localAnchor = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        flyout.Popup.PlacementRect = localAnchor;
+        var position = HavenScene.TranslatePoint(localAnchor.TopLeft, owner);
+        var anchor = position is { } point ? new Rect(point, localAnchor.Size) : default;
+        var available = AppLauncherAvailableSize(owner.ClientSize, anchor);
+        launcher.ConstrainToWorkspace(available);
+
+        // Platform placement constrains against the screen; this menu belongs
+        // to the workspace, which can be much smaller than that screen.
+        const double inset = 12;
+        const double anchorGap = 8;
+        var popupWidth = Math.Min(560, available.Width);
+        var preferredLeft = anchor.Right - popupWidth;
+        var left = Math.Clamp(preferredLeft, inset, Math.Max(inset, owner.ClientSize.Width - inset - popupWidth));
+        var above = anchor.Top > owner.ClientSize.Height - anchor.Bottom;
+        flyout.Placement = above ? PlacementMode.TopEdgeAlignedRight : PlacementMode.BottomEdgeAlignedRight;
+        flyout.HorizontalOffset = left - preferredLeft;
+        flyout.VerticalOffset = above ? -anchorGap : anchorGap;
+        // PopupFlyoutBase copies these properties when opening. Updating the
+        // current Popup also keeps an already open menu aligned after resize.
+        flyout.Popup.Placement = flyout.Placement;
+        flyout.Popup.HorizontalOffset = flyout.HorizontalOffset;
+        flyout.Popup.VerticalOffset = flyout.VerticalOffset;
+    }
+
+    internal static Size AppLauncherAvailableSize(Size workspace, Rect anchor)
+    {
+        const double edgeInset = 12;
+        const double anchorGap = 8;
+        var above = Math.Max(0, Math.Min(workspace.Height, anchor.Top) - edgeInset - anchorGap);
+        var below = Math.Max(0, workspace.Height - Math.Clamp(anchor.Bottom, 0, workspace.Height) - edgeInset - anchorGap);
+        return new Size(Math.Max(1, workspace.Width - edgeInset * 2), Math.Max(1, Math.Max(above, below)));
+    }
+
+    private void DetachAppLauncherOwner()
+    {
+        if (_appLauncherOwner is not null)
+            _appLauncherOwner.SizeChanged -= OnAppLauncherOwnerSizeChanged;
+        HavenScene.LayoutUpdated -= OnAppLauncherAnchorLayoutUpdated;
+        _appLauncherOwner = null;
     }
 
     private void WireControlEvents()
@@ -540,6 +639,7 @@ public sealed partial class TopRail : UserControl, IDisposable
             _notificationService.Notifications.CollectionChanged -= OnNotificationsChanged;
         _notificationService = null;
         _appLauncherFlyout?.Hide();
+        DetachAppLauncherOwner();
         _searchFlyout?.Hide();
         ActionToolbar.Dispose();
     }

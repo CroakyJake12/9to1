@@ -77,6 +77,15 @@ public sealed partial class TaskExecutionCoordinator
     {
         CanonicalChatProcessProducer.DemandExternalOwnerJoin(this);
         TaskRunProcessProducerContext.DemandExternalJoin(this);
+        return PrepareOriginalToolCheckpointContinuationCoreAsync(sameOriginal, sameChat, token);
+    }
+
+    // Only the already-admitted observed-resume stage and the guarded entry above
+    // may reach this private preparation. Source callbacks still use that entry;
+    // the shared process-context guard is never disabled or reclassified.
+    private Task<TaskRunToolCheckpointContinuationBinding> PrepareOriginalToolCheckpointContinuationCoreAsync(
+        TaskRunInvocationCustody sameOriginal, ChatSessionService sameChat, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         RequireOriginalInvocation(sameOriginal);
         var boundary = sameOriginal.OriginalToolCheckpoint

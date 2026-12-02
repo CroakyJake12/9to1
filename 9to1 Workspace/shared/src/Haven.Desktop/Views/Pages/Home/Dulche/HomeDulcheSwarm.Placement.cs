@@ -21,6 +21,9 @@ internal sealed partial class HomeDulcheSwarm
         else
         {
             var measured=PlacementFields(observed,[("host_expert_arena_mib","host expert arena"," MiB"),("gpu_expert_cache_mib","GPU expert cache"," MiB"),
+                ("guest_expert_cache_mib","V100 expert cache"," MiB"),("guest_expert_slots","V100 experts",""),
+                ("guest_rows_completed","V100 expert rows",""),("primary_rows_completed","RTX expert rows",""),
+                ("split_requests_completed","shared-model requests",""),("split_failed_requests","failed split requests",""),
                 ("model_vram_mib","model VRAM"," MiB"),("cpu_weight_buffer_mib","CPU-mapped weight buffer"," MiB"),
                 ("gpu_weight_buffer_mib","GPU weight buffer"," MiB"),("offloaded_layers","offloaded layers",""),
                 ("total_offload_layers","offloadable layers",""),("kv_resident_tokens","resident KV"," tokens")]);

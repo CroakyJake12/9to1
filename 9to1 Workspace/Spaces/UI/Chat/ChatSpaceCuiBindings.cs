@@ -38,14 +38,18 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode"
     };
 
-    private readonly CuiViewModel _values = new();
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
     private readonly Func<ChatSpaceViewState> _state;
     private readonly Func<ChatSpaceViewState, ChatSpaceViewState, bool> _isCurrent;
     private readonly Func<bool>? _canStop;
     private ChatSpaceViewState _snapshot = ChatSpaceViewState.Empty;
+    private HashSet<ChatSpaceRecentChat> _recentItems = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ChatSpaceMessage> _messages = new(ReferenceEqualityComparer.Instance);
+    private HashSet<MessageAttachment> _attachments = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ChatSpaceCitation> _citations = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
+    private IReadOnlyList<ChatSpaceRecentChat> _filteredRecentChats = [];
     private string _recentSearchQuery = string.Empty;
-    private long _revision;
     private bool _narrow;
 
     public ChatSpaceCuiBindings(
@@ -58,7 +62,6 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _isCurrent = isCurrent ?? ((expected, actual) => ReferenceEquals(expected, actual));
         _canStop = canStop;
-        _values.PropertyChanged += (_, args) => PropertyChanged?.Invoke(this, args);
         Refresh();
     }
 
@@ -72,8 +75,32 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     /// <summary>Republishes the current domain state into the CUI value tree.</summary>
     public void Refresh()
     {
-        _snapshot = _state();
-        _values.Set("Revision", _revision++);
+        var snapshot = _state();
+        // A published projection owns these immutable lists. Index membership
+        // once, rather than scanning the transcript for every repeated field.
+        // Index references rather than record hashes: attachment text, citation
+        // excerpts and tool details can be large. Nested records keep their old
+        // value-equality fallback for a nonidentical caller-supplied record.
+        var messages = new HashSet<ChatSpaceMessage>(ReferenceEqualityComparer.Instance);
+        var attachments = new HashSet<MessageAttachment>(snapshot.Composer.Attachments, ReferenceEqualityComparer.Instance);
+        var citations = new HashSet<ChatSpaceCitation>(ReferenceEqualityComparer.Instance);
+        var activities = new HashSet<ToolActivity>(ReferenceEqualityComparer.Instance);
+        foreach (var message in snapshot.Conversation?.Messages ?? [])
+        {
+            messages.Add(message);
+            attachments.UnionWith(message.Attachments);
+            citations.UnionWith(message.Citations);
+            activities.UnionWith(message.ToolActivities);
+        }
+        _recentItems = new HashSet<ChatSpaceRecentChat>(snapshot.RecentChats, ReferenceEqualityComparer.Instance);
+        _messages = messages;
+        _attachments = attachments;
+        _citations = citations;
+        _activities = activities;
+        _filteredRecentChats = FilterRecentChats(snapshot.RecentChats);
+        _snapshot = snapshot;
+        // One full publication is sufficient. A synthetic Revision event also
+        // walked the loader's bindings/effects despite exposing no bound value.
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
@@ -93,10 +120,22 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     /// <see cref="TrySetValue"/> - so clearing it belongs here and republishes like any other
     /// state change. Previously this command was a documented no-op.
     /// </summary>
-    public void ClearRecentSearch()
+    public void ClearRecentSearch() => SetRecentSearch(string.Empty);
+
+    private IReadOnlyList<ChatSpaceRecentChat> FilterRecentChats(IReadOnlyList<ChatSpaceRecentChat> recent) =>
+        string.IsNullOrWhiteSpace(_recentSearchQuery)
+            ? recent
+            : recent.Where(item => item.Title.Contains(_recentSearchQuery, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    private void SetRecentSearch(string query)
     {
-        _recentSearchQuery = string.Empty;
-        Refresh();
+        if (StringComparer.Ordinal.Equals(_recentSearchQuery, query)) return;
+        _recentSearchQuery = query;
+        _filteredRecentChats = FilterRecentChats(_snapshot.RecentChats);
+        // Search changes neither the transcript nor its actions. Named updates
+        // let CUI reconcile only the recent-chat repeat and its input.
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("RecentSearchQuery"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("RecentChats"));
     }
 
     /// <summary>
@@ -111,7 +150,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         var snapshot = Snapshot;
         switch (path)
         {
-            case "RecentChats": value = snapshot.RecentChats.Where(item => string.IsNullOrWhiteSpace(_recentSearchQuery) || item.Title.Contains(_recentSearchQuery, StringComparison.OrdinalIgnoreCase)).ToArray(); return true;
+            case "RecentChats": value = ReferenceEquals(snapshot, _snapshot) ? _filteredRecentChats : Array.Empty<ChatSpaceRecentChat>(); return true;
             case "Layout.Columns": value = _narrow ? "1fr" : "220 1fr"; return true;
             case "Layout.Rows": value = _narrow ? "Auto 1fr" : "1fr"; return true;
             case "Layout.ConversationColumn": value = _narrow ? 0 : 1; return true;
@@ -156,8 +195,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         switch (path)
         {
             case "RecentSearchQuery":
-                _recentSearchQuery = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                SetRecentSearch(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
                 return true;
             case "Composer.Draft":
                 PublishWrite("chat.update-draft", value);
@@ -219,9 +257,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     public bool TryGetItemValue(object item, string path, out object? value)
     {
         value = null;
-        var snapshot = Snapshot;
+        if (!Current) return false;
 
-        if (item is ChatSpaceRecentChat recent && snapshot.RecentChats.Any(actual => ReferenceEquals(actual, recent)))
+        if (item is ChatSpaceRecentChat recent && _recentItems.Contains(recent))
         {
             value = path switch
             {
@@ -234,12 +272,17 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             return value is not null;
         }
 
-        if (item is ChatSpaceMessage message && snapshot.Conversation?.Messages.Any(actual => ReferenceEquals(actual, message)) == true)
+        if (item is ChatSpaceMessage message && _messages.Contains(message))
         {
             value = path switch
             {
                 "Id" => message.Id,
                 "Role" => message.Role.ToString(),
+                "IsUser" => message.Role == MessageRole.User,
+                "MessageAlignment" => message.Role == MessageRole.User ? "Right" : "Stretch",
+                "ActionAlignment" => message.Role == MessageRole.User ? "Right" : "Left",
+                "MessageMaximumWidth" => message.Role == MessageRole.User ? 675d : 820d,
+                "MessagePadding" => message.Role == MessageRole.User ? "18 13" : "0",
                 "SpeakerLabel" => message.SpeakerLabel,
                 "CreatedLabel" => message.CreatedLabel,
                 "Content" => message.Content,
@@ -260,7 +303,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             return value is not null;
         }
 
-        if (item is MessageAttachment attachment && OwnsAttachment(attachment))
+        if (item is MessageAttachment attachment && OwnsPublishedValue(_attachments, attachment))
         {
             value = path switch
             {
@@ -272,19 +315,20 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             return value is not null;
         }
 
-        if (item is ChatSpaceCitation citation && OwnsCitation(citation))
+        if (item is ChatSpaceCitation citation && OwnsPublishedValue(_citations, citation))
         {
             value = path switch
             {
                 "Number" => citation.Number,
                 "Title" => citation.Title,
+                "NumberLabel" => $"[{citation.Number}]",
                 "Source" => citation.Source,
                 _ => null
             };
             return value is not null;
         }
 
-        if (item is ToolActivity activity && OwnsActivity(activity))
+        if (item is ToolActivity activity && OwnsPublishedValue(_activities, activity))
         {
             value = path switch
             {
@@ -301,17 +345,13 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         }
 
         return false;
-
-        bool OwnsAttachment(MessageAttachment candidate) =>
-            snapshot.Conversation?.Messages.Any(message => message.Attachments.Contains(candidate)) == true
-            || snapshot.Composer.Attachments.Contains(candidate);
-        bool OwnsCitation(ChatSpaceCitation candidate) =>
-            snapshot.Conversation?.Messages.Any(message => message.Citations.Contains(candidate)) == true;
-        bool OwnsActivity(ToolActivity candidate) =>
-            snapshot.Conversation?.Messages.Any(message => message.ToolActivities.Contains(candidate)) == true;
     }
 
-
+    private static bool OwnsPublishedValue<T>(HashSet<T> published, T candidate) where T : class =>
+        // Native repeats pass the exact published instance, so their hot path
+        // neither scans records nor hashes payload strings. An equal clone keeps
+        // the former collection Contains semantics through the slower fallback.
+        published.Contains(candidate) || published.Any(actual => EqualityComparer<T>.Default.Equals(actual, candidate));
 
     private static string BuildToolActivityMeta(ToolActivity activity)
     {

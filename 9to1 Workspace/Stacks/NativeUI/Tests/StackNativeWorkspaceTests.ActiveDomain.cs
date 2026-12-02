@@ -92,4 +92,42 @@ public sealed partial class StackNativeWorkspaceTests
         Assert.Equal(main.Id, cold.Id); Assert.Equal(main.ProjectId, cold.ProjectId);
         await first.CloseOriginalAsync(); await second.CloseOriginalAsync();
     }
+    [Fact]
+    public async Task Read_only_native_browse_and_refresh_do_not_reconcile_or_save()
+    {
+        var (engine, directory) = await ProjectAsync();
+        var main = await engine.OpenProjectAsync();
+        await engine.ApplyChangeAsync(main.Id, new(StackMutationKind.Upsert, "shared.txt", new(Encoding.UTF8.GetBytes("base"))), Actor);
+        await engine.CreateCommitAsync(main.Id, "base", Actor);
+        var branch = await engine.CreateBranchAsync(main.ProjectId, "Feature", Actor);
+        await engine.ApplyChangeAsync(main.Id, new(StackMutationKind.Upsert, "shared.txt", new(Encoding.UTF8.GetBytes("pending parent"))), Actor);
+        var manifest = Path.Combine(directory, JsonFileStackProjectStore.ManifestRelativePath);
+        var roots = Path.Combine(directory, JsonFileStackProjectStore.RootsRelativePath);
+        var journal = Path.Combine(directory, JsonFileStackProjectStore.OriginalJournalRelativePath);
+        var bytes = await File.ReadAllBytesAsync(manifest);
+        var rootBytes = await File.ReadAllBytesAsync(roots);
+        var journals = Directory.GetDirectories(journal).Length;
+        var reader = new StackActor("native-read-only", new HashSet<StackCapability> { StackCapability.ViewSource });
+        var workspace = new StackCuiWorkspace([new(engine, reader)]);
+        await workspace.OriginalInitialization;
+        await OpenAsync(workspace);
+        await workspace.DispatchAsync("9to1.Stacks.SelectDomain",
+            Assert.Single(Rows(workspace, "Domains"), row => row.Key == branch.Id.ToString("D")).Target);
+        Assert.Equal(branch.Id, workspace.DomainId);
+        Assert.Equal(main.Id, workspace.ActiveDomainId);
+        Assert.Contains("Parent differs", Assert.IsType<string>(Value(workspace, "Status")));
+        await workspace.DispatchAsync("9to1.Stacks.SelectFile",
+            Assert.Single(Rows(workspace, "Files"), row => row.Key == "shared.txt").Target);
+        Assert.Equal("base", Value(workspace, "SourceText"));
+        Assert.False(workspace.IsActionAvailable("9to1.Stacks.ApplyText"));
+        await workspace.DispatchAsync("9to1.Stacks.Refresh", null);
+        Assert.Equal("base", Value(workspace, "SourceText"));
+        await workspace.DispatchAsync("9to1.Stacks.Back", null);
+        await workspace.DispatchAsync("9to1.Stacks.Forward", null);
+        Assert.Equal(branch.Id, workspace.DomainId);
+        await workspace.CloseOriginalAsync();
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(manifest));
+        Assert.Equal(rootBytes, await File.ReadAllBytesAsync(roots));
+        Assert.Equal(journals, Directory.GetDirectories(journal).Length);
+    }
 }

@@ -1018,15 +1018,50 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     /// </summary>
     public async Task ApplyProposalAsync(PlannerChangeProposal proposal, CancellationToken cancellationToken)
     {
+        var changes = proposal.Changes.ToArray();
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var change in proposal.Changes)
+        await ValidateProposalReplayAsync(connection, transaction, changes, cancellationToken).ConfigureAwait(false);
+        foreach (var change in changes)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var payload = JsonDocument.Parse(change.PayloadJson);
             await ApplyChangeAsync(connection, transaction, change, payload.RootElement, cancellationToken).ConfigureAwait(false);
         }
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ValidateProposalReplayAsync(SqliteConnection connection, SqliteTransaction transaction,
+        IReadOnlyList<PlannerProposedChange> changes, CancellationToken cancellationToken)
+    {
+        var identities = new HashSet<Guid>();
+        var recordedCompletions = 0;
+        foreach (var change in changes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!identities.Add(change.Id))
+                throw new InvalidOperationException("A proposal must not reuse a change identity. Review the proposed changes before applying them.");
+            if (change.Kind != PlannerChangeKind.CompleteTask) continue;
+            if (change.Id == Guid.Empty)
+                throw new InvalidOperationException("A task completion change requires a stable identity.");
+            var taskId = RequiredId(change);
+            await using var receipt = connection.CreateCommand();
+            receipt.Transaction = transaction;
+            receipt.CommandText = "SELECT task_id FROM planner_task_completions WHERE id=$id;";
+            receipt.Parameters.AddWithValue("$id", change.Id.ToString());
+            var owner = await receipt.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (owner is not string recordedTask) continue;
+            if (recordedTask != taskId.ToString())
+                throw new InvalidOperationException("The completion change identity belongs to another task.");
+            recordedCompletions++;
+        }
+
+        // A completion receipt proves only that exact completion. Replaying other
+        // changes could rewind its occurrence or overwrite later edits before the
+        // completion itself is skipped. Admit only a fully receipted completion-only
+        // retry, or a proposal with no recorded completion, before any mutation.
+        if (recordedCompletions != 0 && recordedCompletions != changes.Count)
+            throw new InvalidOperationException("This proposal contains an already recorded task completion and other changes. Review the remaining changes before applying a new proposal. No changes were applied.");
     }
 
     /// <summary>
@@ -1060,7 +1095,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
             {
                 var task = await GetTaskAsync(connection, transaction, RequiredId(change), cancellationToken).ConfigureAwait(false)
                            ?? throw new InvalidOperationException("The task in this proposal no longer exists.");
-                await CompleteTaskAsync(connection, transaction, task, now, cancellationToken).ConfigureAwait(false);
+                await CompleteTaskAsync(connection, transaction, task, now, cancellationToken, change.Id).ConfigureAwait(false);
                 break;
             }
             case PlannerChangeKind.DeleteTask:
@@ -1247,13 +1282,56 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     /// <summary>
     /// Performs complete task asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    private static async Task CompleteTaskAsync(SqliteConnection connection, SqliteTransaction transaction, PlannerTask task, DateTimeOffset completedAt, CancellationToken cancellationToken)
+    private static async Task CompleteTaskAsync(SqliteConnection connection, SqliteTransaction transaction, PlannerTask task, DateTimeOffset completedAt, CancellationToken cancellationToken, Guid? changeId = null)
     {
+        // A reviewed proposal keeps its change identity even if the caller loses
+        // the commit acknowledgement and supplies a different clock instant.
+        // Bind the completion history row to that identity in the same transaction.
+        if (changeId is Guid operationId)
+        {
+            if (operationId == Guid.Empty)
+                throw new InvalidOperationException("A task completion change requires a stable identity.");
+            await using var operation = connection.CreateCommand();
+            operation.Transaction = transaction;
+            operation.CommandText = "SELECT task_id FROM planner_task_completions WHERE id=$id;";
+            operation.Parameters.AddWithValue("$id", operationId.ToString());
+            var owner = await operation.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (owner is string taskId)
+            {
+                if (taskId != task.Id.ToString())
+                    throw new InvalidOperationException("The completion change identity belongs to another task.");
+                return;
+            }
+        }
+        // A completed task is terminal until explicitly reopened. Repeated UI/agent
+        // completion must not add another history row or change its completion time.
+        if (task.Status == PlannerTaskStatus.Completed)
+        {
+            // A new reviewed change did not perform this completion. Do not
+            // acknowledge it as committed without a receipt that survives reopen.
+            if (changeId is not null)
+                throw new InvalidOperationException("The task is already completed by another change.");
+            return;
+        }
+
+        // A caller retrying the same captured completion instant must not advance a
+        // recurring task a second time after losing the first acknowledgement.
+        if (changeId is null)
+        {
+            await using var receipt = connection.CreateCommand();
+            receipt.Transaction = transaction;
+            receipt.CommandText = "SELECT EXISTS(SELECT 1 FROM planner_task_completions WHERE task_id=$taskId AND completed_at=$completedAt);";
+            receipt.Parameters.AddWithValue("$taskId", task.Id.ToString());
+            receipt.Parameters.AddWithValue("$completedAt", Timestamp(completedAt));
+            if (Convert.ToInt32(await receipt.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture) != 0)
+                return;
+        }
+
         await using (var history = connection.CreateCommand())
         {
             history.Transaction = transaction;
             history.CommandText = "INSERT INTO planner_task_completions(id,task_id,completed_at,occurrence_due_at) VALUES($id,$taskId,$completedAt,$occurrenceDueAt);";
-            history.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+            history.Parameters.AddWithValue("$id", (changeId ?? Guid.NewGuid()).ToString());
             history.Parameters.AddWithValue("$taskId", task.Id.ToString());
             history.Parameters.AddWithValue("$completedAt", Timestamp(completedAt));
             history.Parameters.AddWithValue("$occurrenceDueAt", Db(task.DueAt));

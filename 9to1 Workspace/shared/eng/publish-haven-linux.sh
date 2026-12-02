@@ -55,6 +55,10 @@ if [[ ! -x "$publish_dir/Haven" ]]; then
   exit 65
 fi
 
+bash "$repo_root/eng/build-canvas-engine-linux.sh" "$publish_dir" "$rid"
+
+"$repo_root/eng/build-games-engine-linux.sh" "$publish_dir/engines/godot" "$rid"
+
 tar -C "$publish_dir" -czf "$package_path" .
 
 if [[ ! -s "$package_path" ]]; then

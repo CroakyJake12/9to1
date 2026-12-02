@@ -82,7 +82,9 @@ public static class FirstRunOnboardingFlow
         if (application is not null && !application.Resources.TryGetResource("CuiBackgroundBrush", application.ActualThemeVariant, out _))
             CuiNativeHost.InitialisePrimitiveTheme(application, "Home", CakeOS.Cui.Themes.CuiAppearance.Dark);
 
-        var loader = new CuiControlLoader();
+        var registry = new CuiControlRegistry();
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry);
+        var loader = new CuiControlLoader(registry);
         loader.SetBindingContext(controller.Surface);
         loader.SetActionDispatcher(controller);
         try

@@ -90,8 +90,11 @@ internal sealed class CuiButtonFeedback
             }
         }
         var decorated = role is CuiAccentRole.Primary or CuiAccentRole.Secondary or CuiAccentRole.Tertiary or CuiAccentRole.Negative;
-        var enabled = Resource("CuiTheme") is CuiTheme.Glow && Resource("CuiReduceMotion") is not true &&
-            Resource("CuiHighContrast") is not true && store.Resolve("Chromeless").Value is not true && decorated;
+        var theme = Resource("CuiTheme");
+        var professional = theme is CuiTheme.Professional;
+        var enabled = (professional || theme is CuiTheme.Glow && decorated) &&
+            Resource("CuiReduceMotion") is not true && Resource("CuiHighContrast") is not true &&
+            store.Resolve("Chromeless").Value is not true;
         var duration = enabled && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
         if (duration != _duration)
         {
@@ -101,7 +104,8 @@ internal sealed class CuiButtonFeedback
             {
                 new BrushTransition { Property = Border.BackgroundProperty, Duration = duration },
                 new EffectTransition { Property = Visual.EffectProperty, Duration = duration },
-                new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration, Easing = new BackEaseOut() }
+                new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration,
+                    Easing = professional ? new LinearEasing() : new BackEaseOut() }
             } : null;
             _duration = duration;
         }
@@ -110,9 +114,13 @@ internal sealed class CuiButtonFeedback
             _frame.Effect = null; _frame.RenderTransform = null;
             return;
         }
-        _frame.Effect = _owner.IsEffectivelyEnabled && _owner.IsPointerOver
+        // Only Glow supplies accent glow effects. Atlas Professional uses the
+        // existing hover wash and a .98 pressed scale, on the template visual
+        // rather than the owner/hit target. Never move layout or focus bounds.
+        _frame.Effect = !professional && _owner.IsEffectivelyEnabled && _owner.IsPointerOver
             ? Resource($"CuiAccent{role}HoverEffect") as IEffect : null;
-        _frame.RenderTransform = TransformOperations.Parse(_owner.IsEffectivelyEnabled && _owner.IsPressed ? "scale(1.025)" : "scale(1)");
+        _frame.RenderTransform = TransformOperations.Parse(_owner.IsEffectivelyEnabled && _owner.IsPressed
+            ? professional ? "scale(.98)" : "scale(1.025)" : "scale(1)");
     }
 
     private sealed class Observer(Action<object?> next) : IObserver<object?>
@@ -214,6 +222,7 @@ internal sealed class CuiHoverFeedback : IDisposable
         foreach (var subscription in _subscriptions) subscription.Dispose();
         _subscriptions.Clear();
         _frame.SetHoverTint(null);
+        _frame.SetHoverOutline(null);
     }
 
     public void Dispose()
@@ -298,7 +307,7 @@ internal sealed class CuiHoverFeedback : IDisposable
             && _owner is not Button { IsPressed: true }
             && !(_owner is MenuItem && _owner.Classes.Contains(":pressed"))
             && !_dragging
-            && !CuiPropertyPresentation.IsEmbeddedInput(_owner)
+            && !CuiPropertyPresentation.SuppressesTemplateHover(_owner)
             && !chromeless;
         var background = _store.Contains("Background") ? _store.Resolve("Background").Value as IBrush : null;
         var tint = DeriveTint(background, highContrast);
@@ -309,18 +318,8 @@ internal sealed class CuiHoverFeedback : IDisposable
         // gets an accent border instead of a wash. Both default to today's behaviour when nothing is authored.
         var paintsFill = active && CuiHoverTintPolicy.PaintsFill(_owner);
         _frame.SetHoverTint(paintsFill ? tint : null);
-        if (CuiHoverTintPolicy.WantsOutline(_owner))
-        {
-            if (active && Resource("CuiAccentBrush") is IBrush accentBrush)
-            {
-                _frame.BorderBrush = accentBrush;
-                _frame.BorderThickness = new Thickness(1.5);
-            }
-            else
-            {
-                _frame.BorderThickness = new Thickness(0);
-            }
-        }
+        _frame.SetHoverOutline(active && CuiHoverTintPolicy.WantsOutline(_owner)
+            ? Resource("CuiAccentBrush") as IBrush : null);
     }
 
     private object? Resource(string key) => _owner.TryFindResource(key, out var value) ? value : null;

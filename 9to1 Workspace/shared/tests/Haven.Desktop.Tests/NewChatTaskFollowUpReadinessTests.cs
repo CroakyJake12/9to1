@@ -14,7 +14,7 @@ namespace Haven.Desktop.Tests;
 public sealed partial class ChatCloudPermissionCallerTests
 {
     [AvaloniaFact]
-    public async Task Native_task_queue_unavailable_preserves_draft_selection_and_saved_preference_without_generic_send()
+    public async Task Native_task_queue_uses_actual_owner_and_rich_input_refusal_preserves_original_draft()
     {
         await WithNativeTaskFollowUpOwnerAsync(storedQueuePreference: true, async f =>
         {
@@ -25,57 +25,52 @@ public sealed partial class ChatCloudPermissionCallerTests
             f.Page.SetDraft(instruction);
             f.Page.OriginalTaskComposer.Input.SetSelection(5, 25);
             var selection = NativeFollowUpSelection(f.Page);
-            Assert.Equal(20, selection.Length);
             var before = (await f.Rig.Tasks.GetByContextAsync(f.Page.ConversationId, f.Token))!;
             var conversationWrites = f.Rig.Conversations.Writes;
             var eventCount = f.Rig.Events.Observed.Count;
-
-            Assert.False(f.Rig.Tasks.HasOriginalQueuedTaskInputOwner);
-            Assert.True(source.HasSteerAction);
-            Assert.True(source.CanSteer);
-            Assert.False(source.HasQueueAction);
-            Assert.False(source.CanQueue);
-            Assert.True(bindings.TryGetValue("Composer.CanQueue", out var canQueue));
-            Assert.Equal(false, canQueue);
-            Assert.False(bindings.IsActionAvailable("composer.queue"));
-            Assert.True(source.HasSendModePreference);
-            Assert.Equal(TaskFollowUpMode.Queue, source.PreferredSendMode);
-            Assert.True(bindings.TryGetValue("Composer.PreferredSendModeLabel", out var label));
-            Assert.Equal("Queue (unavailable)", label);
-            Assert.False(bindings.IsActionAvailable("composer.prefer-queue"));
-            Assert.True(bindings.IsActionAvailable("composer.prefer-steer"));
-            Assert.False(bindings.IsActionAvailable("composer.submit"));
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                bindings.DispatchAsync("composer.prefer-queue", null, f.Token).AsTask());
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                bindings.DispatchAsync("composer.queue", null, f.Token).AsTask());
-            // These retained source calls must stay on the actual task owner. Neither can
-            // fall back to the ordinary conversation send or silently become a Steer.
-            await Assert.ThrowsAsync<InvalidOperationException>(() => source.Queue().AsTask());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => source.Submit(alternate: false).AsTask());
-
+            Assert.True(f.Rig.Tasks.HasOriginalQueuedTaskInputOwner);
+            Assert.True(source.HasQueueAction);
+            Assert.True(source.CanQueue);
+            Assert.True(bindings.IsActionAvailable("composer.queue"));
             Assert.Equal(TaskFollowUpMode.Queue, source.PreferredSendMode);
             Assert.Equal(SpaceSubmitMode.Queue, f.Preferences.GetSpaceSubmitMode(spaceId, false));
+
+            // Text-only queue admission must not discard a selected rich reference or
+            // silently send a different instruction. Keep its exact original metadata.
+            var attachments = Assert.IsType<HashSet<Guid>>(typeof(NewChatPage)
+                .GetField("_pendingAttachmentIds", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Page));
+            var attachment = Guid.NewGuid();
+            attachments.Add(attachment);
+            Assert.False(source.CanQueue);
+            Assert.False(bindings.IsActionAvailable("composer.queue"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => source.Queue().AsTask());
             Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
             Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+            Assert.Contains(attachment, attachments);
             Assert.Null(f.Page.CanonicalTaskFollowUp);
-            var unchanged = (await f.Rig.Tasks.GetByContextAsync(before.ContextId, f.Token))!;
-            Assert.Equal(before.PersistenceRevision, unchanged.PersistenceRevision);
-            Assert.Empty(unchanged.Queue);
-            Assert.Empty(unchanged.Steers);
+            var refused = (await f.Rig.Tasks.GetAsync(before.TaskId, f.Token))!;
+            Assert.Equal(before.PersistenceRevision, refused.PersistenceRevision);
+            Assert.Empty(refused.Queue);
             Assert.Equal(conversationWrites, f.Rig.Conversations.Writes);
             Assert.Equal(eventCount, f.Rig.Events.Observed.Count);
+
+            attachments.Remove(attachment); // Explicit test-user removal of that reference.
+            Assert.True(source.CanQueue);
+            await bindings.DispatchAsync("composer.queue", null, f.Token);
+            var ack = Assert.IsType<FollowUpDecision>(f.Page.CanonicalTaskFollowUp);
+            Assert.Equal(TaskFollowUpMode.Queue, ack.Mode);
+            Assert.Equal(before.TaskId, ack.Snapshot.TaskId);
+            Assert.Equal(before.ExecutionId, ack.Snapshot.ExecutionId);
+            var accepted = (await f.Rig.Tasks.GetAsync(before.TaskId, f.Token))!;
+            var queued = Assert.Single(accepted.Queue);
+            Assert.Equal(instruction, queued.Input!.Instruction);
+            Assert.Equal(QueuedFollowUpState.Queued, queued.State);
+            Assert.Null(queued.Execution); // The actual resumed outer producer is still held.
+            Assert.Equal(string.Empty, f.Page.OriginalTaskComposer.Input.Text);
+            Assert.Empty(accepted.Steers);
             Assert.Equal(1, f.Rig.Client.Dispatches);
             Assert.Single(f.Rig.Conversations.Messages, value => value.Role == MessageRole.User);
-
-            // An explicit supported preference change is still allowed and preserves input.
-            await bindings.DispatchAsync("composer.prefer-steer", null, f.Token);
-            Assert.Equal(TaskFollowUpMode.Steer, source.PreferredSendMode);
-            Assert.Equal(SpaceSubmitMode.Steer, f.Preferences.GetSpaceSubmitMode(spaceId, false));
-            Assert.True(bindings.IsActionAvailable("composer.submit"));
-            Assert.Equal(instruction, f.Page.OriginalTaskComposer.Input.Text);
-            Assert.Equal(selection, NativeFollowUpSelection(f.Page));
+            await f.Rig.Tasks.RemoveQueuedAsync(before.TaskId, queued.TaskId, f.Token);
         });
     }
 
@@ -320,7 +315,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             producer = ActualHostedProducer(resumeLease);
             Assert.True(sessions.IsIssuedObservedTaskComposerResume(lease, resumeLease));
             Assert.True(sessions.CanSubmitObservedResumedTaskFollowUp(lease, resumeLease, TaskFollowUpMode.Steer));
-            Assert.False(sessions.CanSubmitObservedResumedTaskFollowUp(lease, resumeLease, TaskFollowUpMode.Queue));
+            Assert.True(sessions.CanSubmitObservedResumedTaskFollowUp(lease, resumeLease, TaskFollowUpMode.Queue));
             var current = (await rig.Tasks.GetByContextAsync(page.ConversationId, token))!;
             Assert.Equal(initial.TaskId, current.TaskId);
             Assert.Equal(initial.ExecutionId, current.ExecutionId);
@@ -355,6 +350,17 @@ public sealed partial class ChatCloudPermissionCallerTests
             if (resumed is not null)
                 try { await resumed.WaitAsync(timeout); }
                 catch (Exception cleanup) { failures.Add(cleanup); }
+            // This test fixture also owns the newly composed queue driver. Join its
+            // actual cleanup independently after the retained predecessor settles.
+            var queueOwners = (System.Collections.IDictionary)typeof(TaskExecutionCoordinator)
+                .GetField("_queuedTaskOwners", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Tasks)!;
+            foreach (var actualOwner in queueOwners.Values)
+            {
+                if (actualOwner?.GetType().GetField("Driver", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(actualOwner) is Task queueDriver)
+                    try { await queueDriver.WaitAsync(timeout); }
+                    catch (Exception cleanup) { failures.Add(cleanup); }
+            }
             if (page is not null)
             {
                 try

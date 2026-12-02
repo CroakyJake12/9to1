@@ -44,11 +44,28 @@ public sealed record HavenImage(string Source);
 public enum HavenImageLayout { Contain, Cover, Fill, None }
 public sealed record HavenTextLayout(string Text, string FontFamily, double FontSize, int FontWeight, double MaxWidth = double.PositiveInfinity, bool CenterVertically = false, bool Italic = false)
 {
+    /// <summary>Only default/system chrome opts into the host's scoped interface
+    /// family. Existing authored/custom drawing layouts retain their own font.</summary>
+    public bool UseInterfaceFont { get; init; }
     public bool SingleLineEllipsis { get; init; }
     public HavenParagraphLayout? Paragraph { get; init; }
     public int ParagraphStart { get; init; }
     public int ParagraphLength { get; init; }
     public HavenPoint ParagraphOrigin { get; init; }
+
+    /// <summary>Preserves local or inherited authored font declarations while
+    /// carrying default chrome intent into backend measurement and drawing.</summary>
+    public static HavenTextLayout FromElement(string text, HavenElement element,
+        double maxWidth = double.PositiveInfinity, bool centerVertically = false)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        HavenElement? fontOwner = element;
+        while (fontOwner is not null && fontOwner.GetValueSource(HavenProperties.FontFamily) <= HavenValueSource.SystemClass)
+            fontOwner = fontOwner.Parent;
+        return new HavenTextLayout(text, (fontOwner ?? element).GetValue(HavenProperties.FontFamily),
+            element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight),
+            maxWidth, centerVertically) { UseInterfaceFont = fontOwner is null };
+    }
 }
 public sealed record HavenShadow(HavenBrush Brush, double Blur, double OffsetX, double OffsetY, double Spread = 0, double Opacity = 1d);
 public sealed record HavenGlow(HavenBrush Brush, double Blur, double Opacity);
@@ -68,6 +85,17 @@ public sealed record HavenPushClipCommand(HavenRect Rect) : HavenDrawCommand(Rec
 public sealed record HavenPopClipCommand(HavenRect Rect) : HavenDrawCommand(Rect);
 public sealed record HavenFillRoundedRectCommand(HavenRect Rect, HavenBrush Brush, double Radius, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha);
 public sealed record HavenStrokeRoundedRectCommand(HavenRect Rect, HavenPen Pen, double Radius, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha);
+/// <summary>
+/// A retained button's independent focus indicator. The backend resolves the
+/// owning theme's focus colour/thickness and insets it beyond the authored border.
+/// </summary>
+public sealed record HavenFocusRingCommand(HavenRect Rect, double Radius, double BorderWidth = 0d, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha)
+{
+    /// <summary>The current fill, used to keep the independent focus ink readable.</summary>
+    public HavenBrush? Background { get; init; }
+    /// <summary>Opacity of the contrast-hover overlay currently painted over that fill.</summary>
+    public double HoverOpacity { get; init; }
+}
 public sealed record HavenTextCommand(HavenRect Rect, HavenTextLayout Layout, HavenBrush Brush, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha);
 public sealed record HavenTextSelectionCommand(HavenRect Rect, HavenTextLayout Layout, int SelectionStart, int SelectionLength, HavenBrush Brush, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha);
 public sealed record HavenCaretCommand(HavenRect Rect, HavenTextLayout PrefixLayout, HavenBrush Brush, double Alpha = 1d) : HavenDrawCommand(Rect, Alpha)

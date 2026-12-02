@@ -304,6 +304,44 @@ public sealed partial class BrowseNativeOwnershipTests
         var before = chrome.State.SelectedTab; await chrome.NavigateAsync("cui://unknown/id"); Assert.Equal(before, chrome.State.SelectedTab);
     }
 
+    [Fact]
+    public async Task Native_presentation_notifications_publish_without_rewriting_unchanged_session_fields()
+    {
+        var persisted = new TabSessionFixture(null);
+        var apps = new AppFixtureFactory();
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(),
+            appContentFactory: apps, homeProfileId: "original-profile", tabSessionPersistence: persisted);
+        await chrome.NavigateAsync("9to1://write/original");
+        var owner = Assert.Single(apps.Sessions);
+        var saves = persisted.Saves.Count;
+        var publications = 0;
+        chrome.StateChanged += (_, _) => publications++;
+        owner.CaptureNotification()();
+        Assert.Equal(1, publications);
+        Assert.Equal(saves, persisted.Saves.Count);
+        Assert.Empty(chrome.State.History);
+
+        var sourceSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        persisted.NextSave = sourceSave.Task;
+        try
+        {
+            owner.ChangeResource(owner.Address.Value, "Changed title");
+            Assert.Equal(saves + 1, persisted.Saves.Count);
+            Assert.Equal("Changed title", chrome.State.SelectedTab.Title);
+            Assert.Contains(sourceSave.Task, chrome.OriginalNativeSources);
+            owner.CaptureNotification()();
+            Assert.Equal(saves + 1, persisted.Saves.Count);
+        }
+        finally { sourceSave.TrySetResult(); }
+        await sourceSave.Task;
+
+        owner.ChangeResource("9to1://write/next", "Changed title");
+        Assert.Equal(saves + 2, persisted.Saves.Count);
+        Assert.Equal("9to1://write/next", chrome.State.SelectedTab.Address.Value);
+        Assert.Equal(4, publications);
+        Assert.Empty(chrome.State.History);
+    }
+
     private sealed class AppFixtureFactory : IBrowseAppContentFactory, IBrowseInternalContentFactory
     {
         public Exception? InitializationFailure;

@@ -165,6 +165,7 @@ class InferenceLifecycleTests(unittest.TestCase):
 
     def test_training_window_inhibits_cold_start(self):
         with patch.object(self.ctx.training_windows, "reserved", return_value=True), \
+             patch.object(self.ctx.training_windows, "current", return_value={"owner": "fixture-window"}), \
              patch.object(self.ctx.training_windows, "inference_waiter") as waiter:
             with self.assertRaisesRegex(Fault, "training resource window"):
                 self.ctx.jobs.create(self.request)
@@ -338,7 +339,12 @@ class InferenceLifecycleTests(unittest.TestCase):
         self.ctx.change("q", "suspend")
         self.assertTrue(self.ctx._prefs("q")["pending_suspend"])
         self.eng.load_gate.set()
-        wait(lambda: "q" not in self.ctx.transitions)
+        def settled():
+            # Resume hands off to the pending suspend while retaining this lock.
+            # An unlocked dictionary read can observe the gap between transitions.
+            with self.ctx.lock:
+                return "q" not in self.ctx.transitions
+        wait(settled)
         row = self.ctx.model("q")
         self.assertEqual("failed" if fail_resume else "suspended", row["state"])
         self.assertTrue(row["manual_suspended"])

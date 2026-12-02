@@ -11,7 +11,7 @@ from pathlib import Path
 from jobs import Scheduler
 from state import Fault, State
 from swarm import Swarm
-from swarm_contract import configuration, participant, reasoning_options, validate_plan
+from swarm_contract import configuration, participant, reasoning_options, response_json, validate_plan
 
 
 class FakeEngines:
@@ -25,6 +25,7 @@ class FakeEngines:
         self.lock = threading.Lock()
         self.bad_plan = None
         self.fake_recipe = None
+        self.fake_deliverable = None
         self.no_stream_counts = False
 
     @contextlib.contextmanager
@@ -81,7 +82,7 @@ class FakeEngines:
                 time.sleep(0.035)
                 answer = {
                     "status": "done",
-                    "deliverable": "Completed " + data["instruction"],
+                    "deliverable": self.fake_deliverable or ("Completed " + data["instruction"]),
                     "evidence": "Draft output.",
                     "recipes": [self.fake_recipe] if self.fake_recipe else [],
                 }
@@ -246,6 +247,93 @@ class SwarmTests(unittest.TestCase):
             time.sleep(0.012)
         self.fail(str(self.status())[:2200])
 
+    def test_unbounded_check_ins_preserve_count_and_complete_after_restart(self):
+        self.start()
+        with self.ctx.lock:
+            doc = self.s._get(self.sid)
+            doc["check_ins"] = 65
+            self.s._save(doc)
+        self.s.close()
+        self.s = Swarm(self.ctx, background=False)
+        result = self.until(lambda v: v["state"] in ("completed_unverified", "limit_reached"))
+        self.assertEqual("completed_unverified", result["state"])
+        self.assertIsNone(result["config"]["limits"]["max_check_ins"])
+        self.assertEqual(66, result["check_ins"])
+        self.assertEqual(3, result["completed_tasks"])
+
+    def test_explicit_check_in_limit_preserved_after_restart(self):
+        self.cfg["limits"] = {"max_check_ins": 0}
+        self.start()
+        self.s.close()
+        self.s = Swarm(self.ctx, background=False)
+        result = self.until(lambda v: v["state"] == "limit_reached")
+        self.assertEqual(0, result["check_ins"])
+        self.assertEqual(0, result["config"]["limits"]["max_check_ins"])
+        self.assertEqual("Maximum mentor check-ins reached", result["reason"])
+        self.assertEqual(3, result["completed_tasks"])
+
+    def test_check_in_policy_explicit_null_and_large_count(self):
+        for value in (None, 0, 128):
+            with self.subTest(value=value):
+                cfg = configuration(self.ctx, {**self.cfg, "limits": {"max_check_ins": value}})
+                self.assertEqual(value, cfg["limits"]["max_check_ins"])
+        for value in (-1, True, 0.5, "5"):
+            with self.subTest(value=value), self.assertRaises(Fault):
+                configuration(self.ctx, {**self.cfg, "limits": {"max_check_ins": value}})
+
+    def test_native_optional_policy_wire_and_persistent_large_values(self):
+        # Same JSON number/null forms emitted by the native producer; don't
+        # narrow them to Int32 or replace a selected finite limit on restart.
+        self.cfg["limits"] = json.loads('{"max_seconds":172800,"max_check_ins":9223372036854775807}')
+        self.start()
+        first = self.status()["config"]["limits"]
+        self.assertEqual(172800, first["max_seconds"])
+        self.assertEqual(9223372036854775807, first["max_check_ins"])
+        self.s.close()
+        self.s = Swarm(self.ctx, background=False)
+        self.assertEqual(first, self.status()["config"]["limits"])
+        self.s.command(self.sid, "stop", {})
+        self.assertEqual("stopped", self.status()["state"])
+
+    def test_default_objective_has_no_total_elapsed_limit_and_recovers(self):
+        self.start()
+        with self.ctx.lock:
+            doc = self.s._get(self.sid)
+            doc["started_mono"] = time.monotonic() - 90000
+            self.s._save(doc)
+        self.s.close()
+        self.s = Swarm(self.ctx, background=False)
+        self.s.tick()
+        self.assertIsNone(self.status()["config"]["limits"]["max_seconds"])
+        self.assertNotEqual("limit_reached", self.status()["state"])
+        self.assertEqual(self.sid, self.status()["id"])
+        self.assertGreaterEqual(self.s._get(self.sid)["elapsed_checkpoint"], 90000)
+        self.s.command(self.sid, "stop", {})
+        self.assertEqual("stopped", self.status()["state"])
+
+    def test_explicit_elapsed_limit_survives_restart(self):
+        self.cfg["limits"] = {"max_seconds": 5}
+        self.start()
+        with self.ctx.lock:
+            doc = self.s._get(self.sid)
+            doc["started_mono"] = time.monotonic() - 6
+            self.s._save(doc)
+        self.s.close()
+        self.s = Swarm(self.ctx, background=False)
+        self.s.tick()
+        self.assertEqual(5, self.status()["config"]["limits"]["max_seconds"])
+        self.assertEqual("limit_reached", self.status()["state"])
+        self.assertEqual("Configured execution-time limit", self.status()["reason"])
+
+    def test_elapsed_policy_explicit_null_and_long_deadline(self):
+        for value in (None, 172800):
+            with self.subTest(value=value):
+                cfg = configuration(self.ctx, {**self.cfg, "limits": {"max_seconds": value}})
+                self.assertEqual(value, cfg["limits"]["max_seconds"])
+        for value in (0, -1, True, 0.5, "5"):
+            with self.subTest(value=value), self.assertRaises(Fault):
+                configuration(self.ctx, {**self.cfg, "limits": {"max_seconds": value}})
+
     def test_shared_weight_workers_parallel_dependency_isolated_histories_and_real_recipe_receipts(
         self,
     ):
@@ -277,6 +365,248 @@ class SwarmTests(unittest.TestCase):
         self.assertEqual(0, out["metrics"]["finished"]["missing_usage"])
         self.assertEqual([], self.ctx.transitions)
 
+    def _registered_patch_fixture(self, verifier=None):
+        from swarm_worktrees import git
+        repo = self.root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        (repo / "a.txt").write_text("old\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "base")
+        base = git(repo, "rev-parse", "HEAD").decode().strip()
+        recipe = self.ctx.state.directory / "approved-recipes.json"
+        recipes = {"stage": {
+            "cwd": str(repo),
+            "argv": [sys.executable, str(Path(__file__).with_name("swarm_worktrees.py").resolve()),
+                     "stage", "--repo", str(repo), "--output", str(self.root / "work"),
+                     "--base", base, "--allow-path", "a.txt"],
+            "swarm_input": "artifact-json",
+            "swarm_output": "git-patch-candidate",
+        }}
+        names = ["stage"]
+        if verifier is not None:
+            script = self.root / "review.py"
+            script.write_text(verifier)
+            recipes["review"] = {"cwd": str(repo), "argv": [sys.executable, str(script), str(self.root / "work")],
+                                 "swarm_input": "artifact-json"}
+            names.append("review")
+        recipe.write_text(json.dumps(recipes))
+        self.cfg["workers"][0].update(recipes=names, verify_recipe="review" if verifier is not None else None)
+        self.ctx.engines.bad_plan = [{"id": "a", "role": "developer",
+            "instruction": "Produce exact Git patch.", "acceptance": "Isolated candidate",
+            "recipes": names}]
+        self.ctx.engines.fake_recipe = "stage"
+        self.ctx.engines.fake_deliverable = (
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n"
+            "@@ -1 +1 @@\n-old\n+new\n")
+        return repo, base
+
+    def test_registered_patch_recipe_stages_real_git_candidate_without_verifying(self):
+        from swarm_worktrees import git
+        repo, base = self._registered_patch_fixture()
+        self.start()
+        out = self.until(lambda v: v["state"] == "completed_unverified")
+        self.assertEqual(0, out["verified_tasks"])
+        candidate = out["tasks"][0]["worktree_candidates"][0]
+        self.assertEqual(base, candidate["base_commit"])
+        self.assertEqual(["a.txt"], candidate["paths"])
+        self.assertFalse(candidate["verified"])
+        self.assertFalse(candidate["promoted"])
+        self.assertEqual(b"new\n", git(repo, "show", candidate["candidate_commit"] + ":a.txt"))
+        self.assertEqual("old\n", (repo / "a.txt").read_text())
+        self.assertEqual(base, git(repo, "rev-parse", "HEAD").decode().strip())
+
+    def test_missing_required_candidate_receipt_cannot_be_verified(self):
+        self._registered_patch_fixture("""import json,sys
+v=json.load(sys.stdin)
+print(json.dumps({**{k:v[k] for k in ('swarm_id','task_id','artifact_sha256')},
+                  'verified': True, 'evidence': 'Patch text matched'}))
+""")
+        registry = self.ctx.state.directory / "approved-recipes.json"
+        recipes = json.loads(registry.read_text())
+        recipes["stage"]["argv"] = ["/usr/bin/true"]
+        registry.write_text(json.dumps(recipes))
+        self.start()
+        out = self.until(lambda v: any(t["state"] == "escalated" for t in v["tasks"]))
+        task = out["tasks"][0]
+        self.assertEqual(["stage"], task["missing_worktree_receipts"])
+        self.assertFalse(task["verified"])
+        self.assertIsNone(task["verification_evidence"])
+
+    def test_worktree_verification_must_name_exact_candidate(self):
+        self._registered_patch_fixture("""import json,sys
+v=json.load(sys.stdin)
+print(json.dumps({**{k:v[k] for k in ('swarm_id','task_id','artifact_sha256')},
+                  'verified': True, 'evidence': 'Patch text matched'}))
+""")
+        self.start()
+        out = self.until(lambda v: any(t["state"] == "escalated" for t in v["tasks"]))
+        task = out["tasks"][0]
+        self.assertEqual(1, len(task["worktree_candidates"]))
+        self.assertFalse(task["verified"])
+
+    def test_exact_candidate_bound_verifier_is_accepted(self):
+        self._registered_patch_fixture("""import hashlib,json,pathlib,subprocess,sys
+v=json.load(sys.stdin)
+name='task-'+hashlib.sha256((v['swarm_id']+':'+v['task_id']).encode()).hexdigest()
+work=pathlib.Path(sys.argv[1])/name
+commit=subprocess.check_output(['/usr/bin/git','-C',str(work),'rev-parse','HEAD'],text=True).strip()
+ok=(work/'a.txt').read_text()=='new\\n'
+print(json.dumps({**{k:v[k] for k in ('swarm_id','task_id','artifact_sha256')},
+                  'verified':ok,'candidate_commits':[commit],'evidence':'Checked candidate file'}))
+""")
+        self.start()
+        out = self.until(lambda v: v["state"] == "completed")
+        task = out["tasks"][0]
+        self.assertEqual(1, out["verified_tasks"])
+        self.assertEqual([task["worktree_candidates"][0]["candidate_commit"]],
+                         task["verification_evidence"]["candidate_commits"])
+
+    def test_failed_later_verifier_retains_successful_candidate(self):
+        self._registered_patch_fixture("raise SystemExit(1)\n")
+        self.start()
+        out = self.until(lambda v: any(t["state"] in ("failed", "review") for t in v["tasks"]))
+        task = out["tasks"][0]
+        self.assertEqual(1, len(task["worktree_candidates"]))
+        self.assertFalse(task["verified"])
+        self.assertEqual("stage", task["verification"][0]["recipe"])
+
+    def test_self_consistent_substituted_artifact_is_refused(self):
+        import hashlib
+        from unittest.mock import patch
+        from swarm_artifacts import record_artifact
+
+        def substitute(state_dir, sid, task):
+            record_artifact(state_dir, sid, task)
+            path = Path(task["artifact_path"])
+            data = json.loads(path.read_text())
+            data["deliverable"] = "Substituted artifact"
+            data["artifact_sha256"] = hashlib.sha256(data["deliverable"].encode()).hexdigest()
+            path.write_text(json.dumps(data))
+
+        with patch("swarm.record_artifact", side_effect=substitute):
+            self.start()
+            out = self.until(lambda v: any(
+                "durable authorized task" in (t.get("error") or "") for t in v["tasks"]))
+            self.assertEqual(0, out["verified_tasks"])
+
+    def test_lost_enqueue_ack_is_linked_to_exact_durable_child(self):
+        self.start()
+        create = self.ctx.jobs.create
+
+        def lost_ack(request, key):
+            create(request, key)
+            raise OSError("Lost acknowledgement after durable commit")
+
+        self.ctx.jobs.create = lost_ack
+        with self.ctx.lock:
+            self.s.tick()
+            doc = self.s._get(self.sid)
+            holder = doc["jobs"]["plan:0"]
+            self.assertTrue(holder.get("run"))
+            self.assertNotIn("intent", holder)
+            self.assertEqual(1, self.ctx.state.db.execute("SELECT count(*) FROM runs").fetchone()[0])
+
+    def test_saved_stop_reconciles_unacknowledged_child_before_dispatch(self):
+        self.start()
+        with self.ctx.lock:
+            self.s.tick()
+            doc = self.s._get(self.sid)
+            holder = doc["jobs"]["plan:0"]
+            run = holder.pop("run")
+            holder["intent"] = self.ctx.state.status(run, full=True)["request"]
+            doc.update(state="stopped", reason="Operator stopped", stop_latched=True)
+            self.s._save(doc)
+            self.s.tick()
+            restored = self.s._get(self.sid)
+            self.assertEqual("stopped", restored["state"])
+            self.assertEqual(run, restored["jobs"]["plan:0"]["run"])
+            self.assertEqual("stopped", self.ctx.state.status(run)["state"])
+            self.assertEqual(1, self.ctx.state.db.execute("SELECT count(*) FROM runs").fetchone()[0])
+
+    def test_dispatcher_enforces_parent_stop_without_swarm_poll(self):
+        self.start()
+        with self.ctx.lock:
+            self.s.tick()
+            doc = self.s._get(self.sid)
+            run = doc["jobs"]["plan:0"]["run"]
+            doc.update(state="stopped", reason="Operator stopped", stop_latched=True)
+            self.s._save(doc)
+        deadline = time.monotonic() + 3
+        while self.ctx.state.status(run)["state"] == "queued":
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
+        self.assertEqual("stopped", self.ctx.state.status(run)["state"])
+        self.assertEqual([], self.ctx.engines.mentor_inputs)
+
+    def test_conflicting_admission_key_never_adopts_or_stops_other_request(self):
+        self.start()
+        with self.ctx.lock:
+            self.s.tick()
+            doc = self.s._get(self.sid)
+            holder = doc["jobs"]["plan:0"]
+            run = holder.pop("run")
+            holder["intent"] = self.ctx.state.status(run, full=True)["request"]
+            holder["intent"]["objective"] = "Different request"
+            self.s._save(doc)
+            self.s._reconcile_intents(doc)
+            self.assertEqual("blocked", doc["state"])
+            self.assertTrue(holder["intent_conflict"])
+            self.assertNotIn("run", holder)
+            # Reconciliation itself must not adopt, stop or replay a mismatched row.
+            self.assertEqual("queued", self.ctx.state.status(run)["state"])
+
+    def test_mentor_repairs_invalid_completed_plan_without_replaying_tools(self):
+        original = self.ctx.engines.generate
+        calls = []
+
+        @contextlib.contextmanager
+        def first_invalid(model, payload, **kwargs):
+            if model == "mentor" and not calls:
+                calls.append("invalid")
+                self.ctx.engines.bad_plan = [{
+                    "id": "a", "role": "developer", "instruction": "x",
+                    "acceptance": "x", "depends_on": ["a"],
+                }]
+                try:
+                    with original(model, payload, **kwargs) as response:
+                        yield response
+                finally:
+                    self.ctx.engines.bad_plan = None
+            else:
+                with original(model, payload, **kwargs) as response:
+                    yield response
+
+        self.ctx.engines.generate = first_invalid
+        self.start()
+        result = self.until(lambda v: v["state"] == "completed_unverified")
+        self.assertEqual(1, len(result["mentor_repairs"]["plan"]))
+        plans = [e for e in result["jobs"] if e["kind"] == "mentor_plan"]
+        self.assertEqual(2, len(plans))
+        self.assertNotEqual(plans[0]["run"], plans[1]["run"])
+        self.assertEqual(2, result["verified_tasks"])
+        self.assertIn("validation_repairs", self.ctx.engines.mentor_inputs[1])
+
+    def test_missing_worker_evidence_is_escalated_not_completed(self):
+        self.start()
+        with self.ctx.lock:
+            doc = self.s._get(self.sid)
+            doc["tasks"] = validate_plan(doc["config"], {}, [{
+                "id": "draft", "role": "reviewer", "instruction": "Review", "acceptance": "Proof",
+            }])
+            answer = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                "status": "done", "deliverable": "Claim only", "recipes": [],
+            })}}]}
+            self.s._record_result(doc, "worker:draft", {"kind": "worker", "worker": "draft"},
+                                  {"state": "completed", "completed_steps": [answer]})
+            self.assertEqual("escalated", doc["tasks"]["draft"]["state"])
+            self.assertIn("missing_worker_evidence", doc["review_signals"])
+
+    def test_ambiguous_structured_response_fields_are_rejected(self):
+        for content in ('{"decision":"pause","decision":"complete"}', '{"summary":NaN}', '{"summary":1e999}'):
+            with self.subTest(content=content), self.assertRaises(Fault):
+                response_json({"choices": [{"finish_reason": "stop", "message": {"content": content}}]})
+
     def test_invalid_dag_and_permissions_block_before_worker_dispatch(self):
         self.ctx.engines.bad_plan = [
             {
@@ -291,6 +621,7 @@ class SwarmTests(unittest.TestCase):
         result = self.until(lambda v: v["state"] == "blocked")
         self.assertEqual([], self.ctx.engines.worker_inputs)
         self.assertIn("permission", result["reason"])
+        self.assertEqual(1, len(self.ctx.engines.mentor_inputs))
         cfg = configuration(self.ctx, self.cfg)
         with self.assertRaisesRegex(Fault, "cycle"):
             validate_plan(
@@ -468,6 +799,57 @@ class SwarmTests(unittest.TestCase):
             snapshot["explicit_text_sources"],
         )
 
+    def _wait_for_settled_child(self, key):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with self.ctx.lock:
+                entry = self.s._get(self.sid)["jobs"].get(key)
+                if (entry and entry.get("run")
+                        and self.ctx.state.status(entry["run"])["state"] == "completed"
+                        and entry["run"] not in self.ctx.jobs.active):
+                    return entry["run"]
+            time.sleep(0.01)
+        self.fail("Child did not settle: " + key)
+
+    def _assert_terminal_generation_waits_for_cleanup(self, key, run):
+        # Recreate the exact scheduler boundary: durable completed row exists,
+        # but its original execution control has not yet been retired.
+        with self.ctx.lock:
+            doc = self.s._get(self.sid)
+            before_tasks = json.dumps(doc["tasks"], sort_keys=True)
+            before_stage = doc["stage"]
+            self.assertFalse(doc["jobs"][key]["handled"])
+            self.ctx.jobs.active[run] = {"finished": threading.Event()}
+            try:
+                self.s._consume(doc)
+                self.assertFalse(doc["jobs"][key]["handled"])
+                self.assertEqual(before_tasks, json.dumps(doc["tasks"], sort_keys=True))
+                self.assertEqual(before_stage, doc["stage"])
+                self.assertFalse(self.s._get(self.sid)["jobs"][key]["handled"])
+            finally:
+                self.ctx.jobs.active.pop(run)
+            self.s._consume(doc)
+            self.assertTrue(self.s._get(self.sid)["jobs"][key]["handled"])
+
+    def test_planner_terminal_row_waits_for_generation_cleanup(self):
+        self.start()
+        self.s.tick()
+        run = self._wait_for_settled_child("plan:0")
+        self._assert_terminal_generation_waits_for_cleanup("plan:0", run)
+        self.assertEqual("worker_allocation", self.status()["stage"])
+
+    def test_worker_terminal_row_waits_for_generation_cleanup(self):
+        self.cfg["max_workers"] = 1
+        self.start()
+        self.s.tick()
+        self._wait_for_settled_child("plan:0")
+        # Consume the plan and dispatch workers, without polling their results.
+        self.s.tick()
+        run = self._wait_for_settled_child("worker:a")
+        self._assert_terminal_generation_waits_for_cleanup("worker:a", run)
+        task = next(t for t in self.status()["tasks"] if t["id"] == "a")
+        self.assertEqual("needs_tools", task["state"])
+
     def test_new_state_connection_and_scheduler_recover_completed_planning_exactly_once(
         self,
     ):
@@ -507,6 +889,166 @@ class SwarmTests(unittest.TestCase):
         clipped = self.until(lambda v: v["state"] == "blocked")
         self.assertIn("no history was truncated", clipped["reason"])
         self.assertFalse(clipped["jobs"])
+
+    def test_new_swarm_signals_existing_training_window_and_retries_same_key(self):
+        from resource_transitions import ResourceWindows
+        self.ctx.training_windows = ResourceWindows(self.ctx)
+        # Real persisted window and demand latch; no physical operation.
+        self.ctx.state.set("training-resource-window", {
+            "phase": "held", "owner": "cycle:foreground", "models": [{"id": "mentor"}],
+        })
+        with self.assertRaisesRegex(Fault, "reserved for a training window"):
+            self.s.create(self.cfg, "foreground-wait")
+        latch = self.ctx.state.directory / "training-window-demand-cycle:foreground.json"
+        self.assertEqual("mentor", json.loads(latch.read_text())["model"])
+        self.assertEqual([], self.s._all(), "refused request must not claim admission")
+        self.ctx.state.set("training-resource-window", {"phase": "restored"})
+        admitted = self.s.create(self.cfg, "foreground-wait")
+        replay = self.s.create(self.cfg, "foreground-wait")
+        self.assertEqual(admitted["id"], replay["id"])
+        self.assertEqual(1, len(self.s._all()))
+
+    def test_resume_during_training_signals_demand_without_unpausing_objective(self):
+        from resource_transitions import ResourceWindows
+        self.start()
+        self.s.command(self.sid, "pause", {})
+        self.s.tick()
+        previous = self.s._get(self.sid)
+        self.assertEqual("paused", previous["state"])
+        self.ctx.training_windows = ResourceWindows(self.ctx)
+        self.ctx.state.set("training-resource-window", {
+            "phase": "held", "owner": "cycle:resume", "models": [{"id": "mentor"}],
+        })
+        with self.assertRaisesRegex(Fault, "reserved for a training window"):
+            self.s.command(self.sid, "resume", {})
+        latch = self.ctx.state.directory / "training-window-demand-cycle:resume.json"
+        self.assertEqual("mentor", json.loads(latch.read_text())["model"])
+        self.assertEqual(previous, self.s._get(self.sid))
+        self.ctx.state.set("training-resource-window", {"phase": "restored"})
+        self.assertEqual("running", self.s.command(self.sid, "resume", {})["state"])
+        self.assertEqual(previous["objective"], self.s._get(self.sid)["objective"])
+
+    def test_stopped_tokenizer_work_retains_pool_capacity_until_settled(self):
+        # Real executor futures and SQLite; synthetic blocking tokenizer.
+        release = threading.Event()
+        started = threading.Barrier(3)
+        def count(model, messages):
+            started.wait(timeout=5)
+            release.wait(timeout=10)
+            return {"input_tokens": 20}
+        self.ctx.count_prompt = count
+        self.start()
+        d = self.s._get(self.sid)
+        d["config"]["limits"]["max_output_tokens"] = 8192
+        p = {"model": "mentor", "context": 16384}
+        messages = [{"role": "user", "content": "x" * 10000}]
+        try:
+            with self.s.lock:
+                for key in ("plan:0", "plan:1"):
+                    self.assertIsNone(self.s._context_budget(d, key, p, messages))
+            started.wait(timeout=5)
+            old_futures = list(self.s.counts.values())
+            self.s.command(self.sid, "stop", {})
+            new_id = self.s.create(self.cfg, "new-while-retiring")["id"]
+            new_doc = self.s._get(new_id)
+            new_doc["config"]["limits"]["max_output_tokens"] = 8192
+            with self.s.lock:
+                self.assertIsNone(self.s._context_budget(new_doc, "plan:0", p, messages))
+                self.assertEqual({}, self.s.counts,
+                                 "must not admit more checks until old checks settle")
+                demand = self.s.foreground_demand()
+                self.assertEqual(1, demand["active_objectives"])
+                self.assertEqual(2, demand["retiring_token_checks"])
+                self.assertEqual(0, demand["active_token_checks"])
+            release.set()
+            for future in old_futures:
+                future.result(timeout=5)
+            self.assertEqual(0, self.s.foreground_demand()["retiring_token_checks"])
+        finally:
+            release.set()
+
+    def test_pause_keeps_unsettled_token_check_visible_and_discards_its_result(self):
+        release = threading.Event()
+        entered = threading.Event()
+        def count(model, messages):
+            entered.set()
+            release.wait(timeout=10)
+            return {"input_tokens": 20}
+        self.ctx.count_prompt = count
+        self.start()
+        d = self.s._get(self.sid)
+        d["config"]["limits"]["max_output_tokens"] = 8192
+        p = {"model": "mentor", "context": 16384}
+        messages = [{"role": "user", "content": "x" * 10000}]
+        try:
+            with self.s.lock:
+                self.assertIsNone(self.s._context_budget(d, "plan:0", p, messages))
+            self.assertTrue(entered.wait(5))
+            old_future = next(iter(self.s.counts.values()))
+            self.s.command(self.sid, "pause", {})
+            self.assertFalse(self.s.counts, "a paused check result is not eligible for later dispatch")
+            self.s.tick()
+            self.assertEqual("paused", self.status()["state"])
+            summary = self.s.handle("GET", ["swarms"])[1]["foreground_demand"]
+            self.assertEqual(0, summary["active_objectives"])
+            self.assertEqual(1, summary["retiring_token_checks"])
+            release.set()
+            old_future.result(timeout=5)
+            self.assertEqual(0, self.s.foreground_demand()["retiring_token_checks"])
+        finally:
+            release.set()
+
+    def test_lifecycle_checkpoint_pauses_resource_wait_without_auto_restarting(self):
+        self.start()
+        self.ctx.resources["ram_available_mib"] = 0
+        self.s.tick()
+        before = self.s._get(self.sid)
+        self.assertEqual("waiting_for_resources", before["state"])
+        self.s.checkpoint("Lifecycle drain")
+        self.assertEqual("pausing", self.s._get(self.sid)["state"])
+        self.s.tick()
+        self.assertEqual("paused", self.status()["state"])
+        self.ctx.resources["ram_available_mib"] = 8000
+        self.s.tick()
+        after = self.s._get(self.sid)
+        self.assertEqual("paused", after["state"])
+        self.assertEqual(before["objective"], after["objective"])
+        self.assertEqual(before["jobs"], after["jobs"])
+        self.assertEqual(before["tasks"], after["tasks"])
+        self.assertEqual(0, self.s.foreground_demand()["active_objectives"])
+        self.assertEqual("running", self.s.command(self.sid, "resume", {})["state"])
+
+    def test_lifecycle_checkpoint_retires_waiting_objective_tokenizer(self):
+        entered, release = threading.Event(), threading.Event()
+        def count(model, messages):
+            entered.set()
+            release.wait(timeout=10)
+            return {"input_tokens": 20}
+        self.ctx.count_prompt = count
+        self.start()
+        d = self.s._get(self.sid)
+        d["config"]["limits"]["max_output_tokens"] = 8192
+        p = {"model": "mentor", "context": 16384}
+        messages = [{"role": "user", "content": "x" * 10000}]
+        try:
+            with self.s.lock:
+                self.assertIsNone(self.s._context_budget(d, "plan:0", p, messages))
+            self.assertTrue(entered.wait(5))
+            future = next(iter(self.s.counts.values()))
+            self.ctx.resources["ram_available_mib"] = 0
+            self.s.tick()
+            self.assertEqual("waiting_for_resources", self.status()["state"])
+            self.s.checkpoint()
+            self.s.tick()
+            self.assertEqual("paused", self.status()["state"])
+            self.assertFalse(self.s.counts)
+            self.assertEqual(1, self.s.foreground_demand()["retiring_token_checks"])
+            release.set()
+            future.result(timeout=5)
+            self.assertEqual(0, self.s.foreground_demand()["retiring_token_checks"])
+            self.assertFalse(self.s._get(self.sid)["jobs"])
+        finally:
+            release.set()
 
     def test_long_prompt_uses_counted_tokens_and_preserves_full_reference(self):
         (self.root / "scope.txt").write_text("xy" * 5500)

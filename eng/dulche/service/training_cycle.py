@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import datetime as dt
 import fcntl
 import json
@@ -22,8 +23,10 @@ from engine_profiles import atomic_json
 import training_jobs as jobs
 
 SCHEMA = "dulche-training-cycle-v1"
+CONSTRAINED_SCHEMA = "dulche-training-cycle-v2"
 TERMINAL = {"completed", "failed", "final_failed", "no_training"}
 GATES = {"baseline", "review", "final"}
+RESOURCE_RETRY_DELAYS = (5, 15, 30)
 
 
 def finite(value):
@@ -144,8 +147,17 @@ def split_signatures(workflow):
     return signatures
 
 
+def plan_constraints(raw):
+    if raw.get("schema") == SCHEMA:
+        jobs.require("execution_constraints" not in raw,
+                     "Explicit execution constraints require a v2 cycle plan")
+        return None
+    jobs.require(raw.get("schema") == CONSTRAINED_SCHEMA, "Unsupported cycle plan")
+    return jobs.execution_constraints(raw.get("execution_constraints"))
+
+
 def validate_plan(raw, trainer):
-    jobs.require(raw.get("schema") == SCHEMA, "Unsupported cycle plan")
+    plan_constraints(raw)
     jobs.name(raw["id"])
     for key in ("objective", "mentor", "workflow", "validation_id", "heldout_id"):
         jobs.require(
@@ -183,6 +195,13 @@ def validate_plan(raw, trainer):
             and raw["gate_timeout_seconds"] > 0,
             "Invalid independent gate runtime budget",
         )
+    if "gate_resource_mode" in raw:
+        jobs.require(raw["gate_resource_mode"] == "exclusive-cpu-v1"
+                     and "gate_executable" in raw and raw.get("heldout_pending") is True,
+                     "Independent CPU evaluation requires its explicit executable and held-out custody gate")
+    if "mentor_review" in raw:
+        from training_mentor_review import validate_policy
+        validate_policy(raw["mentor_review"], mode=raw.get("gate_resource_mode"))
     if "gate_executable" in raw:
         path = jobs.verified_artifact(raw["gate_executable"])
         jobs.require(
@@ -249,7 +268,38 @@ class Cycle:
     def save(self, d):
         atomic_json(self.file, d)
 
+    def _execution_record(self, d, constraints):
+        return {"schema": jobs.EXECUTION_RECORD_SCHEMA, "cycle": self.id,
+                "plan_sha256": d["plan_sha256"],
+                "canonical_plan_sha256": jobs.canonical_digest(d["plan"]),
+                "workflow_sha256": d["workflow_sha256"], "constraints": constraints}
+
+    def execution_constraints(self, d):
+        constraints = plan_constraints(d["plan"])
+        marker = self.root / "execution-constraints.json"
+        if constraints is None:
+            jobs.require("execution_record_sha256" not in d
+                         and not marker.exists() and not marker.is_symlink(),
+                         "Cycle lost its retained execution constraints")
+            return None
+        expected = self._execution_record(d, constraints)
+        jobs.require(d.get("schema") == CONSTRAINED_SCHEMA
+                     and jobs.immutable_execution_record(marker) == expected
+                     and jobs.canonical_digest(expected) == d.get("execution_record_sha256"),
+                     "Cycle execution constraints or original plan changed")
+        return constraints
+
+    def _require_attempt_constraints(self, d, status):
+        constraints = self.execution_constraints(d)
+        if constraints is not None:
+            observed = self.trainer.execution_constraints(status)
+            jobs.require(observed is not None
+                         and jobs.disk_floor_bytes(observed) >= jobs.disk_floor_bytes(constraints),
+                         "Attempt does not enforce this cycle's retained disk floor")
+
     def preserve(self, ref):
+        constraints = self.execution_constraints(jobs.json_file(self.file))
+        floor = jobs.disk_floor_bytes(constraints)
         original = jobs.verified_artifact(ref)
         store = self.root / "artifacts"
         store.mkdir(mode=0o700, exist_ok=True)
@@ -257,7 +307,7 @@ class Cycle:
         if not target.exists():
             size = original.stat().st_size
             jobs.require(
-                jobs.host_sample(store)["available_disk_bytes"] >= 50 * jobs.GiB + size,
+                jobs.host_sample(store)["available_disk_bytes"] >= floor + size,
                 "Insufficient disk for gate evidence",
             )
             jobs.custody_path()
@@ -270,6 +320,8 @@ class Cycle:
                     )
             except FileExistsError:
                 pass
+            jobs.require(jobs.host_sample(store)["available_disk_bytes"] >= floor,
+                         "Gate evidence copied but current storage is below the retained disk floor")
         return audit_artifact({"path": str(target), "sha256": ref["sha256"]})
 
     def event(self, d, phase, reason, **details):
@@ -286,7 +338,7 @@ class Cycle:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=False)
         now = self.clock()
         d = {
-            "schema": SCHEMA,
+            "schema": raw["schema"],
             "id": self.id,
             "owner": uuid.uuid4().hex,
             "plan": raw,
@@ -308,7 +360,14 @@ class Cycle:
             "events": [],
             "active": None,
             "paused": False,
+            "stop_generation": jobs.stop_state(self.state)[1],
+            "resource_retries": 0,
         }
+        constraints = plan_constraints(raw)
+        if constraints is not None:
+            captured = self._execution_record(d, constraints)
+            jobs.immutable_execution_record(self.root / "execution-constraints.json", captured)
+            d["execution_record_sha256"] = jobs.canonical_digest(captured)
         self.event(
             d,
             "baseline",
@@ -317,8 +376,15 @@ class Cycle:
         return d
 
     def control(self, action):
+        with (self.root / "driver.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return self._control(action)
+
+    def _control(self, action):
         jobs.require(action in {"pause", "resume", "deadline"}, "Unknown cycle control")
         d = jobs.json_file(self.file)
+        if action == "resume":
+            self.execution_constraints(d)
         if d["phase"] in TERMINAL:
             return d
         if action == "deadline":
@@ -360,7 +426,14 @@ class Cycle:
                             ]
                         )
         else:
-            (self.root / "pause.json").unlink(missing_ok=True)
+            stopped, generation = jobs.stop_state(self.state)
+            jobs.require(not stopped, "Operator Stop is still active")
+            with jobs.stop_fence(self.state, generation):
+                d["stop_generation"] = generation
+                if "mentor_review" in d["plan"]:
+                    d["mentor_review_control_revision"] = d.get("mentor_review_control_revision", 0) + 1
+                self.save(d)
+                (self.root / "pause.json").unlink(missing_ok=True)
         return {"id": self.id, "request": action, "phase": d["phase"]}
 
     def stop_proved(self, j):
@@ -375,6 +448,49 @@ class Cycle:
                 or j.get("final_worker_vram_mib") != 0
             ):
                 return False
+        return True
+
+    def completed_workflow(self, d, active):
+        """A settled, reviewed completion exhausts the registered worker target.
+
+        TrainingJobs only publishes completed after checking the exact worker
+        process, successful exit, advancing progress and terminal checkpoint.
+        Retain that owner receipt across review/restart; a live status label or
+        an ordinary paused checkpoint cannot stand in for it.
+        """
+        reference = active.get("worker_completion")
+        if reference is None:
+            if active.get("live", {}).get("phase") != "completed":
+                return False
+            # A cycle retained by an older service can already be awaiting
+            # review. Its phase is only a lookup hint: re-admit the actual
+            # supervisor receipt through all of the checks below.
+            status_path = self.trainer.job(active["attempt"]) / "status.json"
+            reference = self.preserve({
+                "path": str(status_path), "sha256": jobs.digest(status_path)
+            })
+        status = jobs.json_file(audit_artifact(reference)["path"])
+        jobs.require(type(status) is dict, "Invalid retained worker completion")
+        checkpoint = status.get("checkpoint") or {}
+        expected = active["checkpoint"]
+        jobs.require(
+            type(checkpoint) is dict
+            and status.get("phase") == "completed"
+            and status.get("id") == active["attempt"] == expected["attempt"]
+            and jobs.cycle_owns(self.trainer.root, status, self.id)
+            and status.get("workflow_digest") == d["workflow_sha256"]
+            and type(status.get("steps")) is int
+            and status["steps"] == checkpoint.get("steps") == expected["steps"]
+            and status["steps"] - active["prior_steps"] == active["optimizer_updates"] > 0
+            and {key: checkpoint.get(key) for key in ("path", "sha256")}
+            == {key: expected[key] for key in ("path", "sha256")}
+            and type(status.get("worker_pid")) is int and status["worker_pid"] > 0
+            and status.get("worker_stop_verified") is True
+            and self.stop_proved(status),
+            "Worker completion does not prove this exact settled checkpoint",
+        )
+        audit_artifact(expected)
+        active["worker_completion"] = reference
         return True
 
     def stage_dir(self, d):
@@ -421,6 +537,15 @@ class Cycle:
             )
         elif phase != "final" and d["plan"].get("validation_benchmark"):
             gate["benchmark_artifact"] = d["plan"]["validation_benchmark"]
+        if d["plan"].get("gate_resource_mode") == "exclusive-cpu-v1":
+            gate.update(gate_resource_mode="exclusive-cpu-v1",
+                        resource_window_owner="gate-"+gate["request_id"],
+                        resource_models=list(d["plan"]["models"]),
+                        stop_generation=d["stop_generation"],
+                        evaluation_deadline_epoch=(gate["created_epoch"]+d["gate_timeout"] if phase == "final"
+                            else min(d["deadline_epoch"], gate["created_epoch"]+d["gate_timeout"])))
+            if phase == "final" and d.get("heldout_reservation"):
+                gate["heldout_custody"] = d["heldout_reservation"]["receipt"]
         if phase == "review":
             gate["attempt"] = d["active"]["attempt"]
             gate["optimizer_updates_expected"] = d["active"]["optimizer_updates"]
@@ -428,6 +553,9 @@ class Cycle:
         return gate
 
     def receipt(self, d, gate):
+        if d["plan"].get("gate_resource_mode") == "exclusive-cpu-v1":
+            import training_gate_resources
+            return training_gate_resources.advance(self, d, gate)
         folder = self.stage_dir(d)
         path = folder / "receipt.json"
         if path.exists():
@@ -512,6 +640,13 @@ class Cycle:
             "evidence": audited,
             "all_passed": all(checks[k] for k in gate["required_checks"]),
         }
+        if gate.get("gate_resource_mode") == "exclusive-cpu-v1":
+            jobs.require(r.get("mentor_review_performed") is False
+                         and r.get("decision_source") == "declared source-specific measured policy",
+                         "A CPU evaluator cannot attest independent mentor inference review")
+            for key in ("mentor_review_performed", "decision_source", "promotion_policy", "scope", "execution"):
+                if key in r:
+                    result[key] = r[key]
         if gate["stage"] != "final":
             result["context"] = self.preserve(r["mentor_context"])
             if r.get("training_directives"):
@@ -581,6 +716,27 @@ class Cycle:
             )
         return result
 
+    def _mentor_ready(self, d, *, automatic_load=True, allow_native_sleep=False):
+        model = self.api("models/" + quote(d["plan"]["mentor"], safe=""))
+        if model.get("manual_suspended"):
+            raise ValueError("Mentor is manually suspended; waiting for its owner")
+        native_sleep = (allow_native_sleep and model.get("state") == "unloaded"
+                        and model.get("native_sleeping") is True)
+        if model.get("state") != "loaded" and not native_sleep:
+            if not automatic_load:
+                message = "Waiting for mentor readiness after the evaluation window was released"
+                if d.get("reason") != message:
+                    d["reason"] = message
+                    self.save(d)
+                return False
+            if model.get("state") == "unloaded" and not d.get("mentor_load_requested"):
+                self.api("models/" + quote(d["plan"]["mentor"], safe="") + "/load", {})
+                d["mentor_load_requested"] = True
+                self.save(d)
+            return False
+        d["mentor_load_requested"] = False
+        return True
+
     def gate(self, d):
         phase = d["phase"]
         if (
@@ -591,85 +747,128 @@ class Cycle:
             raise ValueError(
                 "Independent held-out benchmark has not been reserved; final assessment is blocked"
             )
-        if not (self.stage_dir(d) / "receipt.json").is_file():
-            model = self.api("models/" + quote(d["plan"]["mentor"], safe=""))
-            if model.get("manual_suspended"):
-                raise ValueError("Mentor is manually suspended; waiting for its owner")
-            if model.get("state") != "loaded":
-                if model.get("state") == "unloaded" and not d.get(
-                    "mentor_load_requested"
-                ):
-                    self.api(
-                        "models/" + quote(d["plan"]["mentor"], safe="") + "/load", {}
-                    )
-                    d["mentor_load_requested"] = True
-                    self.save(d)
-                return
-            d["mentor_load_requested"] = False
+        exclusive = d["plan"].get("gate_resource_mode") == "exclusive-cpu-v1"
+        if not exclusive and not (self.stage_dir(d) / "receipt.json").is_file() and not self._mentor_ready(d):
+            return
         gate = self.request(d)
         r = self.receipt(d, gate)
         if r is None:
             return
+        if exclusive:
+            stopped, generation = jobs.stop_state(self.state)
+            jobs.require(not stopped and generation == d.get("stop_generation")
+                         and not (self.root / "pause.json").exists(),
+                         "Evaluation consumption was stopped")
+            if not self._mentor_ready(d, automatic_load=False,
+                                      allow_native_sleep=phase != "final" and "mentor_review" in d["plan"]):
+                return
         result = self.check_receipt(d, gate, r)
-        elapsed = max(0, self.clock() - gate["created_epoch"])
-        if phase == "baseline":
-            d.update(
-                best_score=result["score"],
-                baseline_seconds=elapsed,
-                baseline=result,
-                context=result["context"],
-                directives=result.get("directives"),
-            )
-            self.event(
-                d, "plan", "Independent baseline recorded and mentor context pinned"
-            )
-        elif phase == "final":
-            d["final"] = result
-            passed = (
+        if exclusive:
+            settlement = self.stage_dir(d) / "resources.json"
+            result["resource_settlement"] = self.preserve({"path": str(settlement), "sha256": jobs.digest(settlement)})
+        local_review = None
+        if exclusive and phase != "final" and "mentor_review" in d["plan"]:
+            import training_mentor_review
+            local_review = training_mentor_review.advance(self, d, gate, r, result)
+            if local_review is None:
+                return
+            # The measured evaluator still truthfully reports no mentor review.
+            # Local inference is a separate receipt with its own exact run owner.
+            result["local_mentor_review"] = local_review["receipt"]
+        decision = local_review["review"]["decision"] if local_review else r.get("decision", "continue")
+        worker_completed = False
+        if phase == "review":
+            accepted_review = (
                 result["all_passed"]
-                and any(x.get("optimizer_verified") for x in d["rounds"])
-                and d.get("best") is not None
-            )
-            self.event(
-                d,
-                "completed" if passed else "final_failed",
-                "Held-out assessment recorded",
-                passed=passed,
-            )
-        else:
-            active = d["active"]
-            previous = d["best_score"]
-            accepted = (
-                result["all_passed"]
-                and result["score"] >= previous
+                and result["score"] >= d["best_score"]
                 and r["decision"] != "rollback"
+                and decision != "rollback"
             )
-            if accepted:
-                d["best"] = active["checkpoint"]
-                d["best_score"] = result["score"]
-            active.update(
-                review=result,
-                review_seconds=elapsed,
-                gain=result["score"] - previous,
-                accepted=accepted,
-                optimizer_verified=True,
-            )
-            d["rounds"].append(active)
-            d["active"] = None
-            d["context"] = result["context"]
-            if result.get("directives"):
-                d["directives"] = result["directives"]
-            final = (
-                r["decision"] == "finish"
-                or len(d["rounds"]) >= d["plan"]["max_cycles"]
-                or self.clock() >= d["deadline_epoch"]
-            )
-            self.event(
-                d,
-                "final" if final else "plan",
-                "Independent mentor review completed; "
-                + ("checkpoint accepted" if accepted else "prior best retained"),
-            )
+            worker_completed = accepted_review and self.completed_workflow(d, d["active"])
+        # Expensive artifact checks have completed. Serialize only publication
+        # against global Stop; the existing driver lock fences explicit controls.
+        with jobs.stop_fence(self.state, d["stop_generation"]) if exclusive else nullcontext():
+            if exclusive:
+                jobs.require(not (self.root / "pause.json").exists(),
+                             "Evaluation consumption was stopped")
+            elapsed = max(0, self.clock() - gate["created_epoch"])
+            if local_review:
+                d["mentor_summary"] = local_review["review"]
+                d["mentor_review"].update(consumed=True, receipt=local_review["receipt"],
+                                           run=local_review["run"])
+            if phase == "baseline":
+                d.update(
+                    best_score=result["score"],
+                    baseline_seconds=elapsed,
+                    baseline=result,
+                    context=result["context"],
+                    directives=result.get("directives"),
+                )
+                if local_review:
+                    d["context"] = local_review["receipt"]
+                    if decision == "finish":
+                        self.event(d, "no_training", "Local mentor finished after the measured baseline")
+                    elif any(v is False for v in result["checks"].values()):
+                        self.event(d, "no_training", "Independent baseline check failed; mentor cannot authorise training")
+                    elif decision == "pause":
+                        atomic_json(self.root / "pause.json", {"time": self.clock(), "reason": "mentor-review"})
+                        self.hold(d, "plan", "Local mentor requested intervention before training")
+                    else:
+                        self.event(d, "plan", "Measured baseline and actual local mentor review recorded")
+                else:
+                    self.event(
+                        d, "plan", "Measured baseline recorded; context returned to mentor" if exclusive
+                        else "Independent baseline recorded and mentor context pinned"
+                    )
+            elif phase == "final":
+                d["final"] = result
+                passed = (
+                    result["all_passed"]
+                    and any(x.get("optimizer_verified") for x in d["rounds"])
+                    and d.get("best") is not None
+                )
+                self.event(
+                    d,
+                    "completed" if passed else "final_failed",
+                    "Held-out assessment recorded",
+                    passed=passed,
+                )
+            else:
+                active = d["active"]
+                previous = d["best_score"]
+                accepted = accepted_review
+                if accepted:
+                    d["best"] = active["checkpoint"]
+                    d["best_score"] = result["score"]
+                active.update(
+                    review=result,
+                    review_seconds=elapsed,
+                    gain=result["score"] - previous,
+                    accepted=accepted,
+                    optimizer_verified=True,
+                )
+                d["rounds"].append(active)
+                d["active"] = None
+                d["context"] = local_review["receipt"] if local_review else result["context"]
+                if result.get("directives"):
+                    d["directives"] = result["directives"]
+                final = (
+                    worker_completed
+                    or decision == "finish"
+                    or len(d["rounds"]) >= d["plan"]["max_cycles"]
+                    or self.clock() >= d["deadline_epoch"]
+                )
+                next_phase = "final" if final else "plan"
+                if local_review and decision == "pause":
+                    atomic_json(self.root / "pause.json", {"time": self.clock(), "reason": "mentor-review"})
+                    self.hold(d, next_phase, "Local mentor requested pause; measured checkpoint decision retained")
+                else:
+                    self.event(
+                        d, next_phase,
+                        ("Measured evaluation and actual local mentor review completed; " if local_review else
+                         "Independent evaluator policy completed; " if exclusive else "Independent mentor review completed; ")
+                        + ("checkpoint accepted" if accepted else "prior best retained"),
+                    )
 
     def stop_before(self, d):
         return (
@@ -693,8 +892,14 @@ class Cycle:
             self.hold(d, "plan", why)
 
     def run_step(self, d):
-        now = self.clock()
-        phase = d["phase"]
+        constraints = self.execution_constraints(d)
+        phase, now = d["phase"], self.clock()
+        retries = d.get("resource_retries", 0)
+        jobs.require(type(retries) is int and 0 <= retries <= len(RESOURCE_RETRY_DELAYS),
+                     "Persisted resource retry budget is malformed")
+        stopped, generation = jobs.stop_state(self.state)
+        if stopped or ("stop_generation" in d and generation != d["stop_generation"]):
+            atomic_json(self.root / "pause.json", {"time": now, "reason": "operator-stop"})
         paused = (self.root / "pause.json").exists()
         expired = self.stop_before(d)
         if phase in TERMINAL:
@@ -710,6 +915,14 @@ class Cycle:
                 self.event(d, d["resume_phase"], "Operator resumed")
             return
         if phase in GATES:
+            if "mentor_review" in d["plan"] and (paused or phase == "baseline" and expired):
+                import training_mentor_review
+                if not training_mentor_review.interrupt(self, d):
+                    return
+            if d["plan"].get("gate_resource_mode") == "exclusive-cpu-v1" and (paused or phase == "baseline" and expired):
+                import training_gate_resources
+                if not training_gate_resources.interrupt(self, d, "operator-pause" if paused else "evaluation-deadline"):
+                    return
             if phase == "baseline" and expired:
                 self.event(
                     d,
@@ -720,6 +933,28 @@ class Cycle:
                 self.hold(d, phase, "Operator paused; no additional training admitted")
             else:
                 self.gate(d)
+            return
+        if phase == "resource-wait":
+            retry = d["resource_retry"]
+            jobs.require(type(retry.get("retry_at")) in (int, float)
+                         and 0 <= retry["retry_at"] < 32_503_680_000,
+                         "Persisted resource retry deadline is malformed")
+            if expired:
+                self.event(d, "final" if d["best"] else "no_training", "Deadline elapsed while resources were unavailable")
+            elif paused:
+                self.hold(d, "resource-wait", "Operator paused resource recovery")
+            elif now >= retry["retry_at"]:
+                parent = jobs.json_file(self.trainer.job(retry["parent"]) / "status.json")
+                jobs.require(parent.get("resource_resume_eligible") is True
+                             and parent.get("phase") == "paused" and parent.get("pause_kind") == "resource-yield"
+                             and parent.get("reason") in jobs.RESOURCE_YIELDS
+                             and parent.get("workflow_digest") == d["workflow_sha256"]
+                             and parent.get("checkpoint") == retry["checkpoint"]
+                             and not (self.trainer.job(retry["parent"])/"pause.json").exists(),
+                             "Saved resource-yield boundary changed or was explicitly paused")
+                audit_artifact(retry["checkpoint"])
+                if self.stop_proved(parent):
+                    self.event(d, "plan", "Resource recovery backoff elapsed; preserve exact checkpoint for a new attempt")
             return
         if phase == "plan":
             if paused:
@@ -738,6 +973,9 @@ class Cycle:
                     allocation=estimate,
                 )
                 return
+            retry = d.get("resource_retry")
+            if retry:
+                audit_artifact(retry["checkpoint"])
             attempt = uuid.uuid4().hex
             d["active"] = {
                 "attempt": attempt,
@@ -749,13 +987,16 @@ class Cycle:
                 or str(uuid.uuid4()),
                 "allocation": estimate,
                 "requested_epoch": now,
-                "parent": (d["best"] or {}).get("attempt"),
-                "prior_steps": (d["best"] or {}).get("steps", 0),
+                "parent": retry["parent"] if retry else (d["best"] or {}).get("attempt"),
+                "prior_steps": retry["checkpoint"]["steps"] if retry else (d["best"] or {}).get("steps", 0),
                 "context": audit_artifact(d["context"]),
                 "directives": audit_artifact(d["directives"])
                 if d["directives"]
                 else None,
             }
+            if retry:
+                d["active"]["resource_recovery"] = retry
+                d.pop("resource_retry")
             self.event(
                 d,
                 "acquire",
@@ -822,6 +1063,11 @@ class Cycle:
                 and current.get("release_valid") is True,
                 "Training release is not currently verified; refusing launch",
             )
+            if (not attempt_path.exists() and (
+                    current.get("direct_inference_waiting") or current.get("broker_inference_waiting"))):
+                a["reason"] = "Foreground inference requested before worker admission"
+                self.event(d, "restore", "No worker started; yield the held inference window")
+                return
             try:
                 j = self.trainer.launch(
                     d["plan"]["workflow"],
@@ -830,6 +1076,8 @@ class Cycle:
                     attempt=a["attempt"],
                     cutoff=d["deadline_epoch"],
                     directives=a.get("directives"),
+                    expected_stop_generation=d.get("stop_generation"),
+                    **({"constraints": constraints} if constraints is not None else {}),
                 )
             except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as e:
                 if not attempt_path.exists():
@@ -843,6 +1091,7 @@ class Cycle:
                 jobs.cycle_owns(self.trainer.root, j, self.id),
                 "Trainer ownership mismatch",
             )
+            self._require_attempt_constraints(d, j)
             a["launch_epoch"] = j.get("created_epoch", now)
             self.event(
                 d,
@@ -857,6 +1106,7 @@ class Cycle:
                 jobs.cycle_owns(self.trainer.root, j, self.id),
                 "Trainer ownership mismatch",
             )
+            self._require_attempt_constraints(d, j)
             delta = j["steps"] - a["prior_steps"]
             started = j.get("ready_epoch") or j.get("started_epoch")
             a["live"] = {
@@ -905,8 +1155,15 @@ class Cycle:
                         a["pause_epoch"] = now
                         self.save(d)
                     self.trainer.pause(a["attempt"])
+                elif (j.get("admission", {}).get("schema") in jobs.ADMISSION_SCHEMAS
+                      and j["phase"] in ("requested", "admission-wait")):
+                    # Only the exact Cycle owner may advance this queue item,
+                    # after its resource window still proves exclusivity.
+                    self.trainer.advance_admission(a["attempt"])
                 if (
                     self.unit(j["supervisor_unit"]) in ("inactive", "failed", "absent")
+                    and not (j.get("admission", {}).get("schema") in jobs.ADMISSION_SCHEMAS
+                             and j["phase"] in ("requested", "admission-wait"))
                     and now - a["launch_epoch"] > 15
                 ):
                     raise ValueError(
@@ -965,10 +1222,30 @@ class Cycle:
                             ),
                         ),
                     )
+                    if j["phase"] == "completed":
+                        # This branch has independently checked worker release,
+                        # positive progress and the exact immutable checkpoint.
+                        # Keep the supervisor receipt, rather than later
+                        # deciding from a stale live phase or a bare boolean.
+                        status_path = self.trainer.job(a["attempt"]) / "status.json"
+                        completion = self.preserve({
+                            "path": str(status_path), "sha256": jobs.digest(status_path)
+                        })
+                        jobs.require(jobs.json_file(completion["path"]) == j,
+                                     "Worker completion changed during retention")
+                        a["worker_completion"] = completion
             else:
-                a["reason"] = "No new verified terminal checkpoint: " + str(
-                    j.get("reason")
-                )
+                a["reason"] = "No new verified terminal checkpoint: " + str(j.get("reason"))
+                if (not paused and not expired and delta == 0
+                        and j.get("resource_resume_eligible") is True and cp
+                        and j.get("phase") == "paused" and j.get("pause_kind") == "resource-yield"
+                        and j.get("reason") in jobs.RESOURCE_YIELDS
+                        and cp.get("steps") == j["steps"]
+                        and d.get("resource_retries", 0) < len(RESOURCE_RETRY_DELAYS)):
+                    audit_artifact(cp)
+                    a["resource_retry"] = {"parent": j["id"], "checkpoint": cp,
+                                           "reason": j["reason"], "observation": j.get("resources"),
+                                           "retry_at": now + RESOURCE_RETRY_DELAYS[d.get("resource_retries", 0)]}
             self.event(
                 d,
                 "restore",
@@ -984,7 +1261,13 @@ class Cycle:
             a["restoration"] = restored
             if restored.get("phase") == "restored":
                 a["restore_seconds"] = max(0, now - d["phase_epoch"])
-                if not a.get("checkpoint"):
+                if a.get("resource_retry") and not paused and not expired:
+                    d["resource_retry"] = a["resource_retry"]
+                    d["resource_retries"] = d.get("resource_retries", 0) + 1
+                    d.setdefault("incomplete_attempts", []).append({**a, "optimizer_updates": 0})
+                    d["active"] = None
+                    self.event(d, "resource-wait", "Resources restored; bounded retry retains a verified checkpoint with no claimed new updates")
+                elif not a.get("checkpoint"):
                     self.after_abort(d, a.get("reason", "No checkpoint to assess"))
                 elif paused:
                     self.hold(
@@ -1043,6 +1326,7 @@ class Cycle:
                 and active.get("attempt") == attempt
                 and active.get("window_owner") == owner
             ):
+                self._require_attempt_constraints(d, jobs.json_file(self.trainer.job(attempt) / "status.json"))
                 return {"cycle": self.id, "attempt": attempt, "already_adopted": True}
             jobs.require(
                 d["phase"] == "plan"
@@ -1069,6 +1353,7 @@ class Cycle:
             )
             p = self.trainer.job(jobs.name(attempt))
             j = jobs.json_file(p / "status.json")
+            self._require_attempt_constraints(d, j)
             jobs.require(
                 j.get("id") == attempt
                 and j.get("workflow") == d["plan"]["workflow"]
@@ -1262,6 +1547,28 @@ class Cycle:
                     "The previous independent gate handler is still active",
                 )
             receipt = folder / "receipt.json"
+            if d["plan"].get("gate_resource_mode") == "exclusive-cpu-v1":
+                resource_path = folder / "resources.json"
+                settlement = jobs.json_file(resource_path) if resource_path.exists() else {}
+                jobs.require(not settlement or settlement.get("phase") == "restored",
+                             "Evaluation resources must be independently restored before retry")
+                if receipt.exists() and settlement.get("receipt_verified"):
+                    try:
+                        self.check_receipt(d, gate, jobs.json_file(receipt))
+                    except (ValueError, TypeError, KeyError, OSError):
+                        pass
+                    else:
+                        raise ValueError("A valid receipt is already awaiting consumption")
+                archive = folder.with_name(folder.name + "-attempt-" + gate["request_id"])
+                jobs.require(not archive.exists(), "Prior gate archive identity already exists")
+                folder.rename(archive)
+                directory = os.open(folder.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                return {"cycle": self.id, "request_id": gate["request_id"],
+                        "retry_requested": True, "new_request_required": True}
             if receipt.exists():
                 try:
                     self.check_receipt(d, gate, jobs.json_file(receipt))

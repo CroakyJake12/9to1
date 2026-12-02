@@ -2,8 +2,11 @@ import math
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
-from pooled_health import DevicePolicy, evaluate, supervise
+from pooled_health import DevicePolicy, bounded_callbacks, evaluate, supervise
+from engine_profiles import EngineError
+import pooled_guard
 
 
 POLICIES = (
@@ -174,6 +177,118 @@ class SupervisionTests(unittest.TestCase):
         self.assertEqual(out.trigger, "deadline")
         self.assertTrue(out.stop_verified)
         self.assertCountEqual(self.stops, ["rtx5080", "v100"])
+
+
+class CallbackAdmissionTests(unittest.TestCase):
+    def reject_first_start(self, *, late=False):
+        original = threading.Thread.start
+        threads, failures = [], []
+        def start(thread):
+            threads.append(thread)
+            if len(threads) == 1:
+                if late:
+                    original(thread)
+                error = RuntimeError("controlled guard worker admission failure")
+                failures.append(error)
+                raise error
+            return original(thread)
+        return start, threads, failures
+
+    def test_rejected_worker_start_preserves_its_failure_and_attempts_the_peer(self):
+        start, threads, failures = self.reject_first_start()
+        calls = []
+        with patch.object(threading.Thread, "start", start):
+            values, errors = bounded_callbacks({"first": lambda _: calls.append("first"),
+                                               "peer": lambda _: calls.append("peer") or True}, 1)
+        self.assertEqual(calls, ["peer"])
+        self.assertEqual(values, {"peer": True})
+        self.assertEqual(errors, {"first": failures[0]})
+        self.assertEqual(len(threads), 2)
+
+    def test_start_then_raise_never_executes_the_rejected_callback_later(self):
+        start, threads, failures = self.reject_first_start(late=True)
+        calls = []
+        with patch.object(threading.Thread, "start", start):
+            values, errors = bounded_callbacks({"first": lambda _: calls.append("first"),
+                                               "peer": lambda _: calls.append("peer") or True}, 1)
+        for thread in threads:
+            thread.join(1)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(calls, ["peer"])
+        self.assertEqual(values, {"peer": True})
+        self.assertEqual(errors, {"first": failures[0]})
+
+    def test_one_stop_admission_failure_cannot_skip_peer_stop_or_verifications(self):
+        start, _, failures = self.reject_first_start()
+        cancelled = threading.Event()
+        cancelled.set()
+        with patch.object(threading.Thread, "start", start):
+            outcome = SupervisionTests.run_guard(self, cancelled=cancelled)
+        self.assertEqual(self.stops, ["v100"])
+        self.assertCountEqual(self.verifications, ["rtx5080", "v100"])
+        self.assertIs(outcome.failures["stop:rtx5080"], failures[0])
+        self.assertFalse(outcome.stop_verified)
+
+    def test_thermal_wrapper_attempts_peer_after_worker_admission_failure(self):
+        start, _, _ = self.reject_first_start()
+        peer = threading.Event()
+        with patch.object(threading.Thread, "start", start), self.assertRaisesRegex(EngineError, "first.*admission failure"):
+            pooled_guard.parallel({"first": lambda: self.fail("Rejected callback ran"),
+                                   "peer": peer.set}, timeout=1)
+        self.assertTrue(peer.is_set())
+
+    def test_base_exception_is_not_reported_as_a_verified_thermal_stop(self):
+        peer = threading.Event()
+        def denied():
+            raise SystemExit("controlled callback exit")
+        with self.assertRaisesRegex(EngineError, "SystemExit.*controlled callback exit"):
+            pooled_guard.parallel({"first": denied, "peer": peer.set}, timeout=1)
+        self.assertTrue(peer.is_set())
+
+    def test_callback_set_cannot_change_after_admission(self):
+        calls = []
+        callbacks = {}
+        def first(_):
+            callbacks.pop("peer")
+            callbacks["foreign"] = lambda _: calls.append("foreign")
+            calls.append("first")
+        callbacks.update(first=first, peer=lambda _: calls.append("peer"))
+        values, errors = bounded_callbacks(callbacks, 1)
+        self.assertCountEqual(calls, ["first", "peer"])
+        self.assertEqual(set(values), {"first", "peer"})
+        self.assertEqual(errors, {})
+
+    def test_late_admitted_thread_cannot_begin_a_callback_after_the_budget(self):
+        release = threading.Event()
+        threads, calls = [], []
+        original_start = threading.Thread.start
+        def start(thread):
+            threads.append(thread)
+            target = thread._target
+            def delayed(*args, **kwargs):
+                if not release.wait(2):
+                    raise AssertionError("Fixture worker was not released")
+                target(*args, **kwargs)
+            thread._target = delayed
+            return original_start(thread)
+        try:
+            with patch.object(threading.Thread, "start", start):
+                values, errors = bounded_callbacks({"late": lambda _: calls.append("late")}, .02)
+            self.assertEqual(values, {})
+            self.assertIsInstance(errors["late"], TimeoutError)
+        finally:
+            release.set()
+            for thread in threads:
+                thread.join(1)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual(calls, [])
+
+    def test_invalid_or_unrepresentable_budgets_admit_no_workers(self):
+        for timeout in (0, -1, True, float("nan"), float("inf"), 10**400, threading.TIMEOUT_MAX * 2):
+            with self.subTest(timeout=str(timeout)), patch.object(threading, "Thread") as worker:
+                with self.assertRaises(ValueError):
+                    bounded_callbacks({"first": lambda _: None}, timeout)
+                worker.assert_not_called()
 
 
 if __name__ == "__main__":

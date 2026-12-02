@@ -39,7 +39,8 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
 
     private OriginalAutomationLibraryDesktopPage(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime,
-        CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null)
+        CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null,
+        AuthenticatedResourceActor? expectedActor = null)
     {
         _window = window; _appLifetime = appLifetime; _windowLifetime = windowLifetime;
         _viewLifetime = CancellationTokenSource.CreateLinkedTokenSource(appLifetime, windowLifetime);
@@ -50,7 +51,7 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
             {
                 capture(this); // Retain the actual partial page before any constructor callbacks.
                 DemandPublication();
-                _bindings = new(source, profiles, writer);
+                _bindings = new(source, profiles, writer, expectedActor);
                 _window.Closed += OnWindowClosed; _subscribed = true;
                 _retirement = _viewLifetime.Token.Register(static value =>
                     ((OriginalAutomationLibraryDesktopPage)value!).RequestRetirement(), this);
@@ -62,14 +63,15 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
     }
     internal static OriginalAutomationLibraryDesktopPage BindOriginal(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime,
-        CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null)
+        CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null,
+        AuthenticatedResourceActor? expectedActor = null)
     {
         Dispatcher.UIThread.VerifyAccess(); ArgumentNullException.ThrowIfNull(window); ArgumentNullException.ThrowIfNull(capture);
         if (!appLifetime.CanBeCanceled || !windowLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual App and window lifetimes.");
         appLifetime.ThrowIfCancellationRequested(); windowLifetime.ThrowIfCancellationRequested();
         if (!window.IsVisible) throw new ObjectDisposedException("The original window is closed.");
-        return new(source, profiles, window, appLifetime, windowLifetime, capture, writer);
+        return new(source, profiles, window, appLifetime, windowLifetime, capture, writer, expectedActor);
     }
     internal bool HasOriginalBinding(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime, CancellationToken windowLifetime, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null) =>
@@ -109,6 +111,15 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
             if (_work.IsRetiring) return; // Join accepted reads without publishing into a retired view.
             original.DemandPublication(); Acquire(original, () => { DemandPublication(); return true; });
         }, actual => _initialization = actual);
+    }
+    // Do not retire a live graph draft, an unsaved name, or an admitted Home review.
+    // This is a fresh UI-thread observation, not a durable permission or frozen lease.
+    internal bool CanPrepareOriginalBrowseClose()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return !_work.IsRetiring && _initialization is { IsCompletedSuccessfully: true }
+            && _bindings is { CanPrepareOriginalBrowseClose: true }
+            && _loader is { } loader && loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
     }
     internal void PublishOriginalTab(Action callback)
     {

@@ -45,6 +45,11 @@ public sealed class HomeNotesObjectHandler : IHomeProductivityObjectHandler, IHo
             "table" => [new("table.cell.text", 1, Json("{\"type\":\"object\",\"properties\":{\"cellId\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"cellId\",\"text\"],\"additionalProperties\":false}"))],
             "text.checklist" => [new("checklist.check", 1, Json("{\"type\":\"object\",\"properties\":{\"itemId\":{\"type\":\"string\"},\"checked\":{\"type\":\"boolean\"}},\"required\":[\"itemId\",\"checked\"],\"additionalProperties\":false}"))],
             "text.list" => [new("list.item.text", 1, Json("{\"type\":\"object\",\"properties\":{\"itemId\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"itemId\",\"text\"],\"additionalProperties\":false}"))],
+            "text.paragraph" =>
+            [
+                new("text.run.bold", 1, Json("{\"type\":\"object\",\"properties\":{\"runId\":{\"type\":\"string\"},\"value\":{\"type\":\"boolean\"}},\"required\":[\"runId\",\"value\"],\"additionalProperties\":false}")),
+                new("text.run.text", 1, Json("{\"type\":\"object\",\"properties\":{\"runId\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"runId\",\"text\"],\"additionalProperties\":false}"))
+            ],
             _ => [new("text.run.bold", 1, Json("{\"type\":\"object\",\"properties\":{\"runId\":{\"type\":\"string\"},\"value\":{\"type\":\"boolean\"}},\"required\":[\"runId\",\"value\"],\"additionalProperties\":false}"))]
         };
         Schema = new(objectType, objectType == "text.paragraph" ? 2 : 1, true, Json("{\"type\":\"object\",\"properties\":{\"Id\":{\"type\":\"string\"},\"Kind\":{\"type\":\"integer\"},\"Runs\":{\"type\":\"array\"}},\"required\":[\"Id\",\"Kind\",\"Runs\"],\"additionalProperties\":true}"),
@@ -114,12 +119,12 @@ public sealed class HomeNotesObjectHandler : IHomeProductivityObjectHandler, IHo
             !ActionJsonSchemaValidator.Validate(descriptor.ArgumentSchema.GetRawText(), action.Arguments, out _))
             throw new InvalidDataException("Unsupported shared Notes action.");
         var content = JsonNode.Parse(source.Content.GetRawText())!.AsObject();
-        var key = action.ActionId == "table.cell.text" ? "cellId" : action.ActionId == "text.run.bold" ? "runId" : "itemId";
+        var key = action.ActionId == "table.cell.text" ? "cellId" : action.ActionId is "text.run.bold" or "text.run.text" ? "runId" : "itemId";
         if (!Guid.TryParse(action.Arguments.GetProperty(key).GetString(), out var target)) throw new InvalidDataException("Invalid canonical child ID.");
         IEnumerable<JsonNode?> nodes = action.ActionId switch
         {
             "table.cell.text" => content["Table"]!["Rows"]!.AsArray().SelectMany(row => row!["Cells"]!.AsArray()),
-            "text.run.bold" => content["Runs"]!.AsArray(),
+            "text.run.bold" or "text.run.text" => content["Runs"]!.AsArray(),
             _ => content["List"]!["Items"]!.AsArray()
         };
         var matches = nodes.Where(node => Guid.TryParse(node?["Id"]?.GetValue<string>(), out var id) && id == target).ToArray();
@@ -127,6 +132,10 @@ public sealed class HomeNotesObjectHandler : IHomeProductivityObjectHandler, IHo
         if (action.ActionId == "text.run.bold") matches[0]!["Bold"] = action.Arguments.GetProperty("value").GetBoolean();
         else if (action.ActionId == "checklist.check") matches[0]!["Checked"] = action.Arguments.GetProperty("checked").GetBoolean();
         else matches[0]!["Text"] = action.Arguments.GetProperty("text").GetString();
+        // Update the existing canonical run, never flatten/recreate the paragraph.
+        // Its plain-text projection must follow all runs, including unchanged siblings.
+        if (action.ActionId == "text.run.text")
+            content["PlainText"] = string.Concat(content["Runs"]!.AsArray().Select(run => run!["Text"]?.GetValue<string>()));
         return source with { Content = JsonSerializer.SerializeToElement(content) };
     }
     public HomeProductivityObjectRenderResult Render(HomeProductivityObject source)

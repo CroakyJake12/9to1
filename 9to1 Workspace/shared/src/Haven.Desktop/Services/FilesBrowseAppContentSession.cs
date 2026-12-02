@@ -337,7 +337,10 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
                 return !_closing && _setupAction is not { IsCompleted: false };
             }
             if (!view.CanPrepareOriginalClose()) return false;
-            await _route.RevalidateBeforePublicationAsync(view, linked.Token);
+            // Do not turn a harmless stale read-only listing into a terminal
+            // publication failure. The route still rechecks original Home ownership,
+            // and this session still refuses unresolved drafts or work on either side.
+            await _route.RevalidateBeforeCloseAsync(view, linked.Token);
             _route.CheckOriginalAppContentProfile(_request.ProfileId);
             return !_closing && view.CanPrepareOriginalClose();
         }).GetTask();

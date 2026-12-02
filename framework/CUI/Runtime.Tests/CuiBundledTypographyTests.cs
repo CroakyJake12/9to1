@@ -16,7 +16,7 @@ namespace CakeOS.Cui.Runtime.Tests;
 public sealed class CuiBundledTypographyTests
 {
     [Fact]
-    public async Task Direct_CUI_hosts_use_canonical_medium_chrome_across_themes_without_restyling_document_content()
+    public async Task Direct_CUI_hosts_use_canonical_chrome_and_atlas_button_weight_without_restyling_document_content()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
         await session.Dispatch(() =>
@@ -44,14 +44,15 @@ public sealed class CuiBundledTypographyTests
                     var button = Assert.IsType<Button>(root.AuthoredChildren[1]);
                     var input = Assert.IsType<TextBox>(root.AuthoredChildren[2]);
                     Assert.Equal(FontWeight.Medium, label.FontWeight);
-                    Assert.Equal(FontWeight.Medium, button.FontWeight);
+                    var buttonWeight = theme == "Professional" ? (FontWeight)750 : FontWeight.Medium;
+                    Assert.Equal(buttonWeight, button.FontWeight);
                     Assert.Equal(FontWeight.Medium, input.FontWeight);
                     Assert.Equal(CuiPropertyLevel.Theme, CuiPropertyPresentation.For(button).Resolve("FontWeight").Level);
                     Assert.Equal(FontWeight.Bold, Assert.IsType<TextBlock>(root.AuthoredChildren[3]).FontWeight);
                     Assert.Equal(FontWeight.Normal, document.FontWeight);
                     Assert.Equal("serif", document.FontFamily.Name);
                     using var competingBackendValue = button.SetValue(TemplatedControl.FontWeightProperty, FontWeight.Light, BindingPriority.Animation);
-                    Assert.Equal(FontWeight.Medium, button.FontWeight);
+                    Assert.Equal(buttonWeight, button.FontWeight);
                 }
                 finally { window.Close(); }
             }
@@ -109,7 +110,8 @@ public sealed class CuiBundledTypographyTests
                 Assert.Same(bundledGlyphs, actualGlyphs);
                 Assert.Equal(label.FontFamily, button.FontFamily);
                 Assert.Equal(FontWeight.Medium, label.FontWeight);
-                Assert.Equal(FontWeight.Medium, button.FontWeight);
+                Assert.True(button.TryFindResource("CuiButtonFontWeight", out var buttonWeight));
+                Assert.Equal(Assert.IsType<FontWeight>(buttonWeight), button.FontWeight);
                 Assert.Equal("monospace", code.FontFamily.Name);
                 Assert.True(label.Bounds.Width > 0 && label.Bounds.Height > 0);
                 Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0);

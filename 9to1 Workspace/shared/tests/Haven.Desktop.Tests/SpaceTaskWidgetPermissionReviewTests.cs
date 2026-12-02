@@ -1,7 +1,10 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
@@ -190,13 +193,19 @@ public sealed partial class ChatCloudPermissionCallerTests
         var widget = new SpaceTaskWidgetPage(source, rig.Tasks, space.Id, conversation.Id,
             new PermissionReviewUnavailableReadiness(), expectedOriginalTaskId: originalTask.TaskId,
             expectedOriginalExecutionId: originalTask.ExecutionId);
+        using var loader = CreateHeaderLoader();
         var window = new Window { Width = 960, Height = 720, Content = widget };
+        using var background = window.Bind(Window.BackgroundProperty, window.GetResourceObservable("CuiBackgroundBrush"));
         var heldPermissionRead = new TaskCompletionSource<RemediationRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? reviewFailure = null;
         try
         {
             window.Show();
             await widget.ActivateAsync(token);
+            // Render the actual authored document against the actual widget owner.
+            // This verifies native controls/layout; it grants no runtime readiness.
+            var nativeRoot = LoadHeaderDocument(loader, widget);
+            window.Content = nativeRoot; window.UpdateLayout();
             rig.RemediationRows.OriginalRead = heldPermissionRead.Task;
             var review = widget.DispatchAsync("task.review-permission", null, token).AsTask();
             await rig.RemediationRows.OriginalReadEntered.Task.WaitAsync(token);
@@ -210,6 +219,9 @@ public sealed partial class ChatCloudPermissionCallerTests
                 "retain this queued work during review", TaskFollowUpMode.Queue, null, null, token);
             Assert.Equal(originalTask.TaskId, queued.Snapshot.TaskId);
             Assert.True(queued.Snapshot.PersistenceRevision > originalTask.PersistenceRevision);
+            // Complete the actual new-revision refresh while the original review
+            // remains held. Its retired sequence must not erase this feedback.
+            await widget.DispatchAsync("task.refresh", null, token);
             var actualRequest = Assert.IsType<RemediationRequest>(rig.RemediationRows.Rows.GetValueOrDefault(request.Id));
             heldPermissionRead.SetResult(actualRequest);
             reviewFailure = await Record.ExceptionAsync(() => review);
@@ -219,25 +231,241 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.False(widget.IsActionAvailable("task.allow-permission"));
             Assert.False(widget.IsActionAvailable("task.deny-permission"));
             Assert.True(widget.TryGetValue("PermissionStatus", out var status));
-            Assert.Contains("changed or could not be authorized", Assert.IsType<string>(status), StringComparison.OrdinalIgnoreCase);
+            var staleExplanation = Assert.IsType<string>(status);
+            Assert.Contains("changed or could not be authorized", staleExplanation, StringComparison.OrdinalIgnoreCase);
+            Assert.True(widget.TryGetValue("HasPermissionNotice", out var hasNotice)); Assert.Equal(true, hasNotice);
+            window.UpdateLayout();
+            var visibleStatus = Assert.Single(ObservationAuthoredControls(nativeRoot).OfType<TextBlock>(), text =>
+                text.IsEffectivelyVisible && text.Text == staleExplanation);
+            Assert.Equal("task-permission-notice", AutomationProperties.GetAutomationId(visibleStatus));
+            Assert.True(visibleStatus.Bounds.Width > 0); Assert.True(visibleStatus.Bounds.Height > 0);
+            var noticePosition = visibleStatus.TranslatePoint(default, window)!.Value;
+            Assert.InRange(noticePosition.X, 0, window.ClientSize.Width);
+            Assert.InRange(noticePosition.X + visibleStatus.Bounds.Width, 0, window.ClientSize.Width);
+            Assert.InRange(noticePosition.Y, 0, window.ClientSize.Height);
+            Assert.InRange(noticePosition.Y + visibleStatus.Bounds.Height, 0, window.ClientSize.Height);
+            Assert.DoesNotContain(ObservationAuthoredControls(nativeRoot), control =>
+                control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == "task-permission-status");
+            var captureDirectory = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR");
+            if (!string.IsNullOrWhiteSpace(captureDirectory))
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame); Directory.CreateDirectory(captureDirectory);
+                frame.Save(Path.Combine(captureDirectory, "agent-permission-stale-960x720.png"));
+            }
             Assert.Null(widget.AcknowledgedPermissionResponse);
             Assert.True(rig.Owner.CanRespond(request.Id));
+
+            // A fresh review owns its own status, and ordinary Close must clear the
+            // prior notice rather than revealing it again outside the closed panel.
+            await QueuedDriver(rig.Tasks, originalTask.TaskId).WaitAsync(TimeSpan.FromSeconds(10), token);
+            await widget.DispatchAsync("task.refresh", null, token);
+            await widget.DispatchAsync("task.review-permission", null, token);
+            Assert.True(widget.TryGetValue("PermissionOpen", out open)); Assert.Equal(true, open);
+            AssertNoPermissionNotice();
+            var close = HeaderButton(nativeRoot, "task-permission-close");
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, close));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.True(widget.TryGetValue("PermissionOpen", out open)); Assert.Equal(false, open);
+            Assert.True(widget.TryGetValue("PermissionStatus", out status)); Assert.Equal("", status);
+            AssertNoPermissionNotice();
             var current = (await rig.Tasks.GetAsync(originalTask.TaskId, token))!;
             Assert.Equal(TaskExecutionLifecycle.Suspended, current.State);
             Assert.Contains(current.Queue, item => item.Summary == "retain this queued work during review");
             Assert.Equal(0, rig.Client.Dispatches);
             Assert.Equal(0, rig.Workspace.Effects);
+
+            void AssertNoPermissionNotice()
+            {
+                window.UpdateLayout();
+                Assert.True(widget.TryGetValue("HasPermissionNotice", out var visible)); Assert.Equal(false, visible);
+                Assert.True(widget.TryGetValue("PermissionNotice", out var text)); Assert.Equal("", text);
+                Assert.DoesNotContain(ObservationAuthoredControls(nativeRoot), control =>
+                    control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == "task-permission-notice");
+            }
         }
         finally
         {
             heldPermissionRead.TrySetResult(rig.RemediationRows.Rows.GetValueOrDefault(request.Id));
             rig.RemediationRows.OriginalRead = null;
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
             widget.RequestRetirement();
             var closeFailure = await Record.ExceptionAsync(() => widget.CloseAndDrainAsync());
             if (reviewFailure is null) Assert.Null(closeFailure);
             else Assert.NotNull(closeFailure);
             window.Content = null;
             window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, PermissionDecisionKind.Allowed, 400)]
+    [InlineData(false, PermissionDecisionKind.Denied, 400)]
+    [InlineData(true, PermissionDecisionKind.Allowed, 1000)]
+    [InlineData(false, PermissionDecisionKind.Denied, 1000)]
+    public async Task Tasks_dashboard_preserves_suspended_state_while_waiting_and_after_exact_permission_ack(
+        bool approve, PermissionDecisionKind expectedDecision, int width)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        using var paths = new ObservationPaths();
+        await rig.RunAsync(tools: false);
+        var task = rig.Service.CurrentCanonicalTask!;
+        var request = Assert.Single(rig.Stream, item => item.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
+        _ = await rig.Tasks.SubmitFollowUpAsync(task.TaskId, "retain this queued work during approval", TaskFollowUpMode.Queue, null, null, token);
+        // The real queue owner asynchronously marks inputs blocked while its
+        // predecessor is suspended. Join that owner before isolating the ACK below.
+        await QueuedDriver(rig.Tasks, task.TaskId).WaitAsync(TimeSpan.FromSeconds(10), token);
+        var before = (await rig.Tasks.GetAsync(task.TaskId, token))!;
+        var queued = Assert.Single(before.Queue);
+        Assert.Equal(QueuedFollowUpState.Blocked, queued.State);
+        Assert.Equal("retain this queued work during approval", queued.Input!.Instruction);
+        Assert.Null(queued.Execution);
+        Assert.Equal(TaskExecutionLifecycle.Suspended, before.State);
+        Assert.Empty(before.Attempts);
+        var registry = new SpaceRegistry(new ObservationSettings());
+        _ = await registry.GetAllAsync(cancellationToken: token);
+        var preferences = new UserPreferencesService(paths);
+        preferences.SetShownTasks(TaskShownScope.AllTasks);
+        var source = new SpaceTaskWorkspaceService(registry, rig.Conversations, rig.Tasks);
+        var page = new SpaceTasksDashboardPage(source, rig.Tasks, SpaceRegistry.TasksSpaceId,
+            _ => Task.CompletedTask, null, null, preferences, _ => Task.CompletedTask);
+        var window = new Window { Width = width, Height = 900, Content = page };
+        using var background = window.Bind(Window.BackgroundProperty, window.GetResourceObservable("CuiBackgroundBrush"));
+        var heldPermissionRead = new TaskCompletionSource<RemediationRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? response = null;
+        Exception? responseFailure = null;
+        try
+        {
+            window.Show(); await page.ActivateAsync(token); window.UpdateLayout();
+            AssertStateAndWaiting(waiting: true);
+            await CaptureStateAsync("waiting");
+            var reviewButton = Assert.Single(ObservationAuthoredControls(page.Scene.Root!).OfType<Button>(), button =>
+                AutomationProperties.GetAutomationId(button) == "tasks-tile-review-permission");
+            reviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await page.Scene.WhenActionsIdleAsync();
+            await Assert.IsAssignableFrom<Task>(page.ActualPermissionReview).WaitAsync(token);
+            window.UpdateLayout();
+            var responseButton = Assert.Single(ObservationAuthoredControls(page.Scene.Root!).OfType<Button>(), button =>
+                AutomationProperties.GetAutomationId(button) == (approve ? "tasks-permission-allow" : "tasks-permission-deny"));
+
+            // The actual response owner is still reading its original request. A
+            // click alone must not remove the wait or imply execution has resumed.
+            rig.RemediationRows.OriginalRead = heldPermissionRead.Task;
+            responseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await rig.RemediationRows.OriginalReadEntered.Task.WaitAsync(token);
+            response = Assert.IsAssignableFrom<Task>(page.ActualPermissionResponse);
+            Assert.False(response.IsCompleted);
+            Assert.Null(page.AcknowledgedPermissionResponse);
+            AssertStateAndWaiting(waiting: true);
+            Assert.Equal(0, rig.Client.Dispatches); Assert.Equal(0, rig.Workspace.Effects);
+
+            rig.RemediationRows.OriginalRead = null;
+            heldPermissionRead.SetResult(rig.RemediationRows.Rows.GetValueOrDefault(request.Id));
+            await page.Scene.WhenActionsIdleAsync();
+            responseFailure = await Record.ExceptionAsync(() => response.WaitAsync(token));
+            Assert.Null(responseFailure);
+            window.UpdateLayout();
+
+            var ack = Assert.IsType<TaskRunOriginalTaskPermissionResponse>(page.AcknowledgedPermissionResponse);
+            Assert.Equal(task.TaskId, ack.TaskId); Assert.Equal(task.ExecutionId, ack.ExecutionId);
+            Assert.Equal(task.ContextId, ack.ContextId); Assert.Equal(request.Id, ack.RequestId);
+            Assert.Equal(expectedDecision, ack.Decision.Kind);
+            Assert.Single(rig.Events.Observed, entry => entry.SafeMetadata?.GetValueOrDefault("permissionPhase") == "decision");
+            Assert.False(rig.Owner.CanRespond(request.Id));
+            if (page.Scene.TryGetValue("ReviewOpen", out var reviewOpen) && reviewOpen is true)
+            {
+                var close = Assert.Single(ObservationAuthoredControls(page.Scene.Root!).OfType<Button>(), button =>
+                    AutomationProperties.GetAutomationId(button) == "tasks-permission-close");
+                close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await page.Scene.WhenActionsIdleAsync();
+            }
+            AssertStateAndWaiting(waiting: false);
+            await CaptureStateAsync("acknowledged");
+            Assert.DoesNotContain(ObservationAuthoredControls(page.Scene.Root!).OfType<Button>(), button =>
+                button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "tasks-tile-review-permission");
+
+            var current = (await rig.Tasks.GetAsync(task.TaskId, token))!;
+            Assert.Equal(task.TaskId, current.TaskId); Assert.Equal(task.ExecutionId, current.ExecutionId);
+            Assert.Equal(task.ContextId, current.ContextId);
+            Assert.Equal(TaskExecutionLifecycle.Suspended, current.State);
+            Assert.Empty(current.Attempts);
+            var retained = Assert.Single(current.Queue);
+            Assert.Equal(queued, retained);
+            Assert.Equal(0, rig.Client.Dispatches); Assert.Equal(0, rig.Workspace.Effects);
+        }
+        finally
+        {
+            rig.RemediationRows.OriginalRead = null;
+            heldPermissionRead.TrySetResult(rig.RemediationRows.Rows.GetValueOrDefault(request.Id));
+            if (response is not null && responseFailure is null)
+                responseFailure = await Record.ExceptionAsync(() => response.WaitAsync(token));
+            page.RequestRetirement();
+            var closeFailure = await Record.ExceptionAsync(() => page.CloseAndDrainAsync());
+            if (responseFailure is null) Assert.Null(closeFailure);
+            else Assert.NotNull(closeFailure);
+            window.Content = null; window.Close();
+        }
+
+        async Task CaptureStateAsync(string phase)
+        {
+            var directory = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR");
+            if (string.IsNullOrWhiteSpace(directory)) return;
+            for (var i = 0; i < 4; i++)
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Task.Delay(1, token);
+            }
+            using var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            Directory.CreateDirectory(directory);
+            frame.Save(Path.Combine(directory, $"agent-state-{phase}-{expectedDecision}-{width}x900.png"));
+        }
+
+        void AssertStateAndWaiting(bool waiting)
+        {
+            window.UpdateLayout();
+            var row = Assert.Single(page.CurrentObservations);
+            Assert.Equal(task.TaskId, row.Snapshot!.TaskId); Assert.Equal(task.ExecutionId, row.Snapshot.ExecutionId);
+            Assert.Equal(TaskExecutionLifecycle.Suspended, row.Snapshot.State);
+            Assert.True(page.Scene.TryGetItemValue(row, "status", out var state)); Assert.Equal("Suspended", state);
+            Assert.True(page.Scene.TryGetItemValue(row, "waiting", out var wait));
+            Assert.Equal(waiting ? "Waiting for approval" : "", wait);
+            var controls = ObservationAuthoredControls(page.Scene.Root!).Where(control => control.IsEffectivelyVisible).ToArray();
+            var stateText = Assert.Single(controls.OfType<TextBlock>(), text =>
+                AutomationProperties.GetAutomationId(text) == "tasks-tile-status");
+            Assert.Equal("Suspended", stateText.Text);
+            var tile = Assert.Single(controls, control => AutomationProperties.GetAutomationId(control) == "tasks-tile");
+            var accessibleName = AutomationProperties.GetName(tile) ?? "";
+            Assert.Contains("Suspended", accessibleName, StringComparison.Ordinal);
+            if (waiting)
+            {
+                var waitText = Assert.Single(controls.OfType<TextBlock>(), text =>
+                    AutomationProperties.GetAutomationId(text) == "tasks-tile-waiting");
+                Assert.Equal("Waiting for approval", waitText.Text);
+                Assert.Contains("Waiting for approval", accessibleName, StringComparison.Ordinal);
+                var statePosition = stateText.TranslatePoint(default, window)!.Value;
+                var waitPosition = waitText.TranslatePoint(default, window)!.Value;
+                var permissionButton = Assert.Single(controls.OfType<Button>(), button =>
+                    AutomationProperties.GetAutomationId(button) == "tasks-tile-review-permission");
+                var permissionPosition = permissionButton.TranslatePoint(default, window)!.Value;
+                Assert.True(waitText.Bounds.Height > 0);
+                Assert.True(waitPosition.Y >= statePosition.Y + stateText.Bounds.Height);
+                Assert.True(permissionPosition.Y >= waitPosition.Y + waitText.Bounds.Height,
+                    "The permission action must be below the complete waiting text, without overlap.");
+                Assert.InRange(statePosition.X, 0, window.ClientSize.Width);
+                Assert.InRange(statePosition.X + stateText.Bounds.Width, 0, window.ClientSize.Width);
+                Assert.InRange(waitPosition.X, 0, window.ClientSize.Width);
+                Assert.InRange(waitPosition.X + waitText.Bounds.Width, 0, window.ClientSize.Width);
+                Assert.InRange(waitPosition.Y + waitText.Bounds.Height, 0, window.ClientSize.Height);
+                Assert.InRange(permissionPosition.Y + permissionButton.Bounds.Height, 0, window.ClientSize.Height);
+            }
+            else
+            {
+                Assert.DoesNotContain(controls, control => AutomationProperties.GetAutomationId(control) == "tasks-tile-waiting");
+                Assert.DoesNotContain("Waiting for approval", accessibleName, StringComparison.Ordinal);
+            }
         }
     }
 
@@ -409,6 +637,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.Scene.WhenActionsIdleAsync();
             await Assert.IsAssignableFrom<Task>(page.ActualPermissionReview).WaitAsync(token);
             Assert.True(page.Scene.TryGetValue("ReviewOpen", out var initiallyOpen)); Assert.Equal(true, initiallyOpen);
+            Assert.True(page.Scene.TryGetItemValue(Assert.Single(page.CurrentObservations), "waiting", out var initialWait));
+            Assert.Equal("Waiting for approval", initialWait);
             Assert.True(page.Scene.TryGetValue("ReviewExplanation", out var initialExplanation));
             Assert.Equal(request.Explanation, initialExplanation);
             Assert.True(page.Scene.IsActionAvailable("tasks.deny-permission"));
@@ -424,6 +654,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(task.ExecutionId, refreshed.Snapshot.ExecutionId);
             Assert.False(refreshed.HasCurrentCommandIdentity);
             Assert.Null(refreshed.PermissionReview);
+            Assert.True(page.Scene.TryGetItemValue(refreshed, "status", out var refreshedState)); Assert.Equal("Suspended", refreshedState);
+            Assert.True(page.Scene.TryGetItemValue(refreshed, "waiting", out var refreshedWait)); Assert.Equal("", refreshedWait);
+            Assert.DoesNotContain(ObservationAuthoredControls(page.Scene.Root!).OfType<TextBlock>(), text =>
+                text.IsEffectivelyVisible && AutomationProperties.GetAutomationId(text) == "tasks-tile-waiting");
             Assert.True(page.Scene.TryGetValue("ReviewOpen", out var open)); Assert.Equal(false, open);
             Assert.True(page.Scene.TryGetValue("ReviewExplanation", out var retiredExplanation));
             Assert.NotEqual(request.Explanation, retiredExplanation);

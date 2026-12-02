@@ -298,13 +298,20 @@
       "repository": "https://github.com/godotengine/godot",
       "canonicalRepository": "https://github.com/godotengine/godot",
       "fork": "https://github.com/CroakyJake12/godot",
-      "license": "MIT (upstream-drawn from project metadata today; NOT read from a pinned tree)",
-      "licenseFiles": [],
-      "status": "designated-by-specification, no pinned revision yet",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE.txt",
+        "COPYRIGHT.txt"
+      ],
+      "status": "source gitlink pinned; native build pending",
       "designationLine": 14523,
-      "designationReason": "Games has no app source in this repository yet, so there is no engine to vendor or modify; the specification nonetheless requires a maintained Godot fork as the primary game-engine donor.",
+      "designationReason": "Games uses Godot as its primary engine donor.",
       "upstreamSizeMb": 1853,
-      "pinNote": "No commit is recorded because no source has been vendored or consumed yet; the absence is deliberate so that 'declared' can never be mistaken for 'integrated'."
+      "pinNote": "Exact stable source from controlled fork; build and runtime qualification pending.",
+      "branch": "9to1-engine-4.7.2",
+      "commit": "ed1daf0bf001b61586d9930840f2f1394092c079",
+      "forkCommit": "ed1daf0bf001b61586d9930840f2f1394092c079",
+      "tag": "4.7.2-stable"
     },
     "blender": {
       "repository": "https://github.com/blender/blender",
@@ -894,13 +901,13 @@
       "donor": "godot",
       "owner": "9to1 Workspace/Games",
       "path": "9to1 Workspace/Games/Source/Godot",
-      "status": "aspirational-designated-not-yet-vendored",
+      "status": "pinned-source-build-pending",
       "plannedVerdict": "FORK",
-      "reason": "Games has no app source in this repository yet, so there is no engine to vendor or modify; the specification nonetheless requires a maintained Godot fork as the primary game-engine donor.",
+      "reason": "Owner requires source-based engine distribution.",
       "specLine": 14523,
-      "role": "designated donor recorded for traceability; nothing consumes it in this repository today",
-      "consumer": "none yet",
-      "runtimeRequirement": "not applicable until the donor is vendored/pinned and an app consumes it"
+      "role": "source-built bundled game engine",
+      "consumer": "GodotProcessRunner and Linux publisher",
+      "runtimeRequirement": "Native release must package pinned source build"
     },
     {
       "app": "Games",

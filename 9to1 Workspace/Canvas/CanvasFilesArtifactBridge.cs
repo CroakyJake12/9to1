@@ -73,7 +73,7 @@ public sealed partial class CanvasFilesArtifactBridge(
         if (bytes.LongLength > MaximumArtifactBytes) throw new InvalidDataException("The Canvas artifact exceeds supported payload limits.");
         var relative = Path.Combine(".9to1-artifacts", fileId.ToString(), Guid.NewGuid().ToString("N") + ".9to1c");
         var retained = io.Lease = captureOriginalHomeFence is null ? null
-            : await CanvasOriginalArtifactFile.WriteAsync(binding.DirectoryPath, relative, bytes, cancellationToken).ConfigureAwait(false);
+            : await FilesOriginalArtifactFile.WriteAsync(binding.DirectoryPath, relative, bytes, cancellationToken).ConfigureAwait(false);
         if (retained is null)
         {
             var destination = SafePath(binding.DirectoryPath, relative);
@@ -124,7 +124,7 @@ public sealed partial class CanvasFilesArtifactBridge(
         if (revision.SizeBytes is null or <= 0 or > MaximumArtifactBytes)
             throw new InvalidDataException("The Canvas artifact is outside supported payload limits.");
         var retained = io.Lease = captureOriginalHomeFence is null ? null
-            : CanvasOriginalArtifactFile.OpenRead(binding.DirectoryPath, content.Value.ProviderContentReference);
+            : FilesOriginalArtifactFile.OpenRead(binding.DirectoryPath, content.Value.ProviderContentReference);
         byte[] bytes;
         if (retained is not null) bytes = await retained.ReadAsync(revision.SizeBytes.Value, cancellationToken).ConfigureAwait(false);
         else
@@ -210,7 +210,7 @@ public sealed partial class CanvasFilesArtifactBridge(
         var relative = Path.Combine(".9to1-artifacts", fileId.ToString(), candidate + ".9to1c");
         await RecheckWriteAsync(resolved.Actor, resolved.Scope, cancellationToken).ConfigureAwait(false);
         var retained = io.Lease = captureOriginalHomeFence is null ? null
-            : await CanvasOriginalArtifactFile.WriteAsync(binding.DirectoryPath, relative, bytes, cancellationToken).ConfigureAwait(false);
+            : await FilesOriginalArtifactFile.WriteAsync(binding.DirectoryPath, relative, bytes, cancellationToken).ConfigureAwait(false);
         if (retained is null)
         {
             var destination = SafePath(binding.DirectoryPath, relative);

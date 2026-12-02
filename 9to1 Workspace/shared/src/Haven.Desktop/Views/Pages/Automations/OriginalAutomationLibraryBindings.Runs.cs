@@ -75,8 +75,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                        CancellationToken.None).AsTask()) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
+                    var actor = await ReadActorAsync(command, CancellationToken.None) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() => DemandActualRow(target, actor));
                     var observed = await command.Read(() => _runSource!.ReadOriginalRunsWithinSourceAsync(target.Observation,
                         target.Row, actor, RunPageSize, command.Run, command.Retain, CancellationToken.None, cursor));
@@ -89,8 +88,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                             observed.NextContinuation is { } next && !_runSource.IsIssuedOriginalRunContinuation(next))
                             throw new UnauthorizedAccessException("The same protected source must issue this selected Automation's run history.");
                     });
-                    var current = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                        CancellationToken.None).AsTask());
+                    var current = await ReadActorAsync(command, CancellationToken.None);
                     if (current != actor) throw new UnauthorizedAccessException("Your Home profile changed while reading run history.");
                     await command.Join();
                     if (!_work.IsRetiring && epoch == _epoch && ReferenceEquals(_selectedTarget, target))

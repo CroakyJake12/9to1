@@ -58,13 +58,13 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser();
         var document = parser.Parse(reader.ReadToEnd(), "Dulche.cui");
-        foreach (var id in new[] { "model", "results", "files", "profiles", "jobs", "agents", "candidate", "adapters", "adapter-scope", "adapter-specialist", "load-policy" })
+        foreach (var id in new[] { "model", "results", "files", "profiles", "jobs", "agents", "schedules", "candidate", "adapters", "adapter-scope", "adapter-specialist", "load-policy" })
             Mount(id, new ComboBox());
         foreach (var id in new[] { "prompt", "search", "library-search", "import-path", "import-base", "profile-name", "profile-settings", "profile-device", "profile-context", "filter-architecture", "filter-size", "filter-capability", "filter-quant", "adapter-path", "adapter-scale" })
             Mount(id, new TextBox());
-        foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status" })
+        foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status", "schedule-status" })
             Mount(id, new TextBlock());
-        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
+        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "schedule-refresh", "schedule-enable", "schedule-disable", "schedule-check", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
         {
             var button = new Button();
             Mount(id, button);
@@ -84,6 +84,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         _loader.WireBindings(result.Root);
         InitializeProfileDrafts();
         Select("candidate").SelectionChanged += (_, _) => ShowCandidate();
+        Select("schedules").SelectionChanged += (_, _) => RenderSchedules();
         Select("model").SelectionChanged += (_, _) => HandleModelSelection();
         Input("prompt").TextChanged += (_, _) => _promptRevision++;
         Input("library-search").TextChanged += (_, _) => RefreshModelRows();
@@ -192,6 +193,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         RenderInferenceManagement();
         RenderGpuSettings();
         RenderCataloguePresentation();
+        RenderSchedules();
     }
 
     internal void Activate()
@@ -291,7 +293,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
                 // A missing explicit selection is unavailable. It never silently becomes
                 // the first unrelated model on a later status observation.
                 select.SelectedItem = rows.FirstOrDefault(item => item.Id == preferred) ??
-                    (key is not ("files" or "jobs") && (key != "model" || !_observedInitialModel) ? rows.FirstOrDefault() : null);
+                    (key is not ("files" or "jobs" or "schedules") && (key != "model" || !_observedInitialModel) ? rows.FirstOrDefault() : null);
             }
             if (key is "results" or "files" or "jobs") UpdateCatalogueSelection(ReplaceSelection);
             else ReplaceSelection();

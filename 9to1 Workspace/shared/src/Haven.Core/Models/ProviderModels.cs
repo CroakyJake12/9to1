@@ -47,7 +47,7 @@ public sealed record ProviderModelDescriptor(string ProviderId, bool IsLocal, Mo
     /// <summary>
     /// Gets or updates label, the bindable or domain state represented by this property.
     /// </summary>
-    public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Model.Name : DisplayName;
+    public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Model.Label : DisplayName;
     /// <summary>
     /// Gets or updates capabilities, the bindable or domain state represented by this property.
     /// </summary>

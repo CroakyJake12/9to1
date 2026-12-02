@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Bridge.gd" id="1_bridge"]
+
+[node name="GamesAuthoringBridge" type="Node"]
+script = ExtResource("1_bridge")

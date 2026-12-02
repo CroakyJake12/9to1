@@ -165,6 +165,10 @@ public sealed record SpacesHomeViewState(
     bool IsManaging = false)
 {
     public IReadOnlyList<SpacesHomeItem> ArchivedSpaces { get; init; } = [];
+    // Catalogue search is a presentation filter, not a change to available navigation.
+    // Null preserves the compatibility of externally constructed state snapshots.
+    public IReadOnlyList<SpacesHomeItem>? NavigationBuiltIns { get; init; }
+    public IReadOnlyList<SpacesHomeItem>? NavigationCustomSpaces { get; init; }
 
     public static SpacesHomeViewState Empty { get; } = new(
         string.Empty,
@@ -232,7 +236,7 @@ public sealed class SpacesHomeController
     public Task LoadAsync(CancellationToken cancellationToken = default)
         => LoadCoreAsync(new LoadIntent(), cancellationToken);
 
-    private async Task LoadCoreAsync(LoadIntent intent, CancellationToken cancellationToken)
+    private async Task<bool> LoadCoreAsync(LoadIntent intent, CancellationToken cancellationToken)
     {
         var request = Interlocked.Increment(ref _requestVersion);
         var admittedBase = State.Revision;
@@ -240,7 +244,7 @@ public sealed class SpacesHomeController
         // Admission: publish the loading state. If another operation already advanced the view,
         // this load is stale and must not mutate backing fields or publish a newer snapshot.
         if (!TryPublish(State with { IsLoading = true, StatusMessage = "Loading Spaces…" }, admittedBase))
-            return;
+            return false;
 
         // The revision we admit against is the one after the loading publish. The final publish
         // must match exactly this admitted revision so a normal load succeeds, while any
@@ -254,7 +258,7 @@ public sealed class SpacesHomeController
             var archived = all.Where(space => !space.IsBuiltIn && space.IsArchived).Select(ToHomeItem).ToArray();
             if (_afterRegistryRead is not null)
                 await _afterRegistryRead(cancellationToken).ConfigureAwait(false);
-            if (request != Volatile.Read(ref _requestVersion)) return;
+            if (request != Volatile.Read(ref _requestVersion)) return false;
 
             var builtIns = SpacesModel.BuiltIns
                 .Select(def => ToHomeItem(def, registered))
@@ -263,6 +267,12 @@ public sealed class SpacesHomeController
                 .Where(space => !space.IsBuiltIn && !space.IsArchived)
                 .Select(ToHomeItem)
                 .ToArray();
+
+            if (intent.RequireExactSelection && !registered.Any(space => space.Id == intent.SelectedId))
+            {
+                TryPublish(State with { IsLoading = false, StatusMessage = "The requested Space is unavailable. Refresh Spaces and try again." }, publishBase);
+                return false;
+            }
 
             var selectedId = intent.SelectedId ?? _selectedId;
             if (selectedId is null)
@@ -301,7 +311,12 @@ public sealed class SpacesHomeController
                 SidebarCollapsed: State.SidebarCollapsed,
                 SpaceSwitcherOpen: State.SpaceSwitcherOpen,
                 SpaceOverflowOpen: State.SpaceOverflowOpen,
-                IsManaging: State.IsManaging) { ArchivedSpaces = Filter(archived, State.Query) }, publishBase);
+                IsManaging: State.IsManaging)
+            {
+                ArchivedSpaces = Filter(archived, State.Query),
+                NavigationBuiltIns = builtIns,
+                NavigationCustomSpaces = custom
+            }, publishBase);
 
             if (published)
             {
@@ -313,15 +328,17 @@ public sealed class SpacesHomeController
                 _renameDraft = renameDraft;
                 _selectedMoveParentIndex = moveIndex;
             }
+            return published;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             if (request == Volatile.Read(ref _requestVersion))
                 TryPublish(State with { IsLoading = false, StatusMessage = $"Spaces could not load: {exception.Message}" }, publishBase);
+            return false;
         }
     }
 
-    private readonly record struct LoadIntent(Guid? SelectedId = null, Guid? PendingRenameSpaceId = null, string? RenameDraft = null);
+    private readonly record struct LoadIntent(Guid? SelectedId = null, Guid? PendingRenameSpaceId = null, string? RenameDraft = null, bool RequireExactSelection = false);
 
     public void SetQuery(string? query)
     {
@@ -338,32 +355,44 @@ public sealed class SpacesHomeController
         }, baseRevision);
     }
 
-    public async Task SelectSpaceAsync(Guid spaceId, CancellationToken cancellationToken = default)
+    // Only a published, persisted exact selection may admit a subsequent workspace open.
+    // An explicit stale row is not a request to fall back to Chat or discard the current draft.
+    public async Task<bool> SelectSpaceAsync(Guid spaceId, CancellationToken cancellationToken = default)
     {
-        _pendingRenameSpaceId = null;
-        _renameDraft = string.Empty;
-        await LoadCoreAsync(new LoadIntent(SelectedId: spaceId, PendingRenameSpaceId: null, RenameDraft: string.Empty), cancellationToken).ConfigureAwait(false);
-        try { await _registry.SetCurrentSpaceIdAsync(spaceId, cancellationToken).ConfigureAwait(false); }
+        if (!await LoadCoreAsync(new LoadIntent(SelectedId: spaceId, PendingRenameSpaceId: null,
+                RenameDraft: string.Empty, RequireExactSelection: true), cancellationToken).ConfigureAwait(false)
+            || State.Selection?.Id != spaceId || State.IsLoading)
+            return false;
+        var request = Volatile.Read(ref _requestVersion);
+        try
+        {
+            await _registry.SetCurrentSpaceIdAsync(spaceId, cancellationToken).ConfigureAwait(false);
+            return request == Volatile.Read(ref _requestVersion) && State.Selection?.Id == spaceId && !State.IsLoading;
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not persist selected Space: {exception.Message}");
+            if (request == Volatile.Read(ref _requestVersion) && State.Selection?.Id == spaceId)
+                PublishStatus($"Could not persist selected Space: {exception.Message}");
+            return false;
         }
     }
 
     public async Task CreateCustomSpaceAsync(CancellationToken cancellationToken = default)
     {
+        var admittedState = State;
+        var admittedRequest = Volatile.Read(ref _requestVersion);
         try
         {
             var created = await _model.CreateCustomSpaceAsync("New Space", null, cancellationToken).ConfigureAwait(false);
             var id = created.Scope.RegisteredSpaceId ?? throw new InvalidOperationException("Created Space did not receive an identifier.");
-            await LoadCoreAsync(
-                new LoadIntent(SelectedId: id, PendingRenameSpaceId: null, RenameDraft: string.Empty),
-                cancellationToken).ConfigureAwait(false);
-            try { await _registry.SetCurrentSpaceIdAsync(id, cancellationToken).ConfigureAwait(false); }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                PublishStatus($"Could not persist selected Space: {exception.Message}");
-            }
+            // Creation has its own durable identity. If a newer selection superseded this
+            // action, retain the created record without redirecting the newer workspace.
+            if (!ReferenceEquals(State, admittedState) || admittedRequest != Volatile.Read(ref _requestVersion))
+                return;
+            // Builder navigation requires an exact, published and persisted selection.
+            // A stale load, archived target or failed persistence is not an admission.
+            if (!await SelectSpaceAsync(id, cancellationToken).ConfigureAwait(false))
+                return;
             if (_actionHost is not null)
                 await EditDetailsAsync(id, cancellationToken).ConfigureAwait(false);
         }
@@ -472,6 +501,24 @@ public sealed class SpacesHomeController
         }, baseRevision);
     }
 
+    // Floating menu dismissal is idempotent. A late Escape/close from an old
+    // popup must never toggle a new popup open or close the other menu.
+    public void CloseSpaceSwitcher()
+    {
+        var current = State;
+        if (!current.SpaceSwitcherOpen) return;
+        TryPublish(current with { SpaceSwitcherOpen = false,
+            StatusMessage = "Space switcher closed." }, current.Revision);
+    }
+
+    public void CloseSpaceOverflow()
+    {
+        var current = State;
+        if (!current.SpaceOverflowOpen) return;
+        TryPublish(current with { SpaceOverflowOpen = false,
+            StatusMessage = "Quick actions closed." }, current.Revision);
+    }
+
     /// <summary>Activates the overflow control beside the header, holding the quick actions for the
     /// currently selected Space.</summary>
     public void ToggleSpaceOverflow()
@@ -498,10 +545,20 @@ public sealed class SpacesHomeController
             CloseManage();
             return;
         }
+        OpenManage();
+    }
+
+    /// <summary>Open (never toggle) the manager from Space settings. Closing the
+    /// quick-action surface does not change the selected Space or its mounted workspace.</summary>
+    public void OpenManage()
+    {
+        if (State.IsManaging && !State.SpaceOverflowOpen && !State.SpaceSwitcherOpen) return;
         var baseRevision = State.Revision;
         TryPublish(State with
         {
             IsManaging = true,
+            SpaceOverflowOpen = false,
+            SpaceSwitcherOpen = false,
             StatusMessage = "Manage Spaces."
         }, baseRevision);
     }
@@ -520,6 +577,22 @@ public sealed class SpacesHomeController
             IsManaging = false,
             StatusMessage = "Returned to Space."
         }, baseRevision);
+    }
+
+    /// <summary>Called only after the exact workspace is mounted and its route is current.
+    /// Dismiss transient navigation surfaces together; a queued/refused route must not
+    /// call this. The user's sidebar preference, selection and drafts are untouched.</summary>
+    public void CompleteNavigationPresentation()
+    {
+        var state = State;
+        if (!state.IsManaging && !state.SpaceSwitcherOpen && !state.SpaceOverflowOpen) return;
+        TryPublish(state with
+        {
+            IsManaging = false,
+            SpaceSwitcherOpen = false,
+            SpaceOverflowOpen = false,
+            StatusMessage = "Opened Space."
+        }, state.Revision);
     }
 
     public void SetRenameDraft(string? draft)
@@ -677,10 +750,10 @@ public sealed class SpacesHomeController
         ArgumentNullException.ThrowIfNull(expectedSelection);
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(failure);
-        if (!ReferenceEquals(State.Selection, expectedSelection) || expectedSelection.Id != action.Context.Scope.RegisteredSpaceId)
+        var current = State;
+        if (!ReferenceEquals(current.Selection, expectedSelection) || expectedSelection.Id != action.Context.Scope.RegisteredSpaceId)
             return false;
-        PublishStatus($"The queued Space action failed: {failure.Message}");
-        return true;
+        return TryPublish(current with { StatusMessage = $"The queued Space action failed: {failure.Message}" }, current.Revision);
     }
 
     public async Task EditDetailsAsync(Guid spaceId, CancellationToken cancellationToken = default)

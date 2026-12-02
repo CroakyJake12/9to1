@@ -105,7 +105,22 @@ public sealed class SpacesHomeCuiRenderingTests
                 Assert.Contains("Manage Spaces", managementTexts);
                 Assert.Contains("No sources added", managementTexts);
                 Assert.Contains("No extra capabilities enabled", managementTexts);
-                Assert.True(Assert.Single(root.GetVisualDescendants().OfType<TextBox>(), input => input.Name == "spaces-search").IsEffectivelyVisible);
+                var search = Assert.Single(root.GetVisualDescendants().OfType<TextBox>(), input => input.Name == "spaces-search");
+                Assert.True(search.IsEffectivelyVisible);
+                var catalogueRows = root.GetVisualDescendants().OfType<Button>().Where(button =>
+                    button.Name is "manager-open-builtin" or "manager-open-custom").ToArray();
+                Assert.Equal(3, catalogueRows.Length);
+                var create = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "create-space-in-manager");
+                Assert.True(create.IsEffectivelyVisible);
+                Assert.True(create.TranslatePoint(default, window)!.Value.Y <
+                    catalogueRows[0].TranslatePoint(default, window)!.Value.Y,
+                    "Creation must precede the scrollable catalogue, not sit after its last row.");
+                actions.Clear();
+                search.Text = "Study";
+                Dispatcher.UIThread.RunJobs();
+                await loader.WhenActionsIdleAsync();
+                Assert.Contains(actions, entry => entry.Command == "spaces.set-query" && Equals(entry.Parameter, "Study"));
+                Assert.DoesNotContain(actions, entry => entry.Command == "spaces.clear-search");
 
                 // The same authored surface must restore its empty label when the real
                 // projection becomes empty, rather than permanently suppressing it.
@@ -175,12 +190,13 @@ public sealed class SpacesHomeCuiRenderingTests
                 Assert.Equal("Switch Space", AutomationProperties.GetName(switcher));
                 var headingName = Assert.Single(switcher.GetVisualDescendants().OfType<TextBlock>());
                 Assert.Equal("Chat", headingName.Text);
-                Assert.Equal(900, (int)headingName.FontWeight);
+                Assert.Equal(850, (int)headingName.FontWeight);
                 Assert.Equal(TextTrimming.CharacterEllipsis, headingName.TextTrimming);
                 Assert.Equal(66, switcher.Bounds.Height);
                 Assert.Equal(2, switcher.GetVisualDescendants().OfType<Image>().Count());
                 Assert.Same(Named("space-app-header"), switcher.GetVisualAncestors().First(control => control.Name == "space-app-header"));
-                Assert.DoesNotContain(Named("space-context-header").GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Chat");
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<Control>(),
+                    control => control.Name == "space-context-header");
                 foreach (var id in new[] { "spaces-sidebar", "space-app-header", "space-context-sidebar" })
                 {
                     var surface = Named(id);
@@ -200,8 +216,8 @@ public sealed class SpacesHomeCuiRenderingTests
                     Assert.True(choice.Bounds.Height >= 44);
                     Assert.Single(choice.GetVisualDescendants().OfType<Image>());
                 });
-                Assert.Equal(800, (int)Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
-                Assert.Equal(700, (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
+                Assert.Equal(850, (int)Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
+                Assert.Equal(750, (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
                 Assert.Equal(new[] { "Open Chat", "Open Study", "Open Recipes" },
                     choices.Select(AutomationProperties.GetName));
 
@@ -213,9 +229,12 @@ public sealed class SpacesHomeCuiRenderingTests
                     .Where(button => button.Name is "space-overflow-manage" or "space-overflow-rename"
                         or "space-overflow-archive").ToArray();
                 Assert.Equal(3, quick.Length);
-                // A built-in Space keeps the quick actions visible but not actionable, so the surface
-                // stays deterministic instead of silently offering protected operations.
-                Assert.All(quick, button => Assert.False(button.IsEnabled));
+                // Built-in Spaces can open the manager; destructive or protected edits stay disabled.
+                var manage = Assert.Single(quick, button => button.Name == "space-overflow-manage");
+                Assert.True(manage.IsEnabled);
+                Assert.All(quick.Where(button => button != manage), button => Assert.False(button.IsEnabled));
+                await Press("space-overflow-manage");
+                Assert.Equal(("spaces.open-manager", (object?)null), Assert.Single(actions));
 
                 await Press("space-sidebar-collapse");
                 Assert.Equal(("spaces.toggle-sidebar", (object?)null), Assert.Single(actions));
@@ -634,6 +653,106 @@ public sealed class SpacesHomeCuiRenderingTests
             finally { window.Close(); }
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public void Refresh_publishes_once_and_preserves_unchanged_rail_sources()
+    {
+        var state = StateWithSelection(new SpacesHomeSelection(
+            SpaceRegistry.ChatSpaceId, "Chat", "General chat", true, false, false, null,
+            "Default", "Ask", "Conversation", [], [], false, false, false));
+        var bindings = new SpacesHomeCuiBindings(() => state, (_, _, _) => ValueTask.CompletedTask);
+        object? Read(string path)
+        {
+            Assert.True(bindings.TryGetValue(path, out var value));
+            return value;
+        }
+        var catalogue = Read("spaces.builtIns");
+        var primary = Read("spaces.primaryRail");
+        var utility = Read("spaces.utilityRail");
+        var notifications = new List<string?>();
+        bindings.PropertyChanged += (_, change) =>
+        {
+            notifications.Add(change.PropertyName);
+            Assert.Equal(state.StatusMessage, Read("status.message"));
+        };
+
+        state = state with { StatusMessage = "Task progress updated", Query = "Study", Revision = state.Revision + 1 };
+        bindings.Refresh();
+
+        Assert.Null(Assert.Single(notifications));
+        Assert.Same(catalogue, Read("spaces.builtIns"));
+        Assert.Same(primary, Read("spaces.primaryRail"));
+        Assert.Same(utility, Read("spaces.utilityRail"));
+        Assert.Equal("Study", Read("spaces.query"));
+        // Host-owned conversation/task state can change independently of the
+        // controller. Refresh must continue notifying even for the same state.
+        notifications.Clear();
+        bindings.Refresh();
+        Assert.Null(Assert.Single(notifications));
+    }
+
+    [Fact]
+    public void Refresh_replaces_equal_new_records_and_detects_mutated_read_only_lists()
+    {
+        var chat = new SpacesHomeItem(SpaceRegistry.ChatSpaceId, "Chat", "General chat", "spaces.chat", true, null, 0, 1, false);
+        var rows = new List<SpacesHomeItem> { chat };
+        var state = SpacesHomeViewState.Empty with { BuiltIns = rows.AsReadOnly() };
+        var bindings = new SpacesHomeCuiBindings(() => state, (_, _, _) => ValueTask.CompletedTask);
+        IReadOnlyList<SpacesHomeItem> Read()
+        {
+            Assert.True(bindings.TryGetValue("spaces.builtIns", out var value));
+            return Assert.IsAssignableFrom<IReadOnlyList<SpacesHomeItem>>(value);
+        }
+        var original = Read();
+        var replacement = chat with { };
+        Assert.Equal(chat, replacement);
+        Assert.NotSame(chat, replacement);
+        rows[0] = replacement;
+        bindings.Refresh();
+        Assert.NotSame(original, Read());
+        Assert.Same(replacement, Assert.Single(Read()));
+
+        rows.Add(new SpacesHomeItem(SpaceRegistry.StudySpaceId, "Study", "Study space", "spaces.study", true, null, 1, 1, false));
+        bindings.Refresh();
+        Assert.Equal(2, Read().Count);
+        rows.Clear();
+        bindings.Refresh();
+        Assert.Empty(Read());
+    }
+
+    [Fact]
+    public void Refresh_updates_additional_selected_rail_without_rebuilding_catalogue_or_utility()
+    {
+        var selected = new SpacesHomeSelection(
+            SpaceRegistry.ExperiencesSpaceId, "Experiences", "Experiences", true, false, false, null,
+            "Default", "Ask", "Conversation", [], [], false, false, false);
+        var state = StateWithSelection(selected);
+        state = state with
+        {
+            BuiltIns = state.BuiltIns.Concat(new[]
+            {
+                new SpacesHomeItem(SpaceRegistry.ExperiencesSpaceId, "Experiences", "Experiences", "spaces.experiences", true, null, 2, 1, false),
+                new SpacesHomeItem(SpaceRegistry.TranslateSpaceId, "Translate", "Translate", "spaces.translate", true, null, 3, 1, false)
+            }).ToArray()
+        };
+        var bindings = new SpacesHomeCuiBindings(() => state, (_, _, _) => ValueTask.CompletedTask);
+        IReadOnlyList<SpacesHomeItem> Read(string path)
+        {
+            Assert.True(bindings.TryGetValue(path, out var value));
+            return Assert.IsAssignableFrom<IReadOnlyList<SpacesHomeItem>>(value);
+        }
+        var catalogue = Read("spaces.builtIns");
+        var utility = Read("spaces.utilityRail");
+        Assert.Contains(Read("spaces.primaryRail"), row => row.Id == SpaceRegistry.ExperiencesSpaceId);
+        Assert.DoesNotContain(Read("spaces.primaryRail"), row => row.Id == SpaceRegistry.TranslateSpaceId);
+
+        state = state with { Selection = selected with { Id = SpaceRegistry.ChatSpaceId, Name = "Chat" } };
+        bindings.Refresh();
+        Assert.DoesNotContain(Read("spaces.primaryRail"), row => row.Id == SpaceRegistry.ExperiencesSpaceId);
+        Assert.Same(catalogue, Read("spaces.builtIns"));
+        Assert.Same(utility, Read("spaces.utilityRail"));
+        Assert.Equal(SpaceRegistry.TranslateSpaceId, Assert.Single(utility).Id);
     }
 
     private static string ReadAuthoredSource()

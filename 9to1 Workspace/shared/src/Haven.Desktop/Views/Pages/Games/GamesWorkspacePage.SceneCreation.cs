@@ -1,0 +1,116 @@
+using Avalonia.Controls;
+using Haven.Application.Games;
+
+namespace Haven.Desktop.Views.Pages.Games;
+
+internal sealed partial class GamesWorkspacePage
+{
+    private sealed record SceneTemplate(string Label, string View, string Text)
+    { public override string ToString() => Label; }
+
+    private static readonly SceneTemplate[] SceneTemplates =
+    [
+        new("2D · Node2D", "2d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n"),
+        new("UI · Control", "ui", "[gd_scene format=3]\n\n[node name=\"UI\" type=\"Control\"]\n"
+            + "layout_mode = 3\nanchors_preset = 15\nanchor_right = 1.0\nanchor_bottom = 1.0\n"
+            + "grow_horizontal = 2\ngrow_vertical = 2\n"),
+        new("3D · Node3D", "3d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node3D\"]\n")
+    ];
+
+    private sealed record SceneCreationRequest(GodotProjectSnapshot? Project, GodotSourceSnapshot? Source,
+        long Revision, string Path, SceneTemplate? Template, bool FromPreview);
+    private string? _sceneCreationRoot;
+
+    private void MountSceneCreationControls()
+    {
+        Mount("scene-create-path", new TextBox());
+        Mount("scene-create-type", new ComboBox { ItemsSource = SceneTemplates, SelectedIndex = 0 });
+        Mount("scene-create-project", new TextBlock()); Mount("scene-create-help", new TextBlock());
+        var button = new Button(); Mount("create-scene", button);
+        button.Click += async (_, _) => await ActAsync("create-scene");
+    }
+
+    private void PresentSceneCreation()
+    {
+        _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview && (!_showProjects || !_project.Files.Any(file => file.Kind == GodotFileKind.Scene)));
+        if (_sceneCreationRoot != _project?.Root)
+        {
+            _sceneCreationRoot = _project?.Root;
+            Input("scene-create-path").Text = "";
+            Select("scene-create-type").SelectedIndex = 0;
+        }
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed
+            && !IsPreview && _project is not null && _workspace is IGodotProjectFileOperations;
+        Enabled("scene-create-path", ready); Input("scene-create-path").IsReadOnly = !ready;
+        Enabled("scene-create-type", ready);
+        Enabled("create-scene", ready && !HasDirtySource);
+        Label("scene-create-project", _project is null ? "Open a Godot project to create its first scene."
+            : "Save in " + _project.Name + " · " + _project.Root);
+        Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
+            : "Use a .tscn path in an existing project folder. Creates and opens one scene; the project's main scene setting stays as authored.");
+    }
+
+    // Capture before authorization and renderer shutdown can yield. A delayed action
+    // must never combine a previous project's typed path with a newly opened root.
+    private SceneCreationRequest CaptureSceneCreation() => new(_project, _source, _sourceRevision,
+        Input("scene-create-path").Text ?? "", Select("scene-create-type").SelectedItem as SceneTemplate, IsPreview);
+
+    private void DemandSceneCreationContext(GodotProjectSnapshot project, GodotSourceSnapshot? source, long revision)
+    {
+        if (_disposed || _retiring || !ReferenceEquals(_project, project) || !ReferenceEquals(_source, source))
+            throw new InvalidOperationException("The project or source changed while the scene operation was pending. The current source was retained; retry in the intended project.");
+        DemandUnchangedSource(revision); DemandSaved();
+    }
+
+    private async Task CreateSceneAsync(SceneCreationRequest request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (request.FromPreview || IsPreview) throw new InvalidOperationException("Return to scene authoring before creating a scene.");
+        var project = request.Project ?? throw new InvalidOperationException("Open a Godot project before creating a scene.");
+        DemandSceneCreationContext(project, request.Source, request.Revision);
+        var relative = GodotDiagnostics.SafeProjectRelativePath(request.Path.Trim())
+            ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");
+        if (!relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A new scene path must end in .tscn.");
+        var template = request.Template is { } selected && SceneTemplates.Contains(selected) ? selected
+            : throw new InvalidOperationException("Choose a 2D, UI or 3D scene root.");
+
+        // The existing service owns path/link validation, existing-parent checks,
+        // complete file publication and its final non-overwriting destination check.
+        var created = await FileOperations().CreateSourceAsync(project.Root, relative, template.Text, token);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            DemandSceneCreationContext(project, request.Source, request.Revision);
+            if (created.RelativePath != relative || created.Text != template.Text)
+                throw new InvalidDataException("The file provider returned a different scene than the requested creation.");
+            var refreshed = await _workspace.OpenAsync(project.Root, token);
+            token.ThrowIfCancellationRequested();
+            DemandSceneCreationContext(project, request.Source, request.Revision);
+            if (refreshed.Root != project.Root || !refreshed.Files.Any(file => file.RelativePath == relative
+                    && file.Kind == GodotFileKind.Scene && file.CanEdit))
+                throw new InvalidDataException("The refreshed project could not admit the created scene into its editable file listing.");
+            _project = refreshed; PresentFiles();
+            await OpenSourceAsync(relative, token, expectedCreatedSource: created);
+            var admitted = _source;
+            if (admitted is null || admitted.RelativePath != relative || admitted.Sha256 != created.Sha256)
+                throw new InvalidOperationException("The selected source changed before the created scene's editor could open.");
+            void ValidateAdmission()
+            {
+                token.ThrowIfCancellationRequested();
+                DemandSceneCreationContext(refreshed, admitted, request.Revision);
+            }
+            ValidateAdmission();
+            await ShowSceneViewAsync(template.View, token, validateContext: ValidateAdmission);
+            if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
+            Label("status", "Created and opened " + relative + ". Add scene objects, then save your changes explicitly.");
+        }
+        catch (Exception error)
+        {
+            // Creation is already durable. Do not delete the new file or imply it
+            // was rolled back when admission, preferences or a context check fails.
+            throw new InvalidOperationException("Created " + relative + " in " + project.Root
+                + ", but could not finish opening it. " + error.Message, error);
+        }
+    }
+}

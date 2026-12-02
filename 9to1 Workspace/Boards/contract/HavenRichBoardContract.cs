@@ -796,6 +796,9 @@ public static class HavenRichNotesValidator
 /// </summary>
 public static partial class HavenRichNotesOps
 {
+    public const string DataLinkedInsertionUnavailableReason =
+        "New database blocks have been retired. Data-linked insertion requires an authorised Data source picker, which is not available in this host.";
+
     public static HavenRichSection AddSection(HavenRichNotes notes, string? title = null)
     {
         ArgumentNullException.ThrowIfNull(notes);
@@ -1525,6 +1528,11 @@ public static partial class HavenRichNotesOps
     public static HavenRichBlock AddBlock(HavenRichNotes notes, string pageId, HavenRichBlockKind kind, string? text = null)
     {
         var page = RequirePage(notes, pageId);
+        // Keep the stored kind and ImportBlock path for existing references and
+        // recovery. A new-authoring request must never turn into a paragraph.
+        if (kind == HavenRichBlockKind.Database)
+            throw new BoardsFailureException(BoardsFailureCode.UnsupportedBlockType, "Boards.Block.Add", pageId,
+                DataLinkedInsertionUnavailableReason);
         HavenRichBlock block = kind switch
         {
             HavenRichBlockKind.Heading => HavenRichBlock.Heading(

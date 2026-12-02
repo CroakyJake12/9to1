@@ -144,6 +144,18 @@ public abstract class HavenElement
 
     public object? GetValue(HavenProperty property) => GetValue(property, HavenValueSource.Animation);
 
+    /// <summary>Identifies the effective local declaration, including an explicit
+    /// value equal to the default. Consumers can preserve authored intent.</summary>
+    public HavenValueSource GetValueSource(HavenProperty property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        var source = HavenValueSource.Default;
+        if (_values.TryGetValue(property, out var slot))
+            foreach (var candidate in slot.Keys)
+                if (candidate > source) source = candidate;
+        return source;
+    }
+
     /// <summary>Returns the highest-precedence value no higher than the requested source.</summary>
     public object? GetValue(HavenProperty property, HavenValueSource maximumSource)
     {

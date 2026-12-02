@@ -48,7 +48,7 @@ public sealed partial class WorkspaceTaskRunEffectAuthority : IWorkspaceToolFina
     internal Task ValidateOriginalToolAsync(TaskRunAttemptAdmission original, string toolName, CancellationToken token) =>
         _tasks.ValidateOriginalToolAsync(original, toolName, token);
     internal Fence IssueOriginal(TaskRunAttemptAdmission original, Guid actionId, string root,
-        OllamaToolCall call, CapabilityDefinition actualCapability)
+        OllamaToolCall call, CapabilityDefinition actualCapability, bool canReviewWrite = false, bool requiresWriteReview = false)
     {
         if (!_tasks.IsIssuedOriginal(original.Lease) || original.AttemptId != original.Lease.AttemptId)
             throw new UnauthorizedAccessException("SAME actual task admission issuer required.");
@@ -56,9 +56,14 @@ public sealed partial class WorkspaceTaskRunEffectAuthority : IWorkspaceToolFina
         var scope = "capability:" + actualCapability.Key;
         var requires = actualCapability.Availability == CapabilityAvailability.PermissionRequired ||
             actualCapability.RiskClass >= CapabilityRiskClass.Consequential;
-        if (_policy.Evaluate(scope, actualCapability.RiskClass, requires, "Original workspace tool admission").Kind != PermissionDecisionKind.Allowed)
+        var decision = _policy.Evaluate(scope, actualCapability.RiskClass, requires, "Original workspace tool admission").Kind;
+        if (decision == PermissionDecisionKind.Denied)
+            throw new UnauthorizedAccessException("Current central capability permission denies this original tool.");
+        var review = requiresWriteReview || decision != PermissionDecisionKind.Allowed;
+        if (review && !canReviewWrite)
             throw new UnauthorizedAccessException("Current central capability permission requires approval before dispatch.");
         var fence = new Fence(this, original, actionId, root, call, scope, actualCapability.RiskClass, requires);
+        if (review) fence.RequireOriginalWriteReview();
         lock (_sync)
         {
             if (_issued.Count == 128) throw new InvalidOperationException("Original workspace final-fence custody is full.");
@@ -180,6 +185,7 @@ public sealed partial class WorkspaceTaskRunEffectAuthority : IWorkspaceToolFina
                     kind == WorkspaceToolEffectKind.RollbackDelete && OriginalCall.Name != "apply_change_set")
                     throw new UnauthorizedAccessException("Original typed tool does not own this native effect kind.");
                 DemandOriginalAction();
+                DemandOriginalReviewedWrite(actualRoot, kind, target, sha);
                 if (kind == WorkspaceToolEffectKind.ProcessStart) DemandOriginalProcessStartConsent(actualRoot, target, sha);
                 // Physical owner independently validates exact call->path/content/process preimage.
                 // SHA describes that original effect; it is never independently an authority.
@@ -190,8 +196,12 @@ public sealed partial class WorkspaceTaskRunEffectAuthority : IWorkspaceToolFina
             lock (_sync)
             {
                 DemandOriginalEffect(actualRoot, kind, target, sha);
-                return issuer._effects.RunOriginalEffect(scope, risk, requires, "Original workspace final native effect", () =>
+                return issuer._effects.RunOriginalEffect(_approvedWriteScope ?? scope, risk,
+                    _approvedWriteScope is not null || requires, "Original workspace final native effect", () =>
                 {
+                    if (issuer._policy.Evaluate(scope, risk, requires, "Original capability revalidation").Kind == PermissionDecisionKind.Denied)
+                        throw new UnauthorizedAccessException("The original capability is now explicitly denied.");
+                    DemandOriginalReviewedWrite(actualRoot, kind, target, sha);
                     DemandOriginalAction(); // Same active private claim at the finite central policy/native boundary.
                     return kind == WorkspaceToolEffectKind.ProcessStart
                         ? RunOriginalProcessStartConsent(actualRoot, target, sha, body) : body();
@@ -245,7 +255,14 @@ public sealed partial class WorkspaceTaskRunEffectAuthority : IWorkspaceToolFina
                 });
             }
         }
-        internal void Seal() { lock (_sync) _closed = true; }
+        internal void Seal()
+        {
+            lock (_sync)
+            {
+                _closed = true;
+                if (_approvedWriteScope is { } approved) issuer._policy.Revoke(approved);
+            }
+        }
         private sealed class Pin(Fence owner, IAsyncDisposable actual) : IAsyncDisposable
         {
             private readonly object _sync = new(); private Task? _close;
@@ -318,6 +335,7 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
         public Task? OriginalPreBodyClose;
         public TaskRunToolActionResult? Result;
         public WorkspaceToolPhysicalOutcome? Outcome;
+        public Task? OriginalPhysicalClose;
         public readonly List<Exception> Errors = [];
         public readonly List<Exception> ObservationErrors = [];
         public bool RuntimeAdmissionOpen;
@@ -393,7 +411,11 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
         Preparation? prepared = null;
         try
         {
-            fence = _effects.IssueOriginal(original, actionId, root, captured, declared[0]);
+            var canReviewWrite = _service is IWorkspaceOriginalWriteReviewProvider reviewProvider &&
+                reviewProvider.SupportsOriginalWriteReview(captured.Name);
+            fence = _effects.IssueOriginal(original, actionId, root, captured, declared[0], canReviewWrite,
+                requiresWriteReview: permissionIntent == PermissionMode.Ask &&
+                    captured.Name is "write_file" or "replace_in_file" or "apply_change_set");
             prepared = new(this, original, actionId, root, captured, readOnly, fence);
             var actionSource = (object)_coordinator() as ITaskRunOriginalActionAdmissionSource
                 ?? throw new InvalidOperationException("The configured canonical coordinator has no original action admission source.");
@@ -521,10 +543,16 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
                 throw new UnauthorizedAccessException("Actual action acknowledgement required before effect.");
             await (original.Fence ?? throw new UnauthorizedAccessException("Actual original action fence required.")).ValidateOriginalActionAsync(token).ConfigureAwait(false);
             await _effects.ValidateOriginalToolAsync(admission, original.OriginalCall.Name, token).ConfigureAwait(false);
-            lock (_sync) { original.RuntimeAdmissionOpen = true; original.OriginalRuntimeToken = token; }
-            actualBody = body(token); result = await actualBody.ConfigureAwait(false);
-            if (!WorkspaceToolRuntime.IsIssuedOriginalResult(original, result))
-                throw new UnauthorizedAccessException("Original body returned no actual privately issued runtime result.");
+            result = await ReviewWriteBeforeRuntimeAsync(original, token).ConfigureAwait(false);
+            if (result is null)
+            {
+                lock (_sync) { original.RuntimeAdmissionOpen = true; original.OriginalRuntimeToken = token; }
+                actualBody = body(token); result = await actualBody.ConfigureAwait(false);
+                if (!WorkspaceToolRuntime.IsIssuedOriginalResult(original, result))
+                    throw new UnauthorizedAccessException("Original body returned no actual privately issued runtime result.");
+            }
+            else if (!IsOriginalWriteRefusal(original, result))
+                throw new UnauthorizedAccessException("The actual workspace owner did not issue this no-dispatch decision.");
             if (result.OriginalRuntimeError is { } observation)
                 Add(original.ObservationErrors, observation); // Kept independently of genuine known-effect receipt acceptance.
 
@@ -558,7 +586,7 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
                 }
                 catch (Exception error) { Add(original.Errors, (Exception?)outcome?.Exception ?? error); }
                 Task? close = null;
-                try { close = physical.CloseAndDrainAsync(); await close.ConfigureAwait(false); }
+                try { close = original.OriginalPhysicalClose = physical.CloseAndDrainAsync(); await close.ConfigureAwait(false); }
                 catch (Exception error) { Add(original.Errors, (Exception?)close?.Exception ?? error); }
             }
             if (original.Fence is { } fence) _effects.RetireOriginal(fence);
@@ -578,6 +606,8 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
                 _service is IWorkspaceOriginalInvocationSource source)
                 _receipts.RecordOriginal(original.OriginalAttempt, original.ActionId, receipt, physical, outcome, source);
         }
+        if (IsOriginalWriteRefusal(original, result) && token.IsCancellationRequested)
+            await _coordinator().RecordOriginalWorkspaceWriteWithdrawalAsync(this, original, observed).ConfigureAwait(false);
         return observed;
     }
     public async ValueTask RetireAcknowledgedOriginalAsync(ITaskRunToolActionPreparation preparation,
@@ -602,7 +632,7 @@ public sealed partial class WorkspaceTaskRunToolActionOwner : ITaskRunToolAction
             throw new UnauthorizedAccessException("Actual current acknowledged action does not prove terminal custody.");
         if (result.OwnerReceiptReference is { } actualReceipt)
             _receipts.RetireAcknowledgedOriginal(actualReceipt, original.OriginalAttempt, original.ActionId);
-        lock (_sync) _prepared.Remove(original);
+        lock (_sync) { _prepared.Remove(original); _writeReviews.Remove(original); }
     }
 
     public ValueTask ValidateOriginalResultAsync(ITaskRunToolActionPreparation preparation, TaskRunToolActionResult result, CancellationToken token)

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using HavenOS.Files;
 using Xunit;
 
 namespace HavenOS.Apps.Canvas.Tests;
@@ -18,13 +19,13 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         using var rig = new Rig();
         var expected = Encoding.UTF8.GetBytes("Canvas revision: structured ink remains editable.");
         const string relative = ".9to1-artifacts/document/revision.9to1c";
-        await using (var written = await CanvasOriginalArtifactFile.WriteAsync(rig.Root, relative, expected, CancellationToken.None))
+        await using (var written = await FilesOriginalArtifactFile.WriteAsync(rig.Root, relative, expected, CancellationToken.None))
         {
             written.DemandUnchanged(expected.Length);
             var mode = File.GetUnixFileMode(rig.Path(relative));
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, mode);
         }
-        await using var opened = CanvasOriginalArtifactFile.OpenRead(rig.Root, relative);
+        await using var opened = FilesOriginalArtifactFile.OpenRead(rig.Root, relative);
         Assert.Equal(expected, await opened.ReadAsync(expected.Length, CancellationToken.None));
     }
 
@@ -34,7 +35,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         using var rig = new Rig();
         var expected = Encoding.UTF8.GetBytes("A single immutable operation snapshot");
         using var memory = new SingleCaptureMemory(expected);
-        await using var written = await CanvasOriginalArtifactFile.WriteAsync(rig.Root, "captured.9to1c",
+        await using var written = await FilesOriginalArtifactFile.WriteAsync(rig.Root, "captured.9to1c",
             memory.CaptureInput(), CancellationToken.None);
         written.DemandUnchanged(expected.Length);
         Assert.Equal(1, memory.Captures);
@@ -47,7 +48,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         using var rig = new Rig();
         var original = Encoding.UTF8.GetBytes("Existing durable candidate");
         File.WriteAllBytes(rig.Path("existing.9to1c"), original);
-        await Assert.ThrowsAsync<IOException>(() => CanvasOriginalArtifactFile.WriteAsync(rig.Root, "existing.9to1c",
+        await Assert.ThrowsAsync<IOException>(() => FilesOriginalArtifactFile.WriteAsync(rig.Root, "existing.9to1c",
             new byte[] { 7, 8, 9 }, CancellationToken.None));
         Assert.Equal(original, File.ReadAllBytes(rig.Path("existing.9to1c")));
     }
@@ -57,8 +58,8 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     {
         using var rig = new Rig();
         foreach (var relative in new[] { "../outside.9to1c", "/tmp/outside.9to1c", "a/../b", "a//b", "a/./b", "a\\b", "" })
-            Assert.Throws<InvalidDataException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, relative));
-        Assert.Throws<InvalidDataException>(() => CanvasOriginalArtifactFile.OpenRead("/", "tmp/file"));
+            Assert.Throws<InvalidDataException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, relative));
+        Assert.Throws<InvalidDataException>(() => FilesOriginalArtifactFile.OpenRead("/", "tmp/file"));
     }
 
     [LinuxCanvasFact]
@@ -69,19 +70,19 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         var original = Encoding.UTF8.GetBytes("Unrelated owner");
         File.WriteAllBytes(target, original);
         File.CreateSymbolicLink(rig.Path("alias.9to1c"), target);
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "alias.9to1c"));
-        var writeRefusal = await Record.ExceptionAsync(() => CanvasOriginalArtifactFile.WriteAsync(rig.Root,
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "alias.9to1c"));
+        var writeRefusal = await Record.ExceptionAsync(() => FilesOriginalArtifactFile.WriteAsync(rig.Root,
             "alias.9to1c", new byte[] { 1 }, CancellationToken.None));
         // O_EXCL may report EEXIST before final-component symlink resolution.
         Assert.True(writeRefusal is UnauthorizedAccessException or IOException);
         Directory.CreateSymbolicLink(rig.Path("redirect"), rig.Sandbox);
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "redirect/outside.9to1c"));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.WriteAsync(rig.Root,
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "redirect/outside.9to1c"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.WriteAsync(rig.Root,
             "redirect/new.9to1c", new byte[] { 1 }, CancellationToken.None));
         Assert.False(File.Exists(Path.Combine(rig.Sandbox, "new.9to1c")));
         var ancestorAlias = Path.Combine(rig.Sandbox, "root-alias");
         Directory.CreateSymbolicLink(ancestorAlias, rig.Root);
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(ancestorAlias, "alias.9to1c"));
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(ancestorAlias, "alias.9to1c"));
         Assert.Equal(original, File.ReadAllBytes(target));
     }
 
@@ -92,15 +93,15 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         var target = rig.Path("original.9to1c");
         File.WriteAllBytes(target, new byte[] { 1, 2, 3 });
         Assert.Equal(0, Link(target, rig.Path("alias.9to1c")));
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "original.9to1c"));
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "alias.9to1c"));
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "original.9to1c"));
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "alias.9to1c"));
     }
 
     [LinuxCanvasFact]
     public async Task A_new_hard_link_after_write_refuses_later_publication_custody()
     {
         using var rig = new Rig();
-        await using var held = await CanvasOriginalArtifactFile.WriteAsync(rig.Root, "target.9to1c",
+        await using var held = await FilesOriginalArtifactFile.WriteAsync(rig.Root, "target.9to1c",
             new byte[] { 1, 2, 3 }, CancellationToken.None);
         Assert.Equal(0, Link(rig.Path("target.9to1c"), rig.Path("alias.9to1c")));
         Assert.Throws<UnauthorizedAccessException>(() => held.DemandUnchanged(3));
@@ -114,12 +115,12 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         Assert.Equal(0, MakeFifo(rig.Path("fifo.9to1c"), 0x180));
         var failure = await Task.Run(() => Record.Exception(() =>
         {
-            var unexpected = CanvasOriginalArtifactFile.OpenRead(rig.Root, "fifo.9to1c");
+            var unexpected = FilesOriginalArtifactFile.OpenRead(rig.Root, "fifo.9to1c");
             unexpected.DisposeAsync().AsTask().GetAwaiter().GetResult();
         })).WaitAsync(TimeSpan.FromSeconds(3));
         Assert.IsType<UnauthorizedAccessException>(failure);
         Directory.CreateDirectory(rig.Path("directory.9to1c"));
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "directory.9to1c"));
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "directory.9to1c"));
     }
 
     [LinuxCanvasFact]
@@ -128,7 +129,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         using var rig = new Rig();
         var expected = new byte[] { 1, 2, 3 };
         File.WriteAllBytes(rig.Path("target.9to1c"), expected);
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
         File.Move(rig.Path("target.9to1c"), rig.Path("retired.9to1c"));
         File.WriteAllBytes(rig.Path("target.9to1c"), new byte[] { 9, 9, 9 });
         Assert.Throws<UnauthorizedAccessException>(() => held.DemandUnchanged(expected.Length));
@@ -142,7 +143,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     {
         using var rig = new Rig();
         File.WriteAllBytes(rig.Path("target.9to1c"), new byte[] { 1, 2, 3 });
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
         var moved = rig.Root + "-retired";
         Directory.Move(rig.Root, moved);
         Directory.CreateDirectory(rig.Root);
@@ -157,7 +158,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         using var rig = new Rig();
         Directory.CreateDirectory(rig.Path("parent"));
         File.WriteAllBytes(rig.Path("parent/target.9to1c"), new byte[] { 1, 2, 3 });
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "parent/target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "parent/target.9to1c");
         Directory.Move(rig.Path("parent"), rig.Path("retired-parent"));
         Directory.CreateDirectory(rig.Path("parent"));
         File.WriteAllBytes(rig.Path("parent/target.9to1c"), new byte[] { 9, 9, 9 });
@@ -169,7 +170,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     public async Task Candidate_parent_renamed_after_write_is_refused_before_the_callers_publication_fence()
     {
         using var rig = new Rig();
-        await using var held = await CanvasOriginalArtifactFile.WriteAsync(rig.Root, "new-parent/target.9to1c",
+        await using var held = await FilesOriginalArtifactFile.WriteAsync(rig.Root, "new-parent/target.9to1c",
             new byte[] { 1, 2, 3 }, CancellationToken.None);
         Directory.Move(rig.Path("new-parent"), rig.Path("retired-parent"));
         Directory.CreateDirectory(rig.Path("new-parent"));
@@ -185,7 +186,7 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
         var path = rig.Path("target.9to1c");
         File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
         var modified = File.GetLastWriteTimeUtc(path);
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
         File.WriteAllBytes(path, new byte[] { 9, 9, 9 });
         File.SetLastWriteTimeUtc(path, modified.AddSeconds(1));
         File.SetLastWriteTimeUtc(path, modified);
@@ -198,11 +199,11 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     {
         using var rig = new Rig();
         File.WriteAllBytes(rig.Path("target.9to1c"), new byte[] { 1, 2, 3 });
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
         await Assert.ThrowsAsync<InvalidDataException>(() => held.ReadAsync(0, CancellationToken.None));
         await Assert.ThrowsAsync<InvalidDataException>(() => held.ReadAsync(512L * 1024 * 1024 + 1, CancellationToken.None));
         await Assert.ThrowsAsync<InvalidDataException>(() => held.ReadAsync(4, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidDataException>(() => CanvasOriginalArtifactFile.WriteAsync(rig.Root, "empty.9to1c", ReadOnlyMemory<byte>.Empty, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(() => FilesOriginalArtifactFile.WriteAsync(rig.Root, "empty.9to1c", ReadOnlyMemory<byte>.Empty, CancellationToken.None));
         Assert.False(File.Exists(rig.Path("empty.9to1c")));
     }
 
@@ -211,11 +212,11 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     {
         using var rig = new Rig();
         File.WriteAllBytes(rig.Path("target.9to1c"), new byte[] { 1, 2, 3 });
-        await using var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
+        await using var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c");
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => held.ReadAsync(3, cancellation.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CanvasOriginalArtifactFile.WriteAsync(rig.Root,
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => FilesOriginalArtifactFile.WriteAsync(rig.Root,
             "canceled.9to1c", new byte[] { 9 }, cancellation.Token));
         Assert.False(File.Exists(rig.Path("canceled.9to1c")));
         Assert.Equal(new byte[] { 1, 2, 3 }, await held.ReadAsync(3, CancellationToken.None));
@@ -226,14 +227,14 @@ public sealed class CanvasOriginalArtifactLinuxFileTests
     {
         using var rig = new Rig();
         File.WriteAllBytes(rig.Path("target.9to1c"), new byte[] { 1, 2, 3 });
-        await using (var held = CanvasOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c"))
+        await using (var held = FilesOriginalArtifactFile.OpenRead(rig.Root, "target.9to1c"))
         {
             Assert.True(OwnedDescriptorCount(rig.Sandbox) >= 2);
             held.DemandUnchanged(3);
         }
         Assert.Equal(0, OwnedDescriptorCount(rig.Sandbox));
         Directory.CreateDirectory(rig.Path("not-a-file"));
-        Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(rig.Root, "not-a-file"));
+        Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(rig.Root, "not-a-file"));
         Assert.Equal(0, OwnedDescriptorCount(rig.Sandbox));
     }
 

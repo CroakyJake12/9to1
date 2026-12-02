@@ -14,7 +14,7 @@ public sealed partial class StackCuiWorkspace
     private const int PageSize = 100;
     private abstract record RowTarget(StackCuiWorkspace Owner, object Snapshot);
     private sealed record ProjectTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab) : RowTarget(Owner, Snapshot);
-    private sealed record DomainTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab, StackDomainSnapshot Domain) : RowTarget(Owner, Snapshot);
+    private sealed record DomainTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab, StackPersistedDomainInfo Domain) : RowTarget(Owner, Snapshot);
     private sealed record FileTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab, string Path) : RowTarget(Owner, Snapshot);
     private readonly HashSet<object> _issuedRows = new(ReferenceEqualityComparer.Instance);
     private IReadOnlyList<StackNativeRow> _tabRows = [], _projectRows = [], _domainRows = [], _fileRows = [];
@@ -41,19 +41,19 @@ public sealed partial class StackCuiWorkspace
             var ordered = OrderedDomains(_tab.Domains);
             _tab.DomainPage = Math.Clamp(_tab.DomainPage, 0, Math.Max(0, (ordered.Count - 1) / PageSize));
             _domainRows = ordered.Skip(_tab.DomainPage * PageSize).Take(PageSize).Select(item => Issue(item.Domain.Id.ToString("D"),
-                $"{item.Domain.Kind} · {item.Domain.Name}{(item.Domain.IsActive ? " · active" : "")}{(item.Domain.WorkingChanges.Count > 0 ? " ↑" : "")}",
+                $"{item.Domain.Kind} · {item.Domain.Name}{(item.Domain.IsActive ? " · active" : "")}{(item.Domain.HasWorkingChanges ? " ↑" : "")}",
                 new DomainTarget(this, _snapshot, _tab, item.Domain)) with
             { HierarchyMargin = FormattableString.Invariant($"{item.Depth * 12},0,0,0") }).ToArray();
         }
         PublishFileRows(); PublishDiffRows(); PublishConflictRows();
     }
-    private static IReadOnlyList<(StackDomainSnapshot Domain, int Depth)> OrderedDomains(IReadOnlyList<StackDomainSnapshot> domains)
+    private static IReadOnlyList<(StackPersistedDomainInfo Domain, int Depth)> OrderedDomains(IReadOnlyList<StackPersistedDomainInfo> domains)
     {
-        var live = domains.Where(d => !d.IsDeleted).ToArray();
+        var live = domains.ToArray();
         var children = live.Where(d => d.ParentId is not null).GroupBy(d => d.ParentId!.Value).ToDictionary(g => g.Key,
             g => g.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray());
-        var ordered = new List<(StackDomainSnapshot, int)>(); var seen = new HashSet<Guid>();
-        void Add(StackDomainSnapshot domain, int depth)
+        var ordered = new List<(StackPersistedDomainInfo, int)>(); var seen = new HashSet<Guid>();
+        void Add(StackPersistedDomainInfo domain, int depth)
         {
             if (depth > 3 || !seen.Add(domain.Id)) throw new InvalidDataException("The actual domain hierarchy is cyclic or exceeds Main/Branch/Twig/Leaf.");
             ordered.Add((domain, depth));

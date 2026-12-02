@@ -54,11 +54,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private long _savedEpoch;
     private long _rowEpoch;
     private long _groupRowEpoch;
+    private int _pendingTabSelections;
     private string _groupName = "Research";
     private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
     private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _profileMenuOpen, _manageUsersOpen;
     private bool _wideHostChrome, _headerExtrasVisible;
-    private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText)? _hostTabColours;
+    private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText, Color InactiveSurface)? _hostTabColours;
     private volatile bool _retiring;
     private Task? _originalCommand, _originalClose, _originalChromeClose, _pendingCloseAttempt;
     private readonly List<Task> _closeAttempts = [];
@@ -138,15 +139,27 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "PageCommandInBar" => _pageCommand is not null && _pageCommandFits,
             "PageCommandInOverflow" => _pageCommand is not null && !_pageCommandFits,
             "Tabs" => _tabRows,
+            "TabStripGroups" => _tabStripGroups,
+            "TabNameOpen" => TabNameOpen,
+            "TabGroupMoveOpen" => TabGroupMoveOpen,
+            "TabNameText" => _tabNameText,
+            "TabNameTitle" => _tabNameEdit?.Operation switch
+            {
+                "9to1.Browse.TabContextCreateGroup" => "Create tab group",
+                "9to1.Browse.TabContextRenameGroup" => "Rename tab group",
+                _ => "Rename tab"
+            },
             "Browse.TabStripMinimumHeight" => 48d,
             "Browse.TabControlHeight" => 36d,
             "Browse.NavigationMinimumHeight" => 52d,
             "Browse.TabStripPadding" => _wideHostChrome ? "15 6 15 6" : "9 6 9 6",
             "Browse.NavigationPadding" => _wideHostChrome ? "15 4 15 10" : "9 4 9 10",
             "Browse.NavigationGap" => _wideHostChrome ? 9d : 6d,
-            "Browse.TabMargin" => _wideHostChrome ? "0 0 9 0" : "0 0 5 0",
+            "Browse.TabMargin" => _wideHostChrome ? "0 0 6 0" : "0 0 5 0",
             "Browse.TabMinimumWidth" => _wideHostChrome ? 110d : 88d,
             "Browse.HistoryControlsVisible" => _wideHostChrome,
+            "Browse.ReloadVisible" => _wideHostChrome && !selected.IsLoading,
+            "Browse.StopVisible" => _wideHostChrome && selected.IsLoading,
             "Browse.HeaderExtrasVisible" => _headerExtrasVisible,
             "Browse.ModelPadding" => _wideHostChrome ? "12 0" : "8 0",
             "Browse.ModelMaximumWidth" => _wideHostChrome ? 265d : 35d,
@@ -296,6 +309,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _historyQuery = historyText;
                 IssueSavedEntryRows();
                 break;
+            case "TabNameText":
+                if (value is not string tabName || tabName.Length > 120 || tabName.Any(char.IsControl)) return false;
+                _tabNameText = tabName;
+                break;
             case "GroupName":
                 if (value is not string groupName || groupName.Length > 64 || groupName.Any(char.IsControl)) return false;
                 _groupName = groupName;
@@ -337,7 +354,15 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     }
     public bool? IsActionAvailable(string command)
     {
-        if (!_ready || _busy || _retiring || _disposed || !_originalActionAvailability(command) || _retiring || _disposed) return false;
+        // Persist each admitted selection through its original task, but let another tab
+        // become visible while an earlier selection is waiting on the session store.
+        // Other commands and close admission remain blocked until those saves settle.
+        if (!_ready || (_busy && (command != "9to1.Browse.SelectTab" || _pendingTabSelections == 0)) ||
+            _retiring || _disposed || !_originalActionAvailability(command)) return false;
+        if (IsTabContextCommand(command)) return true;
+        if (command == "9to1.Browse.ApplyTabName") return CanApplyTabName();
+        if (command == "9to1.Browse.CancelTabName") return TabNameOpen || TabGroupMoveOpen;
+        if (command == "9to1.Browse.JoinContextGroup") return _tabGroupRows.Any(row => CanJoinContextGroup(row.Target));
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -411,6 +436,19 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess(); token.ThrowIfCancellationRequested();
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command == "9to1.Browse.CancelTabName") { _tabNameEdit = null; _tabGroupMoveTabId = null; Changed(); return ValueTask.CompletedTask; }
+        if (command == "9to1.Browse.JoinContextGroup" && !CanJoinContextGroup(parameter)) return ValueTask.CompletedTask;
+        if (IsTabContextCommand(command))
+        {
+            if (!CanRunTabContext(command, parameter)) return ValueTask.CompletedTask;
+            if (command == "9to1.Browse.TabContextMoveGroup")
+            {
+                DismissTransientMenus(); _tabGroupMoveTabId = ((TabSelection)parameter!).TabId;
+                Changed(); return ValueTask.CompletedTask;
+            }
+            if (command is "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextCreateGroup" or "9to1.Browse.TabContextRenameGroup")
+            { OpenTabNameEditor(command, (TabSelection)parameter!); return ValueTask.CompletedTask; }
+        }
         if (command == "9to1.Browse.RunPageCommand" && !CanRunPageCommand(parameter)) return ValueTask.CompletedTask;
         if ((command is "9to1.Browse.BackToExplore" or "9to1.Browse.DismissExploreBrief") &&
             !ReferenceEquals(CurrentNavigationBrief, parameter))
@@ -484,6 +522,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             ? CaptureTabTransitionFocus?.Invoke(closingTab) : null;
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _busy = true;
+        if (command == "9to1.Browse.SelectTab") _pendingTabSelections++;
         var prior = LogicalDriver.Value;
         var invocation = new CommandInvocation(this, prior);
         var original = RunAsync(start.Task, command, parameter, token, invocation, closingTab, restoreTabFocus);
@@ -524,7 +563,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.Navigate": await Operation(() => NavigateOmniboxAsync(token)); _addressDraft = false; break;
                 case "9to1.Browse.Back": await Operation(() => _chrome.BackAsync(token)); break;
                 case "9to1.Browse.Forward": await Operation(() => _chrome.ForwardAsync(token)); break;
-                case "9to1.Browse.Reload": await Operation(() => _chrome.ReloadAsync(token)); break;
+                case "9to1.Browse.Reload":
+                    await Operation(() => _snapshot.SelectedTab.Address.IsWeb
+                        ? _chrome.ReloadAsync(token) : _chrome.ReloadSelectedAppContentAsync(token));
+                    break;
                 case "9to1.Browse.Stop": await Operation(() => _chrome.StopAsync(token)); break;
                 case "9to1.Browse.NewTab": await Operation(() => _chrome.NewTabAsync(false, token)); _addressDraft = false; CloseTabSearch(restoreFocus: false); break;
                 case "9to1.Browse.NewPrivateTab": await Operation(() => _chrome.NewTabAsync(true, token)); _addressDraft = false; CloseTabSearch(restoreFocus: false); break;
@@ -674,7 +716,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.SignOut":
                     _status = "Sign out is managed from Account & user settings.";
                     break;
-                default: throw new ArgumentOutOfRangeException(nameof(command));
+                default:
+                    if (IsTabContextCommand(command) || command is "9to1.Browse.ApplyTabName" or "9to1.Browse.JoinContextGroup")
+                        await RunTabContextAsync(command, parameter, token);
+                    else throw new ArgumentOutOfRangeException(nameof(command));
+                    break;
             }
             if (IsOriginalPublicationCurrent) { ApplySnapshot(_chrome.State); _status = presentationStatus ?? _snapshot.Status; }
             if (restoreTabFocus is not null && tabTransition is { } transition &&
@@ -689,7 +735,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         }
         finally
         {
-            _busy = false;
+            if (command == "9to1.Browse.SelectTab") _pendingTabSelections--;
+            _busy = _pendingTabSelections > 0;
             try { Changed(); } catch (Exception failure) { failures.Add(failure); }
             try
             {
@@ -800,7 +847,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen;
+    internal bool HasOpenTransientMenu => _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -809,7 +856,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
-        _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false;
+        _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
         RestoreFocusAfterTabSearch = returnFromSubmenu && _tabSearchOpen;
         _tabSearchOpen = false;
         Changed();
@@ -959,7 +1006,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     SearchDetail: "This window" + (membership.Count > 0 ? " · " + string.Join(" · ", membership) : string.Empty) +
                         (tab.IsGroupCollapsed ? " · Collapsed group" : string.Empty) +
                         (tab.IsLoading ? " · Loading" : tab.EngineState == BrowseEngineState.Crashed ? " · Renderer stopped" : string.Empty),
-                    Visible: !tab.IsGroupCollapsed || selected,
+                    Visible: !tab.IsGroupCollapsed || selected || _snapshot.PaneTabIds.Contains(tab.Id),
                     Address: tab.Address.ToString(), Selected: selected, CanClose: tab.IsCloseable && !tab.IsPinned, Pinned: tab.IsPinned,
                     Background: appearance.Background, Foreground: appearance.Foreground,
                     CloseForeground: appearance.CloseForeground);
@@ -970,7 +1017,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             pair.First.CanClose == pair.Second.CanClose && pair.First.IconSource == pair.Second.IconSource &&
             pair.First.SearchDestination == pair.Second.SearchDestination && pair.First.SearchDetail == pair.Second.SearchDetail &&
             pair.First.VisibleInStrip == pair.Second.Visible && pair.First.BackgroundColor == pair.Second.Background &&
-            pair.First.ForegroundColor == pair.Second.Foreground && pair.First.CloseForegroundColor == pair.Second.CloseForeground)) return;
+            pair.First.ForegroundColor == pair.Second.Foreground && pair.First.CloseForegroundColor == pair.Second.CloseForeground))
+        { IssueTabStripGroups(); return; }
         var epoch = checked(++_rowEpoch);
         var placementStamp = TabPlacementStamp(_snapshot);
         _allTabRows = actualRows.Select(row => new TabRow(
@@ -982,6 +1030,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             CloseForegroundColor = row.CloseForeground
         }).ToArray();
         _tabRows = _allTabRows.Where(row => row.VisibleInStrip).ToArray();
+        IssueTabStripGroups();
         IssueTabSearchRows();
     }
     private void IssueGroupRows()
@@ -1077,14 +1126,19 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is TabGroupRow group && _tabGroupRows.Any(current => ReferenceEquals(current, group)))
+        if (item is TabStripGroup strip && _tabStripGroups.Any(current => ReferenceEquals(current, strip)))
+            value = path switch { "Key" => strip.Key, "Tabs" => strip.Tabs, "Background" => strip.Background,
+                "Description" => strip.Description, "Padding" => strip.IsSplit ? "2 0" : "0", _ => null };
+        else if (item is TabGroupRow group && _tabGroupRows.Any(current => ReferenceEquals(current, group)))
             value = path switch { "Key" => group.Key, "Name" => group.Name, "Summary" => group.Summary,
                 "Target" => group.Target, "IsCollapsed" => group.IsCollapsed, "CanJoinSelected" => group.CanJoinSelected,
+                "CanJoinContext" => !_busy && CanJoinContextGroup(group.Target),
                 "CollapseLabel" => group.IsCollapsed ? "Expand " + group.Name : "Collapse " + group.Name, _ => null };
         else if (item is TabRow row && _allTabRows.Any(current => ReferenceEquals(current, row)))
             value = path switch { "Key" => row.Key, "Label" => row.Label, "Target" => row.Target, "Selected" => row.Selected,
                 "IconSource" => row.IconSource, "HasIcon" => row.IconSource is not null,
-                "TitlePadding" => row.IconSource is null ? "12 4 8 4" : "32 4 8 4",
+                "TitlePadding" => row.IconSource is null ? "12 0 8 0" : "38 0 8 0",
+                "TitleWeight" => row.Selected ? 800 : 750,
                 "Description" => row.Description, "SearchDestination" => row.SearchDestination, "SearchDetail" => row.SearchDetail,
                 "CanClose" => row.CanClose, "CloseLabel" => "Close " + row.Label,
                 "Background" => row.Background, "Foreground" => row.Foreground,
@@ -1092,7 +1146,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "DropSwapAfter" => row.DropSwapAfter, "DropInvalid" => row.DropInvalid,
                 "DropSplitBefore" => row.DropSplitBefore, "DropGroup" => row.DropGroup,
                 "DropSplitAfter" => row.DropSplitAfter, "DropBrush" => row.DropBrush,
-                "DropEdgeBrush" => row.DropEdgeBrush, "DropInvalidBrush" => row.DropInvalidBrush, _ => null };
+                "DropEdgeBrush" => row.DropEdgeBrush, "DropInvalidBrush" => row.DropInvalidBrush, _ => TabContextValue(row, path) };
         else if (item is SavedEntryRow saved && _bookmarkRows.Concat(_historyRows).Concat(_downloadRows).Any(current => ReferenceEquals(current, saved)))
             value = path switch { "Key" => saved.Key, "Label" => saved.Label, "Detail" => saved.Detail, "Target" => saved.Target,
                 "RemoveLabel" => saved.Target is SavedEntrySelection { Kind: SavedEntryKind.History }
@@ -1166,7 +1220,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             ? (CuiContrast.Ratio(Colors.Black, surface) >= 7 ? Colors.Black : Colors.White)
             : Color.Parse("#18202D");
         if (highContrast) surface = CuiContrast.EnsureForegroundContrast(surface, ink, 7);
-        var colours = (text, secondary, surface, ink);
+        // Atlas V6 Professional dark uses panel2 at 55% opacity for inactive tabs.
+        // Do not impose the Professional palette on other themes or high contrast.
+        var inactiveSurface = !highContrast && CuiSurfacePaletteCatalog.ActiveTheme == CuiTheme.Professional &&
+            CuiContrast.Ratio(Colors.White, chrome) > CuiContrast.Ratio(Colors.Black, chrome)
+            ? Color.FromArgb(140, 43, 46, 53) : Colors.Transparent;
+        var colours = (text, secondary, surface, ink, inactiveSurface);
         if (_hostTabColours == colours) return;
         _hostTabColours = colours;
         IssueCurrentRows();
@@ -1177,7 +1236,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         if (_hostTabColours is { } host)
             return selected ? (host.SelectedSurface, host.SelectedText, host.SelectedText) :
-                (Colors.Transparent, host.Text, host.SecondaryText);
+                (host.InactiveSurface, host.Text, host.SecondaryText);
         var appearance = Application.Current?.ActualThemeVariant == ThemeVariant.Dark ||
             Application.Current?.RequestedThemeVariant == ThemeVariant.Dark ? CuiAppearance.SuperDark : CuiAppearance.SuperBright;
         var palette = CuiSurfacePaletteCatalog.For("Browse", appearance, CuiSurfacePaletteCatalog.ActiveTheme);

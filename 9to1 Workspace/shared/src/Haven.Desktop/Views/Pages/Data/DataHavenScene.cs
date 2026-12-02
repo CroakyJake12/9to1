@@ -30,19 +30,20 @@ internal sealed class DataHavenScene : IDisposable
     public DataHavenScene()
     {
         Root = new Page { Name = "Data.Root", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto 1fr Auto" };
-        Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("18px 22px"));
-        Root.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
+        Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Root.SetValue(HavenProperties.Background, "Surface");
         Root.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
         Header = new Container { Name = "Data.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         Header.SetValue(HavenProperties.Row, 0);
-        Header.SetValue(HavenProperties.Gap, HavenLength.Px(12));
+        Header.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        Header.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 22px"));
         WorkbookTitleInput = NewInput("Data.Workbook.Title", "Workbook title", "Untitled workbook");
         WorkbookTitleInput.SetValue(HavenProperties.Column, 0);
-        WorkbookTitleInput.SetValue(HavenProperties.FontSize, 24d);
+        WorkbookTitleInput.SetValue(HavenProperties.FontSize, 18d);
         WorkbookTitleInput.SetValue(HavenProperties.FontWeight, 700);
-        WorkbookTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(52));
+        WorkbookTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         Header.Add(WorkbookTitleInput);
         PositionText = new HavenText { Name = "Data.Position", Level = TextLevel.Caption };
         PositionText.SetValue(HavenProperties.Column, 1);
@@ -52,6 +53,8 @@ internal sealed class DataHavenScene : IDisposable
         Root.Add(Header);
 
         WorkbookToolbar = NewToolbar("Data.Workbook.Toolbar", 1);
+        WorkbookToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px"));
+        WorkbookToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(49));
         PreviousWorkbookButton = NewButton("Data.Workbook.Previous", "Previous workbook");
         NextWorkbookButton = NewButton("Data.Workbook.Next", "Next workbook");
         NewWorkbookButton = NewButton("Data.Workbook.New", "New workbook");
@@ -62,18 +65,22 @@ internal sealed class DataHavenScene : IDisposable
         WorkbookToolbar.Add(SaveButton); WorkbookToolbar.Add(ImportButton); WorkbookToolbar.Add(ExportButton);
         Root.Add(WorkbookToolbar);
 
-        Workspace = new Container { Name = "Data.Workspace", Layout = HavenLayout.Grid, Columns = "230px 1fr", Rows = "1fr" };
+        Workspace = new Container { Name = "Data.Workspace", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr" };
         Workspace.SetValue(HavenProperties.Row, 2);
-        Workspace.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        Workspace.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Workspace.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
         Explorer = NewCard("Data.Explorer");
-        Explorer.SetValue(HavenProperties.Column, 0);
+        // Atlas places the spreadsheet across the editor; keep the existing schema explorer below the sheet.
         Explorer.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        Workspace.Add(Explorer);
+        Explorer.SetValue(HavenProperties.MinHeight, HavenLength.Px(120));
 
         Editor = NewCard("Data.Editor");
-        Editor.SetValue(HavenProperties.Column, 1);
+        Editor.SetValue(HavenProperties.Column, 0);
+        Editor.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
+        Editor.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        Editor.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
+        Editor.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Editor.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         BuildEditor();
         Workspace.Add(Editor);
@@ -81,6 +88,7 @@ internal sealed class DataHavenScene : IDisposable
 
         StatusText = new HavenText("Opening local workbooks…") { Name = "Data.Status", Level = TextLevel.Caption };
         StatusText.SetValue(HavenProperties.Row, 3);
+        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 20px"));
         StatusText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Root.Add(StatusText);
 
@@ -271,16 +279,19 @@ internal sealed class DataHavenScene : IDisposable
 
     private void BuildEditor()
     {
-        var sheetHeader = new Container { Name = "Data.Sheet.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" }; sheetHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8)); sheetHeader.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var sheetHeader = new Container { Name = "Data.Sheet.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" }; sheetHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8)); sheetHeader.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px")); sheetHeader.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         SheetNameInput = NewInput("Data.Sheet.Name", "Sheet name", "Sheet 1"); SheetNameInput.SetValue(HavenProperties.MinWidth, HavenLength.Px(220)); SheetNameInput.SetValue(HavenProperties.Column, 0);
         AddSheetButton = NewButton("Data.Sheet.Add", "Add sheet"); AddSheetButton.SetValue(HavenProperties.Column, 1); DeleteSheetButton = NewButton("Data.Sheet.Delete", "Delete sheet"); DeleteSheetButton.SetValue(HavenProperties.Column, 2);
         sheetHeader.Add(SheetNameInput); sheetHeader.Add(AddSheetButton); sheetHeader.Add(DeleteSheetButton); Editor.Add(sheetHeader);
 
         var gridToolbar = NewToolbar("Data.Grid.Toolbar", 0);
+        gridToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px"));
+        gridToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(49));
         GridWindowText = Caption("Grid window"); PreviousRowsButton = NewButton("Data.Grid.Rows.Previous", "Rows ↑"); NextRowsButton = NewButton("Data.Grid.Rows.Next", "Rows ↓"); PreviousColumnsButton = NewButton("Data.Grid.Columns.Previous", "Columns ←"); NextColumnsButton = NewButton("Data.Grid.Columns.Next", "Columns →");
         gridToolbar.Add(GridWindowText); gridToolbar.Add(PreviousRowsButton); gridToolbar.Add(NextRowsButton); gridToolbar.Add(PreviousColumnsButton); gridToolbar.Add(NextColumnsButton); Editor.Add(gridToolbar);
 
         GridHost = new Container { Name = "Data.Grid", Layout = HavenLayout.Grid }; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(4)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(390)); GridHost.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); Editor.Add(GridHost);
+        Editor.Add(Explorer);
 
         var drawings = NewCard("Data.Drawings"); drawings.Add(new HavenText("Sheet drawings") { Level = TextLevel.H2 }); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
         var drawingActions = NewToolbar("Data.Drawings.Actions", 0); AddShapeButton = NewButton("Data.Drawings.AddShape", "Add custom shape"); PreviousDrawingButton = NewButton("Data.Drawings.Previous", "Previous shape"); NextDrawingButton = NewButton("Data.Drawings.Next", "Next shape"); RotateDrawingButton = NewButton("Data.Drawings.Rotate", "Rotate +15°"); DeleteDrawingButton = NewButton("Data.Drawings.Delete", "Delete shape"); DeleteDrawingButton.Variant = ButtonVariant.Danger; foreach (var button in new[] { AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton }) drawingActions.Add(button); drawings.Add(drawingActions);
@@ -344,7 +355,7 @@ internal sealed class DataHavenScene : IDisposable
                 spreadsheet.UndoRequested += () => SpreadsheetUndoRequested?.Invoke(); spreadsheet.RedoRequested += () => SpreadsheetRedoRequested?.Invoke();
                 spreadsheet.ViewportChanged += () => GridWindowText.Content = spreadsheet.ViewportSummary;
             }
-            GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); GridHost.Columns = "1fr"; GridHost.Rows = "1fr"; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(560));
+            GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); GridHost.Columns = "1fr"; GridHost.Rows = "1fr"; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(525));
             PreviousRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); PreviousColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
             spreadsheet.SetSheet(sheet, selectedRow, selectedColumn); GridHost.Add(spreadsheet); GridWindowText.Content = spreadsheet.ViewportSummary + " · scroll continuously · type to edit";
             if (GridWindowText.Parent is Container toolbar && !toolbar.Children.Any(child => child.Name == "Data.Grid.Zoom.Out"))
@@ -393,9 +404,9 @@ internal sealed class DataHavenScene : IDisposable
     private void OnVisualLimitInvalidated(object? sender, EventArgs e) { Emit(VisualLimitInput, ref _visualLimit, VisualLimitChanged); }
     private void Emit(Input input, ref string cache, Action<string>? callback) { if (_suppressChanges || input.Text == cache) return; cache = input.Text; callback?.Invoke(cache); }
 
-    private static Container NewCard(string name) { var card = new Container { Name = name, Layout = HavenLayout.Vertical }; card.SetValue(HavenProperties.Background, "SurfaceRaised"); card.SetValue(HavenProperties.BorderColor, "Border"); card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16))); card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px")); card.SetValue(HavenProperties.Gap, HavenLength.Px(8)); return card; }
+    private static Container NewCard(string name) { var card = new Container { Name = name, Layout = HavenLayout.Vertical }; card.SetValue(HavenProperties.Background, "SurfaceRaised"); card.SetValue(HavenProperties.BorderColor, "Border"); card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8))); card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px")); card.SetValue(HavenProperties.Gap, HavenLength.Px(8)); return card; }
     private static Container NewToolbar(string name, int row) { var toolbar = new Container { Name = name, Layout = HavenLayout.Horizontal }; toolbar.SetValue(HavenProperties.Row, row); toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); return toolbar; }
-    private static HavenButton NewButton(string name, string label) { var button = new HavenButton { Name = name, Content = string.IsNullOrEmpty(label) ? " " : label, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = string.IsNullOrEmpty(label) ? name : label; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(38)); return button; }
+    private static HavenButton NewButton(string name, string label) { var button = new HavenButton { Name = name, Content = string.IsNullOrEmpty(label) ? " " : label, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = string.IsNullOrEmpty(label) ? name : label; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); return button; }
     private static Input NewInput(string name, string accessibleName, string placeholder) { var input = new Input { Name = name, Placeholder = placeholder }; input.Accessibility.AccessibleName = accessibleName; input.SetValue(HavenProperties.Width, HavenLength.Percent(100)); return input; }
     private static HavenText Caption(string text) { var label = new HavenText(text) { Level = TextLevel.Caption }; label.SetValue(HavenProperties.Foreground, "TextSecondary"); return label; }
     private static string Truncate(string? value, int length) { var text = value ?? string.Empty; return text.Length <= length ? text : text[..Math.Max(1, length - 1)] + "…"; }

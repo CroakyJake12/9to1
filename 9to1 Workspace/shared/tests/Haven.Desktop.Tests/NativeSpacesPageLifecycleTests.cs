@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -6,6 +7,7 @@ using HavenOS.Apps.Spaces;
 using Avalonia.Headless.XUnit;
 using Haven.Application;
 using Haven.Core;
+using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Spaces;
 using Haven.UI;
 
@@ -197,8 +199,16 @@ public sealed class NativeSpacesPageLifecycleTests
             window.Show();
             await page.ActivateAsync(CancellationToken.None);
             await page.Controller.SelectSpaceAsync(target.Id);
+            // Controller completion is not the queued page publication. Join
+            // its actual owner before locating a conditional authored control.
+            await JoinHomeOriginalsAsync(page);
+            Assert.True(page.Controller.State.Selection!.CanEditDetails);
+            await page.DispatchAsync("spaces.manage", null);
+            await JoinHomeOriginalsAsync(page);
+            Assert.True(page.Controller.State.IsManaging);
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             var button = Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "edit-space-details");
+            Assert.True(button.IsVisible);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(SpacesActionKind.EditDetails, captured!.Kind);
@@ -299,6 +309,233 @@ public sealed class NativeSpacesPageLifecycleTests
         }
         void FailPublication(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         { entered.TrySetResult(); throw cause; }
+    }
+
+    [AvaloniaFact]
+    public async Task Home_controller_burst_retains_one_publication_and_keeps_later_actions_admissible()
+    {
+        var page = new SpacesHomePage(new SpaceRegistry(new Settings()), new LegacyHost(), SpacesHomePage.ImmediateReadinessInstance);
+        var publications = 0;
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            await JoinHomeOriginalsAsync(page);
+            page.PropertyChanged += CountPublication;
+            var before = HomeOriginals(page);
+            // This synchronous UI cohort deliberately prevents dispatcher publication.
+            // The old handler exhausts the maintained 128-original limit before it ends.
+            for (var index = 0; index < 256; index++) page.Controller.SetQuery($"burst {index}");
+            var original = Assert.Single(HomeOriginals(page).Except(before));
+            Assert.False(original.IsCompleted);
+            Assert.Equal(0, publications);
+            await original.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, publications);
+            Assert.True(page.TryGetValue("spaces.query", out var query));
+            Assert.Equal("burst 255", query);
+
+            before = HomeOriginals(page);
+            page.Controller.SetQuery("later action");
+            await Assert.Single(HomeOriginals(page).Except(before)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, publications);
+            Assert.True(page.TryGetValue("spaces.query", out query));
+            Assert.Equal("later action", query);
+            page.PropertyChanged -= CountPublication;
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            page.PropertyChanged -= CountPublication;
+            _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        void CountPublication(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => publications++;
+    }
+
+    [AvaloniaFact]
+    public async Task Home_coalesced_publication_keeps_each_conversation_scope_transition_synchronous()
+    {
+        var registry = new SpaceRegistry(new Settings());
+        var first = await registry.CreateAsync("First scope");
+        var second = await registry.CreateAsync("Second scope");
+        var page = new SpacesHomePage(registry, new LegacyHost(), SpacesHomePage.ImmediateReadinessInstance);
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            await JoinHomeOriginalsAsync(page);
+            var firstTarget = page.Controller.State.Selection?.Id == first.Id ? second : first;
+            var secondTarget = ReferenceEquals(firstTarget, first) ? second : first;
+            var before = HomeOriginals(page);
+            var revision = HomeField<long>(page, "_conversationQueryRevision");
+            Assert.True(page.Controller.SelectSpaceAsync(firstTarget.Id).IsCompletedSuccessfully);
+            Assert.Equal(firstTarget.Id, HomeField<Guid?>(page, "_conversationScopeId"));
+            var firstRevision = HomeField<long>(page, "_conversationQueryRevision");
+            Assert.True(firstRevision > revision);
+            var original = Assert.Single(HomeOriginals(page).Except(before));
+            Assert.True(page.Controller.SelectSpaceAsync(secondTarget.Id).IsCompletedSuccessfully);
+            // Read the actual owner fields without invoking a binding getter that
+            // could itself synchronize the scope and hide a lost event transition.
+            Assert.Equal(secondTarget.Id, HomeField<Guid?>(page, "_conversationScopeId"));
+            Assert.True(HomeField<long>(page, "_conversationQueryRevision") > firstRevision);
+            Assert.Same(original, Assert.Single(HomeOriginals(page).Except(before)));
+            await original.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(page.TryGetValue("selection.id", out var selected));
+            Assert.Equal(secondTarget.Id, selected);
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5))); }
+    }
+
+    [AvaloniaFact]
+    public async Task Home_change_during_publication_gets_one_followup_in_the_same_original()
+    {
+        var page = new SpacesHomePage(new SpaceRegistry(new Settings()), new LegacyHost(), SpacesHomePage.ImmediateReadinessInstance);
+        var publications = 0;
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            await JoinHomeOriginalsAsync(page);
+            page.PropertyChanged += ChangeDuringPublication;
+            var before = HomeOriginals(page);
+            page.Controller.SetQuery("first");
+            var original = Assert.Single(HomeOriginals(page).Except(before));
+            await original.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Same(original, Assert.Single(HomeOriginals(page).Except(before)));
+            Assert.Equal(2, publications);
+            Assert.True(page.TryGetValue("spaces.query", out var query));
+            Assert.Equal("followup 63", query);
+            page.PropertyChanged -= ChangeDuringPublication;
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            page.PropertyChanged -= ChangeDuringPublication;
+            _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        void ChangeDuringPublication(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (++publications == 1)
+                for (var index = 0; index < 64; index++) page.Controller.SetQuery($"followup {index}");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Home_old_refresh_finally_cannot_retire_the_new_generation_publication()
+    {
+        var page = new SpacesHomePage(new SpaceRegistry(new Settings()), new LegacyHost(), SpacesHomePage.ImmediateReadinessInstance);
+        Task? oldSettled = null;
+        object? newerOwner = null;
+        var observed = false;
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            await JoinHomeOriginalsAsync(page);
+            var before = HomeOriginals(page);
+            page.Controller.SetQuery("old generation");
+            var old = Assert.Single(HomeOriginals(page).Except(before));
+            var oldBody = QueuedHomePublicationBody(page, old);
+            // This test-owned marker is queued after the old actual dispatcher
+            // stage and before any new-generation publication. It holds no page
+            // gate, so the old body/finally can settle on its actual continuation.
+            oldSettled = Dispatcher.UIThread.InvokeAsync(() =>
+                Assert.True(oldBody.Wait(TimeSpan.FromSeconds(5)))).GetTask();
+            page.Deactivate();
+            var activation = page.ActivateAsync(CancellationToken.None);
+            page.Controller.SetQuery("new generation");
+            newerOwner = HomeField<object>(page, "_bindingRefreshOwner");
+            Assert.NotNull(newerOwner);
+            page.PropertyChanged += ObserveNewGeneration;
+            await activation.WaitAsync(TimeSpan.FromSeconds(5));
+            await oldSettled.WaitAsync(TimeSpan.FromSeconds(5));
+            await JoinHomeOriginalsAsync(page);
+            Assert.True(observed);
+            Assert.True(old.IsCompletedSuccessfully);
+            Assert.True(page.TryGetValue("spaces.query", out var query));
+            Assert.Equal("after old finally 63", query);
+            page.PropertyChanged -= ObserveNewGeneration;
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            page.PropertyChanged -= ObserveNewGeneration;
+            _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        void ObserveNewGeneration(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (observed) return;
+            observed = true;
+            Assert.True(oldSettled!.IsCompletedSuccessfully);
+            Assert.Same(newerOwner, HomeField<object>(page, "_bindingRefreshOwner"));
+            var retained = HomeOriginals(page);
+            for (var index = 0; index < 64; index++) page.Controller.SetQuery($"after old finally {index}");
+            Assert.Empty(HomeOriginals(page).Except(retained));
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Home_publication_fault_keeps_the_exact_cause_and_an_already_pending_refresh()
+    {
+        var page = new SpacesHomePage(new SpaceRegistry(new Settings()), new LegacyHost(), SpacesHomePage.ImmediateReadinessInstance);
+        var cause = new IOException("First coalesced publication failed");
+        var publications = 0;
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            await JoinHomeOriginalsAsync(page);
+            page.PropertyChanged += FailWithPendingRefresh;
+            var before = HomeOriginals(page);
+            page.Controller.SetQuery("first");
+            var original = Assert.Single(HomeOriginals(page).Except(before));
+            var failure = await Record.ExceptionAsync(() => original.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.NotNull(failure);
+            Assert.True(ContainsSameCause(failure!, cause));
+            Assert.Equal(2, publications);
+            Assert.True(page.TryGetValue("spaces.query", out var query));
+            Assert.Equal("pending after failure", query);
+            page.PropertyChanged -= FailWithPendingRefresh;
+            var closeFailure = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.NotNull(closeFailure);
+            Assert.True(ContainsSameCause(closeFailure!, cause));
+            Assert.False(page.OriginalClose!.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            page.PropertyChanged -= FailWithPendingRefresh;
+            _ = await Record.ExceptionAsync(() => page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        void FailWithPendingRefresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (++publications != 1) return;
+            page.Controller.SetQuery("pending after failure");
+            throw cause;
+        }
+    }
+
+    private const BindingFlags HomeFields = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static T HomeField<T>(SpacesHomePage page, string name)
+    {
+        var gate = typeof(SpacesHomePage).GetField("_gate", HomeFields)!.GetValue(page)!;
+        lock (gate) return (T)typeof(SpacesHomePage).GetField(name, HomeFields)!.GetValue(page)!;
+    }
+    private static Task[] HomeOriginals(SpacesHomePage page)
+    {
+        var gate = typeof(SpacesHomePage).GetField("_gate", HomeFields)!.GetValue(page)!;
+        lock (gate) return HomeField<List<Task>>(page, "_homeOriginals").ToArray();
+    }
+    private static Task JoinHomeOriginalsAsync(SpacesHomePage page) =>
+        Task.WhenAll(HomeOriginals(page)).WaitAsync(TimeSpan.FromSeconds(5));
+    private static Task QueuedHomePublicationBody(SpacesHomePage page, Task actual)
+    {
+        var lifetime = HomeField<DesktopOriginalWorkLifetime>(page, "_work");
+        var gate = typeof(DesktopOriginalWorkLifetime).GetField("_gate", HomeFields)!.GetValue(lifetime)!;
+        DesktopOriginalWorkLifetime.Original original;
+        lock (gate)
+            original = Assert.Single((IEnumerable<DesktopOriginalWorkLifetime.Original>)
+                typeof(DesktopOriginalWorkLifetime).GetField("_originals", HomeFields)!.GetValue(lifetime)!,
+                owner => ReferenceEquals(owner.Task, actual));
+        // Wait for actual enrolled dispatcher evidence while this test retains
+        // the UI thread. There is no production delay or synthetic publication.
+        Assert.True(SpinWait.SpinUntil(() => original.UnjoinedStages.Length == 1, TimeSpan.FromSeconds(5)));
+        Assert.False(Assert.Single(original.UnjoinedStages).IsCompleted);
+        return Assert.IsAssignableFrom<Task>(original.Body);
     }
 
     private sealed class DetailsHost : ISpacesActionHost, ISpacesActionSupport

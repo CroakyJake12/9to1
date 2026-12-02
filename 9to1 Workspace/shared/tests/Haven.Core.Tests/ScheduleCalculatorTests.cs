@@ -54,6 +54,20 @@ public sealed class ScheduleCalculatorTests
         Assert.Null(_calculator.GetNextRun(automation, DateTimeOffset.UtcNow));
     }
 
+    [Fact]
+    public void ReopeningOneTimeSchedulePreservesItsLocalClockTime()
+    {
+        var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+        var at = now.AddHours(3).AddMinutes(37);
+        var draft = new ScheduledTaskScheduleDraft(at, new TimeOnly(15, 37), DayOfWeek.Monday, 1, 60);
+        var json = ScheduledTaskScheduleComposer.Compose(AutomationScheduleKind.Once, draft);
+        var reopened = ScheduledTaskScheduleComposer.Parse(AutomationScheduleKind.Once, json, now);
+        Assert.Equal(at, reopened.OnceAt);
+        Assert.Equal(TimeOnly.FromDateTime(at.LocalDateTime), reopened.Time);
+        Assert.Equal(at, _calculator.GetInitialRun(AutomationScheduleKind.Once, json, now));
+        Assert.Equal(json, ScheduledTaskScheduleComposer.Compose(AutomationScheduleKind.Once, reopened));
+    }
+
     /// <summary>
     /// Creates this member with the invariants required by its callers.
     /// </summary>

@@ -20,6 +20,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string _persistence = "No Canvas artifact is open";
     private string _compatibility = "";
     private string _selection = "No content selected";
+    private int _viewZoomPercent = 100;
+    public string ViewZoomLabel => _viewZoomPercent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public CanvasCuiWorkspace(Func<CanvasWorkspaceCommand, CancellationToken, ValueTask> dispatch,
@@ -64,6 +66,11 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
                 value = IsActionAvailable(definition.ToolId) == true;
                 return true;
             }
+            if (path == definition.DisplayName + "ToolSelected")
+            {
+                value = _tools?.Selected == definition.Tool;
+                return true;
+            }
             if (path == definition.DisplayName + "ToolLabel")
             {
                 var glyph = definition.Tool switch
@@ -78,6 +85,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         value = path switch
         {
             "DisplayName" => _snapshot?.DisplayName ?? "Canvas",
+            "ViewZoomLabel" => ViewZoomLabel,
             "PersistenceStatus" => _persistence,
             "CompatibilityStatus" => _compatibility,
             "SelectionSummary" => _selectionInput?.TargetSummary ?? _selection,
@@ -122,13 +130,23 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "AiIndicatorLabel" => _tools?.Ai?.Snapshot.Indicator.ToString() ?? "AI",
             _ => null
         };
-        return path is "DisplayName" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "ArtifactId" or "RevisionId"
+        return path is "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
             or "CanNaturalErase" or "CanQuickErase" or "CanWholeErase" or "CanPartialErase" or "CanEditEraser" or "CanChooseEraseTarget" or "CanEraseChosenTarget" or "EraseTargetSummary" or "EraseInputStatus" or "EraserOptionsVisible" or "PenOptionsVisible"
             or "SelectionOptionsVisible" or "CanChooseSelection" or "CanClearSelection" or "CanNudgeSelection" or "CanReviewSelectionMove" or "CanDeleteSelection"
             or "SelectedStrokeSummary" or "SelectionMoveSummary" or "SelectionInputStatus" or "SelectionFeedbackStatus"
             or "SelectedToolName" or "ToolOptionsVisible" or "ToolOptionsSummary" or "ToolCapabilityStatus" or "AiSurfaceVisible" or "AiIndicatorVisible" or "AiIndicatorLabel";
+    }
+
+    /// <summary>Reflect the native viewport's transient zoom, without changing the document or admitting an action.</summary>
+    public void RefreshViewZoom(double zoom)
+    {
+        if (!double.IsFinite(zoom) || zoom is < 0.25 or > 8) return;
+        var percent = (int)Math.Round(zoom * 100, MidpointRounding.AwayFromZero);
+        if (percent == _viewZoomPercent) return;
+        _viewZoomPercent = percent;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ViewZoomLabel)));
     }
 
     /// <summary>The owning host calls this when its live Home/read-only/capability state changes.</summary>

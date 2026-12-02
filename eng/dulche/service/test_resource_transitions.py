@@ -4,12 +4,13 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import training_park as park
-from engines import EngineManager, GPU_RTX
+from engines import EngineManager, GPU_RTX, GPU_V100
 from resource_transitions import ResourceWindows
 from state import Fault, State
 
@@ -48,6 +49,7 @@ class Context:
         self.jobs.active = {}
         self.swarm = Mock()
         self.swarm._all.return_value = []
+        self.swarm.foreground_demand.return_value = {"active_objectives": 0, "active_token_checks": 0, "retiring_token_checks": 0}
 
     def model(self, mid):
         if mid != MID:
@@ -143,6 +145,68 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.w.status()["phase"], "idle")
         self.backup.assert_not_called()
 
+    def test_queued_and_unsettled_physical_peer_refuse_window(self):
+        peer = "fixture-physical-peer"
+        original = self.ctx.engines._spec
+        def spec(mid):
+            return {"id": peer, "gpu": GPU_RTX} if mid == peer else original(mid)
+        with patch.object(self.ctx.engines, "_spec", side_effect=spec):
+            self.ctx.state.db.execute(
+                "INSERT INTO runs(id,request,model,state,created,updated) VALUES(?,?,?,?,?,?)",
+                ("peer-run", "{}", peer, "queued", 1, 1),
+            )
+            with self.assertRaisesRegex(Fault, "physical peer"):
+                self.acquire()
+            self.ctx.state.db.execute("UPDATE runs SET state='stopped' WHERE id='peer-run'")
+            self.ctx.jobs.active["peer-run"] = {"model": peer}
+            with self.assertRaisesRegex(Fault, "physical peer"):
+                self.acquire()
+        self.assertEqual(self.ctx.engines.calls, [])
+
+    def test_reserved_peer_checks_observed_saved_and_explicit_placement(self):
+        self.acquire()
+        self.finish()
+        peer = "fixture-profile-peer"
+        original = self.ctx.engines._spec
+        def spec(mid):
+            return {"id": peer, "gpu": GPU_V100} if mid == peer else original(mid)
+        with patch.object(self.ctx.engines, "_spec", side_effect=spec):
+            self.assertFalse(self.w.reserved(peer))
+            self.ctx.cache = {peer: {"id": peer, "gpu": GPU_V100,
+                                     "settings": {"gpu": GPU_RTX}}}
+            self.assertTrue(self.w.reserved(peer))
+            self.ctx.cache.clear()
+            self.ctx.state.set("profiles:" + peer, {
+                "saved": {"settings": {"gpu": GPU_RTX}}})
+            self.ctx.state.set("model:" + peer, {"profile": "saved"})
+            self.assertTrue(self.w.reserved(peer))
+            self.ctx.state.set("model:" + peer, {"profile": "current"})
+            self.assertTrue(self.w.reserved(peer, requested={"gpu": GPU_RTX}))
+            self.assertFalse(self.w.reserved(peer, requested={"gpu": GPU_V100}))
+            self.assertTrue(self.w.reserved(peer, requested={"gpu": "unknown"}))
+        self.assertTrue(self.w.reserved("unknown-model"))
+
+    def test_unknown_admitted_placement_refuses_window(self):
+        self.ctx.jobs.active["unknown"] = {"model": "unknown-model"}
+        with self.assertRaisesRegex(Fault, "Cannot prove physical isolation"):
+            self.acquire()
+        self.assertEqual(self.ctx.engines.calls, [])
+
+    def test_token_work_draining_after_stop_refuses_new_window(self):
+        self.ctx.swarm.foreground_demand.return_value["retiring_token_checks"] = 1
+        with self.assertRaisesRegex(Fault, "token"):
+            self.acquire()
+        self.assertEqual(self.ctx.engines.calls, [])
+        self.ctx.swarm.foreground_demand.return_value["retiring_token_checks"] = 0
+        self.acquire()
+        self.assertEqual(self.finish()["phase"], "held")
+
+    def test_unknown_token_demand_fails_closed(self):
+        self.ctx.swarm.foreground_demand.return_value = {"active_objectives": 0}
+        with self.assertRaisesRegex(Fault, "token"):
+            self.acquire()
+        self.assertEqual(self.ctx.engines.calls, [])
+
     def test_held_window_rejects_other_owner_and_preserves_exact_restore(self):
         self.acquire()
         row = self.finish()
@@ -159,6 +223,58 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.finish()["phase"], "restored")
         self.assertEqual(self.ctx.engines.calls, ["unload", "restore"])
         self.assertEqual(self.w.release("cycle:1")["phase"], "restored")
+
+    def test_repeated_release_observes_the_same_active_restoration(self):
+        self.acquire()
+        self.finish()
+        started, proceed = threading.Event(), threading.Event()
+        original_restore = self.restore.side_effect
+
+        def slow_restore(*args, **kwargs):
+            started.set()
+            if not proceed.wait(2):
+                raise RuntimeError("fixture restoration was not released")
+            return original_restore(*args, **kwargs)
+
+        self.restore.side_effect = slow_restore
+        try:
+            self.w.release("cycle:1")
+            self.assertTrue(started.wait(1))
+            worker = self.w.worker
+            observed = self.w.release("cycle:1")
+            self.assertEqual(observed["phase"], "restoring")
+            self.assertTrue(observed["runner_active"])
+            self.assertIs(self.w.worker, worker)
+            self.assertEqual(self.restore.call_count, 1)
+            with self.assertRaises(Fault):
+                self.w.release("foreign-owner")
+            with self.assertRaises(Fault):
+                self.w.acquire("cycle:2", [MID])
+        finally:
+            proceed.set()
+            self.finish()
+        self.assertEqual(self.ctx.engines.calls, ["unload", "restore"])
+
+    def test_release_during_active_acquisition_still_refuses(self):
+        started, proceed = threading.Event(), threading.Event()
+        original_backup = self.backup.return_value
+
+        def slow_backup(*args, **kwargs):
+            started.set()
+            if not proceed.wait(2):
+                raise RuntimeError("fixture acquisition was not released")
+            return original_backup
+
+        self.backup.side_effect = slow_backup
+        try:
+            self.acquire()
+            self.assertTrue(started.wait(1))
+            with self.assertRaisesRegex(Fault, "still executing"):
+                self.w.release("cycle:1")
+            self.restore.assert_not_called()
+        finally:
+            proceed.set()
+            self.finish()
 
     def test_durable_restart_does_not_automatically_replay_an_unload(self):
         self.acquire()

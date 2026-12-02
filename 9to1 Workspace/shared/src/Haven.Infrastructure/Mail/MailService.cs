@@ -23,6 +23,12 @@ public sealed class MailProviderRegistry : IMailProviderRegistry
 
 public sealed class MailService(IPlannerRepository planner, IMailProviderRegistry providers, IMailDraftStore drafts) : IMailService
 {
+    // This service is the registered singleton owner of native draft writes. A
+    // queued autosave or second send must re-read the first send's durable state.
+    private readonly SemaphoreSlim _draftMutations = new(1, 1);
+    private const string UnconfirmedSendMessage =
+        "Send status is unconfirmed. Check Sent before taking further action. The draft is retained and another submission is blocked until the previous send is reconciled.";
+
     public async Task<IReadOnlyList<MailAccount>> GetAccountsAsync(CancellationToken cancellationToken)
     {
         var accounts = await planner.GetCalendarAccountsAsync(cancellationToken).ConfigureAwait(false);
@@ -60,10 +66,15 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
 
     public Task<MailDraft?> GetDraftAsync(Guid localDraftId, CancellationToken cancellationToken) => drafts.GetAsync(localDraftId, cancellationToken);
 
-    public async Task<MailOperationResult> SaveDraftAsync(MailDraft draft, CancellationToken cancellationToken)
+    public Task<MailOperationResult> SaveDraftAsync(MailDraft draft, CancellationToken cancellationToken) =>
+        WithDraftMutationAsync(() => SaveDraftCoreAsync(draft, cancellationToken), cancellationToken);
+
+    private async Task<MailOperationResult> SaveDraftCoreAsync(MailDraft draft, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
         var localId = draft.LocalId == Guid.Empty ? Guid.NewGuid() : draft.LocalId;
+        var existing = await drafts.GetAsync(localId, cancellationToken).ConfigureAwait(false);
+        if (ExistingDraftWriteFailure(existing, draft.AccountId) is { } blocked) return blocked;
         CalendarAccount? account = null;
         MailDraft local = draft with { LocalId = localId, UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.Saving, LastSafeError = null };
         try
@@ -107,10 +118,14 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
     public async Task<MailOperationResult> DeleteDraftAsync(Guid accountId, string draftId, CancellationToken cancellationToken) =>
         await WithProviderAsync(accountId, (provider, ct) => provider.DeleteDraftAsync(accountId, draftId, ct), cancellationToken).ConfigureAwait(false);
 
-    public async Task<MailOperationResult> DiscardDraftAsync(Guid localDraftId, CancellationToken cancellationToken)
+    public Task<MailOperationResult> DiscardDraftAsync(Guid localDraftId, CancellationToken cancellationToken) =>
+        WithDraftMutationAsync(() => DiscardDraftCoreAsync(localDraftId, cancellationToken), cancellationToken);
+
+    private async Task<MailOperationResult> DiscardDraftCoreAsync(Guid localDraftId, CancellationToken cancellationToken)
     {
         var draft = await drafts.GetAsync(localDraftId, cancellationToken).ConfigureAwait(false);
         if (draft is null) return new(true, "Draft discarded.", LocalDraftId: localDraftId);
+        if (ExistingDraftWriteFailure(draft, draft.AccountId) is { } blocked) return blocked;
         if (!string.IsNullOrWhiteSpace(draft.DraftId))
         {
             var providerResult = await DeleteDraftAsync(draft.AccountId, draft.DraftId, cancellationToken).ConfigureAwait(false);
@@ -120,20 +135,27 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
         return new(true, "Draft discarded.", LocalDraftId: localDraftId);
     }
 
-    public async Task<MailOperationResult> SendAsync(MailDraft draft, CancellationToken cancellationToken)
+    public Task<MailOperationResult> SendAsync(MailDraft draft, CancellationToken cancellationToken) =>
+        WithDraftMutationAsync(() => SendCoreAsync(draft, cancellationToken), cancellationToken);
+
+    private async Task<MailOperationResult> SendCoreAsync(MailDraft draft, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
         var localId = draft.LocalId == Guid.Empty ? Guid.NewGuid() : draft.LocalId;
-        var existing = draft.LocalId == Guid.Empty ? null : await drafts.GetAsync(localId, cancellationToken).ConfigureAwait(false);
-        if (existing?.PersistenceState == MailDraftPersistenceState.Sent)
-            return new(true, "Message was already sent.", ProviderId: existing.DraftId, LocalDraftId: localId);
+        var existing = await drafts.GetAsync(localId, cancellationToken).ConfigureAwait(false);
+        if (existing?.AccountId == draft.AccountId && existing.PersistenceState == MailDraftPersistenceState.Sent
+            && SameDraftContent(existing, draft))
+            return AlreadySent(existing);
+        if (ExistingDraftWriteFailure(existing, draft.AccountId) is { } blocked) return blocked;
 
         CalendarAccount? account = null;
-        MailDraft sending = draft with { LocalId = localId };
+        MailDraft sending = draft with { LocalId = localId, DraftId = draft.DraftId ?? existing?.DraftId };
+        var submissionStarted = false;
+        var providerAccepted = false;
         try
         {
             account = await ResolveAccountAsync(draft.AccountId, cancellationToken).ConfigureAwait(false);
-            sending = NormalizeDraft(sending, account.Provider, MailDraftPersistenceState.Sending);
+            sending = NormalizeDraft(sending, account.Provider, MailDraftPersistenceState.Saving);
             await drafts.UpsertAsync(sending, cancellationToken).ConfigureAwait(false);
             var provider = providers.Get(account.Provider);
 
@@ -143,28 +165,48 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
                 if (!save.Succeeded)
                 {
                     var saveFailed = sending with { UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.SaveFailed, LastSafeError = save.Message };
-                    await drafts.UpsertAsync(saveFailed, cancellationToken).ConfigureAwait(false);
+                    await drafts.UpsertAsync(saveFailed, CancellationToken.None).ConfigureAwait(false);
                     return save with { LocalDraftId = localId, SuggestedRemediation = RemediationFor(save.FailureKind) };
                 }
                 sending = sending with { DraftId = save.ProviderId ?? sending.DraftId, UpdatedAt = DateTimeOffset.UtcNow };
-                await drafts.UpsertAsync(sending, cancellationToken).ConfigureAwait(false);
+                await drafts.UpsertAsync(sending, CancellationToken.None).ConfigureAwait(false);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            sending = sending with { PersistenceState = MailDraftPersistenceState.Sending, UpdatedAt = DateTimeOffset.UtcNow, LastSafeError = null };
+            await drafts.UpsertAsync(sending, cancellationToken).ConfigureAwait(false);
+            submissionStarted = true;
             var result = await provider.SendAsync(sending, cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)
             {
+                if (!IsDefiniteSendRejection(result.FailureKind))
+                    return await RecordUnconfirmedSendAsync(sending, UnconfirmedSendMessage).ConfigureAwait(false);
                 var failed = sending with { UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.SendFailed, LastSafeError = result.Message };
-                await drafts.UpsertAsync(failed, cancellationToken).ConfigureAwait(false);
+                await drafts.UpsertAsync(failed, CancellationToken.None).ConfigureAwait(false);
                 return result with { LocalDraftId = localId, SuggestedRemediation = RemediationFor(result.FailureKind) };
             }
 
+            providerAccepted = true;
+            sending = sending with { SendReceiptId = result.ProviderId };
             var sent = sending with { UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.Sent, LastSafeError = null };
-            await drafts.UpsertAsync(sent, cancellationToken).ConfigureAwait(false);
+            // Provider acceptance is irreversible here. A late caller cancellation
+            // must not lose its receipt and make the same draft sendable again.
+            await drafts.UpsertAsync(sent, CancellationToken.None).ConfigureAwait(false);
             return result with { LocalDraftId = localId, SuggestedRemediation = null };
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (!providerAccepted)
+        {
+            if (submissionStarted)
+                await RecordUnconfirmedSendAsync(sending, UnconfirmedSendMessage).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex)
         {
+            if (submissionStarted && (providerAccepted || ex is not MailProviderException providerFailure || !IsDefiniteSendRejection(providerFailure.FailureKind)))
+                return await RecordUnconfirmedSendAsync(sending, providerAccepted
+                    ? "The provider accepted this message, but its local receipt could not be saved. The retained send record blocks another submission."
+                    : UnconfirmedSendMessage).ConfigureAwait(false);
+
             var result = SafeFailure(ex, localId);
             var failed = sending with
             {
@@ -176,6 +218,64 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
             await drafts.UpsertAsync(failed, CancellationToken.None).ConfigureAwait(false);
             return result;
         }
+    }
+
+    private async Task<MailOperationResult> WithDraftMutationAsync(Func<Task<MailOperationResult>> action, CancellationToken cancellationToken)
+    {
+        await _draftMutations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await action().ConfigureAwait(false); }
+        finally { _draftMutations.Release(); }
+    }
+
+    private static MailOperationResult? ExistingDraftWriteFailure(MailDraft? existing, Guid accountId)
+    {
+        if (existing is null) return null;
+        if (existing.AccountId != accountId)
+            return new(false, "This draft belongs to a different sending account.", MailFailureKind.InvalidRequest, LocalDraftId: existing.LocalId);
+        if (existing.PersistenceState is MailDraftPersistenceState.Sending or MailDraftPersistenceState.SendUnconfirmed)
+            return new(false, UnconfirmedSendMessage, MailFailureKind.SendUnconfirmed, LocalDraftId: existing.LocalId);
+        if (existing.PersistenceState == MailDraftPersistenceState.Sent)
+            return new(false, "This message was already sent. Its send receipt has been kept.", MailFailureKind.InvalidRequest,
+                ProviderId: existing.SendReceiptId ?? existing.DraftId, LocalDraftId: existing.LocalId);
+        return null;
+    }
+
+    private static MailOperationResult AlreadySent(MailDraft sent) =>
+        new(true, "Message was already sent.", ProviderId: sent.SendReceiptId ?? sent.DraftId, LocalDraftId: sent.LocalId);
+
+    private static bool SameDraftContent(MailDraft left, MailDraft right) =>
+        left.AccountId == right.AccountId && left.ResponseKind == right.ResponseKind
+        && left.SourceMessageId == right.SourceMessageId && left.ThreadId == right.ThreadId
+        && left.Subject == right.Subject && left.Body == right.Body && left.IsHtml == right.IsHtml
+        && left.To.SequenceEqual(right.To) && left.Cc.SequenceEqual(right.Cc) && left.Bcc.SequenceEqual(right.Bcc)
+        && left.Attachments.Count == right.Attachments.Count
+        && left.Attachments.Zip(right.Attachments).All(pair => pair.First.FileName == pair.Second.FileName
+            && pair.First.ContentType == pair.Second.ContentType && pair.First.Content.AsSpan().SequenceEqual(pair.Second.Content));
+
+    private static bool IsDefiniteSendRejection(MailFailureKind failure) => failure is
+        MailFailureKind.NotConnected or MailFailureKind.ReconnectRequired or MailFailureKind.PermissionDenied or MailFailureKind.InvalidRequest;
+
+    private async Task<MailOperationResult> RecordUnconfirmedSendAsync(MailDraft sending, string message)
+    {
+        try
+        {
+            // An owner write can commit before its acknowledgement is lost. Read
+            // that receipt before replacing Sending, never downgrade a saved Sent.
+            var retained = await drafts.GetAsync(sending.LocalId, CancellationToken.None).ConfigureAwait(false);
+            if (retained?.AccountId == sending.AccountId && retained.PersistenceState == MailDraftPersistenceState.Sent)
+                return AlreadySent(retained);
+            if (retained is null || retained.AccountId == sending.AccountId &&
+                retained.PersistenceState is MailDraftPersistenceState.Sending or MailDraftPersistenceState.SendUnconfirmed)
+                await drafts.UpsertAsync(sending with
+                {
+                    PersistenceState = MailDraftPersistenceState.SendUnconfirmed,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                    LastSafeError = message
+                }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (IOException) { /* The previously persisted Sending record still blocks replay. */ }
+        catch (UnauthorizedAccessException) { /* Keep the original send marker and report its uncertainty. */ }
+        return new(false, message, MailFailureKind.SendUnconfirmed, ProviderId: sending.SendReceiptId, LocalDraftId: sending.LocalId);
     }
 
     public async Task<MailOperationResult> ArchiveAsync(Guid accountId, string messageId, CancellationToken cancellationToken) =>

@@ -248,10 +248,11 @@ public sealed class ChatComposerCompiledTransportTests
     }
 
     [Fact]
-    public void Composer_authored_controls_preserve_44px_tools_and_approved_56px_action_shelf()
+    public void Composer_authored_controls_preserve_44px_tools_and_v6_browsable_action_shelf()
     {
-        // UI-RPT-001 explicitly preserves 44px tools and the approved 56px primary action
-        // with a 14px rear extension. The glyph remains separate from the hit target.
+        // Atlas V6 av6-action-shelf replaces the old 56px/70px stack with separate browse
+        // controls and a noninteractive rear preview. The native shared layout uses the
+        // 44px / 116px mobile-size variant to preserve accessible hit targets.
         var artifact = ReadEmbeddedArtifact();
         var doc = ComposerDocument(artifact);
         var semantics = doc.Semantics;
@@ -275,17 +276,19 @@ public sealed class ChatComposerCompiledTransportTests
         var settings = FindComponent(semantics, "settings-button")!;
         Assert.True(HasImageChild(settings, "composer-settings.svg"), "settings must render the packaged composer-settings.svg gear");
         var send = FindComponent(semantics, "send-button")!;
-        Assert.Equal("56", Literal(send, "Width"));
-        Assert.Equal("56", Literal(send, "Height"));
+        Assert.Equal("44", Literal(send, "Width"));
+        Assert.Equal("44", Literal(send, "Height"));
         var shelf = FindComponent(semantics, "conversation-actions")!;
-        Assert.Equal("70", Literal(shelf, "Width"));
-        Assert.Equal("14", Literal(FindComponent(semantics, "action-shelf-next")!, "TranslateX"));
+        Assert.Equal("116", Literal(shelf, "Width"));
+        Assert.Equal("28", Literal(send, "TranslateX"));
+        Assert.Equal("26", Literal(FindComponent(semantics, "action-shelf-previous")!, "Width"));
+        Assert.Equal("26", Literal(FindComponent(semantics, "action-shelf-next")!, "Width"));
+        Assert.Equal("90", Literal(FindComponent(semantics, "action-shelf-next")!, "TranslateX"));
         var glyph = Assert.Single(send.Children, child => child.Type == "Image");
         Assert.Equal("Shelf.FrontIcon", glyph.Properties["Source"].BindingPath);
 
-        // Secondary icon tools share the quiet chromeless/transparent treatment as the emoji trigger.
-        Assert.Equal("Transparent", Literal(add, "background"));
-        Assert.Equal("true", Literal(add, "Chromeless"));
+        // Attach is a distinct filled entry point in V6; secondary icon tools remain chromeless.
+        Assert.Equal("0", Literal(add, "BorderWidth"));
         Assert.Equal("Transparent", Literal(FindComponent(semantics, "format-button")!, "background"));
         Assert.Equal("Transparent", Literal(FindComponent(semantics, "settings-button")!, "background"));
     }

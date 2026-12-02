@@ -6,6 +6,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
+using System.Collections.Frozen;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
 
 namespace HavenOS.Apps.Canvas;
 
@@ -24,10 +27,12 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private IPointer? _pointer;
     private CanvasRnoteInkStyle _style = CanvasRnoteInkStyle.Default;
     private CanvasRnoteInkStyle? _capturedStyle;
-    private bool _documentCoordinates, _eraseMode, _capturedErase;
+    private bool _documentCoordinates, _eraseMode, _eraserEnabled, _capturedErase;
     private double _eraserWidth = 12;
-    private sealed record ViewStamp(Size Bounds, Point? Origin, Point? BasisX, Point? BasisY, double Scale, Size? Viewport, IReadOnlyList<ClipStamp> Clips);
+    private sealed record ViewStamp(bool DocumentCoordinates, Size Bounds, Point? Origin, Point? BasisX, Point? BasisY, double Scale, Size? Viewport, IReadOnlyList<ClipStamp> Clips);
     private sealed record ClipStamp(Size Bounds, Point? Origin, Point? BasisX, Point? BasisY, bool ClipsBounds, Rect? GeometryBounds);
+    private sealed record CompletedGesture(CanvasSharedInkStrokeRequest Request, IReadOnlyList<JsonElement> Proposed, ViewStamp View);
+    private sealed record ReleaseCompletion(CompletedGesture? Gesture, string? Notice, Exception? Failure);
     private ViewStamp? _capturedView;
     /// <summary>Explicit page transform: one saved document unit is one local DIP.
     /// Bounds/scroll/DPI changes cancel capture, never rescale canonical coordinates.</summary>
@@ -36,7 +41,27 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         get => _documentCoordinates;
         set { Dispatcher.UIThread.VerifyAccess(); if (_documentCoordinates == value) return; CancelCapture(); _documentCoordinates = value; InvalidateVisual(); }
     }
-    public bool EraserEnabled { get; set; }
+    public bool EraserEnabled
+    {
+        get => _eraserEnabled;
+        set
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (_eraserEnabled == value) return;
+            _eraserEnabled = value;
+            if (!value && _capturedErase) CancelCapture();
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // Returning to Text can hide this overlay without replacing its owner or
+        // changing Pen mode. Withdraw an unfinished gesture immediately, even if
+        // the drawing tool is re-enabled before the native pointer is released.
+        if (_pointer is not null && change.Property == IsHitTestVisibleProperty && !IsHitTestVisible)
+            CancelCapture();
+    }
     public bool EraseMode
     {
         get => _eraseMode;
@@ -65,11 +90,12 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
                     root is null ? null : control.TranslatePoint(new(1, 0), root), root is null ? null : control.TranslatePoint(new(0, 1), root),
                     control.ClipToBounds, control.Clip?.Bounds));
         }
-        return new(Bounds.Size, root is null ? null : this.TranslatePoint(default, root),
+        return new(DocumentCoordinates, Bounds.Size, root is null ? null : this.TranslatePoint(default, root),
             root is null ? null : this.TranslatePoint(new(1, 0), root), root is null ? null : this.TranslatePoint(new(0, 1), root),
             root?.RenderScaling ?? 1, root?.ClientSize, clips);
     }
-    private static bool SameView(ViewStamp left, ViewStamp right) => left.Bounds == right.Bounds && left.Origin == right.Origin &&
+    private static bool SameView(ViewStamp left, ViewStamp right) => left.DocumentCoordinates == right.DocumentCoordinates &&
+        left.Bounds == right.Bounds && left.Origin == right.Origin &&
         left.BasisX == right.BasisX && left.BasisY == right.BasisY && left.Scale == right.Scale && left.Viewport == right.Viewport && left.Clips.SequenceEqual(right.Clips);
 
     private Task? _submission, _close;
@@ -82,6 +108,8 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     public string Status { get; private set; } = "The shared drawing renderer has not started.";
     public Exception? LastError { get; private set; }
     public Task? PendingSubmission => _submission;
+    /// <summary>Control-owned submissions. Their returned owner observations are also retained
+    /// by the same ledger and independently joined, without changing this command inventory.</summary>
     public IReadOnlyList<Task> OriginalSubmissions => _originalSubmissions.Originals;
     /// <summary>False when the owning ordered scene already paints this exact canonical ink below the input overlay.</summary>
     public bool PaintPreparedScene
@@ -170,11 +198,15 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         double.IsFinite(availableSize.Width) ? availableSize.Width : CanvasSharedInkStrokeFactory.LogicalWidth,
         double.IsFinite(availableSize.Height) ? availableSize.Height : CanvasSharedInkStrokeFactory.LogicalHeight);
 
-    private bool Current(CanvasSharedInkOwnerSnapshot expected)
+    private bool Current(CanvasSharedInkOwnerSnapshot expected) => Current(expected, _capturedView);
+    private bool Current(CanvasSharedInkOwnerSnapshot expected, ViewStamp? view)
     {
-        if (_disposed || _retiring || _lifetime.IsCancellationRequested || _capturedView is { } view && !SameView(view, CurrentView())) return false;
+        if (_disposed || _retiring || _lifetime.IsCancellationRequested || view is not null && !SameView(view, CurrentView())) return false;
         var current = _captureOwner();
-        return current is not null && CanvasSharedInkStrokeFactory.SameOwner(expected, current);
+        // The real owner observer can synchronously retire this input or change its view.
+        return !_disposed && !_retiring && !_lifetime.IsCancellationRequested &&
+            (view is null || SameView(view, CurrentView())) && current is not null &&
+            CanvasSharedInkStrokeFactory.SameOwner(expected, current);
     }
 
     private bool Add(Point position, PointerPointProperties properties, PointerType type)
@@ -203,10 +235,11 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
 
     private void Pressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!CanDraw || _disposed || _retiring || _submitting || _pointer is not null || _shown is null || !IsEffectivelyEnabled) return;
+        if (!CanDraw || _disposed || _retiring || _submitting || _pointer is not null || _shown is null || !IsEffectivelyEnabled || !IsHitTestVisible) return;
         try
         {
             if (!Current(_shown)) { Refresh(); return; }
+            if (!IsEffectivelyEnabled || !IsHitTestVisible) return;
             var point = args.GetCurrentPoint(this);
             if ((!point.Properties.IsLeftButtonPressed && !point.Properties.IsEraser) || point.Properties.IsEraser && !EraserEnabled) return;
             _captured = _shown; _capturedStyle = _style; _capturedErase = EraserEnabled && (EraseMode || point.Properties.IsEraser);
@@ -222,7 +255,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         if (_pointer != args.Pointer) return;
         try
         {
-            if (_captured is null || !Current(_captured) || !IsEffectivelyEnabled) { CancelCapture(); return; }
+            if (_captured is null || !Current(_captured) || _pointer != args.Pointer || !IsEffectivelyEnabled || !IsHitTestVisible) { CancelCapture(); return; }
             foreach (var point in args.GetIntermediatePoints(this))
                 if (!Add(point.Position, point.Properties, args.Pointer.Type)) return;
             args.Handled = true;
@@ -233,69 +266,122 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private void Released(object? sender, PointerReleasedEventArgs args)
     {
         if (_pointer != args.Pointer || _disposed || _retiring || _submitting) return;
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _submission = SubmitAfterPublicationAsync(start.Task, args);
-        _originalSubmissions.Observe(_submission); start.SetResult();
-        _ = ObserveSubmissionAsync(_submission);
+        var completed = new TaskCompletionSource<ReleaseCompletion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var original = _submission = SubmitAfterPublicationAsync(completed.Task);
+        // Publish this same control-owned callback before synchronous owner/native preparation
+        // can reenter close. The completion signal is input data, never an owner save receipt.
+        _originalSubmissions.Observe(original); _submitting = true; CanDraw = false;
+        ReleaseCompletion release;
+        try { release = CaptureCompletedGesture(args); }
+        catch (Exception error) { release = new(null, null, error); }
+        try { CancelCapture(); }
+        catch (Exception error)
+        {
+            release = release with { Failure = release.Failure is null ? error :
+                _originalSubmissions.CombineOwnedFailures("Shared input preparation and capture cleanup failed.", [release.Failure, error]) };
+        }
+        args.Handled = true;
+        completed.SetResult(release);
+        _ = ObserveSubmissionAsync(original);
     }
 
-    private async Task SubmitAfterPublicationAsync(Task start, PointerReleasedEventArgs args)
+    private ReleaseCompletion CaptureCompletedGesture(PointerReleasedEventArgs args)
     {
-        await start;
+        var expected = _captured; var style = _capturedStyle; var view = _capturedView;
+        var erase = _capturedErase; var width = EraserWidth;
+        if (expected is null || style is null || view is null || !Current(expected, view) ||
+            _pointer != args.Pointer || !IsEffectivelyEnabled || !IsHitTestVisible) return new(null, null, null);
+        var point = args.GetCurrentPoint(this);
+        if (!Add(point.Position, point.Properties, args.Pointer.Type)) return new(null, null, null);
+        // The shown JSON already has independent ownership. Freeze its collection surfaces too;
+        // neither the later native capture loss nor a caller-owned list can retarget this value.
+        expected = expected with
+        {
+            Context = expected.Context with
+            {
+                SelectedObjectIds = Array.AsReadOnly(expected.Context.SelectedObjectIds.ToArray()),
+                SupportedObjectTypes = expected.Context.SupportedObjectTypes.ToFrozenSet(StringComparer.Ordinal)
+            },
+            Bundles = Array.AsReadOnly(expected.Bundles.ToArray())
+        };
+        CanvasSharedInkStrokeRequest request;
+        IReadOnlyList<JsonElement> proposed;
+        if (erase)
+        {
+            request = CanvasSharedInkStrokeFactory.CaptureWholeErase(_engine, expected, _samples, width);
+            // The existing eraser factory owns its JSON and sample snapshots. Keep its fresh
+            // expected collections read-only when passing the completed request to the owner.
+            request = request with { Expected = expected };
+            proposed = request.ReplacementBundles!;
+            if (proposed.Count == expected.Bundles.Count && proposed.Zip(expected.Bundles).All(pair => JsonElement.DeepEquals(pair.First, pair.Second)))
+                return new(null, "No stroke intersects this eraser gesture.", null);
+        }
+        else
+        {
+            var bundle = CanvasSharedInkStrokeFactory.Capture(_engine, expected.Context, expected.LayerId, _samples, style, expected.LogicalWidth, expected.LogicalHeight);
+            request = new(expected, bundle);
+            proposed = Array.AsReadOnly(expected.Bundles.Append(bundle).ToArray());
+        }
+        return new(new(request, proposed, view), null, null);
+    }
+
+    private async Task SubmitAfterPublicationAsync(Task<ReleaseCompletion> completed)
+    {
+        var failures = new List<Exception>();
         Exception? submissionFailure = null;
+        Task<CanvasSharedInkCommitResult>? originalOwner = null;
         string? submissionNotice = null;
         var ownerInvoked = false;
         try
         {
-            var expected = _captured; var style = _capturedStyle;
-            if (expected is null || style is null || !Current(expected) || !IsEffectivelyEnabled) return;
-            var point = args.GetCurrentPoint(this);
-            if (!Add(point.Position, point.Properties, args.Pointer.Type)) return;
-            CanvasSharedInkStrokeRequest request;
-            IReadOnlyList<System.Text.Json.JsonElement> proposed;
-            if (_capturedErase)
-            {
-                request = CanvasSharedInkStrokeFactory.CaptureWholeErase(_engine, expected, _samples, EraserWidth);
-                proposed = request.ReplacementBundles!;
-                if (proposed.Count == expected.Bundles.Count && proposed.Zip(expected.Bundles).All(pair => System.Text.Json.JsonElement.DeepEquals(pair.First, pair.Second)))
-                { submissionNotice = "No stroke intersects this eraser gesture."; return; }
-            }
-            else
-            {
-                var bundle = CanvasSharedInkStrokeFactory.Capture(_engine, expected.Context, expected.LayerId, _samples, style, expected.LogicalWidth, expected.LogicalHeight);
-                request = new(expected, bundle); proposed = [.. expected.Bundles, bundle];
-            }
+            var release = await completed;
+            if (release.Failure is { } failure) ExceptionDispatchInfo.Capture(failure).Throw();
+            submissionNotice = release.Notice;
+            if (release.Gesture is not { } gesture) return;
+            var request = gesture.Request; var expected = request.Expected;
+            if (!Current(expected, gesture.View) || !IsEffectivelyEnabled) return;
             // Actual donor render/raster validation precedes owner insertion. Failure leaves canonical state intact.
-            _ = CanvasSharedInkStrokeFactory.RenderScene(_engine, expected.Context, expected.LayerId, proposed);
-            if (!Current(expected)) { submissionNotice = "The owning drawing changed; this stroke was not added."; return; }
-            ReleasePointer(); _samples.Clear(); _captured = null; _capturedStyle = null;
-            _submitting = true; CanDraw = false; Changed?.Invoke(this, EventArgs.Empty);
+            _ = CanvasSharedInkStrokeFactory.RenderScene(_engine, expected.Context, expected.LayerId, gesture.Proposed);
+            if (!Current(expected, gesture.View)) { submissionNotice = "The owning drawing changed; this stroke was not added."; return; }
+            Changed?.Invoke(this, EventArgs.Empty);
+            if (!Current(expected, gesture.View) || !IsEffectivelyEnabled) return;
             _lifetime.Token.ThrowIfCancellationRequested();
             ownerInvoked = true;
-            var result = await _commitOwner(request, _lifetime.Token);
+            // Consume the returned ValueTask once. For a Task-backed callback this is the
+            // exact original Task; otherwise it is its one observation adapter, not a save
+            // receipt. Retain it independently before awaiting it or publishing its result.
+            originalOwner = _commitOwner(request, _lifetime.Token).AsTask();
+            _originalSubmissions.ObserveCallback(originalOwner);
+            var result = await originalOwner;
             // An owner result is not reclassified as rollback if disposal follows the actual mutation.
             submissionNotice = result.Message;
             if (!result.Succeeded) submissionFailure = new InvalidOperationException(result.Code + ": " + result.Message);
         }
         catch (Exception error)
         {
-            submissionFailure = error;
+            // await exposes only one cause of a multi-fault Task. Its actual Exception holds
+            // every direct cause; preserve foreign aggregate objects rather than flattening them.
+            submissionFailure = originalOwner?.Exception is { } group
+                ? group.InnerExceptions.Count == 1 ? group.InnerExceptions[0]
+                    : _originalSubmissions.CombineOwnedFailures("The original shared ink owner returned multiple failures.", group.InnerExceptions)
+                : error;
+            failures.Add(submissionFailure);
             submissionNotice = (ownerInvoked
                 ? "The owner did not finish reporting this drawing operation. Inspect saved state before retrying. "
-                : "The drawing operation was not submitted. ") + error.Message;
-            throw;
+                : "The drawing operation was not submitted. ") + submissionFailure.Message;
         }
         finally
         {
-            CancelCapture(); _submitting = false;
+            try { CancelCapture(); } catch (Exception error) { failures.Add(error); }
+            _submitting = false;
             if (!_disposed && !_retiring && !_lifetime.IsCancellationRequested)
             {
-                Refresh();
+                try { Refresh(); } catch (Exception error) { failures.Add(error); }
                 if (submissionFailure is not null) LastError = submissionFailure;
                 if (submissionNotice is not null) Status = submissionNotice;
-                Changed?.Invoke(this, EventArgs.Empty);
+                try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception error) { failures.Add(error); }
             }
-            args.Handled = true;
+            ThrowFailures("Shared ink submission and its final publication failed.", failures);
         }
     }
 
@@ -305,7 +391,11 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         var pointer = _pointer; _pointer = null; _releasing = true;
         try { pointer?.Capture(null); } finally { _releasing = false; }
     }
-    private void CancelCapture() { ReleasePointer(); _samples.Clear(); _captured = null; _capturedStyle = null; _capturedView = null; _capturedErase = false; }
+    private void CancelCapture()
+    {
+        try { ReleasePointer(); }
+        finally { _samples.Clear(); _captured = null; _capturedStyle = null; _capturedView = null; _capturedErase = false; }
+    }
     private void CaptureLost(object? sender, PointerCaptureLostEventArgs args) { if (!_releasing) CancelCapture(); }
     private void Detached(object? sender, VisualTreeAttachmentEventArgs args) { CancelCapture(); }
     private void Clear(string status)
@@ -318,7 +408,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_close is not null) return _close;
-        _retiring = true; CanDraw = false; CancelCapture();
+        _retiring = true; CanDraw = false;
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _close = CloseAfterPublicationAsync(start.Task); start.SetResult(); return _close;
     }
@@ -326,6 +416,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     {
         await start;
         var failures = new List<Exception>();
+        try { CancelCapture(); } catch (Exception error) { failures.Add(error); }
         try { await _originalSubmissions.DrainAsync(); } catch (Exception error) { failures.Add(error); }
         try { Dispose(); } catch (Exception error) { failures.Add(error); }
         if (failures.Count != 0) throw new AggregateException("Shared ink retirement retained original submission and cleanup failures.", failures);
@@ -334,10 +425,27 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed) return;
-        if (_originalSubmissions.Originals.Any(original => !original.IsCompleted)) throw new InvalidOperationException("The original shared ink submission must settle before disposal.");
-        _disposed = true; _lifetime.Cancel(); Clear("Drawing closed.");
-        PointerPressed -= Pressed; PointerMoved -= Moved; PointerReleased -= Released;
-        PointerCaptureLost -= CaptureLost; DetachedFromVisualTree -= Detached; _lifetime.Dispose(); Changed = null;
+        if (_originalSubmissions.HasPending) throw new InvalidOperationException("The original shared ink submission must settle before disposal.");
+        _disposed = true; CanDraw = false;
+        var failures = new List<Exception>();
+        Attempt(_lifetime.Cancel); Attempt(CancelCapture);
+        Status = "Drawing closed."; _shown = null; _scene = null;
+        var rendered = _rendered; _rendered = null;
+        Attempt(() => rendered?.Dispose()); Attempt(InvalidateVisual);
+        Attempt(() => Changed?.Invoke(this, EventArgs.Empty));
+        Attempt(() => PointerPressed -= Pressed); Attempt(() => PointerMoved -= Moved); Attempt(() => PointerReleased -= Released);
+        Attempt(() => PointerCaptureLost -= CaptureLost); Attempt(() => DetachedFromVisualTree -= Detached);
+        Attempt(_lifetime.Dispose); Changed = null;
+        ThrowFailures("Shared ink input resources did not all retire successfully.", failures);
+
+        void Attempt(Action cleanup)
+        { try { cleanup(); } catch (Exception error) { failures.Add(error); } }
+    }
+    private void ThrowFailures(string message, IEnumerable<Exception> failures)
+    {
+        var distinct = failures.Distinct<Exception>(ReferenceEqualityComparer.Instance).ToArray();
+        if (distinct.Length == 1) ExceptionDispatchInfo.Capture(distinct[0]).Throw();
+        if (distinct.Length != 0) throw _originalSubmissions.CombineOwnedFailures(message, distinct);
     }
 }
 
@@ -345,25 +453,55 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
 internal sealed class CanvasSharedInkSubmissionLedger
 {
     private readonly List<Task> _originals = [];
+    private readonly List<Task> _callbacks = [];
+    private readonly Dictionary<Exception, Exception[]> _ownedFailures = new(ReferenceEqualityComparer.Instance);
     public IReadOnlyList<Task> Originals => _originals.AsReadOnly();
+    public bool HasPending => _originals.Concat(_callbacks).Any(original => !original.IsCompleted);
     public void Observe(Task original)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (_originals.Any(item => ReferenceEquals(item, original))) return;
         _originals.Add(original); _ = ObserveFailureAsync(original);
     }
+    public void ObserveCallback(Task original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (_callbacks.Any(item => ReferenceEquals(item, original))) return;
+        _callbacks.Add(original); _ = ObserveFailureAsync(original);
+    }
+    public AggregateException CombineOwnedFailures(string message, IEnumerable<Exception> causes)
+    {
+        var direct = causes.Distinct<Exception>(ReferenceEqualityComparer.Instance).ToArray();
+        var group = new AggregateException(message, direct);
+        _ownedFailures.Add(group, direct);
+        return group;
+    }
     private static async Task ObserveFailureAsync(Task original)
     { try { await original; } catch { /* The exact original remains retained for the final independent join. */ } }
     public async Task DrainAsync()
     {
-        var originals = _originals.ToArray(); var failures = new List<Exception>();
-        foreach (var original in originals)
+        var failures = new List<Exception>();
+        foreach (var original in _originals.ToArray()) await JoinAsync(original);
+        // An already-published control callback can acquire its returned owner observation
+        // after retirement starts. Join that final inventory after every control has settled.
+        foreach (var original in _callbacks.ToArray()) await JoinAsync(original);
+        if (failures.Count > 0) throw CombineOwnedFailures("Original shared ink submissions retained their failures.", failures);
+
+        async Task JoinAsync(Task original)
+        {
             try { await original; }
             catch (Exception error)
             {
-                if (original.IsFaulted && original.Exception is { } aggregate) failures.AddRange(aggregate.InnerExceptions);
-                else failures.Add(error);
+                if (original.Exception is { } group)
+                    foreach (var direct in group.InnerExceptions) Add(direct);
+                else Add(error);
             }
-        if (failures.Count > 0) throw new AggregateException("Original shared ink submissions retained their failures.", failures);
+        }
+        void Add(Exception error)
+        {
+            if (_ownedFailures.TryGetValue(error, out var direct))
+            { foreach (var cause in direct) Add(cause); return; }
+            if (!failures.Any(value => ReferenceEquals(value, error))) failures.Add(error);
+        }
     }
 }

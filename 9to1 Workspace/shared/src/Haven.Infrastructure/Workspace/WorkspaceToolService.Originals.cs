@@ -224,17 +224,13 @@ public sealed partial class WorkspaceToolService
                 {
                     if (!_readPreimages.TryGetValue(path, out preimage))
                         throw new InvalidOperationException("The actual original replace read was not retained.");
-                    var oldText = RequiredText("old_text");
-                    var index = preimage.IndexOf(oldText, StringComparison.Ordinal);
-                    if (index < 0) throw new InvalidOperationException("The original old_text was not present.");
-                    var newText = Text("new_text");
-                    expected = Boolean("replace_all") ? preimage.Replace(oldText, newText, StringComparison.Ordinal)
-                        : string.Concat(preimage.AsSpan(0, index), newText, preimage.AsSpan(index + oldText.Length));
+                    expected = ReplacementForOriginal(preimage);
                 }
                 if (!string.Equals(expected, content, StringComparison.Ordinal))
                     throw new UnauthorizedAccessException("The write content does not match the original call and retained preimage.");
                 _reservedWrites.Add(path);
             }
+            await DemandReviewedWriteAsync(path, content, token).ConfigureAwait(false);
             // This verifies the owning original preimage before the final native fence; it does
             // not claim an interprocess filesystem CAS or a rollback identity witness.
             if (preimage is not null && !string.Equals(await ReadOriginalTextAsync(path, token).ConfigureAwait(false), preimage, StringComparison.Ordinal))
@@ -269,6 +265,9 @@ public sealed partial class WorkspaceToolService
                 if (!string.Equals(expectedHash, WorkspaceToolOriginalDigest.Text(current), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The original change-set preimage changed while staging.");
             }
+            await DemandReviewedWriteAsync(path, null, token).ConfigureAwait(false);
+            if (_writeReviewCapture is not null && Fence is IWorkspaceOriginalReadFence actualReadFence)
+                await actualReadFence.RevalidateOriginalReadAsync(token).ConfigureAwait(false);
         }
 
         public void EnsureOriginalWriteParent(string path, Action<string> createOriginal)
@@ -277,7 +276,7 @@ public sealed partial class WorkspaceToolService
             // Absent-target CREATE is limited to an existing captured parent, so it cannot
             // turn a racing missing parent into an unreviewed directory-creation operation.
             _physicalRoot.EnsureDirectory(Path.GetDirectoryName(path)!,
-                Fence is IWorkspaceManualEditFinalFence { RequiresAbsentTarget: true } ? null : createOriginal);
+                Fence is IWorkspaceManualEditFinalFence { RequiresAbsentTarget: true } || _writeReviewCapture is not null ? null : createOriginal);
         }
 
         private async Task<string> ReadOriginalTextAsync(string path, CancellationToken token)

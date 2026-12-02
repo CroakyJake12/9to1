@@ -26,6 +26,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
             "LayoutMainColumns" => code ? preview ? "214 1fr 300" : explorer ? "214 1fr" : "1fr" : "1fr",
             "LayoutEditorColumn" => explorer ? 1 : 0,
+            // Atlas dev-body: explorer and preview flank the editor + console stack.
+            // Other modes have one column and must never overlap the output row.
+            "LayoutSideRowSpan" => code ? 2 : 1,
+            "LayoutOutputColumn" => code && explorer ? 1 : 0,
             "LayoutPreviewColumn" => preview ? 2 : 0,
             "LayoutExplorerVisible" => _workbenchPanel == "files" || code && explorer,
             "LayoutEditorVisible" => code,
@@ -43,6 +47,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutOutputVisible" => outputVisible,
             "LayoutCanHideOutput" => outputVisible && !_pending && _manualRunStop is null,
             "LayoutOutputHeight" => _workbenchHeight <= 650 ? 150d : 210d,
+            // Keep the current-draft action and revision status beside the scene when
+            // Problems shares a short viewport. The scene remains independently scrollable.
+            "LayoutCuiPreviewMinimumHeight" => outputVisible && _workbenchHeight <= 650 ? 120d : 200d,
             "LayoutOutputSelected" => outputVisible && _workbenchOutput == "output",
             "LayoutProblemsSelected" => outputVisible && _workbenchOutput == "problems",
             "LayoutTerminalSelected" => outputVisible && _workbenchOutput == "terminal",

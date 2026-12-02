@@ -7,7 +7,7 @@ public sealed partial class MainView
 {
     private async Task StartNativeConversationAsync(HavenMode mode, Guid? chatGroupId)
     {
-        var selectedSpaceId = _nativeChatSidebar?.CurrentSpaceId;
+        var selectedSpaceId = mode == HavenMode.Chat ? _nativeChatSidebar?.CurrentSpaceId : null;
         await OpenNewChatAsync();
         if (_newChatPage is null)
         {

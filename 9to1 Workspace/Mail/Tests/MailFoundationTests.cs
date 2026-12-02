@@ -151,7 +151,7 @@ public sealed class MailFoundationTests
         var service = new MailDomainService(store);
         var now = DateTimeOffset.UtcNow;
 
-        var scheduled = await service.QueueScheduledSendAsync(draft.DraftId, now.AddHours(2), MailExecutionPolicy.ProviderPreferred, now, "scheduled-send-1");
+        var scheduled = await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, now.AddHours(2), MailExecutionPolicy.ProviderPreferred, now, "scheduled-send-1");
 
         Assert.True(scheduled.IsSuccess);
         Assert.Equal(ScheduledExecutionLocation.Device, scheduled.Value!.Schedule!.Location);
@@ -203,7 +203,7 @@ public sealed class MailFoundationTests
         var now = DateTimeOffset.UtcNow;
         // Caller metadata cannot remove the actual stored draft's attachment requirement.
         var result = scheduled
-            ? await service.QueueScheduledSendAsync(draft.DraftId, now.AddMinutes(1), MailExecutionPolicy.DeviceOnly, now, "unsupported-attachment")
+            ? await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, now.AddMinutes(1), MailExecutionPolicy.DeviceOnly, now, "unsupported-attachment")
             : await service.QueueSendAsync(draft with { AttachmentIds = [] }, true, now, "unsupported-attachment");
         Assert.False(result.IsSuccess); Assert.Equal(MailErrorCode.AttachmentUnavailable, result.Error!.Code);
         var reopened = await store.ReadAsync(); Assert.Empty(reopened.Outgoing); Assert.Empty(reopened.PendingOperations);

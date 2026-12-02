@@ -10,6 +10,10 @@ public interface IStackOriginalSourceProjectStore : IStackProjectStore
 {
     Task<StackOriginalSourceLoad> LoadOriginalAsync(CancellationToken cancellationToken = default);
     Task ValidateOriginalRevisionAsync(IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default);
+    Task ValidateOriginalRevisionPairAsync(IStackOriginalSourceRevision current, IStackOriginalSourceRevision observed,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new StackFailureException(StackFailureCode.CapabilityUnavailable,
+            "This store cannot validate paired original source receipts.", "original-source"));
     Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default);
 }

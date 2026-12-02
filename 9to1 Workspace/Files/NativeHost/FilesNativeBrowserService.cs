@@ -74,8 +74,9 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         ArgumentNullException.ThrowIfNull(originalActor);
         expectedStoreId ??= cursor?.StoreID;
         if (expectedStoreId == Guid.Empty) throw new ArgumentException("Retain the original Files store UUID.");
-        if (search.Length > 256 || parentID == Guid.Empty || isTrash && parentID is not null)
-            throw new ArgumentException("Select a canonical folder and a bounded search.");
+        ArgumentNullException.ThrowIfNull(search);
+        if (parentID == Guid.Empty || isTrash && parentID is not null)
+            throw new ArgumentException("Select a canonical folder.");
         var workspace = await RequireWorkspaceAsync(originalActor, expectedStoreId, token).ConfigureAwait(false);
         var before = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);
         if (cursor is not null && (cursor.OriginalActor != originalActor || cursor.StoreID != before.StoreId ||

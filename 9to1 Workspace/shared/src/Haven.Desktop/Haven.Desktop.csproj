@@ -49,6 +49,7 @@
     <ProjectReference Include="../../../Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj" />
     <ProjectReference Include="../../../Files/NativeUI/HavenOS.Files.NativeUI.csproj" />
     <ProjectReference Include="../../../Canvas/NativeUI/HavenOS.Canvas.NativeUI.csproj" />
+    <ProjectReference Include="../../../Flow/NativeUI/HavenOS.Flow.NativeUI.csproj" />
     <!-- The standalone rich Boards document renderer is shared with the native Home-hosted
          read-only Files view. The embedding project is cross-platform and owns the source once. -->
     <ProjectReference Include="../../../Boards/app/CakeOS.Apps.Boards.Embedding.csproj" />
@@ -107,6 +108,8 @@
     <EmbeddedResource Include="Views/Pages/Home/Settings/DulcheProvider.cui" LogicalName="Haven.Desktop.Home.DulcheProvider.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Settings/SettingsCatalogue.json" LogicalName="Haven.Desktop.Home.SettingsCatalogue.json" />
     <EmbeddedResource Include="Views/Pages/Home/Dulche/DulcheSwarm.cui" LogicalName="Haven.Desktop.Home.DulcheSwarm.cui" />
+    <EmbeddedResource Include="Views/Pages/Training/Train.cui" LogicalName="Haven.Desktop.Train.cui" />
+    <EmbeddedResource Include="Views/Pages/Games/GamesWorkspace.cui" LogicalName="Haven.Desktop.GamesWorkspace.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Dulche/Dulche.cui" LogicalName="Haven.Desktop.Home.Dulche.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Discover.cui" LogicalName="Haven.Desktop.Home.Discover.cui" />
     <EmbeddedResource Include="Views/Pages/Home/HuggingFace/HomeHuggingFace.cui" LogicalName="Haven.Desktop.Home.HuggingFace.cui" />

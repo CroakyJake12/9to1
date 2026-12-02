@@ -18,6 +18,13 @@ public sealed partial class SpacesHomePage
     private IDisposable? _taskPermissionSubscription;
     private bool _taskSubscribed;
     private long _taskReadSequence;
+    private TaskSidebarHintRead? _taskHintReadOwner;
+    private sealed class TaskSidebarHintRead(long generation, SpacesHomeSelection selection)
+    {
+        internal readonly long Generation = generation;
+        internal readonly SpacesHomeSelection Selection = selection;
+        internal bool Pending = true;
+    }
     private IReadOnlyList<AuthorizedTaskContextObservation> _taskRows = [];
     private readonly Dictionary<Guid, TaskOpenIntent> _taskOpenIntents = [];
     private TaskShownScope _taskScope;
@@ -87,8 +94,66 @@ public sealed partial class SpacesHomePage
     private void RefreshSidebarTaskHint()
     {
         lock (_gate)
-            if (!CanAdmitHomeMutation() || !IsTasksSelection || _taskOwnerCurrent?.Invoke() != true) return;
-        _ = RefreshTaskSidebarAsync(); // The page retains this original; hints convey no state or read grant.
+        {
+            if (!CanAdmitHomeMutation() || !IsTasksSelection || _controller.State.Selection is not { } selection ||
+                _taskSource is null || _taskOwnerCurrent?.Invoke() != true) return;
+            // A newer hint invalidates an in-flight projection immediately. It
+            // grants no visibility and must still lead to a fresh authorized read.
+            _taskReadSequence++;
+            if (_taskHintReadOwner is { } retained && retained.Generation == _generation &&
+                ReferenceEquals(retained.Selection, selection))
+            { retained.Pending = true; return; }
+            // A reactivated presentation must not lose its hint inside an older
+            // generation's read. Both exact originals remain owned until settled.
+            var owner = _taskHintReadOwner = new TaskSidebarHintRead(_generation, selection);
+            try
+            {
+                // RunHomeOriginal publishes the exact original under admission
+                // before its asynchronous body can acquire this page gate.
+                _ = RunHomeOriginal(original => DrainTaskSidebarHintsAsync(original, owner));
+            }
+            catch
+            {
+                if (ReferenceEquals(_taskHintReadOwner, owner))
+                    _taskHintReadOwner = null;
+                throw;
+            }
+        }
+    }
+    private async Task DrainTaskSidebarHintsAsync(DesktopOriginalWorkLifetime.Original original, TaskSidebarHintRead owner)
+    {
+        try
+        {
+            original.BindPublicationGuard(() => IsCurrent(owner.Generation));
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(_taskHintReadOwner, owner)) break;
+                    if (!owner.Pending || !IsCurrent(owner.Generation) || !CanAdmitHomeMutation() ||
+                        !IsTasksSelection || !ReferenceEquals(owner.Selection, _controller.State.Selection) ||
+                        _taskOwnerCurrent?.Invoke() != true)
+                    {
+                        _taskHintReadOwner = null;
+                        break;
+                    }
+                    owner.Pending = false;
+                }
+                // A burst has at most one active read and one pending refresh.
+                // Retain failures without dropping a later hint already admitted
+                // while that source was settling. The original still reports them.
+                var read = ReadSidebarTasksAsync(original, owner.Generation, original.Token);
+                try { await read.ConfigureAwait(false); }
+                catch (Exception error) { original.Capture(read, error); }
+            }
+            original.ThrowRetained();
+        }
+        finally
+        {
+            lock (_gate)
+                if (ReferenceEquals(_taskHintReadOwner, owner))
+                    _taskHintReadOwner = null;
+        }
     }
     private void ClearSidebarTasks()
     { _taskReadSequence++; _taskRows = []; _taskOpenIntents.Clear(); _taskNext = null; }

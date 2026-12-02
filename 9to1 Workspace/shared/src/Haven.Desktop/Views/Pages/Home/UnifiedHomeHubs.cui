@@ -35,13 +35,13 @@
             </Container>
           </Container>
           <Container id="home-hubs-navigation" Type="Grid" ColumnSizes="{Binding hubs.navigationColumns}"
-                     RowSizes="{Binding hubs.navigationRows}" CellGap="10" IsVisible="{Binding hubs.hasHubs}">
+                     RowSizes="{Binding hubs.navigationRows}" CellGap="9" Margin="0 0 0 6" IsVisible="{Binding hubs.hasHubs}">
             <Repeat Source="{Binding hubs.navigation}" As="hub" Key="{Binding hub.key}" ItemRow="{Binding hub.row}" ItemColumn="{Binding hub.column}">
               <Button id="home-hub-card" Action="SelectHub" Selected="{Binding hub.selected}" AccessibleName="{Binding hub.label}"
-                      MinHeight="106" Padding="15" CornerRadius="{Binding apps.rowRadius}" Background="{Resource CuiPanelBrush}"
-                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalContentAlignment="Stretch">
-                <Container Type="Vertical Stack" CellGap="7">
-                  <Image Source="{Binding hub.iconSource}" Width="21" Height="21" HorizontalAlignment="Left" />
+                      MinHeight="96" Padding="12 15" CornerRadius="{Binding apps.rowRadius}" Background="{Resource CuiPanelBrush}"
+                      BorderColor="{Resource CuiTransparentBrush}" BorderWidth="1" HorizontalContentAlignment="Stretch">
+                <Container Type="Vertical Stack" CellGap="10">
+                  <Image Source="{Binding hub.iconSource}" Width="20" Height="20" HorizontalAlignment="Left" />
                   <Text Text="{Binding hub.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                   <Text id="home-hub-card-count" Text="{Binding hub.count}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
@@ -83,7 +83,7 @@
                 <Image Source="icon:close" Width="14" Height="14" />
               </Button>
             </Container>
-            <Container Type="Horizontal Stack" CellGap="8">
+            <Container Type="Wrap" CellGap="5">
               <Button id="home-hub-filter-installed" Content="Installed" Action="FilterInstalled" Selected="{Binding apps.filterInstalled}" AccentRole="Primary"
                       Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}" MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" BorderWidth="0" />
               <Button id="home-hub-filter-all" Content="All apps" Action="FilterAll" Selected="{Binding apps.filterAll}" AccentRole="Primary"
@@ -154,7 +154,7 @@
               <Text Text="Save a name with Enter or Save; Escape restores it. Use the arrow controls or Alt+Up/Down to reorder."
                     FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding hubs.editorHubs}" As="hub" Key="{Binding hub.key}">
-                <Container id="home-hub-editor-row" Type="Vertical Stack" CellGap="8" Padding="12" Margin="0 0 0 8"
+                <Container id="home-hub-editor-row" Type="Vertical Stack" CellGap="8" Padding="12 6" MinHeight="46" Margin="0 0 0 8"
                            CornerRadius="17" Background="{Resource CuiPanel2Brush}">
                   <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
                     <Text Text="{Binding hub.position}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />

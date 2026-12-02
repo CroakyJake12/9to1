@@ -321,10 +321,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, ctx.resources)
         if not get and route == ["resources", "requests"]:
             return self.send_json(200, ctx.resource_request(body))
-        if get and route == ["training", "status"]:
-            from training_jobs import training_status
-
-            return self.send_json(200, training_status(ctx.state.directory))
+        if group == "training":
+            # This owner-only management route is deliberately outside the
+            # external inference API and the controller's state lock. Training
+            # admission can hash large inputs and contact process supervisors.
+            stopping = len(route) == 4 and ((route[1] in ("jobs", "cycles") and route[3] in ("pause", "cancel")) or (route[1] == "objectives" and route[3] == "cancel"))
+            if not get and ctx.phase != "ready" and not stopping:
+                raise Fault(503, "Service is draining")
+            code, data = ctx.training_api.handle(
+                self.command, route, body, q, self.headers.get("Idempotency-Key")
+            )
+            return self.send_json(code, data)
+        if route == ["rag", "corpora"]:
+            if not get:
+                raise Fault(405, "Retrieval catalog is read-only")
+            # Owner Unix socket only; never routed through the external gateway.
+            from rag import catalog
+            return self.send_json(200, catalog(ctx.state.directory))
         if group == "swarms":
             if ctx.phase != "ready" and not get:
                 raise Fault(503, "Service is draining")
@@ -333,6 +346,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             return self.send_json(code, data)
         if group == "benchmarks":
+            if route == ["benchmarks", "compare"]:
+                if self.command != "POST":
+                    raise Fault(405, "Benchmark comparison requires POST with baseline and candidate run IDs")
+                if (not isinstance(body, dict) or set(body) != {"baseline", "candidate"}
+                        or any(not isinstance(body[key], str) or not body[key]
+                               for key in ("baseline", "candidate"))):
+                    raise Fault(400, "Select exact baseline and candidate benchmark run IDs")
+                return self.send_json(200, benchmarks.compare(ctx, body["baseline"], body["candidate"]))
             if len(route) == 1:
                 if get:
                     return self.send_json(200, {"items": benchmarks.listing(ctx)})
@@ -413,6 +434,33 @@ class Handler(BaseHTTPRequestHandler):
         if route == ["chat", "completions"] and not get:
             return self._chat(ctx, body)
         if group == "agents":
+            # Reserve schedules before the generic /agents/{run} routes.
+            if route[:2] == ["agents", "schedules"]:
+                disabling = (len(route) == 4 and route[3] == "enable"
+                             and isinstance(body, dict) and body.get("enabled") is False)
+                if not get and ctx.phase != "ready" and not disabling:
+                    raise Fault(503, "Service is draining")
+                if len(route) == 2:
+                    if get:
+                        return self.send_json(200, {"items": ctx.task_schedules.list(
+                            limit=int(q.get("limit", [100])[0]), offset=int(q.get("offset", [0])[0])
+                        )})
+                    if self.command == "POST":
+                        return self.send_json(201, ctx.task_schedules.create(
+                            body, self.headers.get("Idempotency-Key")
+                        ))
+                if len(route) == 3 and get:
+                    return self.send_json(200, ctx.task_schedules.status(route[2]))
+                if len(route) == 4 and self.command == "POST":
+                    if route[3] == "enable":
+                        if not isinstance(body, dict) or set(body) != {"enabled"}:
+                            raise Fault(400, "Supply only the enabled boolean")
+                        return self.send_json(200, ctx.task_schedules.set_enabled(route[2], body["enabled"]))
+                    if route[3] == "check-now":
+                        if body != {}:
+                            raise Fault(400, "A schedule check takes an empty object")
+                        return self.send_json(200, ctx.task_schedules.check_now(route[2]))
+                raise Fault(404, "Unknown task schedule route")
             if len(route) == 1:
                 if get:
                     return self.send_json(200, {"items": ctx.state.recent()})

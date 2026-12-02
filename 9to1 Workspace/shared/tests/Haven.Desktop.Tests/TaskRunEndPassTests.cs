@@ -40,6 +40,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             await rig.TaskRows.TerminalWriteEntered.Task.WaitAsync(token);
             Assert.False(ending.IsCompleted);
+            Assert.Equal(1, rig.Tasks.LiveOriginalInvocationCount);
             var beforeAck = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
             Assert.Equal(TaskExecutionLifecycle.Suspended, beforeAck.State);
             Assert.Equal(queued.Queue, beforeAck.Queue);
@@ -54,6 +55,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(TaskRunOriginalRunControlDisposition.EndedAfterOriginalPause, ended.Disposition);
             Assert.Equal(TaskExecutionLifecycle.Cancelled, ended.State);
             Assert.False(ended.RequiresInspection);
+            Assert.Equal(0, rig.Tasks.LiveOriginalInvocationCount);
             var terminal = (await rig.Tasks.GetAsync(initial.TaskId, token))!;
             Assert.Equal(initial.TaskId, terminal.TaskId);
             Assert.Equal(initial.ExecutionId, terminal.ExecutionId);
@@ -70,6 +72,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(terminal.PersistenceRevision, afterRefusal.PersistenceRevision);
             Assert.Equal(terminal.Queue, afterRefusal.Queue);
             Assert.Same(ended, await rig.Tasks.EndPausedOriginalRunAsync(controls.CanonicalTaskContext, token));
+            Assert.Equal(0, rig.Tasks.LiveOriginalInvocationCount);
             var unavailable = await rig.Tasks.GetOriginalRunControlAvailabilityAsync(initial.TaskId, initial.ExecutionId, token);
             Assert.False(unavailable.CanEndPass); Assert.False(unavailable.CanResumeUnstartedOriginal);
             Assert.Single(rig.Conversations.Messages, value => value.Role == MessageRole.User);
@@ -118,6 +121,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             var failure = await Record.ExceptionAsync(() => ending.WaitAsync(token));
             Assert.NotNull(failure);
             Assert.Contains(Leaves(failure!), cause => ReferenceEquals(cause, exact));
+            Assert.Equal(1, rig.Tasks.LiveOriginalInvocationCount);
             Assert.Equal(TaskExecutionLifecycle.Suspended, (await rig.Tasks.GetAsync(initial.TaskId, token))!.State);
             var unavailable = await rig.Tasks.GetOriginalRunControlAvailabilityAsync(initial.TaskId, initial.ExecutionId, token);
             Assert.False(unavailable.CanEndPass); Assert.False(unavailable.CanResumeUnstartedOriginal);

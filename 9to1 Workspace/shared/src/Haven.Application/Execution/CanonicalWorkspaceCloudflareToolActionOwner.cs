@@ -5,11 +5,29 @@ namespace Haven.Application;
 /// <summary>One canonical dispatcher, with fixed owning implementations. Public tool names only
 /// select an owner; a private issuing preparation registry determines validation and retirement.</summary>
 public sealed class CanonicalWorkspaceCloudflareToolActionOwner(WorkspaceTaskRunToolActionOwner workspace,
-    CloudflareTaskRunToolActionOwner cloudflare, CloudflareTypedToolRuntime runtime, ICloudflareSavedServiceSource services) : ITaskRunToolActionOwner, IWorkspaceOriginalProcessStartConsentBindingOwner
+    CloudflareTaskRunToolActionOwner cloudflare, CloudflareTypedToolRuntime runtime, ICloudflareSavedServiceSource services) : ITaskRunToolActionOwner, IWorkspaceOriginalProcessStartConsentBindingOwner, ITaskRunWorkspaceWriteReviewSource
 {
     private readonly object _sync = new();
     private readonly Dictionary<ITaskRunToolActionPreparation, ITaskRunToolActionOwner> _issued = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ITaskRunToolActionPreparation, Action<Action>?> _callerScopes = new(ReferenceEqualityComparer.Instance);
+    internal bool BorrowsOriginalWorkspaceOwner(WorkspaceTaskRunToolActionOwner actual) => ReferenceEquals(workspace, actual);
+    internal bool HasOriginalWorkspaceWriteReviewComposition(TaskExecutionCoordinator sameCoordinator,
+        IWorkspaceToolService sameService) => workspace.HasOriginalWorkspaceWriteReviewComposition(sameCoordinator, sameService);
+    public Task<TaskRunWorkspaceWriteReview?> ReadOriginalWorkspaceWriteReviewAsync(TaskExecutionSnapshot current, CancellationToken token)
+        => workspace.ReadOriginalWorkspaceWriteReviewAsync(current, token);
+    public Task<TaskRunWorkspaceWriteDecision> RespondOriginalWorkspaceWriteReviewAsync(TaskRunWorkspaceWriteReview reviewed, bool approve, CancellationToken token)
+        => workspace.RespondOriginalWorkspaceWriteReviewAsync(reviewed, approve, token);
+    public bool IsIssuedOriginalWorkspaceWriteReview(TaskRunWorkspaceWriteReview reviewed)
+        => workspace.IsIssuedOriginalWorkspaceWriteReview(reviewed);
+    internal bool IsOriginalWorkspaceReviewNoEffect(ITaskRunToolActionPreparation preparation, TaskRunToolActionResult result, bool requireClosedExecution = false)
+        => ReferenceEquals(Require(preparation), workspace) && workspace.IsOriginalWorkspaceReviewNoEffect(preparation, result, requireClosedExecution);
+    internal void RetireClosedOriginalWorkspaceReview(ITaskRunToolActionPreparation preparation, TaskRunToolActionResult result)
+    {
+        if (!ReferenceEquals(Require(preparation), workspace)) throw new UnauthorizedAccessException("Only the actual workspace review owner may retire this source.");
+        workspace.RetireClosedOriginalWorkspaceReview(preparation, result);
+        lock (_sync) { _issued.Remove(preparation); _callerScopes.Remove(preparation); }
+    }
+
     public bool SupportsCanonicalInvocation(ToolRuntimeKind kind, string name) => workspace.SupportsCanonicalInvocation(kind, name) || cloudflare.SupportsCanonicalInvocation(kind, name);
     public Task<ITaskRunToolActionPreparation> PrepareOriginalAsync(TaskRunAttemptAdmission attempt, TaskExecutionSnapshot snapshot,
         Guid action, OllamaToolCall call, ToolRuntimeKind kind, PermissionMode intent, string? root, CancellationToken token)

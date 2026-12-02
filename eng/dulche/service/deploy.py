@@ -127,6 +127,9 @@ def main():
             ):
                 sources[relative] = donor / relative
             training = src.parents[2] / "9to1 Models/Dulche Alpha/Training/custody"
+            # Execute this pinned standalone converter inside the exact recovered
+            # donor package; do not install a generic alora package that shadows it.
+            sources["train_candidate_import.py"] = training.parent / "alora/candidate_import.py"
             for name in ("__init__.py", "artifacts.py", "provenance.py"):
                 sources["custody/" + name] = training / name
             manifest = {

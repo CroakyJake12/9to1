@@ -215,7 +215,8 @@ public sealed class WritePageTests
         Assert.True(await writePage.ExportToPathAsync(destinationPath));
 
         Assert.Equal(destinationPath, formats.ExportPath);
-        Assert.Same(imported, formats.ExportedDocument);
+        Assert.NotSame(imported, formats.ExportedDocument);
+        Assert.Equal(JsonSerializer.Serialize(imported), JsonSerializer.Serialize(formats.ExportedDocument));
         Assert.Contains("Exported", writePage.Route.StatusText.Content, StringComparison.Ordinal);
         Assert.Contains("may not preserve every Haven-only object", writePage.Route.StatusText.Content, StringComparison.Ordinal);
     }

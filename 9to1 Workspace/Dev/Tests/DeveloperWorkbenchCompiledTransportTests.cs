@@ -93,18 +93,23 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
             "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
-            "dev.project-entries-next", "dev.review-new-source-file", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.open-search-result",
+            "dev.project-entries-next", "dev.review-new-source-file", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",
             "dev.use-merged-recovered-draft", "dev.reconcile-recovered-draft", "dev.go-to-source-location", "dev.find-previous-source",
             "dev.find-next-source", "dev.replace-source-match", "dev.replace-all-source", "dev.undo-source-edit",
-            "dev.redo-source-edit", "dev.analyze-cui-draft", "dev.preview-cui-draft", "dev.go-to-cui-problem", "dev.go-to-cui-element", "dev.select-cui-property", "dev.change-cui-property", "dev.add-cui-text-child", "dev.move-cui-text-up", "dev.move-cui-text-down", "dev.remove-cui-text", "dev.check-line-endings", "dev.use-lf-endings", "dev.use-crlf-endings", "dev.preview-edit",
+            "dev.redo-source-edit", "dev.analyze-cui-draft", "dev.preview-cui-draft", "dev.go-to-cui-problem", "dev.cui-problems-previous", "dev.cui-problems-next", "dev.go-to-cui-element", "dev.select-cui-property", "dev.change-cui-property", "dev.add-cui-text-child", "dev.move-cui-text-up", "dev.move-cui-text-down", "dev.remove-cui-text", "dev.check-line-endings", "dev.use-lf-endings", "dev.use-crlf-endings", "dev.preview-edit",
             "dev.apply-edit", "dev.save-reviewed", "dev.revert-pass", "dev.select-run-target", "dev.new-run-target", "dev.edit-run-target", "dev.review-run-target", "dev.save-run-target", "dev.run-selected-target", "dev.stop-manual-run", "dev.run-command",
             "dev.run-tests", "dev.select-build-stage", "dev.new-compile-stage", "dev.new-test-stage", "dev.edit-build-stage", "dev.review-build-stage", "dev.save-build-stage", "dev.run-stage", "dev.open-build-problem", "dev.inspect-saved-test-report", "dev.create-branch",
             "dev.switch-branch",
             "dev.mission-refresh-models", "dev.mission-load-programme", "dev.mission-start", "dev.mission-step",
             "dev.mission-pause", "dev.mission-resume", "dev.mission-stop", "dev.mission-checkpoint",
             "dev.mission-compact", "dev.mission-select-task", "dev.mission-open-changed-file", "dev.mission-delegate",
-            "dev.mission-approve-integration", "dev.mission-reject-integration"];
+            "dev.mission-approve-integration", "dev.mission-reject-integration",
+            "dev.layout.code", "dev.layout.files", "dev.layout.preview", "dev.layout.mission", "dev.layout.project",
+            "dev.layout.explorer-files", "dev.layout.explorer-search", "dev.layout.explorer-create",
+            "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause"];
         Assert.Equal(expected.OrderBy(value => value), commands.OrderBy(value => value));
 
         // Genuinely stateless: no document-root local variables.
@@ -123,18 +128,23 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
             "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
-            "dev.project-entries-next", "dev.review-new-source-file", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.open-search-result",
+            "dev.project-entries-next", "dev.review-new-source-file", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",
             "dev.use-merged-recovered-draft", "dev.reconcile-recovered-draft", "dev.go-to-source-location", "dev.find-previous-source",
             "dev.find-next-source", "dev.replace-source-match", "dev.replace-all-source", "dev.undo-source-edit",
-            "dev.redo-source-edit", "dev.analyze-cui-draft", "dev.preview-cui-draft", "dev.go-to-cui-problem", "dev.go-to-cui-element", "dev.select-cui-property", "dev.change-cui-property", "dev.add-cui-text-child", "dev.move-cui-text-up", "dev.move-cui-text-down", "dev.remove-cui-text", "dev.check-line-endings", "dev.use-lf-endings", "dev.use-crlf-endings", "dev.preview-edit",
+            "dev.redo-source-edit", "dev.analyze-cui-draft", "dev.preview-cui-draft", "dev.go-to-cui-problem", "dev.cui-problems-previous", "dev.cui-problems-next", "dev.go-to-cui-element", "dev.select-cui-property", "dev.change-cui-property", "dev.add-cui-text-child", "dev.move-cui-text-up", "dev.move-cui-text-down", "dev.remove-cui-text", "dev.check-line-endings", "dev.use-lf-endings", "dev.use-crlf-endings", "dev.preview-edit",
             "dev.apply-edit", "dev.save-reviewed", "dev.revert-pass", "dev.select-run-target", "dev.new-run-target", "dev.edit-run-target", "dev.review-run-target", "dev.save-run-target", "dev.run-selected-target", "dev.stop-manual-run", "dev.run-command",
             "dev.run-tests", "dev.select-build-stage", "dev.new-compile-stage", "dev.new-test-stage", "dev.edit-build-stage", "dev.review-build-stage", "dev.save-build-stage", "dev.run-stage", "dev.open-build-problem", "dev.inspect-saved-test-report", "dev.create-branch",
             "dev.switch-branch",
             "dev.mission-refresh-models", "dev.mission-load-programme", "dev.mission-start", "dev.mission-step",
             "dev.mission-pause", "dev.mission-resume", "dev.mission-stop", "dev.mission-checkpoint",
             "dev.mission-compact", "dev.mission-select-task", "dev.mission-open-changed-file", "dev.mission-delegate",
-            "dev.mission-approve-integration", "dev.mission-reject-integration"];
+            "dev.mission-approve-integration", "dev.mission-reject-integration",
+            "dev.layout.code", "dev.layout.files", "dev.layout.preview", "dev.layout.mission", "dev.layout.project",
+            "dev.layout.explorer-files", "dev.layout.explorer-search", "dev.layout.explorer-create",
+            "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause"];
         Assert.Equal(expected.OrderBy(value => value), commands.OrderBy(value => value));
     }
 

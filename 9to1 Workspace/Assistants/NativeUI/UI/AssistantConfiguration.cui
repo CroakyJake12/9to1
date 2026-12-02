@@ -9,24 +9,27 @@
     <Action name="ChooseEffort" command="assistants.configuration.effort.choose" parameter="{Binding effort}" />
   </Actions>
   <Page id="assistant-configuration-page" AccessibleName="Configure Assistant">
-    <Container Type="Vertical Stack" VerticalScrolling="True" Margin="24" CellGap="16">
-      <Container Type="Vertical Stack" CellGap="12">
-        <Button id="configuration-back" action="assistants.configuration.back" Interactive="{Binding CanLeaveConfiguration}">Back</Button>
-        <Text Text="{Binding ConfigurationTitle}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+    <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="32,28,32,30" CellGap="18">
+      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
+        <Container Type="Vertical Stack" CellGap="6">
+          <Text Text="Assistant" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="{Binding ConfigurationTitle}" FontSize="27" FontWeight="900" TextWrapping="Wrap" />
+        </Container>
+        <Button id="configuration-back" Column="1" action="assistants.configuration.back" Interactive="{Binding CanLeaveConfiguration}" MinHeight="40" CornerRadius="14" Padding="16,9" VerticalAlignment="Center">Back</Button>
       </Container>
       <Text Text="{Binding ConfigurationIdentityLabel}" TextWrapping="Wrap" AccessibleName="Saved Assistant identity" />
       <Text Text="{Binding ConfigurationStatus}" TextWrapping="Wrap" AccessibleName="Configuration status" />
       <Text Text="{Binding ConfigurationError}" TextWrapping="Wrap" AccessibleName="Configuration error" Active="{Binding HasConfigurationError}" />
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text FontSize="20" FontWeight="SemiBold">Identity and purpose</Text>
+      <Container Type="Vertical Stack" CellGap="16" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+        <Text FontSize="16" FontWeight="850">Identity and purpose</Text>
         <Text>Name</Text>
-        <Input id="assistant-name" Type="Text" AccessibleName="Assistant name" PlaceholderText="For example, 9to1 Developer" Value="{Binding DraftName, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+        <Input id="assistant-name" Type="Text" MinHeight="36" AccessibleName="Assistant name" PlaceholderText="For example, 9to1 Developer" Value="{Binding DraftName, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Text>Description</Text>
-        <Input id="assistant-description" Type="Text" AccessibleName="Assistant description" PlaceholderText="What this Assistant helps you with" Value="{Binding DraftDescription, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+        <Input id="assistant-description" Type="Text" MinHeight="36" AccessibleName="Assistant description" PlaceholderText="What this Assistant helps you with" Value="{Binding DraftDescription, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Text>Purpose</Text>
-        <Input id="assistant-purpose" Type="Text" AccessibleName="Assistant purpose" Value="{Binding DraftPurpose, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+        <Input id="assistant-purpose" Type="Text" MinHeight="36" AccessibleName="Assistant purpose" Value="{Binding DraftPurpose, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Text>Role</Text>
-        <Input id="assistant-role" Type="Text" AccessibleName="Assistant role" PlaceholderText="For example, developer or research partner" Value="{Binding DraftRole, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+        <Input id="assistant-role" Type="Text" MinHeight="36" AccessibleName="Assistant role" PlaceholderText="For example, developer or research partner" Value="{Binding DraftRole, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Object Type="AssistantAvatar" Text="{Binding DraftAvatarKey}" Width="56" Height="56" AccessibleName="{Binding DraftAvatarLabel}" />
         <Button action="assistants.avatar.choose" Text="{Binding AvatarChoiceLabel}" AccessibleName="Choose Assistant avatar" Interactive="{Binding CanChooseAvatar}" />
         <Text Text="{Binding AvatarResourceStatus}" TextWrapping="Wrap" />
@@ -45,10 +48,10 @@
           <Button action="assistants.avatar.cancel" Interactive="{Binding CanChooseAvatar}">Keep current icon</Button>
         </Container>
         <Text>Instructions</Text>
-        <Input id="assistant-instructions" Type="Text" MinHeight="140" TextWrapping="Wrap" AccessibleName="Assistant instructions" PlaceholderText="Describe its role, preferences and how you would like it to work." Value="{Binding DraftInstructions, Mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditConfiguration}" />
+        <Input id="assistant-instructions" Type="Text" MinHeight="144" TextWrapping="Wrap" AccessibleName="Assistant instructions" PlaceholderText="Describe its role, preferences and how you would like it to work." Value="{Binding DraftInstructions, Mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditConfiguration}" />
       </Container>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text FontSize="20" FontWeight="SemiBold">Models and capabilities</Text>
+      <Container Type="Vertical Stack" CellGap="16" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+        <Text FontSize="16" FontWeight="850">Models and capabilities</Text>
         <Text Text="{Binding ConfiguredModelLabel}" TextWrapping="Wrap" AccessibleName="Preferred model" />
         <Text Text="{Binding ConfigurationModelStatus}" TextWrapping="Wrap" />
         <Button id="configuration-refresh-models" action="assistants.configuration.models.read" Interactive="{Binding CanReadConfigurationModels}">Refresh available models</Button>
@@ -91,8 +94,8 @@
           </Container>
         </Repeat>
       </Container>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text FontSize="20" FontWeight="SemiBold">Memory</Text>
+      <Container Type="Vertical Stack" CellGap="16" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+        <Text FontSize="16" FontWeight="850">Memory</Text>
         <Input id="assistant-memory-enabled" Type="Checkbox" Content="Use this Assistant's own saved memories" AccessibleName="Enable Assistant memory" Checked="{Binding DraftMemoryEnabled, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
         <Input id="assistant-memory-project-context" Type="Checkbox" Content="Request project context for memory" AccessibleName="Request project memory context" Checked="{Binding DraftMemoryIncludeProjectContext, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
         <Text Text="{Binding MemoryPreferenceStatus}" TextWrapping="Wrap" AccessibleName="Memory preference status" />
@@ -107,8 +110,8 @@
         <Text Text="{Binding UcmlPreferenceStatus}" TextWrapping="Wrap" />
         <Text Text="Save these preferences to apply them. Home still controls access; adding or changing memories needs a separate approval. Turning memory off keeps existing memories and conversation history." TextWrapping="Wrap" />
       </Container>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text FontSize="20" FontWeight="SemiBold">Resources and access</Text>
+      <Container Type="Vertical Stack" CellGap="16" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+        <Text FontSize="16" FontWeight="850">Resources and access</Text>
         <Text Text="Files, projects and services keep their existing permissions. Choose only the resources this Assistant needs." TextWrapping="Wrap" />
         <Repeat Source="{Binding Resources}" As="resource" Key="{Binding resource.Id}">
           <Container Type="Vertical Stack" Margin="0,0,0,8" CellGap="4">
@@ -127,8 +130,8 @@
         </Repeat>
         <Button action="assistants.resources.add" Interactive="{Binding CanAddResource}">Choose development project</Button>
       </Container>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text FontSize="20" FontWeight="SemiBold">Check-ins and scheduled work</Text>
+      <Container Type="Vertical Stack" CellGap="16" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+        <Text FontSize="16" FontWeight="850">Check-ins and scheduled work</Text>
         <Input id="assistant-proactivity-enabled" Type="Checkbox" Content="Opt in to proactive contact" AccessibleName="Opt in to proactive contact" Checked="{Binding DraftProactivityEnabled, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
         <Input id="assistant-proactivity-check-ins" Type="Checkbox" Content="Allow supported check-ins" AccessibleName="Allow supported check-ins" Checked="{Binding DraftAllowCheckIns, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
         <Input id="assistant-proactivity-contact" Type="Checkbox" Content="Allow supported triggers to start a conversation" AccessibleName="Allow proactive conversations" Checked="{Binding DraftAllowUnsolicitedContact, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
@@ -141,9 +144,9 @@
         <Button action="assistants.proactivity.configure" Interactive="{Binding CanConfigureProactivity}">Manage check-ins and schedules</Button>
         <Text Text="Contact preferences do not grant additional file, account or computer access." TextWrapping="Wrap" />
       </Container>
-      <Container Type="Vertical Stack" CellGap="12">
-        <Button id="assistant-save" action="assistants.configuration.save" Text="{Binding SaveConfigurationLabel}" Interactive="{Binding CanSaveConfiguration}" />
-        <Button id="assistant-discard-draft" action="assistants.configuration.discard" Interactive="{Binding CanDiscardConfiguration}">Discard changes</Button>
+      <Container Type="Wrap" CellGap="10" HorizontalAlignment="Right">
+        <Button id="assistant-save" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" action="assistants.configuration.save" Text="{Binding SaveConfigurationLabel}" Interactive="{Binding CanSaveConfiguration}" />
+        <Button id="assistant-discard-draft" MinHeight="40" CornerRadius="14" Padding="16,9" action="assistants.configuration.discard" Interactive="{Binding CanDiscardConfiguration}">Discard changes</Button>
       </Container>
     </Container>
   </Page>

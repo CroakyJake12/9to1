@@ -176,6 +176,8 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
 
     public void Show()
     {
+        ResetComposerQueryNavigation();
+        ResetComposerQueryResults();
         _assistantCatalogueRequestGeneration++;
         _isOpen = true;
         _catalogAction = null;
@@ -197,6 +199,8 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
         _searchAll = false;
         _lastSearch = string.Empty;
         _externalQuery = string.Empty;
+        ResetComposerQueryNavigation();
+        ResetComposerQueryResults();
         CatalogSearch.Text = string.Empty;
         CatalogPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         MainMenu.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -283,9 +287,10 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
 
     private void RebuildCatalogue()
     {
+        ResetComposerQueryResults();
         foreach (var child in CatalogResults.Children.ToArray()) CatalogResults.Remove(child);
         _catalogRows.Clear();
-        var query = (_searchAll && _composerOwnsSearch ? _externalQuery : CatalogSearch.Text).Trim();
+        var query = ((_searchAll && _composerOwnsSearch) || ComposerQueryEnabled ? _externalQuery : CatalogSearch.Text).Trim();
         if (_searchAll)
         {
             RebuildMentionSearch(query);
@@ -366,7 +371,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             var boxed = (object)item;
             if (UsesAttachCategories)
                 button.Accessibility.Description = ContextDescription(boxed, button.Accessibility.Description);
-            button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(action, boxed));
+            button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(action, boxed), button);
             _catalogRows.Add((button, action, boxed));
             AddResultRow(button, action, boxed);
         }
@@ -379,7 +384,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             var button = MenuButton(assistant.Configuration.Name, 260, "chat");
             button.Accessibility.Description = AssistantDescription(assistant.Configuration.Description);
             var boxed = (object)assistant;
-            button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(AddMenu.AddMenuAction.Assistant, boxed));
+            button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(AddMenu.AddMenuAction.Assistant, boxed), button);
             _catalogRows.Add((button, AddMenu.AddMenuAction.Assistant, boxed));
             AddResultRow(button, AddMenu.AddMenuAction.Assistant, boxed);
         }
@@ -388,7 +393,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
     private void AddModeRow(string label, AddMenu.AddMenuAction action, object item)
     {
         var button = MenuButton(label, 260, IconFor(action));
-        button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(action, item));
+        button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(action, item), button);
         _catalogRows.Add((button, action, item));
         AddResultRow(button, action, item);
     }
@@ -406,7 +411,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
         var button = MenuButton("Open Assistants", 260, "chat");
         button.Accessibility.Description = "Open the Assistants workspace to create or choose an Assistant.";
         button.Invoked += (_, _) => SelectCatalogue(new AddMenuSelection(
-            AddMenu.AddMenuAction.Assistant, OpenAssistantsRequest.Instance));
+            AddMenu.AddMenuAction.Assistant, OpenAssistantsRequest.Instance), button);
         AddResultRow(button, AddMenu.AddMenuAction.Assistant, OpenAssistantsRequest.Instance);
     }
 
@@ -451,7 +456,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
                 ? AssistantDescription(candidate.Description)
                 : UsesAttachCategories ? ContextDescription(candidate.Item, candidate.Description) : candidate.Description;
             var selection = new AddMenuSelection(candidate.Action, candidate.Item);
-            button.Invoked += (_, _) => SelectCatalogue(selection);
+            button.Invoked += (_, _) => SelectCatalogue(selection, button);
             _catalogRows.Add((button, candidate.Action, candidate.Item));
             AddResultRow(button, candidate.Action, candidate.Item);
         }
@@ -510,10 +515,19 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
         return previous[right.Length];
     }
 
-    private void SelectCatalogue(AddMenuSelection selection)
+    private void SelectCatalogue(AddMenuSelection selection, HavenButton source)
     {
-        Hide();
-        CatalogItemSelected?.Invoke(this, selection);
+        if (_disposed || !_isOpen || ComposerQueryEnabled && !OwnsComposerQueryResult(source, selection.Kind, selection.Item)) return;
+        void Apply(Func<bool> canPublish)
+        {
+            Hide();
+            // Close/focus callbacks may retire this owner or open another menu.
+            // Admit the original row again before it reaches a resource owner.
+            if (_disposed || _isOpen || !canPublish()) return;
+            CatalogItemSelected?.Invoke(this, selection);
+        }
+        if (ComposerQueryEnabled) ExecuteComposerSelection!(selection.Kind, selection.Item, Apply);
+        else Apply(static () => true);
     }
 
     private static HavenButton MenuButton(string label, double width, string iconKey)
@@ -582,8 +596,16 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
     }
     private void OnChooseFilesInvoked(object? sender, EventArgs e)
     {
-        Hide();
-        AddActionSelected?.Invoke(this, AddMenu.AddMenuAction.File);
+        if (_disposed || !_isOpen || ComposerQueryEnabled &&
+            (sender is not HavenButton source || !OwnsComposerQueryResult(source, AddMenu.AddMenuAction.File, null))) return;
+        void Apply(Func<bool> canPublish)
+        {
+            Hide();
+            if (_disposed || _isOpen || !canPublish()) return;
+            AddActionSelected?.Invoke(this, AddMenu.AddMenuAction.File);
+        }
+        if (ComposerQueryEnabled) ExecuteComposerSelection!(AddMenu.AddMenuAction.File, null, Apply);
+        else Apply(static () => true);
     }
     private void OnAgentsInvoked(object? sender, EventArgs e) => OpenCatalogue(AddMenu.AddMenuAction.Agent);
     private void OnAssistantsInvoked(object? sender, EventArgs e)
@@ -624,5 +646,8 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
         if (!_composerOwnsSearch || UsesAttachCategories)
             CatalogSearch.Invalidated -= OnCatalogSearchInvalidated;
         _catalogRows.Clear();
+        ResetComposerQueryResults();
+        ExecuteComposerSelection = null;
+        AttachCategoryChanged = null;
     }
 }

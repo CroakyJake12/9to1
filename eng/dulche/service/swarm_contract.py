@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from state import Fault
+import rag
 from swarm_placement import configured
 from swarm_recipe_grants import recipe_digest
 
@@ -284,12 +285,27 @@ def configuration(ctx, raw):
                 400, "The verification recipe must be in the explicit permission list"
             )
         recipe_hashes = {}
+        recipe_outputs = {}
+        recipe_recovery = {}
         for recipe in allowed:
             registered = ctx.jobs._recipe(recipe)
             if not Path(registered["cwd"]).resolve().is_relative_to(wd):
                 raise Fault(
                     403, "Recipe working directory is outside the authorized workspace"
                 )
+            output = registered.get("swarm_output")
+            if output is not None:
+                if output != "git-patch-candidate" or registered.get("swarm_input") != "artifact-json":
+                    raise Fault(400, "Unsupported Swarm recipe output contract")
+                recipe_outputs[recipe] = output
+            recovery = registered.get("swarm_recovery")
+            if recovery is not None:
+                if (recovery != "isolated-candidate-v1"
+                        or registered.get("swarm_input") != "artifact-json"
+                        or not registered.get("input_pins")
+                        or (output != "git-patch-candidate" and recipe != verify)):
+                    raise Fault(400, "Unsupported isolated candidate recovery contract")
+                recipe_recovery[recipe] = recovery
             recipe_hashes[recipe] = recipe_digest(registered)
         roles.append(
             {
@@ -298,6 +314,8 @@ def configuration(ctx, raw):
                 "autonomy": autonomy,
                 "recipes": allowed,
                 "recipe_hashes": recipe_hashes,
+                "recipe_outputs": recipe_outputs,
+                **({"recipe_recovery": recipe_recovery} if recipe_recovery else {}),
                 "verify_recipe": verify,
                 "specialization": text(
                     chosen.get("specialization", role), "specialization", 512
@@ -305,6 +323,7 @@ def configuration(ctx, raw):
             }
         )
     mentor = participant(ctx, raw.get("mentor"))
+    reviewer = participant(ctx, raw.get("blocker_reviewer", raw.get("mentor")))
     strategy = raw.get("strategy", "resident")
     if strategy not in STRATEGIES:
         raise Fault(400, "Unknown residency strategy")
@@ -333,7 +352,7 @@ def configuration(ctx, raw):
                 "Choose an imported V100 GGUF mentor with explicit GPU layer count and a VRAM ceiling up to 4096 MiB",
             )
     same = {}
-    for p in [mentor, *roles]:
+    for p in [mentor, *roles, reviewer]:
         prior = same.setdefault(p["model"], (p["gpu"], p["profile"]))
         if prior != (p["gpu"], p["profile"]):
             raise Fault(
@@ -349,19 +368,34 @@ def configuration(ctx, raw):
         raise Fault(400, "Limits must be an object")
     schema = {
         "max_tasks": (32, 1, 128),
-        "max_seconds": (3600, 1, 86400),
         "max_output_tokens": (2048, 64, 8192),
-        "max_check_ins": (12, 0, 64),
+        "max_mentor_repairs": (2, 0, 4),
+        "max_blocker_reviews": (2, 0, 16),
         "min_free_ram_mib": (1536, 1536, 1048576),
         "min_free_disk_gib": (60, 60, 65536),
         "max_gpu_used_mib": (0, 0, 1048576),
     }
-    if set(values) - set(schema):
+    if set(values) - set(schema) - {"max_seconds", "max_check_ins"}:
         raise Fault(400, "Unsupported resource or stop limit")
     limits = {
         k: integer(values.get(k, default), k, lo, hi)
         for k, (default, lo, hi) in schema.items()
     }
+    # Ordinary autonomous objectives have no implicit terminal duration.
+    # A caller may still select an explicit finite elapsed-time policy.
+    max_seconds = values.get("max_seconds")
+    if max_seconds is not None and (type(max_seconds) is not int or max_seconds < 1):
+        raise Fault(400, "max_seconds must be null or a positive integer")
+    limits["max_seconds"] = max_seconds
+    # Cumulative mentor reviews are not an implicit objective deadline.
+    # Keep explicitly supplied zero or positive budgets, including legacy values.
+    max_check_ins = values.get("max_check_ins")
+    if max_check_ins is not None and (type(max_check_ins) is not int or max_check_ins < 0):
+        raise Fault(400, "max_check_ins must be null or a nonnegative integer")
+    limits["max_check_ins"] = max_check_ins
+    retrieval = None
+    if "retrieval" in raw:
+        retrieval = rag.normalize(ctx.state.directory, raw["retrieval"])
     return {
         "objective": text(raw.get("objective"), "objective"),
         "completion_criteria": text(
@@ -370,6 +404,7 @@ def configuration(ctx, raw):
         "working_directory": str(wd),
         "references": unique_strings(raw.get("references", []), "reference"),
         "mentor": mentor,
+        "blocker_reviewer": reviewer,
         "workers": roles,
         "strategy": strategy,
         "partial_profile": partial,
@@ -378,6 +413,7 @@ def configuration(ctx, raw):
             raw.get("max_workers", min(4, len(roles))), "max_workers", 1, 12
         ),
         "check_in": check_in(raw.get("check_in", {})),
+        **({"retrieval": retrieval} if retrieval is not None else {}),
     }
 
 
@@ -394,8 +430,26 @@ def response_json(result):
     )
     if match:
         value = match[1]
+    def unique_object(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ValueError("Duplicate structured response field")
+            result[key] = item
+        return result
+
+    def reject_constant(_):
+        raise ValueError("Non-finite structured response number")
+
+    def finite_number(raw):
+        value = float(raw)
+        if value in (float("inf"), float("-inf")):
+            raise ValueError("Non-finite structured response number")
+        return value
+
     try:
-        obj = json.loads(value)
+        obj = json.loads(value, object_pairs_hook=unique_object, parse_constant=reject_constant,
+                         parse_float=finite_number)
     except ValueError as e:
         raise Fault(422, "Model output must contain one JSON object") from e
     if not isinstance(obj, dict):
@@ -403,13 +457,30 @@ def response_json(result):
     return obj
 
 
-def validate_plan(config, existing, proposed):
+def validate_plan(config, existing, proposed, *, isolated_repairs=()):
     if not isinstance(proposed, list):
         raise Fault(422, "Mentor must return a task list")
     roles = {w["role"]: w for w in config["workers"]}
     combined = {k: {**v} for k, v in existing.items()}
     updated = set()
     replacements = {}
+
+    def context_origin(task):
+        # A pending revision or a later generation retry must not shed the
+        # original contract by omitting its supersedes field from model output.
+        visited = set()
+        while task:
+            if task.get("context_failure"):
+                return task
+            parent = task.get("supersedes")
+            if parent is None:
+                return None
+            if parent in visited:
+                raise Fault(409, "Context recovery ancestry contains a cycle")
+            visited.add(parent)
+            task = existing.get(parent)
+        return None
+
     for row in proposed:
         if not isinstance(row, dict) or set(row) - {
             "id",
@@ -462,15 +533,40 @@ def validate_plan(config, existing, proposed):
                 or not previous
                 or previous["state"] not in ("failed", "escalated", "conflict")
                 or previous.get("stop_latched")
-                or previous.get("requested_recipes")
-                or previous.get("verification")
+                or ((previous.get("requested_recipes") or previous.get("verification"))
+                    and old not in isolated_repairs)
+                or (old in isolated_repairs and (
+                    previous["state"] != "failed" or role != previous["role"]
+                    or set(allowed) != set(previous["recipes"])
+                    or combined[tid]["acceptance"] != previous["acceptance"]))
             ):
                 raise Fault(
                     409,
-                    "Only a settled unsuccessful generation without external actions may be superseded",
+                    "Only a settled unsuccessful generation or an exactly authorized isolated candidate may be superseded",
                 )
             replacements[old] = tid
             combined[tid]["supersedes"] = old
+        retained = existing.get(old) if old is not None else existing.get(tid)
+        origin = context_origin(retained)
+        if origin is not None:
+            original_role = roles[origin["role"]]
+            replacement_role = roles[role]
+            if (
+                combined[tid]["instruction"] != origin["instruction"]
+                or combined[tid]["acceptance"] != origin["acceptance"]
+                or set(allowed) != set(origin["recipes"])
+                or set(deps) != set(retained["depends_on"])
+                or replacement_role.get("autonomy") != original_role.get("autonomy")
+                or replacement_role.get("verify_recipe") != original_role.get("verify_recipe")
+            ):
+                raise Fault(
+                    409,
+                    "Context recovery must retain the exact original instruction, acceptance, "
+                    "recipe set, dependencies, autonomy and verification recipe; choose an "
+                    "already authorized role with sufficient context",
+                )
+            if old is None and retained.get("supersedes"):
+                combined[tid]["supersedes"] = retained["supersedes"]
         updated.add(tid)
     if not 1 <= len(combined) <= config["limits"]["max_tasks"]:
         raise Fault(422, "Mentor plan exceeds the authorized task count or is empty")

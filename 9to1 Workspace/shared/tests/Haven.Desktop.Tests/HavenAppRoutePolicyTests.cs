@@ -11,7 +11,7 @@ public sealed class HavenAppRoutePolicyTests
     private static readonly string[] ExpectedBuiltInKeys =
     [
         "chat", "study", "automations", "terminal", "tasks", "studio", "dev", "browse", "plan", "training", "imagine", "canvas",
-        "present", "data", "vision", "play", "translate", "launcher", "go", "dashboard", "write", "mesh", "spaces", "boards", "maps", "motion", "forms", "shelf", "assistants", "files"
+        "present", "data", "vision", "play", "translate", "launcher", "go", "dashboard", "write", "mesh", "spaces", "boards", "maps", "motion", "forms", "shelf", "assistants", "files", "games"
     ];
 
     public static TheoryData<string, HavenAppRouteKind, HavenSurface> BuiltInRoutes => new()
@@ -45,7 +45,8 @@ public sealed class HavenAppRoutePolicyTests
         { "forms", HavenAppRouteKind.Forms, HavenSurface.Forms },
         { "shelf", HavenAppRouteKind.BaseMode, HavenSurface.Chat },
         { "assistants", HavenAppRouteKind.Spaces, HavenSurface.Spaces },
-        { "files", HavenAppRouteKind.Files, HavenSurface.Files }
+        { "files", HavenAppRouteKind.Files, HavenSurface.Files },
+        { "games", HavenAppRouteKind.ModeWorkspace, HavenSurface.Studio }
     };
 
     [Theory]
@@ -245,6 +246,19 @@ public sealed class HavenAppRoutePolicyTests
         Assert.DoesNotContain(registrations,
             binding => binding.AppId == Guid.Parse("a0000000-0000-0000-0000-000000000004")
                 && binding.RouteKind == HavenAppRouteKind.Dev);
+    }
+
+    [Fact]
+    public void DataRouteUsesCanonicalIdentityAndActualBoundFactory()
+    {
+        var data = new RecordingBrowseFactory("data");
+        var registration = DataBrowseAppContentFactory.Registration(data);
+        var mode = Assert.Single(BuiltInModeSeed.Modes, item => item.Key == "data");
+        Assert.Equal(mode.Id, registration.AppId);
+        Assert.Equal("data", registration.AppKey);
+        Assert.Equal(HavenAppRoutePolicy.Resolve(mode).Kind, registration.RouteKind);
+        Assert.Same(data, registration.Factory);
+        Assert.Equal("data", HomeLaunchRouteResolver.Resolve("data").Authority);
     }
 
     [Fact]

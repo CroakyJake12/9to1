@@ -9,6 +9,8 @@ internal static class Program
 			await FilesDomainContractTests.RunAllAsync().ConfigureAwait(false);
 			await OriginalExistingStateStoreTests.RunAllAsync().ConfigureAwait(false);
             await OriginalAttachmentStateReadTests.RunAllAsync().ConfigureAwait(false);
+            await OriginalArtifactSnapshotTests.RunAllAsync().ConfigureAwait(false);
+            await OriginalArtifactDirectoryTests.RunAllAsync().ConfigureAwait(false);
             await BrowserDownloadRegistrationProviderTests.RunAllAsync().ConfigureAwait(false);
             await TrashProviderTests.RunAllAsync().ConfigureAwait(false);
             await MoveProviderTests.RunAllAsync().ConfigureAwait(false);

@@ -58,6 +58,17 @@ def main(argv=None):
     calibrate.add_argument("--request", type=Path, required=True)
     calibrate.add_argument("--request-sha256", required=True)
     calibrate.add_argument("--output", type=Path, required=True)
+    reviewed = sub.add_parser("import-reviewed", help="Offline owner-approved text tokenization into existing ALORA custody")
+    reviewed.add_argument("--request", type=Path, required=True)
+    reviewed.add_argument("--request-sha256", required=True)
+    reviewed.add_argument("--output", type=Path, required=True)
+    objective = sub.add_parser("import-objective", help="Consume a pinned prepared Train objective and reviewed request")
+    objective.add_argument("--record", type=Path, required=True)
+    objective.add_argument("--record-sha256", required=True)
+    objective.add_argument("--output", type=Path, required=True)
+    audit = sub.add_parser("audit-round2", help="Read-only recovered ALORA donor audit; no launch")
+    audit.add_argument("--request", type=Path, required=True)
+    audit.add_argument("--request-sha256", required=True)
     args = parser.parse_args(argv)
     if args.command == "curriculum":
         result = {"examples": args.examples, "category_counts": target_counts(args.examples),
@@ -72,6 +83,15 @@ def main(argv=None):
             validate_counts(counts)
         result = {**loaded.identity, "category_counts": counts,
                   "training_samples": sum(counts.values()), "validated": True}
+    elif args.command == "audit-round2":
+        from .round2_audit import audit_round2
+        result = audit_round2(args.request, request_sha256=args.request_sha256)
+    elif args.command == "import-objective":
+        from .candidate_import import import_objective
+        result = import_objective(args.record, record_sha256=args.record_sha256, output=args.output)
+    elif args.command == "import-reviewed":
+        from .candidate_import import import_reviewed
+        result = import_reviewed(args.request, request_sha256=args.request_sha256, output=args.output)
     elif args.command == "prepare-workflow":
         from .workflow import prepare_workflow
         result = prepare_workflow(args.request, request_sha256=args.request_sha256, output=args.output)

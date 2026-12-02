@@ -14,6 +14,11 @@ public sealed partial class DeveloperSavedProjectsPage
     private string? _expandedProject;
     private bool _showStartDiagnostics, _showTemplateFilters, _startFolderPicking;
     private double _startWidth = 1440;
+    private string _projectBrief = "";
+    private bool HasBuiltInStarters => _templateOptions.Any(option => option.Template.ProviderId == "9to1.starters");
+    private bool ShowAdvancedTemplates => _showTemplateFilters || !HasBuiltInStarters;
+    private bool IsAiStarter => _selectedTemplateProviderId == "9to1.starters" && _selectedTemplateId == "start-ai";
+    private bool HasValidProjectBrief => !IsAiStarter || (!string.IsNullOrWhiteSpace(_projectBrief) && _projectBrief.Length <= 16000);
 
     private bool TryGetStartValue(string path, out object? value)
     {
@@ -21,6 +26,10 @@ public sealed partial class DeveloperSavedProjectsPage
         var content = Math.Max(0, _startWidth - rail);
         var compactCards = content <= 660;
         var editing = _startSurface == "new";
+        // Atlas v5b setup grid: two equal cards when the actual form can accommodate them.
+        // Reserve the vertical scroll gutter; this is presentation only.
+        var starterSpace = Math.Max(120, content - (_startWidth <= 520 ? 32 : content <= 900 ? 56 : 76)
+            - (editing && !compactCards ? 24 + (content <= 900 ? 240 : 290) : 0) - 18);
         value = path switch
         {
             "StartColumns" => rail + " 1fr",
@@ -30,6 +39,10 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartMobileNavigation" => rail == 0,
             "StartPagePadding" => _startWidth <= 520 ? "16 18 16 26" : content <= 900 ? "28" : "38 34 38 36",
             "StartTitleSize" => _startWidth <= 520 ? 28d : 34d,
+            "StartHeadingColumns" => compactCards ? "1fr" : "1fr Auto",
+            "StartHeadingRows" => compactCards ? "Auto Auto" : "Auto",
+            "StartHeadingActionColumn" => compactCards ? 0 : 1,
+            "StartHeadingActionRow" => compactCards ? 1 : 0,
             "StartTitle" => _startSurface switch { "new" => _editingSetupDraftWasSaved ? "Setup draft" : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
             "StartDescription" => _startSurface switch
             {
@@ -73,8 +86,14 @@ public sealed partial class DeveloperSavedProjectsPage
                 _projectQuery.Length > 0 ? "No projects match this search." : "Open an existing folder or choose a template to start.",
             "StartDiagnosticsVisible" => _showStartDiagnostics,
             "StartDiagnosticsLabel" => _showStartDiagnostics ? "Hide project details" : "Project details",
-            "StartTemplateFiltersVisible" => _showTemplateFilters,
-            "StartTemplateFiltersLabel" => _showTemplateFilters ? "Hide filters" : "Template filters",
+            "StartTemplateFiltersVisible" => ShowAdvancedTemplates,
+            "AiStarterSelected" => IsAiStarter,
+            "ProjectBrief" => _projectBrief,
+            "GeneralStarters" => StarterTiles("blank", "start-ai"),
+            "AppStarters" => StarterTiles("csharp-console", "csharp-cui", "python"),
+            "OtherStarters" => StarterTiles("website-html", "godot-game"),
+            "AdvancedTemplates" => FilteredTemplateItems(),
+            "StartTemplateFiltersLabel" => ShowAdvancedTemplates ? "Hide advanced templates" : "Advanced templates",
             "StartInputsEnabled" => !_manualBusy && !_templateBusy && !_startFolderPicking,
             "StartCanNavigate" => !_manualBusy && !_templateBusy && !_startFolderPicking,
             "StartCanBrowseFolder" => IsStartActionAvailable("dev.start.browse-folder"),
@@ -86,12 +105,13 @@ public sealed partial class DeveloperSavedProjectsPage
             "TemplateProjectName" => _templateProjectName,
             "TemplateDestinationParent" => _templateDestinationParent,
             "StartCreationHint" => ValidateCreationTarget().Message,
-            "CanCheckAndCreate" => IsActionAvailable("dev.templates.review") == true,
+            "CanCheckAndCreate" => IsActionAvailable("dev.templates.check-and-create") == true,
             "StartDestination" => _manualFolderPath.Length > 0
                 ? (Path.IsPathFullyQualified(_manualFolderPath) ? _manualFolderPath : "(choose a destination location) \u00b7 " + _manualFolderPath)
                 : "No destination selected",
             "StartTemplateReadiness" => StartTemplateReadiness(),
             "StartTemplateColumns" => StartTemplateColumnCount() == 2 ? "1fr 1fr" : "1fr",
+            "StartStarterTileWidth" => Math.Floor(starterSpace >= 500 ? (starterSpace - 11) / 2 : starterSpace),
             "StartTemplateRows" => string.Join(" ", Enumerable.Repeat("Auto", Math.Max(1,
                 (int)Math.Ceiling(FilteredTemplateItems().Length / (double)StartTemplateColumnCount())))),
             _ => null
@@ -111,6 +131,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "EnvironmentLabel" when item is ProjectItem => "Continue in the same project",
             "DetailsVisible" when item is ManualProjectItem or ProjectItem => SelectionKey(item) == _expandedProject,
             "DetailsLabel" when item is ManualProjectItem or ProjectItem => SelectionKey(item) == _expandedProject ? "Hide details" : "Details",
+            "TileEnabled" when item is TemplateItem template => IsActionAvailable("dev.templates.select") == true,
             "CardRow" when item is TemplateItem template => template.Index / StartTemplateColumnCount(),
             "CardColumn" when item is TemplateItem template => template.Index % StartTemplateColumnCount(),
             "Selected" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId,
@@ -119,6 +140,9 @@ public sealed partial class DeveloperSavedProjectsPage
         };
         return value is not null;
     }
+
+    private TemplateItem[] StarterTiles(params string[] ids) => ids.SelectMany(id =>
+        FilteredTemplateItems().Where(item => item.ProviderId == "9to1.starters" && item.TemplateId == id)).ToArray();
 
     private int StartTemplateColumnCount()
     {

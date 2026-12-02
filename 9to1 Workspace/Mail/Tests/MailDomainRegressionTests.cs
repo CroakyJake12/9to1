@@ -78,6 +78,190 @@ public sealed class MailDomainRegressionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task QueueSend_StaleReviewedRevisionCannotQueueNewerDraftContent(bool scheduled)
+    {
+        using var fixture = new Fixture();
+        var reviewed = Draft(fixture.Account.AccountId);
+        await fixture.SeedDraftsAsync(reviewed);
+        var service = new MailDomainService(fixture.Store);
+        var edited = await service.UpdateDraftAsync(reviewed.DraftId, reviewed.Revision,
+            draft => draft with { PlainBody = "new content that has not been reviewed" });
+        Assert.True(edited.IsSuccess);
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+
+        var now = DateTimeOffset.UtcNow;
+        var result = scheduled
+            ? await service.QueueScheduledSendAsync(reviewed.DraftId, reviewed.Revision, now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "stale-review")
+            : await service.QueueSendAsync(reviewed, false, now, "stale-review");
+
+        Assert.Equal(MailErrorCode.DraftConflict, result.Error?.Code);
+        var reopened = await fixture.Reopen().ReadAsync();
+        Assert.Empty(reopened.Outgoing);
+        Assert.Empty(reopened.PendingOperations);
+        Assert.Equal(edited.Value!.PlainBody, Assert.Single(reopened.Drafts).PlainBody);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ScheduledSend_RequiresPositiveReviewedRevision(long expectedDraftRevision)
+    {
+        using var fixture = new Fixture();
+        var draft = Draft(fixture.Account.AccountId);
+        await fixture.SeedDraftsAsync(draft);
+        var service = new MailDomainService(fixture.Store);
+        var now = DateTimeOffset.UtcNow;
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+
+        var result = await service.QueueScheduledSendAsync(draft.DraftId, expectedDraftRevision,
+            now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "missing-review");
+
+        Assert.Equal(MailErrorCode.InvalidInput, result.Error?.Code);
+        Assert.Empty((await fixture.Reopen().ReadAsync()).Outgoing);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedSend_ReviewedRevisionSurvivesRestartAndUnchangedContentCanSend(bool scheduled)
+    {
+        using var fixture = new Fixture();
+        var draft = Draft(fixture.Account.AccountId) with { Revision = 17 };
+        await fixture.SeedDraftsAsync(draft);
+        var now = DateTimeOffset.UtcNow;
+        var service = new MailDomainService(fixture.Store);
+        var queued = scheduled
+            ? await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "reviewed-send")
+            : await service.QueueSendAsync(draft, false, now, "reviewed-send");
+        Assert.True(queued.IsSuccess);
+        var reopened = fixture.Reopen();
+        Assert.Equal("17", Assert.Single((await reopened.ReadAsync()).PendingOperations).Arguments["draftRevision"]);
+        var provider = new RecordingProvider();
+        var authorizer = new CallbackAuthorizer(() => Task.CompletedTask);
+        var restoredService = new MailDomainService(reopened, [provider], authorizer);
+
+        var sent = await restoredService.SendDueAsync(queued.Value!.MessageId, now.AddHours(2));
+
+        Assert.True(sent.IsSuccess);
+        Assert.Equal(MailMessageState.Sent, Assert.Single((await fixture.Reopen().ReadAsync()).Outgoing).State);
+        Assert.Equal(1, authorizer.Calls);
+        Assert.Equal(1, provider.SendCalls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedSend_EditedDraftRequiresNewReviewBeforeAuthorizationOrProviderSubmission(bool scheduled)
+    {
+        using var fixture = new Fixture();
+        var draft = Draft(fixture.Account.AccountId);
+        await fixture.SeedDraftsAsync(draft);
+        var now = DateTimeOffset.UtcNow;
+        var service = new MailDomainService(fixture.Store);
+        var queued = scheduled
+            ? await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "reviewed-send")
+            : await service.QueueSendAsync(draft, false, now, "reviewed-send");
+        Assert.True(queued.IsSuccess);
+        Assert.True((await service.UpdateDraftAsync(draft.DraftId, draft.Revision,
+            current => current with { To = [new MailAddress("different@example.test")], PlainBody = "edited body" })).IsSuccess);
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+        var provider = new RecordingProvider();
+        var authorizer = new CallbackAuthorizer(() => Task.CompletedTask);
+        var restoredService = new MailDomainService(fixture.Reopen(), [provider], authorizer);
+
+        var result = await restoredService.SendDueAsync(queued.Value!.MessageId, now.AddHours(2));
+
+        Assert.Equal(MailErrorCode.DraftConflict, result.Error?.Code);
+        Assert.Equal(0, authorizer.Calls);
+        Assert.Equal(0, provider.SendCalls);
+        var reopened = await fixture.Reopen().ReadAsync();
+        Assert.Equal(MailMessageState.Queued, Assert.Single(reopened.Outgoing).State);
+        Assert.Equal(MailOperationState.Pending, Assert.Single(reopened.PendingOperations).State);
+        Assert.Equal("edited body", Assert.Single(reopened.Drafts).PlainBody);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueueSend_SameKeyCannotRetargetEditedRevisionButNewReviewIdentityCanQueue(bool scheduled)
+    {
+        using var fixture = new Fixture();
+        var draft = Draft(fixture.Account.AccountId);
+        await fixture.SeedDraftsAsync(draft);
+        var now = DateTimeOffset.UtcNow;
+        var when = now.AddHours(1);
+        var service = new MailDomainService(fixture.Store);
+        var first = scheduled
+            ? await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, when, MailExecutionPolicy.DeviceOnly, now, "original-review")
+            : await service.QueueSendAsync(draft, false, now, "original-review");
+        Assert.True(first.IsSuccess);
+        var updated = await service.UpdateDraftAsync(draft.DraftId, draft.Revision, current => current with { PlainBody = "new reviewed revision" });
+        Assert.True(updated.IsSuccess);
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+        var restoredService = new MailDomainService(fixture.Reopen());
+
+        var replay = scheduled
+            ? await restoredService.QueueScheduledSendAsync(draft.DraftId, updated.Value!.Revision, when, MailExecutionPolicy.DeviceOnly, now, "original-review")
+            : await restoredService.QueueSendAsync(updated.Value!, false, now, "original-review");
+
+        Assert.Equal(MailErrorCode.DraftConflict, replay.Error?.Code);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+        var reReviewed = scheduled
+            ? await restoredService.QueueScheduledSendAsync(draft.DraftId, updated.Value!.Revision, when, MailExecutionPolicy.DeviceOnly, now, "new-review")
+            : await restoredService.QueueSendAsync(updated.Value!, false, now, "new-review");
+        Assert.True(reReviewed.IsSuccess);
+        Assert.NotEqual(first.Value!.MessageId, reReviewed.Value!.MessageId);
+        var operations = (await fixture.Reopen().ReadAsync()).PendingOperations;
+        Assert.Equal("1", operations.Single(operation => operation.IdempotencyKey == "original-review").Arguments["draftRevision"]);
+        Assert.Equal("2", operations.Single(operation => operation.IdempotencyKey == "new-review").Arguments["draftRevision"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("not-a-revision")]
+    [InlineData("9223372036854775808")]
+    public async Task SendDue_UnpinnedLegacyOrMalformedQueueRetainsDraftWithoutSubmitting(string? recordedRevision)
+    {
+        using var fixture = new Fixture();
+        var draft = Draft(fixture.Account.AccountId);
+        await fixture.SeedDraftsAsync(draft);
+        var now = DateTimeOffset.UtcNow;
+        var service = new MailDomainService(fixture.Store);
+        var queued = await service.QueueSendAsync(draft, false, now, "legacy-or-malformed");
+        Assert.True(queued.IsSuccess);
+        await fixture.Store.TransactAsync(state => state with
+        {
+            PendingOperations = state.PendingOperations.Select(operation =>
+            {
+                var arguments = operation.Arguments.ToDictionary(item => item.Key, item => item.Value);
+                if (recordedRevision is null) arguments.Remove("draftRevision");
+                else arguments["draftRevision"] = recordedRevision;
+                return operation with { Arguments = arguments };
+            }).ToArray(),
+        });
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+        var provider = new RecordingProvider();
+        var authorizer = new CallbackAuthorizer(() => Task.CompletedTask);
+        var restoredService = new MailDomainService(fixture.Reopen(), [provider], authorizer);
+
+        var result = await restoredService.SendDueAsync(queued.Value!.MessageId, now.AddMinutes(1));
+
+        Assert.Equal(MailErrorCode.DraftConflict, result.Error?.Code);
+        Assert.Equal(0, authorizer.Calls);
+        Assert.Equal(0, provider.SendCalls);
+        Assert.Equal(MailMessageState.Queued, Assert.Single((await fixture.Reopen().ReadAsync()).Outgoing).State);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task QueueSend_IdempotencyKeyCannotBeReusedForAnotherDraft(bool scheduled)
     {
         using var fixture = new Fixture();
@@ -88,12 +272,12 @@ public sealed class MailDomainRegressionTests
         var now = DateTimeOffset.UtcNow;
         var when = now.AddHours(1);
         Assert.True((scheduled
-            ? await service.QueueScheduledSendAsync(first.DraftId, when, MailExecutionPolicy.DeviceOnly, now, "same-key")
+            ? await service.QueueScheduledSendAsync(first.DraftId, first.Revision, when, MailExecutionPolicy.DeviceOnly, now, "same-key")
             : await service.QueueSendAsync(first, false, now, "same-key")).IsSuccess);
         var before = await File.ReadAllBytesAsync(fixture.Path);
 
         var collision = scheduled
-            ? await service.QueueScheduledSendAsync(second.DraftId, when, MailExecutionPolicy.DeviceOnly, now, "same-key")
+            ? await service.QueueScheduledSendAsync(second.DraftId, second.Revision, when, MailExecutionPolicy.DeviceOnly, now, "same-key")
             : await service.QueueSendAsync(second, false, now, "same-key");
 
         Assert.Equal(MailErrorCode.Conflict, collision.Error?.Code);
@@ -130,12 +314,12 @@ public sealed class MailDomainRegressionTests
         var service = new MailDomainService(fixture.Store);
         var now = DateTimeOffset.UtcNow;
         var when = now.AddHours(1);
-        Assert.True((await service.QueueScheduledSendAsync(draft.DraftId, when, MailExecutionPolicy.DeviceOnly, now, "same-key")).IsSuccess);
+        Assert.True((await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, when, MailExecutionPolicy.DeviceOnly, now, "same-key")).IsSuccess);
         var before = await File.ReadAllBytesAsync(fixture.Path);
 
         var collision = change == "regular-send"
             ? await service.QueueSendAsync(draft, false, now, "same-key")
-            : await service.QueueScheduledSendAsync(draft.DraftId, change == "different-time" ? when.AddHours(1) : when,
+            : await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, change == "different-time" ? when.AddHours(1) : when,
                 change == "different-policy" ? MailExecutionPolicy.ProviderPreferred : MailExecutionPolicy.DeviceOnly, now, "same-key");
 
         Assert.Equal(MailErrorCode.Conflict, collision.Error?.Code);
@@ -159,7 +343,7 @@ public sealed class MailDomainRegressionTests
         var before = await File.ReadAllBytesAsync(fixture.Path);
 
         var result = scheduled
-            ? await service.QueueScheduledSendAsync(draft.DraftId, now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "send")
+            ? await service.QueueScheduledSendAsync(draft.DraftId, draft.Revision, now.AddHours(1), MailExecutionPolicy.DeviceOnly, now, "send")
             : await service.QueueSendAsync(draft, false, now, "send");
 
         Assert.Equal(conflict ? MailErrorCode.DraftConflict : MailErrorCode.DraftNotFound, result.Error?.Code);

@@ -78,3 +78,7 @@
 [submodule "framework/CUI/vendor/Avalonia/external/XamlX"]
 	path = framework/CUI/vendor/Avalonia/external/XamlX
 	url = https://github.com/kekekeks/XamlX.git
+[submodule "games-godot"]
+	path = 9to1 Workspace/Games/Source/Godot
+	url = https://github.com/CroakyJake12/godot.git
+	branch = 9to1-engine-4.7.2

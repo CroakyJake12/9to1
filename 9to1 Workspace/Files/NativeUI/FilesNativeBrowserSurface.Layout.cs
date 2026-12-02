@@ -62,7 +62,7 @@ public sealed partial class FilesNativeBrowserSurface
     private bool SideBySideDetails => Bounds.Width >= 1180;
     private double StackedDetailsHeight => Math.Min(220, Math.Max(140, Bounds.Height * .28));
     private double ItemViewportWidth => Math.Max(180, _items.Bounds.Width > 0 ? _items.Bounds.Width - 20 :
-        Bounds.Width - (Bounds.Width >= 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 48);
+        Bounds.Width - (Bounds.Width >= 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
     private bool WideItemColumns => ItemViewportWidth >= 650;
     private bool StackedItemAvailability => ItemViewportWidth < 360;
     private string ListItemColumns => WideItemColumns ? "1fr 130 80 120" : StackedItemAvailability ? "1fr 0 0 0" : "1fr 0 0 115";
@@ -103,7 +103,7 @@ public sealed partial class FilesNativeBrowserSurface
 
     private void PaintFileItem(ListBoxItem row)
     {
-        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 13 : 12), CuiPropertyLevel.Instance, FileItemPresentationSource);
+        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 13 : 10), CuiPropertyLevel.Instance, FileItemPresentationSource);
         CuiPropertyPresentation.Set(row, "BorderWidth", new Thickness(_gridView ? 1 : 0), CuiPropertyLevel.Instance, FileItemPresentationSource);
         if (_fileItemPaint.TryGetValue(row, out var previous) && previous.Selected == row.IsSelected && previous.Grid == _gridView) return;
         if (_fileItemPaint.Remove(row, out previous)) previous.Dispose();
@@ -153,7 +153,10 @@ public sealed partial class FilesNativeBrowserSurface
     {
         values.Set("Columns", _gridView ? "1fr" : ListItemColumns);
         values.Set("Rows", _gridView || StackedItemAvailability ? "Auto Auto" : "Auto");
-        values.Set("RowPadding", _gridView ? "15 22 15 18" : "16 12");
+        values.Set("RowPadding", _gridView ? "15 22 15 18" : "16 8 12 8");
+        values.Set("RowDividerWidth", _gridView ? new Thickness(0) : new Thickness(0, 0, 0, 1));
+        values.Set("NameFontSize", _gridView ? 10 : 12);
+        values.Set("AvailabilityFontSize", _gridView ? 9 : 12);
         values.Set("RowMinimumHeight", _gridView ? 188 : 58);
         values.Set("NameColumns", _gridView ? "1fr" : "Auto 1fr");
         values.Set("NameRows", _gridView ? "70 Auto" : "Auto");
@@ -161,7 +164,7 @@ public sealed partial class FilesNativeBrowserSurface
         values.Set("NameColumn", _gridView ? 0 : 1);
         values.Set("NameAlignment", _gridView ? "Center" : "Left");
         values.Set("NameTextAlignment", _gridView ? "Center" : "Left");
-        values.Set("ArtworkSize", _gridView ? 58 : 20);
+        values.Set("ArtworkSize", _gridView ? 58 : 24);
         values.Set("BadgeSize", _gridView ? 12 : 8);
         values.Set("ShowMetadata", !_gridView && WideItemColumns);
         values.Set("AvailabilityRow", _gridView || StackedItemAvailability ? 1 : 0);
@@ -223,10 +226,10 @@ public sealed partial class FilesNativeBrowserSurface
         var selected = SelectedPresentationItem;
         value = path switch
         {
-            "NavigationColumns" => Bounds.Width < 720 ? "Auto 1fr" : "Auto 1fr 260",
+            "NavigationColumns" => Bounds.Width < 720 ? "1fr" : "Auto 1fr",
             "SearchRow" => Bounds.Width < 720 ? 1 : 0,
-            "SearchColumn" => Bounds.Width < 720 ? 0 : 2,
-            "SearchColumnSpan" => Bounds.Width < 720 ? 2 : 1,
+            "SearchColumn" => Bounds.Width < 720 ? 0 : 1,
+            "SearchColumnSpan" => 1,
             "CompactLayout" => Bounds.Width < 520,
             "SidebarVisible" => Bounds.Width >= 520,
             "SidebarWidth" => RailWidth,
@@ -238,16 +241,17 @@ public sealed partial class FilesNativeBrowserSurface
             "DeviceSelected" => _page is { IsTrash: false } && !InDrive,
             "TrashSelected" => _page is { IsTrash: true },
             "DriveSelected" => _page is { IsTrash: false } && InDrive,
-            "SidebarButtonPadding" => Bounds.Width > 750 ? "10 6" : "4",
+            "SidebarButtonPadding" => Bounds.Width > 750 ? "12 8" : "4",
             "SidebarButtonAlignment" => Bounds.Width > 750 ? "Left" : "Center",
-            "BodyColumns" => (Bounds.Width >= 520 ? RailWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " : "") +
-                "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
+            "ShellColumns" => Bounds.Width >= 520 ? RailWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
+            "BodyColumns" => "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
+            "ListMargin" => _gridView ? "22 25 22 0" : "22 0 22 0",
             // A definite compact detail row gives its retained inner scroller a finite
             // viewport, while reserving the remaining height for the original file list.
             "BodyRows" => SideBySideDetails ? "1fr" : "1fr " +
                 (DetailsShown ? StackedDetailsHeight : 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
             "MainColumn" => Bounds.Width >= 520 ? 1 : 0,
-            "DetailsColumn" => SideBySideDetails ? 2 : Bounds.Width >= 520 ? 1 : 0,
+            "DetailsColumn" => SideBySideDetails ? 1 : 0,
             "DetailsRow" => SideBySideDetails ? 0 : 1,
             "DetailsWidth" => SideBySideDetails ? 250d : double.NaN,
             "DetailsMaxHeight" => SideBySideDetails ? Math.Max(200, Bounds.Height) : StackedDetailsHeight,
@@ -305,7 +309,7 @@ public sealed partial class FilesNativeBrowserSurface
         return path is "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
             "SidebarVisible" or "SidebarWidth" or "WideSidebar" or "DeviceLabel" or "TrashLabel" or "DriveLabel" or "ProvidersLabel" or
             "DeviceSelected" or "TrashSelected" or "DriveSelected" or
-            "SidebarButtonPadding" or "SidebarButtonAlignment" or "BodyColumns" or "BodyRows" or "MainColumn" or
+            "SidebarButtonPadding" or "SidebarButtonAlignment" or "ShellColumns" or "BodyColumns" or "BodyRows" or "MainColumn" or "ListMargin" or
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or

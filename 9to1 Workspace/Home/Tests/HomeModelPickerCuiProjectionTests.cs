@@ -314,6 +314,41 @@ public sealed class HomeModelPickerCuiProjectionTests
         Walk(loaded.Document.Components, loaded);
     }
 
+    [Fact]
+    public void Expanded_settings_project_truthful_route_capability_and_draft_state()
+    {
+        // Atlas host-model-settings must show what the shared picker actually knows: an
+        // active route, an unsaved draft, a real source/catalogue match, or an explicit
+        // not-configured/not-checked state. It never invents a model or hardware fit.
+        var surface = Surface();
+        surface.ApplyState(HomeModelPickerEditorState.Initial);
+        Assert.Equal("Not configured", Value<string>(surface, "SettingsModelSource"));
+        Assert.Equal("Not configured", Value<string>(surface, "SettingsModelState"));
+        Assert.Equal("Not configured", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("No route loaded", Value<string>(surface, "SettingsRouteState"));
+        Assert.False(Value<bool>(surface, "HasSettingsDraft"));
+        Assert.Equal("Not checked", Value<string>(surface, "SettingsHardwareFit"));
+
+        var route = Route("chat.active", new HomeModelRouteCandidate("provider", "model", "revision", true, 0));
+        surface.ApplyState(State([route]));
+        Assert.Equal("provider", Value<string>(surface, "SettingsModelSource"));
+        Assert.Equal("Saved route preference", Value<string>(surface, "SettingsModelState"));
+        Assert.Equal("chat.active", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("Active route: chat.active", Value<string>(surface, "SettingsRouteState"));
+        Assert.False(Value<bool>(surface, "HasSettingsDraft"));
+
+        surface.ApplyCatalogue(new HomeModelCataloguePage(
+            [new("provider", "model", "revision", "Friendly model", "Provider", true,
+                new HashSet<string>(["Text"], StringComparer.Ordinal), 32768, "Ready", "Local", null)], 0, 1, false, 3),
+            "Authorised catalogue loaded.");
+        Assert.Equal("This device", Value<string>(surface, "SettingsModelSource"));
+        Assert.Equal("Required memory not reported", Value<string>(surface, "SettingsHardwareFit"));
+
+        surface.ApplyState(State([route], route));
+        Assert.True(Value<bool>(surface, "HasSettingsDraft"));
+        Assert.Equal("Draft changes not saved", Value<string>(surface, "SettingsRouteState"));
+    }
+
     private static HomeModelPickerCuiSurface Surface() =>
         new(new CuiRichParser().Parse("<Cui><Page /></Cui>"));
 

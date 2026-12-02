@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>HavenOS.Apps.Cards.CUI</AssemblyName>
     <RootNamespace>HavenOS.Apps.Cards.CUI</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**\*</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**\*;MarkupTests\**\*</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\HavenOS.Cards.csproj" />

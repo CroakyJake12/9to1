@@ -92,12 +92,13 @@ public static class AutomationGraphScheduleBinder
             kind = AutomationScheduleKind.Hourly;
             draft = draft with { IntervalHours = hours };
         }
-        else if (parts.Length >= 2 && parts[0].Equals("daily", StringComparison.OrdinalIgnoreCase) && TryParseTime(parts[^1], out var dailyTime))
+        else if (parts.Length == 2 && parts[0].Equals("daily", StringComparison.OrdinalIgnoreCase) && TryParseTime(parts[^1], out var dailyTime))
         {
             kind = AutomationScheduleKind.Daily;
             draft = draft with { Time = dailyTime };
         }
         else if (parts.Length == 3 && parts[0].Equals("weekly", StringComparison.OrdinalIgnoreCase)
+                 && Enum.GetNames<DayOfWeek>().Contains(parts[1], StringComparer.OrdinalIgnoreCase)
                  && Enum.TryParse<DayOfWeek>(parts[1], true, out var day)
                  && TryParseTime(parts[^1], out var weeklyTime))
         {

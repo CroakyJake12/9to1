@@ -614,12 +614,12 @@ public sealed partial class BrowseNativeUiTests
 
     private static Button TabButton(BrowseNativeWindow window, BrowseNativeWorkspace workspace, string key)
     {
-        // Titles legitimately repeat. Match the issued row's order, then prove its stable ID by clicking.
-        var rows = Rows(workspace);
-        var index = Array.FindIndex(rows, row => row.Key == key);
-        Assert.InRange(index, 0, rows.Length - 1);
-        return window.GetLogicalDescendants().OfType<Button>()
-            .Where(button => button.Name == "BrowseTabButton").ElementAt(index);
+        // Split members are adjacent visually while retaining their genuine tab IDs.
+        // Titles and model positions are not identities; find the exact issued keyed control.
+        Assert.Contains(Rows(workspace), row => row.Key == key);
+        return window.GetLogicalDescendants().OfType<Button>().Single(button =>
+            button.Name == "BrowseTabButton" && CuiRuntimeIdentity.GetStableId(button)?
+                .Contains($"|key:{key.Length}:{key}", StringComparison.Ordinal) == true);
     }
     private static BrowseNativeWorkspace.TabRow[] Rows(BrowseNativeWorkspace workspace)
     { Assert.True(workspace.TryGetValue("Tabs", out var value)); return Assert.IsType<BrowseNativeWorkspace.TabRow[]>(value); }

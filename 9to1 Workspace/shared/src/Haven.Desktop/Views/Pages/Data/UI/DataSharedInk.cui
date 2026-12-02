@@ -1,15 +1,15 @@
 <Cui id="9to1.Data.SharedInk" version="1">
   <Page>
-    <Container Type="Vertical Stack" CellGap="8" Padding="8" accessible-name="Draw on this worksheet">
-      <Text text="Draw on this worksheet" />
-      <Container Type="Wrap" CellGap="6" accessible-name="Worksheet drawing tools">
-        <Button content="Pen" action="data.ink.pen" Interactive="{Binding CanDraw}" />
-        <Button content="Highlighter" action="data.ink.marker" Interactive="{Binding CanDraw}" />
-        <Button id="data-ink-erase" content="Eraser" action="data.ink.erase" Interactive="{Binding CanDraw}" accessible-name="Erase whole strokes" />
-        <Button content="Delete selected stroke" action="data.ink.delete" Interactive="{Binding CanDelete}" />
-        <Button content="Undo" action="data.ink.undo" Interactive="{Binding CanUndo}" />
-        <Button content="Redo" action="data.ink.redo" Interactive="{Binding CanRedo}" />
-        <Button content="Retry drawing" action="data.ink.refresh" />
+    <Container Type="Vertical Stack" CellGap="8" Padding="14 20" accessible-name="Draw on this worksheet">
+      <Text text="Draw on this worksheet" FontSize="16" FontWeight="650" />
+      <Container Type="Wrap" CellGap="8" accessible-name="Worksheet drawing tools">
+        <Button content="Pen" action="data.ink.pen" Interactive="{Binding CanDraw}" MinHeight="32" CornerRadius="8" />
+        <Button content="Highlighter" action="data.ink.marker" Interactive="{Binding CanDraw}" MinHeight="32" CornerRadius="8" />
+        <Button id="data-ink-erase" content="Eraser" action="data.ink.erase" Interactive="{Binding CanDraw}" accessible-name="Erase whole strokes" MinHeight="32" CornerRadius="8" />
+        <Button content="Delete selected stroke" action="data.ink.delete" Interactive="{Binding CanDelete}" MinHeight="32" CornerRadius="8" />
+        <Button content="Undo" action="data.ink.undo" Interactive="{Binding CanUndo}" MinHeight="32" CornerRadius="8" />
+        <Button content="Redo" action="data.ink.redo" Interactive="{Binding CanRedo}" MinHeight="32" CornerRadius="8" />
+        <Button content="Retry drawing" action="data.ink.refresh" MinHeight="32" CornerRadius="8" />
       </Container>
       <Text text="{Binding DrawingContext}" accessible-name="Current drawing sheet and selected tool" />
       <Container Type="Grid" Height="300" Background="#FFFFFFFF" accessible-name="Worksheet drawing paper">

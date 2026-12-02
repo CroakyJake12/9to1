@@ -13,12 +13,18 @@ public sealed class HavenSceneRenderer
         return context.Commands;
     }
 
-    private static void RenderElement(HavenElement element, HavenDrawingContext context, Func<HavenElement, bool>? suppressContent)
+    private static void RenderElement(HavenElement element, HavenDrawingContext context, Func<HavenElement, bool>? suppressContent,
+        bool ancestorFocusAllowed = true)
     {
         if (!element.IsIncluded || element.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible) return;
         if (element is Select { IsExpanded: true } expandedSelect && suppressContent?.Invoke(element) != true)
             context.CollectOverlaySelect(expandedSelect);
         var opacity = Math.Clamp(element.GetValue(HavenProperties.Opacity), 0d, 1d);
+        // Availability values are local scene properties. Retain focus intent
+        // for restoration, but never paint a child's ring through an unavailable
+        // ancestor; this does not change the existing content/opacity pipeline.
+        var focusAllowed = ancestorFocusAllowed && element.GetValue(HavenProperties.Enabled)
+            && !element.State.HasFlag(HavenElementState.Disabled) && opacity > .0001d;
         var scale = element.GetValue(HavenProperties.Scale);
         var rotation = element.GetValue(HavenProperties.Rotation);
         var translateX = ResolvePixels(element.GetValue(HavenProperties.TranslationX));
@@ -31,6 +37,7 @@ public sealed class HavenSceneRenderer
         DrawAnimatedShadow(element, context, opacity, radius);
         DrawAnimatedGlow(element, context, opacity, radius);
         DrawAnimatedFill(element, HavenProperties.Background, context, element.Bounds, radius, opacity);
+        var hoverOpacity = 0d;
         if (element is Button hoverButton
             && (hoverButton.State & (HavenElementState.Pressed | HavenElementState.Disabled)) == 0)
         {
@@ -40,11 +47,12 @@ public sealed class HavenSceneRenderer
                 && !string.Equals(background, "Transparent", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(background, "None", StringComparison.OrdinalIgnoreCase))
             {
+                hoverOpacity = opacity * hoverProgress * .12d;
                 context.Add(new HavenFillRoundedRectCommand(
                     hoverButton.Bounds,
                     new HavenContrastHoverBrush(new HavenTokenBrush(background)),
                     radius,
-                    opacity * hoverProgress * .12d));
+                    hoverOpacity));
             }
         }
         var borderWidth = ResolvePixels(element.GetValue(HavenProperties.BorderWidth));
@@ -54,7 +62,8 @@ public sealed class HavenSceneRenderer
             || element.GetValue(HavenProperties.Overflow) is HavenOverflow.Clip or HavenOverflow.Scroll;
         if (clipped) context.Add(new HavenPushClipCommand(element.Bounds));
 
-        if (suppressContent?.Invoke(element) != true)
+        var contentSuppressed = suppressContent?.Invoke(element) == true;
+        if (!contentSuppressed)
         {
             if (element is IHavenDrawCommandSource customDraw) customDraw.Draw(context, opacity);
             switch (element)
@@ -72,7 +81,18 @@ public sealed class HavenSceneRenderer
             case Icon icon when !string.IsNullOrWhiteSpace(icon.Key): DrawAnimatedIcon(icon, context, opacity); break;
             }
         }
-        foreach (var child in OrderedChildren(element)) RenderElement(child, context, suppressContent);
+        foreach (var child in OrderedChildren(element)) RenderElement(child, context, suppressContent, focusAllowed);
+        // Native adapters own their own focus visuals. Retained buttons need an
+        // independent ring after their content, without replacing any authored
+        // border, selected state, hover tint or pressed appearance.
+        if (!contentSuppressed && element is Button && focusAllowed
+            && element.State.HasFlag(HavenElementState.Focused)
+            && element.Bounds.Width > 0 && element.Bounds.Height > 0)
+            context.Add(new HavenFocusRingCommand(element.Bounds, radius, borderWidth, opacity)
+            {
+                Background = new HavenTokenBrush(element.GetValue(HavenProperties.Background)),
+                HoverOpacity = hoverOpacity
+            });
         if (clipped) context.Add(new HavenPopClipCommand(element.Bounds));
         if (transformed) context.Add(new HavenPopTransformCommand(element.Bounds));
     }
@@ -114,13 +134,7 @@ public sealed class HavenSceneRenderer
             if (item.Index == select.SelectedIndex)
                 AddFill(context, item.Bounds, "AccentMuted", 10d, opacity * .72d);
             var textRect = new HavenRect(item.Bounds.X + 12d, item.Bounds.Y, Math.Max(0d, item.Bounds.Width - 24d), item.Bounds.Height);
-            var layout = new HavenTextLayout(
-                item.Text,
-                select.GetValue(HavenProperties.FontFamily),
-                select.GetValue(HavenProperties.FontSize),
-                select.GetValue(HavenProperties.FontWeight),
-                textRect.Width,
-                true);
+            var layout = HavenTextLayout.FromElement(item.Text, select, textRect.Width, centerVertically: true);
             AddText(context, textRect, layout, select.GetValue(HavenProperties.Foreground), opacity);
         }
     }
@@ -156,7 +170,7 @@ public sealed class HavenSceneRenderer
         var padding = input.GetValue(HavenProperties.Padding);
         var left = ResolvePixels(padding.Left); var top = ResolvePixels(padding.Top); var right = ResolvePixels(padding.Right); var bottom = ResolvePixels(padding.Bottom);
         var rect = new HavenRect(input.Bounds.X + left, input.Bounds.Y + top, Math.Max(0, input.Bounds.Width - left - right), Math.Max(0, input.Bounds.Height - top - bottom));
-        var fullLayout = new HavenTextLayout(displayText, input.GetValue(HavenProperties.FontFamily), input.GetValue(HavenProperties.FontSize), input.GetValue(HavenProperties.FontWeight), rect.Width, centerVertically);
+        var fullLayout = HavenTextLayout.FromElement(displayText, input, rect.Width, centerVertically);
 
         if (focused && hasText && input.HasSelection)
             context.Add(new HavenTextSelectionCommand(rect, fullLayout, input.SelectionStart, input.SelectionLength, new HavenTokenBrush("Accent"), opacity * .28d));
@@ -166,7 +180,7 @@ public sealed class HavenSceneRenderer
 
         var caretIndex = Math.Clamp(input.CaretIndex, 0, displayText.Length);
         var prefix = displayText[..caretIndex];
-        var prefixLayout = new HavenTextLayout(prefix, input.GetValue(HavenProperties.FontFamily), input.GetValue(HavenProperties.FontSize), input.GetValue(HavenProperties.FontWeight), rect.Width, centerVertically);
+        var prefixLayout = HavenTextLayout.FromElement(prefix, input, rect.Width, centerVertically);
         context.Add(new HavenCaretCommand(rect, prefixLayout, new HavenTokenBrush(input.GetValue(HavenProperties.Foreground)), opacity)
         {
             FullLayout = fullLayout,
@@ -188,7 +202,7 @@ public sealed class HavenSceneRenderer
             var advance = iconSize + 10d;
             rect = new HavenRect(rect.X + advance, rect.Y, Math.Max(0, rect.Width - advance), rect.Height);
         }
-        var layout = new HavenTextLayout(value, element.GetValue(HavenProperties.FontFamily), element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight), rect.Width, centerVertically);
+        var layout = HavenTextLayout.FromElement(value, element, rect.Width, centerVertically);
         if (TryStringSample(element, HavenProperties.Foreground, out var from, out var to, out var progress))
         {
             AddText(context, rect, layout, from, opacity * (1d - progress));

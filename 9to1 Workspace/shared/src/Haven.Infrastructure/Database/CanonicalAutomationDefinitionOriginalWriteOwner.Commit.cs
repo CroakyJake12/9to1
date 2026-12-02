@@ -161,7 +161,8 @@ public sealed partial class CanonicalAutomationDefinitionOriginalWriteOwner
         else
         {
             if (intent.GraphPublication is not null)
-                await BindGraphRowWithinLeaseAsync(pin, RawText(snapshot.Row, "id"), intent.ProposedDefinition, Demand, token).ConfigureAwait(false);
+                await BindGraphRowWithinLeaseAsync(pin, RawText(snapshot.Row, "id"), intent.ProposedDefinition,
+                    snapshot.Row.ContainsKey("archived_at"), Demand, token).ConfigureAwait(false);
             else if (IsArchiveRestore(intent.ChangeKind))
                 await ArchiveRestoreRowWithinLeaseAsync(pin, RawText(snapshot.Row, "id"), intent.ChangeKind,
                     intent.ProposedDefinition, Demand, token).ConfigureAwait(false);
@@ -202,14 +203,18 @@ public sealed partial class CanonicalAutomationDefinitionOriginalWriteOwner
         return acknowledgment;
     }
     private static Task BindGraphRowWithinLeaseAsync(CanonicalSqliteOriginalStoreLease lease, string rawId,
-        AutomationDefinition proposed, Action demand, CancellationToken token) => Execute(lease, command =>
+        AutomationDefinition proposed, bool hasArchiveColumn, Action demand, CancellationToken token) => Execute(lease, command =>
         {
             demand();
             if (proposed.IsEnabled || proposed.NextRunAt is not null || proposed.ArchivedAt is not null ||
                 !CanonicalAutomationGraphReferenceCodec.TryDeserialize(proposed.Instruction, out var reference) || reference.Binding != proposed.GraphBinding)
                 throw new UnauthorizedAccessException("Only the exact disabled, unarchived canonical graph binding may be written.");
+            // The SAME pinned row was read and CAS-checked above. The maintained
+            // creation schema has no archive column; retain its predicate when observed.
             command.CommandText = "UPDATE automations SET instruction=$graph,updated_at=$updated,is_enabled=0,next_run_at=NULL " +
-                "WHERE id=$id COLLATE BINARY AND is_enabled=0 AND archived_at IS NULL AND lease_token IS NULL AND lease_until IS NULL;";
+                "WHERE id=$id COLLATE BINARY AND is_enabled=0" +
+                (hasArchiveColumn ? " AND archived_at IS NULL" : "") +
+                " AND lease_token IS NULL AND lease_until IS NULL;";
             command.Parameters.AddWithValue("$id", rawId); command.Parameters.AddWithValue("$graph", proposed.Instruction);
             command.Parameters.AddWithValue("$updated", proposed.UpdatedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         }, token);

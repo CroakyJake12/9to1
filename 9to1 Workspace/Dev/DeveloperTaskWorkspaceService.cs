@@ -50,6 +50,9 @@ public sealed class DeveloperTaskWorkspaceService(
     /// <summary>Observation of the SAME configured canonical owner; this grants no authority.</summary>
     public bool IsBoundToOriginalCanonicalOwner(TaskExecutionCoordinator sameOwner) => ReferenceEquals(tasks, sameOwner);
 
+    /// <summary>Checks the exact configured metadata producer, never project identity or READ authority.</summary>
+    public bool IsBoundToOriginalWorkspaceStore(IDeveloperWorkspaceStore sameStore) => ReferenceEquals(workspaces, sameStore);
+
     public void RequestRetirement() { lock (_gate) _retiring = true; }
     public void DemandExternalOriginalRetirementJoin()
     {

@@ -3,24 +3,33 @@
     <Container id="sites-authoring-shell" accessible-name="Sites authoring" Type="Grid" RowSizes="Auto Auto 1fr Auto Auto Auto Auto">
       <Container orientation="Horizontal" Type="Wrap">
         <Button content="Refresh" action="9to1.Sites.Refresh" accessible-name="Reload original Sites projects" Interactive="{Binding CanRefresh}" />
-        <Input accessible-name="Project or page name" Type="Text" id="sites-name-input" />
-        <Input accessible-name="Project folder or page route" Type="Text" id="sites-path-input" />
+        <Input accessible-name="Project or page name" Type="Text" id="sites-name-input" Interactive="{Binding CanEdit}" />
+        <Input accessible-name="Project folder or page route" Type="Text" id="sites-path-input" Interactive="{Binding CanEdit}" />
         <Button content="New project" action="9to1.Sites.CreateProject" accessible-name="Review new Sites project in Home" Interactive="{Binding CanCreateProject}" />
         <Button content="New page" action="9to1.Sites.CreatePage" accessible-name="Review new page in Home" Interactive="{Binding CanCreatePage}" />
       </Container>
       <Text text="{Binding Selection}" accessible-name="Selected project and saved revision" Row="1" />
-      <Container accessible-name="Project pages and content" Type="Grid" Row="2" ColumnSizes="1fr 1fr 1fr">
-        <Input accessible-name="Sites projects" Type="List" id="sites-projects" Column="0" />
-        <Input accessible-name="Selected project pages" Type="List" id="sites-pages" Column="1" />
-        <Input accessible-name="Selected page headings and text" Type="List" id="sites-components" Column="2" />
+      <Container accessible-name="Project pages and component outline" Type="Grid" Row="2" ColumnSizes="1fr 2fr">
+        <Input accessible-name="Sites projects" Type="List" id="sites-projects" Column="0" Interactive="{Binding CanEdit}" />
+        <Container Type="Vertical Stack" Column="1">
+          <Text text="Pages" />
+          <Input accessible-name="Selected project pages" Type="List" id="sites-pages" Interactive="{Binding CanEdit}" />
+          <Text text="Page outline" />
+          <Input accessible-name="Selected page component hierarchy" Type="List" id="sites-components" Interactive="{Binding CanEdit}" />
+          <Text text="{Binding OutlineStatus}" text-wrapping="Wrap" accessible-name="Source hierarchy availability and saving state" />
+        </Container>
       </Container>
       <Container Type="Vertical Stack" Row="3">
-        <Input accessible-name="Heading or text content" Type="Text" id="sites-text-input" />
+        <Text text="{Binding SelectedComponent}" text-wrapping="Wrap" accessible-name="Selected component and page breadcrumb" />
+        <Text text="{Binding ComponentSource}" text-wrapping="Wrap" accessible-name="Selected component source mapping" />
+        <Input accessible-name="Heading or text content" Type="Text" id="sites-text-input" Interactive="{Binding CanEdit}" />
+        <Text text="{Binding TextDraftStatus}" text-wrapping="Wrap" accessible-name="Unsaved component text draft state" />
+        <Text text="{Binding SavedTextForReview}" text-wrapping="Wrap" accessible-name="Changed saved text for draft review" />
         <Container orientation="Horizontal" Type="Wrap">
           <Button content="Add heading" action="9to1.Sites.AddHeading" accessible-name="Review adding a heading in Home" Interactive="{Binding CanAdd}" />
           <Button content="Add text" action="9to1.Sites.AddText" accessible-name="Review adding text in Home" Interactive="{Binding CanAdd}" />
           <Button content="Save text" action="9to1.Sites.SaveText" accessible-name="Review saving selected text in Home" Interactive="{Binding CanSaveText}" />
-          <Button content="Preview" action="9to1.Sites.Preview" accessible-name="Preview saved page headings text and HTML" Interactive="{Binding CanPreview}" />
+          <Button content="Preview" action="9to1.Sites.Preview" accessible-name="Preview saved source content and generated HTML" Interactive="{Binding CanPreview}" />
         </Container>
       </Container>
       <Container orientation="Horizontal" Type="Wrap" Row="4">
@@ -36,12 +45,13 @@
           <Button content="Mobile layout" action="9to1.Sites.InspectMobile" accessible-name="Inspect saved mobile layout" Interactive="{Binding CanInspectMobile}" />
         </Container>
         <Container Type="Wrap" CellGap="8" accessible-name="Edit maximum width at selected Tablet or Mobile breakpoint">
-          <Input accessible-name="Explicit maximum width" Type="Text" id="sites-maximum-width" />
+          <Input accessible-name="Explicit maximum width" Type="Text" id="sites-maximum-width" Interactive="{Binding CanEditResponsiveWidth}" />
           <Button content="Review maximum width" action="9to1.Sites.SetMaximumWidth" accessible-name="Review setting explicit maximum width in Home" Interactive="{Binding CanSetMaximumWidth}" />
           <Button content="Review reset to inherited" action="9to1.Sites.ResetMaximumWidth" accessible-name="Review removing explicit maximum width in Home" Interactive="{Binding CanResetMaximumWidth}" />
         </Container>
         <Text text="{Binding ResponsiveLayout}" text-wrapping="Wrap" accessible-name="Effective values and inherited responsive origins for the selected component" />
-        <Container accessible-name="Saved page heading and text preview" Type="Vertical Stack" id="sites-preview" />
+        <Text text="Saved content summary" />
+        <Container accessible-name="Saved source component content summary" Type="Vertical Stack" id="sites-preview" />
         <Input accessible-name="Generated HTML preview" Type="Text" id="sites-html-preview" />
       </Container>
       <Text text="{Binding Status}" accessible-name="Sites operation status" Row="6" />

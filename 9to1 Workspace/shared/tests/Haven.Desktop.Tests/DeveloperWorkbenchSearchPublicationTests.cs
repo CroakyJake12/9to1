@@ -16,6 +16,8 @@ using Haven.Application;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Dev;
+using HavenOS.Apps.Dev.Autonomous;
+using System.ComponentModel;
 using HavenOS.Files;
 using HavenOS.Files.NativeHost;
 using Xunit;
@@ -28,6 +30,219 @@ namespace HavenOS.Apps.Dev.Tests;
 // not claim original Home search admission, native frame readiness or installed acceptance.
 public sealed partial class DeveloperTaskWorkspaceServiceTests
 {
+    [AvaloniaFact]
+    public async Task Build_stream_publication_coalesces_bursts_without_rebinding_unrelated_project_rows()
+    {
+        // The original engine's presentation callbacks, real Page/Dev source state and
+        // compiled CUI renderer are exercised here. There is no model/process dispatch,
+        // native activation certificate or elapsed-time performance claim.
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); DeveloperProjectWorkbenchPage? page = null;
+        CuiControlLoader? loader = null; Window? window = null;
+        WorkbenchPublicationReads? bindings = null;
+        try
+        {
+            page = await CreateWorkbenchPresentationControlAsync(f, token);
+            Assert.True(page.TrySetValue("DraftText", "Retained unsaved source during model streaming"));
+            bindings = new(page);
+            loader = new(Assert.IsType<CuiControlRegistry>(SearchPublicationField("_controls").GetValue(page)));
+            loader.SetSurface("Dev"); loader.SetBindingContext(bindings); loader.SetActionDispatcher(page);
+            var loaded = loader.TryLoad(page.Document);
+            Assert.DoesNotContain(loaded.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+            var root = Assert.IsAssignableFrom<Control>(loaded.Root); loader.WireBindings(root);
+            window = new() { Width = 1440, Height = 900, Content = root }; window.Show();
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var editor = WorkbenchControl<TextBox>(root, "dev-code-editor");
+            var originalEditor = SearchPublicationField("_editor").GetValue(page);
+            var generation = page.OriginalReadinessGeneration;
+            var reads = f.Tools.ReadCalls; var metadataReads = f.Store.GetCalls;
+            bindings.Reset();
+
+            // Keep the dispatcher occupied while a burst arrives, like a producer
+            // outrunning one native frame. The terminal/event buffers retain all of
+            // their existing bounded data; only redundant UI callbacks are coalesced.
+            for (var i = 0; i < 500; i++)
+            {
+                page.ObserveAutonomousStream(generation, new(DeveloperAgentRole.Worker,
+                    "local-observed-model", "observed-run", $"reasoning-{i}", $"output-{i}", 80, true));
+                page.ObserveAutonomousTerminalLine(generation, $"terminal-{i}");
+                page.ObserveAutonomousEvent(generation, new(i, DateTimeOffset.UnixEpoch, "observed", $"event-{i}"));
+            }
+            // A final snapshot must publish even inside the stream throttle interval.
+            page.ObserveAutonomousStream(generation, new(DeveloperAgentRole.Worker,
+                "local-observed-model", "observed-run", "final reasoning", "final output", 80, false));
+            Assert.Empty(bindings.Notifications);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(new[] { "MissionLiveReasoning", "MissionLiveOutput", "MissionStatusSummary",
+                "MissionBuildOutput", "MissionEventLog" }, bindings.Notifications);
+            foreach (var path in new[] { "SourceTabs", "ProjectSearchMatches", "SavedBuildStages",
+                "RunTargets", "ProjectEntries", "MissionTasks", "MissionChangedFiles", "DraftText" })
+                Assert.Equal(0, bindings.ReadCount(path));
+            Assert.Equal("final reasoning", WorkbenchControl<TextBox>(root, "dev-mission-live-reasoning").Text);
+            Assert.Equal("final output", WorkbenchControl<TextBox>(root, "dev-mission-live-output").Text);
+            var terminal = WorkbenchControl<TextBox>(root, "dev-mission-terminal-log").Text;
+            Assert.Contains("terminal-0", terminal, StringComparison.Ordinal);
+            Assert.Contains("terminal-499", terminal, StringComparison.Ordinal);
+            Assert.Contains("event-499", WorkbenchControl<TextBox>(root, "dev-mission-events").Text, StringComparison.Ordinal);
+            Assert.Same(editor, WorkbenchControl<TextBox>(root, "dev-code-editor"));
+            Assert.Same(originalEditor, SearchPublicationField("_editor").GetValue(page));
+            Assert.Equal("Retained unsaved source during model streaming", editor.Text);
+            Assert.Equal(reads, f.Tools.ReadCalls); Assert.Equal(metadataReads, f.Store.GetCalls);
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+
+            // Positive control: the observer is attached to the real CUI bindings,
+            // and a genuine cross-view edit still refreshes the unrelated Repeats.
+            bindings.Reset();
+            Assert.True(page.TrySetValue("SearchQuery", "changed search"));
+            foreach (var path in new[] { "SourceTabs", "ProjectSearchMatches", "SavedBuildStages" })
+                Assert.True(bindings.ReadCount(path) > 0, $"The positive-control view did not read {path}.");
+        }
+        finally
+        {
+            bindings?.Dispose(); loader?.Dispose(); window?.Close();
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { await f.Dev.CloseAndDrainAsync(); }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Build_stream_publication_keeps_updates_enqueued_during_a_notification()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await CreateWorkbenchPresentationControlAsync(f, token);
+            var generation = page.OriginalReadinessGeneration;
+            var notifications = new List<string?>();
+            var appended = false;
+            page.PropertyChanged += (_, args) =>
+            {
+                notifications.Add(args.PropertyName);
+                if (!appended && args.PropertyName == "MissionLiveReasoning")
+                {
+                    appended = true;
+                    page.ObserveAutonomousTerminalLine(generation, "arrived during publication");
+                }
+            };
+            page.ObserveAutonomousStream(generation, new(DeveloperAgentRole.Worker,
+                "local-observed-model", "observed-run", "reasoning", "output", null, false));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "MissionLiveReasoning", "MissionLiveOutput", "MissionStatusSummary",
+                "MissionBuildOutput" }, notifications);
+            Assert.True(page.TryGetValue("MissionBuildOutput", out var log));
+            Assert.Contains("arrived during publication", Assert.IsType<string>(log), StringComparison.Ordinal);
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally { try { if (page is not null) await page.CloseAndDrainAsync(); } finally { await f.Dev.CloseAndDrainAsync(); } }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Build_stream_publication_drops_withdrawn_callbacks_without_clearing_a_new_generation(bool reactivate)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await CreateWorkbenchPresentationControlAsync(f, token);
+            var notifications = new List<string?>();
+            page.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+            var oldGeneration = page.OriginalReadinessGeneration;
+            page.ObserveAutonomousStream(oldGeneration, new(DeveloperAgentRole.Worker,
+                "local-observed-model", "old-run", "old reasoning", "old output", null, false));
+            page.Deactivate();
+            if (reactivate)
+            {
+                // This is the established isolated presentation enrollment seam;
+                // it grants neither engine execution nor native frame readiness.
+                SearchPublicationField("_active").SetValue(page, true);
+                page.ObserveAutonomousStream(page.OriginalReadinessGeneration, new(DeveloperAgentRole.Worker,
+                    "local-observed-model", "new-run", "new reasoning", "new output", null, false));
+                // The old producer arrives AFTER the new snapshot but before its
+                // queued publication. It must not poison any current buffer.
+                page.ObserveAutonomousStream(oldGeneration, new(DeveloperAgentRole.Worker,
+                    "local-observed-model", "old-run", "late old reasoning", "late old output", null, false));
+                page.ObserveAutonomousTerminalLine(oldGeneration, "late old terminal");
+                page.ObserveAutonomousEvent(oldGeneration, new(999, DateTimeOffset.UnixEpoch, "obsolete", "late old event"));
+            }
+            Dispatcher.UIThread.RunJobs();
+            if (reactivate)
+            {
+                Assert.Equal(new[] { "MissionLiveReasoning", "MissionLiveOutput", "MissionStatusSummary" }, notifications);
+                Assert.True(page.TryGetValue("MissionLiveOutput", out var output));
+                Assert.Equal("new output", output);
+                Assert.True(page.TryGetValue("MissionBuildOutput", out var terminal));
+                Assert.DoesNotContain("late old", Assert.IsType<string>(terminal), StringComparison.Ordinal);
+                Assert.True(page.TryGetValue("MissionEventLog", out var events));
+                Assert.DoesNotContain("late old", Assert.IsType<string>(events), StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Empty(notifications);
+                Assert.False(page.TryGetValue("MissionLiveOutput", out var withdrawn));
+                Assert.Null(withdrawn);
+            }
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally { try { if (page is not null) await page.CloseAndDrainAsync(); } finally { await f.Dev.CloseAndDrainAsync(); } }
+    }
+
+    [AvaloniaFact]
+    public async Task Build_stream_publication_retains_current_engine_observations_while_presentation_is_inactive()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await CreateWorkbenchPresentationControlAsync(f, token);
+            var notifications = new List<string?>();
+            page.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+            page.Deactivate();
+            var generation = page.OriginalReadinessGeneration;
+            // The existing engine-source adapter captures the page's current
+            // generation under its identity lock, including while withdrawn.
+            page.ObserveAutonomousStream(generation, new(DeveloperAgentRole.Worker,
+                "local-observed-model", "retained-run", "retained reasoning", "retained output", null, false));
+            page.ObserveAutonomousTerminalLine(generation, "retained terminal");
+            page.ObserveAutonomousEvent(generation, new(7, DateTimeOffset.UnixEpoch, "observed", "retained event"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(notifications);
+            Assert.False(page.TryGetValue("MissionLiveOutput", out _));
+            SearchPublicationField("_active").SetValue(page, true);
+            Assert.True(page.TryGetValue("MissionLiveOutput", out var output)); Assert.Equal("retained output", output);
+            Assert.True(page.TryGetValue("MissionBuildOutput", out var terminal));
+            Assert.Contains("retained terminal", Assert.IsType<string>(terminal), StringComparison.Ordinal);
+            Assert.True(page.TryGetValue("MissionEventLog", out var events));
+            Assert.Contains("retained event", Assert.IsType<string>(events), StringComparison.Ordinal);
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally { try { if (page is not null) await page.CloseAndDrainAsync(); } finally { await f.Dev.CloseAndDrainAsync(); } }
+    }
+
+    private sealed class WorkbenchPublicationReads : ICuiWritableBindingContext, INotifyPropertyChanged, IDisposable
+    {
+        private readonly DeveloperProjectWorkbenchPage _page;
+        private readonly Dictionary<string, int> _reads = new(StringComparer.Ordinal);
+        public List<string?> Notifications { get; } = [];
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public WorkbenchPublicationReads(DeveloperProjectWorkbenchPage page)
+        { _page = page; _page.PropertyChanged += OnChanged; }
+        public int ReadCount(string path) => _reads.GetValueOrDefault(path);
+        public void Reset() { _reads.Clear(); Notifications.Clear(); }
+        public bool TryGetValue(string path, out object? value)
+        {
+            _reads[path] = ReadCount(path) + 1;
+            return _page.TryGetValue(path, out value);
+        }
+        public bool TrySetValue(string path, object? value) => _page.TrySetValue(path, value);
+        private void OnChanged(object? sender, PropertyChangedEventArgs args)
+        { Notifications.Add(args.PropertyName); PropertyChanged?.Invoke(this, args); }
+        public void Dispose() => _page.PropertyChanged -= OnChanged;
+    }
+
     [AvaloniaFact]
     public async Task Atlas_workbench_panel_switches_preserve_the_actual_source_draft_context_and_outcomes()
     {
@@ -654,6 +869,32 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaFact]
+    public async Task Literal_replace_rejects_changed_replacement_before_dispatcher_publication()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await CreateWorkbenchPresentationControlAsync(f, token);
+            var saved = f.Tools.TextValue;
+            const string draft = "alpha alpha";
+            Assert.True(page.TrySetValue("DraftText", draft));
+            Assert.True(page.TrySetValue("SourceFindQuery", "alpha"));
+            Assert.True(page.TrySetValue("SourceReplaceText", "first"));
+            // Same dispatcher turn: worker publication cannot run before the new input.
+            var pending = page.DispatchAsync("dev.replace-all-source", null, token).AsTask();
+            Assert.True(page.TrySetValue("SourceReplaceText", "second"));
+            await pending;
+            Assert.True(page.TryGetValue("DraftText", out var unchanged)); Assert.Equal(draft, unchanged);
+            Assert.True(page.TryGetValue("SourceFindStatus", out var status)); Assert.Contains("changed", Assert.IsType<string>(status));
+            await page.DispatchAsync("dev.replace-all-source", null, token);
+            Assert.True(page.TryGetValue("DraftText", out var replaced)); Assert.Equal("second second", replaced);
+            Assert.Equal(saved, f.Tools.TextValue); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally { try { if (page is not null) await page.CloseAndDrainAsync(); } finally { await f.Dev.CloseAndDrainAsync(); } }
+    }
+
+    [AvaloniaFact]
     public async Task Draft_undo_redo_keep_document_histories_separate_and_invalidate_previous_review_without_saving()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
@@ -691,6 +932,69 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(page.TryGetValue("DraftText", out draft)); Assert.Equal("alpha typed", draft);
             Assert.False(page.IsActionAvailable("dev.apply-edit")); Assert.True(page.HasUnsavedWork);
             Assert.Equal(saved, f.Tools.TextValue); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Cui_draft_problem_pages_reach_every_reported_location_and_refuse_stale_pages()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var saved = "<Cui>\n<Page>\n" + string.Join("\n", Enumerable.Range(0, 425).Select(i =>
+                $"<Button id=\"problem{i}\"><ActionEvent Type=\"UnknownEvent\" /></Button>")) + "\n</Page>\n</Cui>";
+            var expected = DeveloperCuiSourceAnalysis.Analyze("Main.cui", saved, OriginalTestBodyToken);
+            Assert.Equal(425, expected.Problems.Count(problem => problem.Code == "CUIE001"));
+            f.Tools.TextValue = saved; page = await SearchPublicationPage(f, reader.Owner);
+            page.TrySetValue("SourcePath", "Main.cui"); await page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken);
+            var reads = f.Tools.ReadCalls;
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            object[] Rows()
+            {
+                Assert.True(page.TryGetValue("CuiDraftProblems", out var value));
+                return Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>().ToArray();
+            }
+            string Key(object row) => Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            string PageKey()
+            {
+                Assert.True(page.TryGetValue("CuiProblemPageKey", out var value)); return Assert.IsType<string>(value);
+            }
+            Assert.False(page.IsActionAvailable("dev.cui-problems-previous"));
+            var first = Rows(); Assert.Equal(200, first.Length);
+            var firstPage = PageKey();
+            var seen = new List<string>(first.Select(Key));
+            await page.DispatchAsync("dev.cui-problems-next", firstPage, OriginalTestBodyToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.cui-problems-next", firstPage, OriginalTestBodyToken).AsTask());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.go-to-cui-problem", Key(first[0]), OriginalTestBodyToken).AsTask());
+            var second = Rows(); Assert.Equal(200, second.Length); seen.AddRange(second.Select(Key));
+            while (page.IsActionAvailable("dev.cui-problems-next") == true)
+            {
+                await page.DispatchAsync("dev.cui-problems-next", PageKey(), OriginalTestBodyToken);
+                seen.AddRange(Rows().Select(Key));
+            }
+            Assert.Equal(expected.Problems.Count, seen.Count); Assert.Equal(seen.Count, seen.Distinct().Count());
+            var last = Rows()[^1]; var diagnostic = expected.Problems[^1];
+            await page.DispatchAsync("dev.go-to-cui-problem", Key(last), OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("SourceLocation", out var location));
+            Assert.Equal(FormattableString.Invariant($"{diagnostic.Range.Start.Line + 1}:{diagnostic.Range.Start.Character + 1}"), location);
+            Assert.True(page.TryGetValue("DraftText", out var draft)); Assert.Equal(saved, draft);
+            await page.DispatchAsync("dev.cui-problems-previous", PageKey(), OriginalTestBodyToken);
+            Assert.Equal(200, Rows().Length);
+            var stalePage = PageKey();
+            page.TrySetValue("DraftText", saved + "\n");
+            Assert.Empty(Rows()); Assert.False(page.IsActionAvailable("dev.cui-problems-next"));
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            Assert.Equal(200, Rows().Length);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.cui-problems-next", stalePage, OriginalTestBodyToken).AsTask());
+            Assert.Equal(reads, f.Tools.ReadCalls); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+            Assert.True(page.HasUnsavedWork); Assert.Equal(saved, f.Tools.TextValue);
         }
         finally
         {
@@ -845,11 +1149,13 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         {
             var before = (await f.Dev.ResolveAsync(f.Reference)).Value!;
             var constructor = typeof(DeveloperProjectWorkbenchPage).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
-                .Single(value => value.GetParameters().Length == 16 && value.GetParameters()[9].ParameterType == typeof(DeveloperManualSourceReadOwner));
+                .Single(value => value.GetParameters().Length == 18 && value.GetParameters()[9].ParameterType == typeof(DeveloperManualSourceReadOwner)
+                    && value.GetParameters()[15].ParameterType == typeof(DeveloperManualProjectProcessOwner)
+                    && value.GetParameters()[16].ParameterType == typeof(IDeveloperModelGateway) && value.GetParameters()[17].ParameterType == typeof(string));
             Func<DeveloperResolvedProject, string, CancellationToken, Task<DeveloperOperationResult<DeveloperCodeDocument>>> unused =
                 (_, _, _) => throw new InvalidOperationException("View-only reconciliation never requests source or Task access.");
             page = (DeveloperProjectWorkbenchPage)constructor.Invoke([f.Dev, f.Tasks, before, new SearchPublicationNoReadiness(), unused,
-                (Action)(() => { }), OriginalTestBodyToken, null, null, reader.Owner, null, null, null, null, null, null]);
+                (Action)(() => { }), OriginalTestBodyToken, null, null, reader.Owner, null, null, null, null, null, null, null, null]);
             SearchPublicationField("_active").SetValue(page, true); // Component-only admission; no native frame or Home grant.
             var type = typeof(DeveloperProjectWorkbenchPage);
             var stateType = type.GetNestedType("ManualTabState", BindingFlags.NonPublic)!;
@@ -948,6 +1254,9 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     Assert.True(page.TryGetValue("CuiDraftPreviewDiagnostics", out var diagnostics)); Assert.Contains("DEVCP003", Assert.IsType<string>(diagnostics));
                     Assert.True(page.TryGetValue("CuiDraftPreviewStatus", out status));
                     AssertPreviewEvidence(Assert.IsType<string>(status), current: false);
+                    Assert.True(page.TryGetValue("Status", out var footer));
+                    Assert.Contains("could not be previewed", Assert.IsType<string>(footer));
+                    Assert.DoesNotContain("Preview updated", Assert.IsType<string>(footer));
                     Assert.True(page.TryGetValue("LayoutPreviewVisible", out automaticPreview)); Assert.True(Assert.IsType<bool>(automaticPreview));
                     Assert.True(page.TryGetValue("DraftText", out var staleDraft)); Assert.Equal(unsupported, staleDraft);
                 }
@@ -1029,7 +1338,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 }
                 else
                 {
-                    Assert.Contains("This draft could not be previewed. Check the problems below.", value);
+                    Assert.Contains("This draft could not be previewed. Check Problems for the reported error.", value);
                     Assert.Contains("Last valid (stale): " + retainedSource, value);
                     Assert.Contains("Not a preview of the current draft.", value);
                 }
@@ -1363,7 +1672,9 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         {
             var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
             // Fixture seeding only; production Find/Open performs no raw filesystem IO.
-            for (var index = 0; index < 105; index++)
+            // Keep the real capture below its existing 64-file bound while exercising
+            // multiple 50-row UI pages. Larger repositories need a selective read owner.
+            for (var index = 0; index < 60; index++)
                 await File.WriteAllTextAsync(Path.Combine(saved.Root.Location, $"match-{index:D3}.cs"), "captured source " + index, OriginalTestBodyToken);
             page = await ManualFileNavigationPage(f, reader);
             Assert.Equal(Guid.Empty, SearchPublicationField("_taskId").GetValue(page));
@@ -1384,13 +1695,16 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             await reader.AcceptRead(find); await find;
             Assert.Equal(oldLayout, TabLayout(page)); Assert.Equal(50, Rows().Length);
             Assert.Equal("match-000.cs", PathOf(Rows()[0]));
+            var firstPageKey = Key(Rows()[0]);
             await page.DispatchAsync("dev.file-navigation-next", null, OriginalTestBodyToken);
-            Assert.Equal(50, Rows().Length); Assert.Equal("match-050.cs", PathOf(Rows()[0]));
+            Assert.Equal(10, Rows().Length); Assert.Equal("match-050.cs", PathOf(Rows()[0]));
+            Assert.False(page.IsActionAvailable("dev.file-navigation-next"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.open-file-navigation-result", firstPageKey, OriginalTestBodyToken).AsTask());
             var oldPageKey = Key(Rows()[0]);
-            await page.DispatchAsync("dev.file-navigation-next", null, OriginalTestBodyToken);
-            Assert.Equal(5, Rows().Length); Assert.False(page.IsActionAvailable("dev.file-navigation-next"));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.open-file-navigation-result", oldPageKey, OriginalTestBodyToken).AsTask());
             await page.DispatchAsync("dev.file-navigation-previous", null, OriginalTestBodyToken);
+            Assert.Equal(50, Rows().Length); Assert.Equal("match-000.cs", PathOf(Rows()[0]));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.open-file-navigation-result", oldPageKey, OriginalTestBodyToken).AsTask());
+            await page.DispatchAsync("dev.file-navigation-next", null, OriginalTestBodyToken);
             var current = Rows()[0];
             var open = page.DispatchAsync("dev.open-file-navigation-result", Key(current), OriginalTestBodyToken).AsTask();
             await reader.AcceptRead(open); await open;
@@ -1399,6 +1713,61 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             var manual = seed.GetType().GetField("Manual")!.GetValue(seed)!;
             Assert.Equal("unsaved manual source must survive", manual.GetType().GetProperty("Draft")!.GetValue(manual));
             Assert.Equal(0, f.Owner.ExecuteCalls); Assert.Equal(0, f.Tools.ReadCalls); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Saved_source_search_next_page_crosses_files_and_keeps_original_draft_and_old_key_refusal()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true); DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(saved.Root.Location, "a.txt"),
+                string.Concat(Enumerable.Range(1, 250).Select(i => $"needle {i}\n")), OriginalTestBodyToken);
+            await File.WriteAllTextAsync(Path.Combine(saved.Root.Location, "b.txt"),
+                string.Concat(Enumerable.Range(1, 175).Select(i => $"needle {i}\n")), OriginalTestBodyToken);
+            page = await ManualFileNavigationPage(f, reader);
+            async Task Read(string action, object? parameter = null)
+            {
+                var task = page.DispatchAsync(action, parameter, OriginalTestBodyToken).AsTask();
+                await reader.AcceptRead(task); await task;
+            }
+            DeveloperProjectSearchResult Current() => Assert.IsType<DeveloperProjectSearchResult>(SearchPublicationField("_structuredSearch").GetValue(page));
+            string FirstKey()
+            {
+                Assert.True(page.TryGetValue("ProjectSearchMatches", out var value));
+                var row = Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>().First();
+                return Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            }
+            page.TrySetValue("SourcePath", "seed.txt"); await Read("dev.open-source");
+            page.TrySetValue("DraftText", "preserved unsaved draft");
+            var seed = Assert.Single(NativeSourceTabs(page));
+            page.TrySetValue("SearchQuery", "needle"); await Read("dev.search");
+            var first = Current(); var oldKey = FirstKey();
+            Assert.Equal(200, first.Matches.Count); Assert.Equal(200, first.Matches[^1].LineNumber);
+            Assert.True(page.IsActionAvailable("dev.search-next-page"));
+            await Read("dev.search-next-page");
+            var second = Current(); Assert.Equal(200, second.FirstMatchIndex);
+            Assert.Equal(first.SourceRevisionSha256, second.SourceRevisionSha256);
+            Assert.Equal(("a.txt", 201), (second.Matches[0].RelativePath, second.Matches[0].LineNumber));
+            Assert.Equal(("b.txt", 150), (second.Matches[^1].RelativePath, second.Matches[^1].LineNumber));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.open-search-result", oldKey, OriginalTestBodyToken).AsTask());
+            await Read("dev.search-next-page");
+            var last = Current(); Assert.Equal(400, last.FirstMatchIndex); Assert.Equal(25, last.Matches.Count);
+            Assert.Equal(("b.txt", 151), (last.Matches[0].RelativePath, last.Matches[0].LineNumber));
+            Assert.False(page.IsActionAvailable("dev.search-next-page"));
+            await Read("dev.open-search-result", FirstKey());
+            Assert.Contains(seed, NativeSourceTabs(page));
+            var manual = seed.GetType().GetField("Manual")!.GetValue(seed)!;
+            Assert.Equal("preserved unsaved draft", manual.GetType().GetProperty("Draft")!.GetValue(manual));
+            Assert.Equal(0, f.Tools.ReadCalls); Assert.Equal(0, f.Tools.WriteCalls);
         }
         finally
         {
@@ -1610,7 +1979,8 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             await reader.AcceptRead(open); await open;
             Assert.True(page.TryGetValue("DraftText", out var actual)); Assert.Equal("tiny", actual);
             Assert.True(page.TryGetValue("EditorTextSelection", out var selection)); Assert.Null(selection);
-            Assert.True(page.TryGetValue("Status", out var status)); Assert.Contains("not present", Assert.IsType<string>(status));
+            Assert.True(page.TryGetValue("Status", out var status));
+            Assert.Contains("reported range no longer matches the current saved text", Assert.IsType<string>(status));
             Assert.Single(NativeSourceTabs(page)); Assert.False(page.HasUnsavedWork);
             Assert.Equal(0, f.Tools.ReadCalls); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
         }
@@ -1677,10 +2047,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         Func<DeveloperResolvedProject, string, CancellationToken, Task<DeveloperOperationResult<DeveloperCodeDocument>>> unused =
             (_, _, _) => throw new InvalidOperationException("Manual navigation must use the genuine Home/Files reader, not Task document identity.");
         var constructor = typeof(DeveloperProjectWorkbenchPage).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(value => value.GetParameters().Length == 16 && value.GetParameters()[9].ParameterType == typeof(DeveloperManualSourceReadOwner));
+            .Single(value => value.GetParameters().Length == 18 && value.GetParameters()[9].ParameterType == typeof(DeveloperManualSourceReadOwner)
+                && value.GetParameters()[15].ParameterType == typeof(DeveloperManualProjectProcessOwner)
+                && value.GetParameters()[16].ParameterType == typeof(IDeveloperModelGateway) && value.GetParameters()[17].ParameterType == typeof(string));
         var page = (DeveloperProjectWorkbenchPage)constructor.Invoke([fixture.Dev, fixture.Tasks, reader.Saved!, componentReadiness ?? new SearchPublicationNoReadiness(), unused,
             (Action)(() => { }), OriginalTestBodyToken, null, null, reader.Owner, null, configureMetadata ? reader.SavedStore : null, null,
-            configureMetadata ? reader.Keys : null, configureMetadata ? reader.Paths : null, reader.ProcessOwner]);
+            configureMetadata ? reader.Keys : null, configureMetadata ? reader.Paths : null, reader.ProcessOwner, null, null]);
         if (componentReadiness is null)
             SearchPublicationField("_active").SetValue(page, true); // Command component only; no native frame witness.
         return page;

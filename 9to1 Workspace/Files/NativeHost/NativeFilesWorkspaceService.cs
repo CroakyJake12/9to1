@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Haven.Application;
 using HavenOS.Files;
@@ -168,10 +169,18 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
                     FilesOperationState.Pending, now, now, null, null);
                 var created = await provider.MutateAsync(operation, name, cancellationToken).ConfigureAwait(false);
                 if (!created.IsSuccess) throw new InvalidOperationException(created.Error!.Message);
-                var physical = Path.Combine(root, name);
-                Directory.CreateDirectory(physical);
-                var registered = await workspace.Directories.RegisterProfileAsync(profile, id, appId, physical, cancellationToken).ConfigureAwait(false);
-                if (!registered.IsSuccess) throw new UnauthorizedAccessException(registered.Error!.Message);
+                if (OperatingSystem.IsLinux())
+                {
+                    await CreateAndRegisterLinuxAppDirectoryAsync(workspace.Directories, profile, id, appId,
+                        root, name, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    var physical = Path.Combine(root, name);
+                    Directory.CreateDirectory(physical);
+                    var registered = await workspace.Directories.RegisterProfileAsync(profile, id, appId, physical, cancellationToken).ConfigureAwait(false);
+                    if (!registered.IsSuccess) throw new UnauthorizedAccessException(registered.Error!.Message);
+                }
                 folders.Add(appId, id);
             }
             var write = await home.WriteGuardedAsync(new(RecordId(actor.ProfileId), "files.native-workspace", 1, HomeDataScope.DeviceLocal,
@@ -196,6 +205,43 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
             return workspace;
         }
         finally { _creating.TryRemove(evidence.StoreId, out _); }
+    }
+
+    private static async Task CreateAndRegisterLinuxAppDirectoryAsync(FilesWorkspaceDirectoryResolver directories,
+        Guid profile, HostedItemId folderId, string appId, string root, string name, CancellationToken cancellationToken)
+    {
+        // Ordinary directory creation inherits umask and can produce a group-writable app
+        // folder that the original Linux content owner must refuse. The existing Files
+        // physical owner creates an exclusive user-only leaf on Linux. It never chmods or
+        // adopts a competing existing path. Other platforms keep their existing setup path.
+        var physical = await FilesOriginalArtifactFile.CreateDirectoryAsync(root, name, cancellationToken).ConfigureAwait(false);
+        Task? registration = null;
+        Task? close = null;
+        Exception? failure = null;
+        try
+        {
+            physical.DemandUnchanged();
+            var actual = directories.RegisterProfileAsync(profile, folderId, appId, physical.DirectoryPath, cancellationToken);
+            registration = actual;
+            var registered = await actual.ConfigureAwait(false);
+            if (!registered.IsSuccess) throw new UnauthorizedAccessException(registered.Error!.Message);
+            physical.DemandUnchanged();
+        }
+        catch (Exception error) { failure = (Exception?)registration?.Exception ?? error; }
+        try
+        {
+            // Join the exact acquired custody even when registration/caller cancellation
+            // failed. A partial canonical folder, binding or physical directory is retained.
+            close = physical.DisposeAsync().AsTask();
+            await close.ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            var cleanup = (Exception?)close?.Exception ?? error;
+            failure = failure is null ? cleanup : new AggregateException(
+                "New Files app-directory registration and independent custody cleanup failed; partial setup is retained.", failure, cleanup);
+        }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     private static NativeFilesWorkspace Create(AuthenticatedResourceActor actor, NativeFilesWorkspaceConfiguration configuration, DurableDriveProvider? provider = null)

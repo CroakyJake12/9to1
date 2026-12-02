@@ -137,6 +137,12 @@ class StartupTests(unittest.TestCase):
             cudalib = home / "cuda12"
             cudalib.mkdir()
             (cudalib / "libcublas.so.12").write_bytes(b"frozen cuda dependency")
+            # The real guest verifies ownership and write protections. Do not
+            # let the launching service's umask decide whether this fixture passes.
+            for directory in (vfroot, vfroot / "bin", vfroot / "lib", cudalib):
+                directory.chmod(0o700)
+            for file in (vfroot / "lib/libvf_audit.so", cudalib / "libcublas.so.12"):
+                file.chmod(0o600)
             vf = {"root": str(vfroot), "cuda12": str(cudalib), "symlinks": {},
                   "driver_version": "580.178.04",
                   "cuda12_files_sha256": {"libcublas.so.12": runtime.digest(cudalib / "libcublas.so.12")},

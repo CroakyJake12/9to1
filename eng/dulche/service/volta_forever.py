@@ -93,6 +93,11 @@ def guest_recipe(value):
             or not isinstance(value.get("driver_version"), str)
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", value["driver_version"])):
         raise ValueError("The V100 VM needs its exact pinned Volta Forever guest manifest")
+    # VF adapts applications, not the kernel driver. R580 is both the first
+    # CUDA 13 branch and the last branch that supports the physical Volta GPU.
+    # The exact patch version remains bound to the qualification fingerprint.
+    if not value["driver_version"].startswith("580."):
+        raise ValueError("The pinned Volta Forever V100 runtime requires an R580 guest driver")
     files, links = value.get("cuda12_files_sha256"), value.get("cuda12_symlinks")
     if (not isinstance(files, dict) or not files or len(files) > 512
             or not isinstance(links, dict) or len(links) > 512

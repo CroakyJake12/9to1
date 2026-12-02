@@ -4,7 +4,13 @@ Home owns the saved device preference. CUI resolves that observation for the cur
 
 Mode selects Light, Dark or Follow system. Brightness and Colour contrast operate independently. The midpoint preserves a preset’s ordinary values; high contrast overrides ordinary visual levels without deleting the saved settings. Built-in and custom themes can also carry a global or per-app accent, with the current app selecting its scoped value.
 
-Professional uses quiet material layers. Glow uses tonal gradients derived from the active accent. UI-002 specifies Professional, Glow, Playful, Frosted Glass, Bubble, Metallic, Retro, Western and Comic. Comic replaces Cinematic in pickers and needs a one-time compatible preference migration. At the reviewed native source revision, the enum and catalog still contain Cinematic. Treat that as an implementation gap; preserve existing saved values until the migration is implemented and verified. For a shared token change, exercise two substantially different accents, inspect selected and disabled states and test actual keyboard focus in the consuming control.
+Professional uses quiet material layers. Glow uses tonal gradients derived from the active accent. V6 specifies Professional, Glow, Playful, Frosted Glass, Bubble, Metallic, Retro, Western and Comic. Comic is the visible name for persisted enum ordinal 4 (`Cinematic`); the catalog retains the legacy alias and distinguishes custom themes with the same name. For a shared token change, exercise two substantially different accents, inspect selected and disabled states and test actual keyboard focus in the consuming control.
+
+## Retro typography and material
+
+Retro uses the Atlas v5.2 Amber Console material roles: warm dark panels and amber text, or the matching cream panels and brown text in Light mode. Its app/global accent still owns action and selection colours; changing an accent does not repaint the material. The historical Super Bright/Super Dark values retain distinct canvas levels. Brightness, Colour contrast and High contrast remain separate presentation settings.
+
+The shared `CuiInterfaceFontFamily` and `CuiFontFamilyInterface` resources use the Atlas monospace chrome fallback chain for Retro. An explicit accessibility font, custom-theme typography, or authored control font keeps precedence. Specialised content hosted through `Object` keeps its own fonts and colours. High contrast uses the ordinary accessible font selection and restores Retro's choice when disabled. The preset adds no animation or scan-line effect, so reduced motion does not depend on a running timer.
 
 ## Professional material surfaces
 

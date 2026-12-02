@@ -39,7 +39,7 @@ public sealed class OverlayWorkspaceWindowTests
             Assert.True(window.ShellControl.IsFocused);
             Assert.Equal(HavenAccessibleRole.Input, window.ShellScene.ComposerInput.Accessibility.Role);
             Assert.True(window.ShellScene.ComposerInput.Accessibility.Focusable);
-            Assert.Equal("Ask Haven anything", window.ShellScene.ComposerInput.Accessibility.AccessibleName);
+            Assert.Equal("Ask 9to1 anything", window.ShellScene.ComposerInput.Accessibility.AccessibleName);
             // The focus transition may still have an animated value on the first frame.
             // Check the focus-state target rather than the transient animation sample.
             Assert.Equal(HavenLength.Px(2), window.ShellScene.ComposerInput.GetValue(HavenProperties.BorderWidth, HavenValueSource.State));

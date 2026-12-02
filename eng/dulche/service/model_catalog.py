@@ -17,6 +17,7 @@ from urllib import error, parse
 
 from model_formats import archive_members, inspect_model, safe_relative
 from model_hub import Hub
+from moe_architecture import DISCOVERY_VERSION, discover_moe
 
 GiB = 1024**3
 CHUNK = 1024**2
@@ -28,6 +29,27 @@ class StoragePressure(ValueError):
 
 class Interrupted(Exception):
     pass
+
+
+def _moe_metadata(record, logical_parameters=None):
+    """Attach planning evidence without changing existing serving admission.
+
+    Container validity remains owned by inspect_model. An unsupported graph or
+    an unavailable description must not remove an already compatible serving
+    route. Neither this record nor a successful import qualifies Thunder.
+    """
+    if record["format"] in ("gguf", "safetensors"):
+        try:
+            return discover_moe(record["path"], logical_parameters=logical_parameters)
+        except (OSError, ValueError, TypeError) as exc:
+            state, reason = "unavailable", str(exc)[:300]
+    else:
+        state, reason = "base_model_required", "Adapter architecture and execution must be verified against its exact base model."
+    return {"schema_version": 1, "discovery_version": DISCOVERY_VERSION,
+            "state": state, "ready": False, "runtime_qualified": False,
+            "reason": reason,
+            "evidence": {"scope": "metadata_only", "weight_bytes_hashed": False,
+                         "inference_executed": False, "adapter_application_verified": False}}
 
 
 class ModelCatalog:
@@ -411,7 +433,10 @@ class ModelCatalog:
             else:
                 target = self._unzip(job, p, stage) if managed else p
         self._check(job)
-        record = inspect_model(target, base, plan.get("parameters") if plan else None)
+        logical_parameters = plan.get("parameters") if plan else None
+        record = inspect_model(target, base, logical_parameters)
+        self._check(job)
+        record["moe_discovery"] = _moe_metadata(record, logical_parameters)
         if record["format"] != "gguf" and managed:
             record["name"] = (
                 plan["repo"].split("/")[-1] if plan else Path(args["path"]).stem

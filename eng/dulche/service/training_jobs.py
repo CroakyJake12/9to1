@@ -24,6 +24,8 @@ from training_budget import (
     ComputeBudget,
     GiB,
     MiB,
+    disk_floor_bytes,
+    execution_constraints,
     gpu_sample,
     group_counters,
     host_sample,
@@ -36,6 +38,55 @@ ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 TERMINAL = {"completed", "paused", "failed"}
 UTC = dt.UTC
+ADMISSION_SCHEMA = "dulche-resource-admission-v1"
+CONSTRAINED_ADMISSION_SCHEMA = "dulche-resource-admission-v2"
+ADMISSION_SCHEMAS = frozenset((ADMISSION_SCHEMA, CONSTRAINED_ADMISSION_SCHEMA))
+EXECUTION_RECORD_SCHEMA = "dulche-training-execution-record-v1"
+RESOURCE_YIELDS = frozenset({
+    "storage-floor", "host-ram-pressure", "host-memory-stalls", "swap-activity",
+    "inference-priority", "gpu-temperature-limit", "gpu-competing-work",
+    "gpu-allocation-pressure", "telemetry-unavailable",
+})
+
+
+def stop_state(state, db=None):
+    """Read only the persistent operator fence; malformed observations fail closed."""
+    path = Path(state) / "service.sqlite3"
+    if db is None:
+        if not path.exists():
+            return False, 0
+        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=2)) as reader:
+            return stop_state(state, reader)
+    values = {key: json.loads(value) for key, value in db.execute(
+        "SELECT k,value FROM config WHERE k IN ('stop_all','stop_generation')")}
+    stopped, generation = values.get("stop_all", False), values.get("stop_generation", 0)
+    require(type(stopped) is bool and type(generation) is int and generation >= 0,
+            "Operator stop fence is malformed")
+    return stopped, generation
+
+
+@contextlib.contextmanager
+def stop_fence(state, expected):
+    """Serialize the last dispatch check with the existing SQLite Stop transaction."""
+    path = Path(state) / "service.sqlite3"
+    if not path.exists():
+        require(expected == 0, "Operator stop history is unavailable")
+        yield
+        return
+    with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=rw", uri=True, timeout=2)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        stopped, generation = stop_state(state, db)
+        require(not stopped and generation == expected, "Operator Stop prevents admission")
+        yield
+        db.commit()
+
+
+def resource_reason(reason, gpu):
+    """Retain the enforced budget; make its formerly combined cause truthful."""
+    if reason == "gpu-temperature-or-competing-work" and gpu:
+        # The caller supplies the exact limit rather than inferring safety from SM use.
+        return "gpu-temperature-limit" if gpu.get("temperature_limit_reached") else "gpu-competing-work"
+    return reason
 
 
 def require(value, message):
@@ -342,7 +393,35 @@ def install_calendar_units(base, contents):
         raise
 
 
-def checkpoint(output, receipt, max_size, store=None):
+def immutable_execution_record(path, value=None):
+    """Create once or read the small supervisor-owned execution-policy record."""
+    path = Path(path)
+    if value is not None:
+        data = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        require(len(data) <= 16 * 1024, "Execution policy record is too large")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+        return value
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_size <= 16 * 1024,
+                "Invalid execution policy record")
+        data = stream.read(16 * 1024 + 1)
+    require(len(data) <= 16 * 1024, "Execution policy record is too large")
+    return json.loads(data)
+
+
+def checkpoint(output, receipt, max_size, store=None, *, constraints=None):
+    floor = disk_floor_bytes(constraints)
     require(
         isinstance(receipt, dict) and DIGEST.fullmatch(str(receipt.get("sha256", ""))),
         "Incomplete checkpoint receipt",
@@ -375,7 +454,7 @@ def checkpoint(output, receipt, max_size, store=None):
         if not final.exists():
             size = p.stat().st_size
             require(
-                host_sample(store)["available_disk_bytes"] >= 50 * GiB + size,
+                host_sample(store)["available_disk_bytes"] >= floor + size,
                 "Checkpoint publication would cross the disk floor",
             )
             with _open_regular(p) as source:
@@ -388,12 +467,34 @@ def checkpoint(output, receipt, max_size, store=None):
                     )
                 except FileExistsError:
                     pass
+            require(host_sample(store)["available_disk_bytes"] >= floor,
+                    "Checkpoint copied but current storage is below the retained disk floor")
         p = final
-    require(digest(p) == receipt["sha256"], "Checkpoint digest does not verify")
+        # A reused target must retain the same custody as a freshly published
+        # one. A path-level digest alone would follow an alias back into the
+        # worker's writable output. Reuse copies no bytes, so it needs no new
+        # capacity reservation; the continuous execution guard still applies.
+        with _open_regular(final) as sealed:
+            before = os.fstat(sealed.fileno())
+            require(0 < before.st_size <= max_size, "Invalid stored checkpoint size")
+            checksum, size = hashlib.sha256(), 0
+            while data := sealed.read(min(MiB, max_size - size + 1)):
+                size += len(data)
+                require(size <= max_size, "Stored checkpoint exceeded its byte allowance")
+                checksum.update(data)
+            after = os.fstat(sealed.fileno())
+            require((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                    == (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                    and size == after.st_size
+                    and checksum.hexdigest() == receipt["sha256"],
+                    "Stored checkpoint changed or its digest does not verify")
+    else:
+        require(digest(p) == receipt["sha256"], "Checkpoint digest does not verify")
+        size = p.stat().st_size
     return {
         "path": str(p),
         "sha256": receipt["sha256"],
-        "size": p.stat().st_size,
+        "size": size,
         "steps": steps,
     }
 
@@ -402,16 +503,37 @@ def inference_busy(state):
     p = Path(state) / "service.sqlite3"
     if not p.exists():
         return False
-    # Inspect only scheduling state. No prompts or generated content enter the training workflow.
+    # Inspect scheduling state only, including rejected cold requests whose
+    # durable demand latch exists before any run can be admitted.
     with contextlib.closing(
         sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
     ) as db:
-        return (
-            db.execute(
-                "select 1 from runs where state in ('queued','running','canceling') limit 1"
-            ).fetchone()
-            is not None
-        )
+        db.execute("BEGIN")
+        if db.execute(
+            "select 1 from runs where state in ('queued','running','canceling') limit 1"
+        ).fetchone() is not None:
+            return True
+        row = db.execute(
+            "SELECT value FROM config WHERE k='training-resource-window'"
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            window = json.loads(row[0])
+            phase = window["phase"]
+            if phase == "restored":
+                return False
+            if phase not in ("releasing", "held", "restoring", "blocked"):
+                return True  # Unknown reservation state is not idle proof.
+            owner = window["owner"]
+            if not isinstance(owner, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", owner
+            ):
+                return True
+        except (ValueError, KeyError, TypeError):
+            return True
+        # lexists treats even a crash-incomplete or dangling marker as demand.
+        return os.path.lexists(Path(state) / ("training-window-demand-" + owner + ".json"))
 
 
 def cycle_owns(root, status, cycle):
@@ -472,6 +594,50 @@ class TrainingJobs:
         )
         return verify_workflow(rec["manifest"]), rec["digest"]
 
+    def execution_constraints(self, status):
+        """Read the original policy, refusing a stripped or changed declaration.
+
+        Worker output grants do not include this supervisor-only record. The
+        v2 admission and sidecar must agree even after a daemon restart; a
+        surviving sidecar also prevents interpreting a downgraded status as v1.
+        """
+        job = self.job(status["id"])
+        marker = job / "execution-constraints.json"
+        admission = status.get("admission") or {}
+        intent = status.get("api_intent") or {}
+        if admission.get("schema") != CONSTRAINED_ADMISSION_SCHEMA:
+            require(admission.get("schema") in (None, ADMISSION_SCHEMA)
+                    and "execution_constraints" not in admission
+                    and "execution_record_sha256" not in admission
+                    and "execution_constraints" not in intent
+                    and not marker.exists() and not marker.is_symlink(),
+                    "Missing or downgraded persisted execution constraints")
+            return None
+        policy = execution_constraints(admission.get("execution_constraints"))
+        expected = {
+            "schema": EXECUTION_RECORD_SCHEMA, "attempt": status["id"],
+            "workflow_sha256": status["workflow_digest"],
+            "parent": status.get("resume_of"), "cycle": status.get("cycle"),
+            "cutoff": status.get("absolute_deadline"), "constraints": policy,
+        }
+        require(immutable_execution_record(marker) == expected
+                and canonical_digest(expected) == admission.get("execution_record_sha256"),
+                "Persisted execution constraints changed")
+        if intent:
+            require(intent.get("execution_constraints") == policy,
+                    "Standalone intent lost its retained execution constraints")
+        return policy
+
+    def constraints_for_launch(self, parent=None, requested=None):
+        policy = execution_constraints(requested) if requested is not None else None
+        if parent:
+            prior = self.execution_constraints(json_file(self.job(parent) / "status.json"))
+            if policy is None:
+                policy = prior
+            require(disk_floor_bytes(policy) >= disk_floor_bytes(prior),
+                    "A resumed training execution cannot lower its retained disk floor")
+        return policy
+
     def launch(
         self,
         workflow,
@@ -481,8 +647,45 @@ class TrainingJobs:
         attempt=None,
         cutoff=None,
         directives=None,
+        api_intent=None,
+        expected_stop_generation=None,
+        constraints=None,
     ):
+        stopped, initial_generation = stop_state(self.state)
+        if expected_stop_generation is None and isinstance(api_intent, dict):
+            expected_stop_generation = api_intent.get("stop_generation")
+        if expected_stop_generation is None:
+            expected_stop_generation = initial_generation
+        require(type(expected_stop_generation) is int and expected_stop_generation >= 0
+                and not stopped and initial_generation == expected_stop_generation,
+                "Operator Stop prevents admission")
         w, sha = self.workflow(workflow)
+        constraints = self.constraints_for_launch(parent, constraints)
+        if api_intent is not None:
+            intent_keys = {"request_id", "attempt", "workflow_id", "workflow_sha256", "parent", "checkpoint_sha256", "cutoff"}
+            optional_keys = {"stop_generation"} | ({"execution_constraints"} if constraints is not None else set())
+            require(
+                cycle is None and directives is None
+                and isinstance(attempt, str) and re.fullmatch(r"[0-9a-f]{32}", attempt)
+                and type(api_intent) is dict
+                and intent_keys <= set(api_intent) <= intent_keys | optional_keys
+                and api_intent.get("execution_constraints") == constraints
+                and ("stop_generation" not in api_intent or
+                     type(api_intent["stop_generation"]) is int
+                     and api_intent["stop_generation"] == expected_stop_generation)
+                and isinstance(api_intent["request_id"], str)
+                and DIGEST.fullmatch(api_intent["request_id"])
+                and api_intent["attempt"] == attempt
+                and api_intent["workflow_id"] == workflow
+                and api_intent["workflow_sha256"] == sha
+                and api_intent["parent"] == parent
+                and api_intent["cutoff"] == cutoff
+                and (api_intent["checkpoint_sha256"] is None if parent is None
+                     else isinstance(api_intent["checkpoint_sha256"], str)
+                     and DIGEST.fullmatch(api_intent["checkpoint_sha256"])),
+                "Invalid or changed standalone training admission intent",
+            )
+            api_intent = dict(api_intent)
         if cycle is not None:
             name(cycle)
             require(
@@ -499,6 +702,8 @@ class TrainingJobs:
                     and current.get("absolute_deadline") == cutoff,
                     "Cycle attempt identity conflict",
                 )
+                require(self.execution_constraints(current) == constraints,
+                        "Cycle attempt execution constraints conflict")
                 return current
             require(
                 isinstance(cutoff, (float, int)) and time.time() < cutoff,
@@ -508,62 +713,38 @@ class TrainingJobs:
                 verified_artifact(directives)
         else:
             require(
-                attempt is None and directives is None,
-                "Cycle admission fields require a cycle",
+                (attempt is None or api_intent is not None) and directives is None,
+                "Explicit standalone attempts require a pinned API intent",
             )
         if cutoff is not None:
             require(
                 type(cutoff) in (int, float) and time.time() < cutoff < 32_503_680_000,
                 "Use a future absolute training deadline",
             )
-        before = host_sample(self.state)
-        require(
-            before["available_disk_bytes"]
-            >= 50 * GiB + w["limits"]["checkpoint_reserve_bytes"],
-            "Insufficient disk space",
-        )
-        require(
-            before["available_ram_bytes"]
-            >= (w["limits"]["min_free_ram_mib"] + w["limits"]["ram_mib"]) * MiB,
-            "Insufficient RAM for approved training and desktop headroom",
-        )
-        require(
-            not inference_busy(self.state), "Inference work is active; defer training"
-        )
-        if w["device"] != "cpu":
-            gpu = gpu_sample(w["device"], set())
-            require(
-                gpu["other_sm_pct"] <= 5
-                and gpu["free_vram_mib"] >= w["limits"]["vram_mib"]
-                and gpu["temperature_c"] < w["limits"]["max_gpu_temperature_c"],
-                "Selected GPU is busy, hot or lacks capacity",
-            )
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (self.root / "admission.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            for f in (self.root / "jobs").glob("*/status.json"):
-                j = json_file(f)
-                if j["phase"] not in TERMINAL and j["device"] == w["device"]:
-                    observed = [
-                        unit_props(j[k]).get("ActiveState")
-                        for k in ("worker_unit", "supervisor_unit")
-                    ]
-                    if any(
-                        value in ("activating", "active", "deactivating", "reloading")
-                        for value in observed
-                    ):
-                        raise ValueError(
-                            "An existing attempt holds this device; inspect its status"
-                        )
-                    j.update(
-                        phase="failed",
-                        reason="Supervisor and worker are absent. Explicit resumption requires a verified checkpoint.",
-                    )
-                    atomic_json(f, j)
+            # An explicit API attempt is a one-shot identity. Do not launch a
+            # second process or infer success from a leftover partial directory.
+            if api_intent is not None:
+                existing = self.root / "jobs" / attempt
+                if existing.exists() or existing.is_symlink():
+                    raise ValueError("Standalone attempt identity already exists; inspect its exact receipt")
+            pending = sum(1 for f in (self.root / "jobs").glob("*/status.json")
+                          if json_file(f).get("phase") in ("requested", "admission-wait"))
+            require(pending < 128, "The bounded training admission queue is full")
             previous = None
             prior_steps = 0
             if parent:
                 old = json_file(self.job(parent) / "status.json")
+                require(self.constraints_for_launch(parent, constraints) == constraints,
+                        "Parent execution constraints changed before admission")
+                if old["phase"] not in TERMINAL and all(
+                    unit_props(old[k]).get("ActiveState") in ("inactive", "failed")
+                    for k in ("worker_unit", "supervisor_unit")
+                ):
+                    old.update(phase="failed", reason="Supervisor and worker are absent; explicit verified resume requested")
+                    atomic_json(self.job(parent) / "status.json", old)
                 require(
                     old["workflow_digest"] == sha
                     and (not cycle or cycle_owns(self.root, old, cycle))
@@ -583,6 +764,9 @@ class TrainingJobs:
                     previous and digest(previous["path"]) == previous["sha256"],
                     "No valid resume checkpoint",
                 )
+                if api_intent is not None:
+                    require(previous["sha256"] == api_intent["checkpoint_sha256"],
+                            "Selected resume checkpoint changed before admission")
             id = attempt or uuid.uuid4().hex
             job = self.root / "jobs" / id
             if cycle and (job / "status.json").exists():
@@ -594,6 +778,8 @@ class TrainingJobs:
                     and current.get("absolute_deadline") == cutoff,
                     "Cycle attempt identity conflict",
                 )
+                require(self.execution_constraints(current) == constraints,
+                        "Cycle attempt execution constraints conflict")
                 return current
             out = job / "output"
             (out / "checkpoints").mkdir(parents=True, mode=0o700)
@@ -623,40 +809,223 @@ class TrainingJobs:
                 value.update(
                     cycle=cycle, absolute_deadline=cutoff, cycle_directives=directives
                 )
-            atomic_json(job / "status.json", value)
-            try:
-                run(
-                    [
-                        "systemd-run",
-                        "--user",
-                        "--collect",
-                        "--unit=" + base,
-                        "-p",
-                        "Type=exec",
-                        "-p",
-                        "Restart=no",
-                        "-p",
-                        "Nice=10",
-                        sys.executable,
-                        str(HERE),
-                        "--state",
-                        str(self.state),
-                        "supervise",
-                        id,
-                    ]
+            if api_intent is not None:
+                value["api_intent"] = api_intent
+            value["admission"] = {
+                "schema": ADMISSION_SCHEMA, "stop_generation": expected_stop_generation,
+                "deadline_epoch": cutoff if cutoff is not None else value["created_epoch"] + w["limits"]["wall_seconds"],
+                "checks": 0, "retry_at": value["created_epoch"], "dispatches": 0,
+            }
+            if constraints is not None:
+                captured = {
+                    "schema": EXECUTION_RECORD_SCHEMA, "attempt": id,
+                    "workflow_sha256": sha, "parent": parent, "cycle": cycle,
+                    "cutoff": cutoff, "constraints": constraints,
+                }
+                immutable_execution_record(job / "execution-constraints.json", captured)
+                value["admission"].update(
+                    schema=CONSTRAINED_ADMISSION_SCHEMA,
+                    execution_constraints=constraints,
+                    execution_record_sha256=canonical_digest(captured),
                 )
-            except Exception as exc:
-                value.update(phase="failed", reason=str(exc))
-                atomic_json(job / "status.json", value)
-                raise
-            return value
+            atomic_json(job / "status.json", value)
+        # Persist first. Ordinary pressure now has an owner that a later daemon
+        # can resume; a 202 receipt does not attest to process or training start.
+        return self.advance_admission(id)
+
+    @contextlib.contextmanager
+    def _admission_lock(self):
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (self.root / "admission.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def _admission_valid(self, s, job, now):
+        a = s["admission"]
+        require(a.get("schema") in ADMISSION_SCHEMAS
+                and type(a.get("stop_generation")) is int and a["stop_generation"] >= 0
+                and type(a.get("checks")) is int and 0 <= a["checks"] <= 1_000_000
+                and type(a.get("dispatches")) is int and 0 <= a["dispatches"] <= 1_000_000
+                and type(a.get("retry_at")) in (int, float) and 0 <= a["retry_at"] < 32_503_680_000
+                and type(a.get("deadline_epoch")) in (int, float)
+                and 0 < a["deadline_epoch"] < 32_503_680_000,
+                "Malformed persisted resource admission policy")
+        self.execution_constraints(s)
+        if (job / "pause.json").exists():
+            return "operator-pause"
+        stopped, generation = stop_state(self.state)
+        if stopped or generation != a["stop_generation"]:
+            return "operator-stop"
+        if now >= a["deadline_epoch"]:
+            return "admission-deadline"
+        return None
+
+    def _resource_sample(self, w, s):
+        host = host_sample(self.state)
+        causes = []
+        limits = w["limits"]
+        floor = disk_floor_bytes(self.execution_constraints(s))
+        if host["available_disk_bytes"] < floor + limits["checkpoint_reserve_bytes"]:
+            causes.append("storage-floor")
+        if host["available_ram_bytes"] < (limits["min_free_ram_mib"] + limits["ram_mib"]) * MiB:
+            causes.append("host-ram-pressure")
+        if inference_busy(self.state):
+            causes.append("inference-priority")
+        gpu = None
+        if w["device"] != "cpu":
+            gpu = gpu_sample(w["device"], set())
+            if gpu["other_sm_pct"] > 5:
+                causes.append("gpu-competing-work")
+            if gpu["free_vram_mib"] < limits["vram_mib"]:
+                causes.append("gpu-allocation-pressure")
+            if gpu["temperature_c"] >= limits["max_gpu_temperature_c"]:
+                causes.append("gpu-temperature-limit")
+        for path in (self.root / "jobs").glob("*/status.json"):
+            other = json_file(path)
+            if other["id"] == s["id"] or other["device"] != w["device"]:
+                continue
+            if other["phase"] in TERMINAL:
+                released = (other.get("worker_pid") is None or
+                            other.get("worker_stop_verified") is True and
+                            (other["device"] == "cpu" or
+                             other.get("worker_gpu_release_verified") is True and other.get("final_worker_vram_mib") == 0))
+                if released:
+                    continue
+                causes.append("device-release-unverified")
+                break
+            if any(unit_props(other[k]).get("ActiveState") in
+                   ("activating", "active", "deactivating", "reloading")
+                   for k in ("worker_unit", "supervisor_unit")):
+                causes.append("device-owner-active")
+                break
+        return {"epoch": time.time(), "host": host, "gpu": gpu, "causes": causes,
+                "retained_disk_floor_bytes": floor,
+                "checkpoint_reserve_bytes": limits["checkpoint_reserve_bytes"]}
+
+    def _defer_admission(self, s, job, sample):
+        a = s["admission"]
+        a["checks"] += 1
+        a["retry_at"] = min(a["deadline_epoch"], time.time() + min(30, 2 ** min(a["checks"], 5)))
+        a["observation"] = sample
+        s.update(phase="admission-wait", reason=", ".join(sample["causes"]))
+        atomic_json(job / "status.json", s)
+        return s
+
+    def _start_supervisor(self, s):
+        run(["systemd-run", "--user", "--collect", "--unit=" + s["supervisor_unit"],
+             "-p", "Type=exec", "-p", "Restart=no", "-p", "Nice=10",
+             sys.executable, str(HERE), "--state", str(self.state), "supervise", s["id"]])
+
+    def advance_admission(self, id):
+        with self._admission_lock():
+            job = self.job(id)
+            s = json_file(job / "status.json")
+            if s.get("phase") not in ("requested", "admission-wait") or not s.get("admission"):
+                return s
+            try:
+                now = time.time()
+                blocked = self._admission_valid(s, job, now)
+                if blocked:
+                    s.update(phase="paused" if blocked.startswith("operator-") else "failed",
+                             reason=blocked, pause_kind="operator" if blocked.startswith("operator-") else "deadline",
+                             ended_epoch=now)
+                    atomic_json(job / "status.json", s)
+                    return s
+                if now < s["admission"]["retry_at"]:
+                    return s
+                # A launch journal or progress file means a worker may have run.
+                # Never turn uncertain execution back into an unstarted queue item.
+                require(not (job / "launch.json").exists() and not (job / "output/progress.json").exists()
+                        and s.get("worker_pid") is None, "Worker dispatch evidence prevents admission replay")
+                if any(unit_props(s[k]).get("ActiveState") in
+                       ("active", "activating", "deactivating", "reloading")
+                       for k in ("supervisor_unit", "worker_unit")):
+                    return s
+                w, sha = self.workflow(s["workflow"])
+                require(sha == s["workflow_digest"], "Queued workflow registration changed")
+                if s.get("checkpoint"):
+                    cp = s["checkpoint"]
+                    require(Path(cp["path"]).stat().st_size == cp["size"] and digest(cp["path"]) == cp["sha256"],
+                            "Queued resume checkpoint changed")
+                try:
+                    sample = self._resource_sample(w, s)
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    sample = {"epoch": time.time(), "causes": ["telemetry-unavailable"], "error": str(exc)[:200]}
+                if sample["causes"]:
+                    return self._defer_admission(s, job, sample)
+                with stop_fence(self.state, s["admission"]["stop_generation"]):
+                    blocked = self._admission_valid(s, job, time.time())
+                    require(blocked is None, blocked or "Admission fenced")
+                    # Recheck after the expensive resource sample, while the
+                    # existing dispatch fence is held.
+                    if inference_busy(self.state):
+                        return self._defer_admission(s, job, {
+                            **sample, "epoch": time.time(), "causes": ["inference-priority"]})
+                    s["admission"].update(observation=sample, dispatches=s["admission"]["dispatches"]+1)
+                    s.update(phase="requested", reason="Resources observed available; independent supervisor requested")
+                    atomic_json(job / "status.json", s)
+                    try:
+                        self._start_supervisor(s)
+                    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                        # The same named supervisor and its lock reconcile a lost
+                        # acknowledgement. Never reset a phase it already advanced.
+                        s = json_file(job / "status.json")
+                        if s["phase"] == "requested":
+                            s["admission"].update(retry_at=time.time()+5, acknowledgement_unknown=True)
+                            s["reason"] = "Supervisor acknowledgement unavailable: " + str(exc)[:200]
+                            atomic_json(job / "status.json", s)
+                return s
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                s.update(phase="failed", reason=str(exc)[:500], ended_epoch=time.time())
+                atomic_json(job / "status.json", s)
+                return s
+
+    def advance_admissions(self):
+        # One potentially expensive telemetry pass per daemon tick. No inference
+        # session is needed and no device lease is retained by queued attempts.
+        due = []
+        for path in (self.root / "jobs").glob("*/status.json"):
+            try:
+                s = json_file(path)
+                if (s.get("phase") in ("requested", "admission-wait") and s.get("admission")
+                        and not s.get("cycle") and not (path.parent / "cycle-owner.json").exists()):
+                    due.append((s.get("created_epoch", 0), s["id"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        for _, id in sorted(due):
+            try:
+                s = json_file(self.job(id) / "status.json")
+                a = s["admission"]
+                retry, cutoff = a.get("retry_at"), a.get("deadline_epoch")
+                malformed = (type(retry) not in (int, float) or type(cutoff) not in (int, float)
+                             or not 0 <= retry < 32_503_680_000 or not 0 < cutoff < 32_503_680_000)
+                stopped, generation = stop_state(self.state)
+                if (malformed or stopped or generation != a.get("stop_generation")
+                        or time.time() >= min(retry, cutoff) or (self.job(id)/"pause.json").exists()):
+                    return self.advance_admission(id)
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                continue
+        return None
 
     def pause(self, id):
         p = self.job(id)
-        s = json_file(p / "status.json")
-        if s["phase"] not in TERMINAL:
-            atomic_json(p / "pause.json", {"requested_epoch": time.time()})
-        return {"id": id, "pause_requested": s["phase"] not in TERMINAL}
+        with self._admission_lock():
+            s = json_file(p / "status.json")
+            requested = s["phase"] not in TERMINAL
+            if requested:
+                atomic_json(p / "pause.json", {"requested_epoch": time.time()})
+                if (s["phase"] in ("requested", "admission-wait")
+                        and isinstance(s.get("admission"), dict)
+                        and s["admission"].get("schema") in ADMISSION_SCHEMAS
+                        and s.get("worker_pid") is None
+                        and not (p / "launch.json").exists()
+                        and not (p / "output/progress.json").exists()):
+                    # The worker writes 'starting' under this same lock before
+                    # dispatch. No supervisor is needed to settle an unstarted
+                    # queue item; its owning Cycle can now restore its window.
+                    s.update(phase="paused", reason="operator-pause", pause_kind="operator", ended_epoch=time.time())
+                    atomic_json(p / "status.json", s)
+        return {"id": id, "pause_requested": requested}
 
     def _start_worker(self, w, s, job):
         out = job / "output"
@@ -747,19 +1116,11 @@ class TrainingJobs:
             read_roots.append(s["checkpoint"]["path"])
         minor = None
         if w["device"] != "cpu":
-            text = run(
-                [
-                    "nvidia-smi",
-                    "--query-gpu=uuid,minor_number",
-                    "--format=csv,noheader,nounits",
-                ]
-            ).stdout
-            mapping = dict(
-                [part.strip() for part in row.split(",")]
-                for row in text.splitlines()
-                if "," in row
-            )
-            minor = int(mapping[w["device"]])
+            from gpu_device import resolve_gpu_device
+
+            identity = resolve_gpu_device(w["device"], run)
+            minor = identity["minor"]
+            atomic_json(job / "gpu-device.json", identity)
         atomic_json(
             job / "launch.json",
             {
@@ -801,15 +1162,75 @@ class TrainingJobs:
 
     def _supervise(self, id):
         from physical_admission import training_claim
-        saved = json_file(self.job(id) / "status.json")
+        job = self.job(id)
+        saved = json_file(job / "status.json")
         with contextlib.ExitStack() as claims:
             try:
                 claims.enter_context(training_claim(saved["device"]))
             except Exception as exc:
+                # Only a real lifetime-lock contention is retryable. Quarantine,
+                # unsupported mapping and ownership failures remain failures.
+                cause = exc
+                while cause.__cause__ is not None:
+                    cause = cause.__cause__
+                if saved.get("admission") and isinstance(cause, BlockingIOError):
+                    with self._admission_lock():
+                        return self._defer_admission(saved, job, {
+                            "epoch": time.time(), "causes": ["device-owner-active"]})
                 saved.update(phase="failed", reason="Physical device admission failed: " + str(exc)[:400], ended_epoch=time.time())
-                atomic_json(self.job(id) / "status.json", saved)
+                atomic_json(job / "status.json", saved)
                 raise
+            if saved.get("admission"):
+                with self._admission_lock():
+                    require(saved["phase"] == "requested", "Duplicate supervisor admission")
+                    blocked = self._admission_valid(saved, job, time.time())
+                    if blocked:
+                        saved.update(phase="paused" if blocked.startswith("operator-") else "failed",
+                                     reason=blocked, pause_kind="operator" if blocked.startswith("operator-") else "deadline",
+                                     ended_epoch=time.time())
+                        atomic_json(job / "status.json", saved)
+                        return saved
+                    w, sha = self.workflow(saved["workflow"])
+                    require(sha == saved["workflow_digest"], "Workflow registration changed")
+                    try:
+                        sample = self._resource_sample(w, saved)
+                    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                        sample = {"epoch": time.time(), "causes": ["telemetry-unavailable"], "error": str(exc)[:200]}
+                    if sample["causes"]:
+                        return self._defer_admission(saved, job, sample)
             return self._supervise_claimed(id)
+
+    @contextlib.contextmanager
+    def _worker_fence(self, s, job, *, limits=None):
+        policy = self.execution_constraints(s)
+        if not s.get("admission"):
+            yield True
+            return
+        # The checkpoint may have changed after the queued admission probe.
+        if s.get("checkpoint"):
+            cp = s["checkpoint"]
+            require(Path(cp["path"]).stat().st_size == cp["size"] and digest(cp["path"]) == cp["sha256"],
+                    "Selected checkpoint changed before worker dispatch")
+        with self._admission_lock(), stop_fence(self.state, s["admission"]["stop_generation"]):
+            blocked = self._admission_valid(s, job, time.time())
+            require(blocked is None, blocked or "Worker admission fenced")
+            if limits is not None:
+                floor = disk_floor_bytes(policy)
+                host = host_sample(job)
+                if host["available_disk_bytes"] < floor + limits["checkpoint_reserve_bytes"]:
+                    self._defer_admission(s, job, {"epoch": time.time(), "host": host,
+                        "causes": ["storage-floor"], "retained_disk_floor_bytes": floor,
+                        "checkpoint_reserve_bytes": limits["checkpoint_reserve_bytes"]})
+                    yield False
+                    return
+            # A cold foreground request can have arrived since supervisor
+            # admission. Do not start a worker on that stale observation.
+            if inference_busy(self.state):
+                self._defer_admission(s, job, {"epoch": time.time(),
+                    "causes": ["inference-priority"]})
+                yield False
+                return
+            yield True
 
     def _supervise_claimed(self, id):
         job = self.job(id)
@@ -828,8 +1249,6 @@ class TrainingJobs:
         budget = ComputeBudget()
         first_steps = s["steps"]
         deadline = time.monotonic() + limits["wall_seconds"]
-        s.update(phase="starting")
-        atomic_json(path, s)
         atomic_json(control, {"action": "wait", "job": id, "permit_until_monotonic": 0})
         last_checkpoint_input = None
         pause_reason = None
@@ -838,11 +1257,17 @@ class TrainingJobs:
         last_pids = set()
         last_gpu = None
         try:
-            pid, started = self._start_worker(w, s, job)
+            with self._worker_fence(s, job, limits=limits) as admitted:
+                if not admitted:
+                    return s
+                s.update(phase="starting")
+                atomic_json(path, s)
+                pid, started = self._start_worker(w, s, job)
             worker_started = True
             s.update(worker_pid=pid, process_launch_epoch=started)
             atomic_json(path, s)
             while True:
+                policy = self.execution_constraints(s)
                 now = time.monotonic()
                 wall = time.time()
                 props = unit_props(s["worker_unit"])
@@ -870,6 +1295,7 @@ class TrainingJobs:
                             c,
                             limits["max_checkpoint_bytes"],
                             self.root / "checkpoints",
+                            constraints=policy,
                         )
                         require(
                             saved["steps"] <= steps
@@ -935,7 +1361,12 @@ class TrainingJobs:
                     ):
                         pause_reason = pause_reason or "absolute-cycle-deadline"
                 if (job / "pause.json").exists():
-                    pause_reason = pause_reason or "operator-pause"
+                    # A user pause supersedes an earlier resource-yield request.
+                    pause_reason = "operator-pause"
+                if s.get("admission"):
+                    stopped, generation = stop_state(self.state)
+                    if stopped or generation != s["admission"]["stop_generation"]:
+                        pause_reason = "operator-stop"
                 if now >= deadline:
                     pause_reason = pause_reason or "wall-time-budget"
                 if (
@@ -967,7 +1398,10 @@ class TrainingJobs:
                             and gpu["worker_measurement"] == "attributed"
                         ):
                             s["attributed_gpu_progress_observed"] = True
-                    allow, reason, pct = budget.assess(limits, host, cg, gpu)
+                    allow, reason, pct = budget.assess(limits, host, cg, gpu, constraints=policy)
+                    if gpu:
+                        reason = resource_reason(reason, {**gpu, "temperature_limit_reached":
+                                                gpu["temperature_c"] >= limits["max_gpu_temperature_c"]})
                     if reason not in (
                         "measuring",
                         "budget-idle",
@@ -986,6 +1420,8 @@ class TrainingJobs:
                         "reason": reason,
                         "host": host,
                         "gpu": gpu,
+                        "retained_disk_floor_bytes": disk_floor_bytes(policy),
+                        "checkpoint_reserve_bytes": limits["checkpoint_reserve_bytes"],
                     }
                     with (job / "resources.jsonl").open("a") as f:
                         f.write(json.dumps(sample, separators=(",", ":")) + "\n")
@@ -1014,7 +1450,9 @@ class TrainingJobs:
                     pause_deadline = (
                         pause_deadline or now + limits["checkpoint_grace_seconds"]
                     )
-                    s.update(phase="pausing", reason=pause_reason)
+                    s.update(phase="pausing", reason=pause_reason,
+                             pause_kind="resource-yield" if pause_reason in RESOURCE_YIELDS else
+                             "operator" if pause_reason.startswith("operator-") else "limit-or-failure")
                     atomic_json(
                         control,
                         {
@@ -1085,7 +1523,25 @@ class TrainingJobs:
                         s["final_worker_vram_mib"] = final_gpu["worker_vram_mib"]
                     except (OSError, ValueError, subprocess.SubprocessError):
                         s["worker_gpu_release_verified"] = False
-            s["ended_epoch"] = time.time()
+            # Preserve a resource stop as a resumable boundary only with actual
+            # saved checkpoint and independent worker/device release evidence.
+            if s.get("pause_kind") == "resource-yield" and (job / "pause.json").exists():
+                s.update(pause_kind="operator", reason="operator-pause")
+            if s.get("pause_kind") == "resource-yield" and s.get("admission"):
+                try:
+                    stopped, generation = stop_state(self.state)
+                    if stopped or generation != s["admission"]["stop_generation"]:
+                        s.update(pause_kind="operator", reason="operator-stop")
+                except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
+                    s.update(phase="failed", pause_kind="limit-or-failure",
+                             reason="Operator stop fence unavailable after worker cleanup: " + str(exc)[:200])
+            s["resource_resume_eligible"] = bool(
+                s["phase"] == "paused" and s.get("pause_kind") == "resource-yield"
+                and s.get("checkpoint") and s.get("worker_stop_verified") is True
+                and (s["device"] == "cpu" or
+                     s.get("worker_gpu_release_verified") is True and s.get("final_worker_vram_mib") == 0))
+            if s["phase"] not in ("requested", "admission-wait"):
+                s["ended_epoch"] = time.time()
             atomic_json(path, s)
         return s
 
@@ -1127,6 +1583,8 @@ def health_report(s, job):
         health = "Completed" if good_checkpoint and s["steps"] else "Degraded"
     elif s["phase"] == "failed":
         health = "Failed"
+    elif s["phase"] == "admission-wait":
+        health = "Waiting"
     elif s["phase"] in ("paused", "pausing"):
         health = "Degraded"
     elif s["started_epoch"] is None:
@@ -1247,7 +1705,13 @@ def training_status(state_dir):
     )[:100]:
         try:
             j = json_file(p)
-            if j["phase"] not in TERMINAL:
+            pending = (j["phase"] in ("requested", "admission-wait")
+                       and isinstance(j.get("admission"), dict)
+                       and j["admission"].get("schema") in ADMISSION_SCHEMAS
+                       and j.get("worker_pid") is None
+                       and not (p.parent / "launch.json").exists()
+                       and not (p.parent / "output/progress.json").exists())
+            if j["phase"] not in TERMINAL and not pending:
                 unit = unit_props(j["supervisor_unit"])
                 if unit.get("ActiveState") not in ("active", "activating"):
                     j.update(

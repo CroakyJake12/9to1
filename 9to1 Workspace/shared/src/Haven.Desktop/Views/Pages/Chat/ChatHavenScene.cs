@@ -20,7 +20,9 @@ internal enum ChatMessageAction
     Branch,
     Delete,
     Regenerate,
-    Forget
+    Forget,
+    ReadAloud,
+    Sources
 }
 
 internal sealed record ChatMessageActionRequest(Guid MessageId, ChatMessageAction Action);
@@ -100,8 +102,11 @@ internal sealed partial class ChatHavenScene : IDisposable
         _nativeResolver.Register(ComposerHost, ComposerView);
         Messages = (DynamicUIRuntime)Root.DescendantsAndSelf().Single(element => element.Name == "Messages");
         InitializeConversationPresentation();
+        ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
         EmptyState = Root.DescendantsAndSelf().Single(element => element.Name == "EmptyState");
         Status = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "Status");
+        QueuedMessagesPill = Root.DescendantsAndSelf().OfType<Container>().Single(element => element.Name == "QueuedMessagesPill");
+        QueuedMessagesLabel = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "QueuedMessagesLabel");
         TemporaryToggle = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "TemporaryToggle");
         TemporaryToggle.Invoked += (_, _) => TemporaryToggleRequested?.Invoke(this, EventArgs.Empty);
         AttachmentStatus = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "AttachmentStatus");
@@ -144,6 +149,8 @@ internal sealed partial class ChatHavenScene : IDisposable
     }
 
     public Page Root { get; }
+    internal Container QueuedMessagesPill { get; }
+    internal HavenText QueuedMessagesLabel { get; }
 
     /// <summary>The narrow native transport host that carries the shared CUI composer into this scene.</summary>
     public global::Haven.UI.Components.NativeHost ComposerHost { get; }
@@ -225,6 +232,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _isSending = sending;
         _modelAvailable = modelAvailable;
+        RefreshMessageActionAvailability();
         ComposerView.RefreshSurface();
     }
 
@@ -232,6 +240,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _safetyLocked = locked;
         if (locked) HideAddMenu();
+        RefreshMessageActionAvailability();
         ComposerView.RefreshSurface();
     }
 
@@ -408,6 +417,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         {
             _dynamicUi.DeleteItem("Messages", stale.ToString("N"));
             _messageItems.Remove(stale);
+            _presentedMessages.Remove(stale);
             _generatedContent.Remove(stale);
             _activityDisclosures.Remove(stale);
         }
@@ -664,15 +674,22 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     private DynamicUIItem CreateMessage(ChatSceneMessage message, int index)
     {
+        _presentedMessages[message.Id] = message;
         var values = ValuesFor(message);
         var template = message.Role == MessageRole.Assistant ? "ChatAssistantMessage" : "ChatUserMessage";
         var item = _dynamicUi.CreateItem(template, "Messages", message.Id.ToString("N"), values, index);
         WireMessageActions(item, message.Id, message.Role);
+        RefreshMessageActionState(item, message);
         if (message.Role == MessageRole.Assistant) WireActivityDisclosure(item, message.Id);
         return item;
     }
 
-    private static void UpdateMessage(DynamicUIItem item, ChatSceneMessage message) => item.SetVariables(ValuesFor(message));
+    private void UpdateMessage(DynamicUIItem item, ChatSceneMessage message)
+    {
+        _presentedMessages[message.Id] = message;
+        item.SetVariables(ValuesFor(message));
+        RefreshMessageActionState(item, message);
+    }
 
     private static Dictionary<string, object?> ValuesFor(ChatSceneMessage message)
     {
@@ -705,45 +722,6 @@ internal sealed partial class ChatHavenScene : IDisposable
             : Haven.Desktop.HavenUI.Backend.HavenDesktopImageResolver.UserAvatarSource;
         values["AVATARVISIBILITY"] = enabled && available ? "Visible" : "Collapsed";
     }
-
-    private void WireMessageActions(DynamicUIItem item, Guid messageId, MessageRole role)
-    {
-        var menu = item.GetComponent<HavenButton>("MessageMenu");
-        menu.Accessibility.AccessibleName = role == MessageRole.Assistant ? "Response actions" : "Message actions";
-        menu.Invoked += (_, _) => ShowMessageMenu(menu, messageId, role);
-        var markdown = item.GetComponent<Markdown>("Body");
-        markdown.CodeActionRequested += (_, request) => MarkdownCodeActionRequested?.Invoke(this, new ChatMarkdownCodeActionRequest(messageId, request));
-    }
-
-    private void ShowMessageMenu(HavenElement anchor, Guid messageId, MessageRole role)
-    {
-        _activeMessagePopup?.Dismiss();
-        IReadOnlyList<PopupMenuItem> actions = role == MessageRole.Assistant
-            ?
-            [
-                new PopupMenuItem("Re-generate", () => RequestMessageAction(messageId, ChatMessageAction.Regenerate), Enabled: !_safetyLocked),
-                new PopupMenuItem("Copy", () => RequestMessageAction(messageId, ChatMessageAction.Copy)),
-                new PopupMenuItem("Branch", () => RequestMessageAction(messageId, ChatMessageAction.Branch), Enabled: !_safetyLocked),
-                new PopupMenuItem("Delete from memory", () => RequestMessageAction(messageId, ChatMessageAction.Forget), true)
-            ]
-            :
-            [
-                new PopupMenuItem("Edit", () => RequestMessageAction(messageId, ChatMessageAction.Edit), Enabled: !_safetyLocked),
-                new PopupMenuItem("Copy", () => RequestMessageAction(messageId, ChatMessageAction.Copy)),
-                new PopupMenuItem("Branch", () => RequestMessageAction(messageId, ChatMessageAction.Branch), Enabled: !_safetyLocked),
-                new PopupMenuItem("Delete", () => RequestMessageAction(messageId, ChatMessageAction.Delete), true)
-            ];
-        var popup = new PopupMenu(anchor, Root, actions, 190d, role == MessageRole.Assistant ? "Response actions" : "Message actions");
-        popup.Dismissed += (_, _) =>
-        {
-            if (ReferenceEquals(_activeMessagePopup, popup)) _activeMessagePopup = null;
-        };
-        _activeMessagePopup = popup;
-        Root.Add(popup);
-    }
-
-    private void RequestMessageAction(Guid messageId, ChatMessageAction action) =>
-        MessageActionRequested?.Invoke(this, new ChatMessageActionRequest(messageId, action));
 
     private void RestoreGeneratedContent(Guid messageId, DynamicUIItem item)
     {
@@ -831,8 +809,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                   </Container>
                   <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="820px" HorizontalAlignment="Center" />
                 </Container>
-                <NativeHost Name="ConversationToolsHost" Row="1" Width="40px" Height="136px" Margin="24px 24px 0px 24px" HorizontalAlignment="End" VerticalAlignment="Start" ZIndex="20" />
-                <Container Name="Footer" Row="2" Layout="Vertical" Width="100%" MaxWidth="820px" Margin="0px 24px 16px 24px" HorizontalAlignment="Center" Gap="7px">
+                <NativeHost Name="ConversationToolsHost" Row="1" Width="40px" Height="140px" Margin="24px 24px 0px 24px" HorizontalAlignment="End" VerticalAlignment="Start" ZIndex="20" />
+                <Container Name="Footer" Row="2" Layout="Vertical" Width="100%" MaxWidth="880px" Margin="0px 24px 16px 24px" HorizontalAlignment="Center" Gap="7px">
                   <Container Name="ContextCard" Layout="Vertical" Width="100%" HorizontalAlignment="Center" Gap="6px" Padding="12px 14px" Visibility="Collapsed">
                     <Container Name="ContextHeaderRow" Layout="Horizontal" Width="100%" Gap="8px">
                       <Button Name="ContextToggle" Variant="Ghost" Content="Show context" MinHeight="30px" />
@@ -850,6 +828,9 @@ internal sealed partial class ChatHavenScene : IDisposable
                   <NativeHost Name="RecoveryHost" Width="100%" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Text Name="AttachmentStatus" Content="" FontSize="11" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Button Name="ManageAttachments" Variant="Ghost" Content="Manage attachments" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
+                  <Container Name="QueuedMessagesPill" Layout="Horizontal" HorizontalAlignment="Start" Background="SurfaceRaised" Padding="6px 12px" Radius="16px" Visibility="Collapsed">
+                    <Text Name="QueuedMessagesLabel" Content="" FontSize="12" FontWeight="600" Foreground="TextPrimary" />
+                  </Container>
                   <NativeHost Name="ComposerHost" Width="100%" MinHeight="44px" />
                 </Container>
               </Container>
@@ -1000,7 +981,9 @@ internal sealed partial class ChatHavenScene : IDisposable
         _disposed = true;
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;
+        ToolsView.LayoutObserved -= OnMessageActionLayoutObserved;
         _messageItems.Clear();
+        _presentedMessages.Clear();
         _activityDisclosures.Clear();
         _generatedContent.Clear();
         _presentedActivities.Clear();

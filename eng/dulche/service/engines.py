@@ -16,6 +16,7 @@ import threading
 import time
 
 from engine_placement import model_placements
+from engine_readiness import ReadinessReceipts
 from engine_profiles import (
     CPU,
     GPU_RTX,
@@ -26,6 +27,7 @@ from engine_profiles import (
     INKLING_POOL,
     V100,
     EngineError,
+    EngineHTTPError,
     EngineBusy,
     atomic_json,
     dense_files,
@@ -273,7 +275,9 @@ class EngineManager:
         self.catalog = None
         self.managed = None
         self.inference_management = None
+        self.readiness = ReadinessReceipts(self.root)
         self.gpu_connections = None
+        self._benchmark_hashes = None
 
     def _managed_serving(self):
         if self.managed is None:
@@ -555,6 +559,10 @@ class EngineManager:
             and unit.get("FreezerState") in ("frozen", "freezing")
             and self._owns(spec, unit, rec)
         )
+        cpu_sleep = rec.get("native_sleep_seconds") and rec.get("gpu") == "CPU"
+        if cpu_sleep and self._owns(spec, unit, rec):
+            from training_cpu_handoff import frozen_unit
+            parked = frozen_unit(unit)
         connection = None if parked else self._connection(spec, unit, rec)
         actual = {
             **spec,
@@ -566,9 +574,20 @@ class EngineManager:
         if connection:
             port, key, owner, pid = connection
             health = _payload(port, key=key)
+            if not isinstance(health, dict):
+                health = {}
             native_unloaded = mid in (PRIMARY, INKLING) and health.get("loaded") is False
+            sleeping = None
+            if cpu_sleep:
+                # Native health remains "ok" after model destruction. Props
+                # observes sleep without the /slots wake side effect.
+                props = _payload(port, path="/props", key=key)
+                sleeping = props.get("is_sleeping") if isinstance(props, dict) else None
+                actual["native_sleeping"] = sleeping is True
+                native_unloaded = sleeping is True
             match = (
                 not native_unloaded
+                and (not cpu_sleep or type(sleeping) is bool)
                 and health.get("status") == "ok"
                 and ((mid not in (PRIMARY, V100, INKLING)) or health.get("model") == mid)
             )
@@ -644,6 +663,13 @@ class EngineManager:
         if mid == INKLING_POOL:
             from pooled_engine import observe
             observe(actual, self, unit, rec)
+        native_config = (self.root / ("inkling-owned.json" if mid == INKLING else "strata-owned.json")
+                         if mid in (PRIMARY, INKLING) else None)
+        self.readiness.observe(spec, self._name(mid), unit, rec, actual, connection, native_config)
+        if spec.get("gpu") == "CPU":
+            from training_cpu_handoff import capabilities
+            actual["training_handoff"] = capabilities(self, mid)
+            actual["native_sleep_seconds"] = rec.get("native_sleep_seconds")
         actual["physical_devices"] = self.physical_devices(spec, actual)
         actual["profile"] = rec.get("profile", "experimental" if mid == INKLING_POOL else "verified")
         actual["settings"] = {
@@ -681,6 +707,18 @@ class EngineManager:
             return managed.status(model_id)
         return self._observe(self._spec(model_id))[0]
 
+    def benchmark_observation(self, model_id):
+        """Explicit diagnostic observation; never auto-loads or claims legacy provenance."""
+        managed = self._managed_serving()
+        if not managed.handles(model_id):
+            row = self.status(model_id)
+            row["benchmark_provenance_issues"] = ["This runtime has no supported prelaunch artifact binding"]
+            return row
+        from benchmark_provenance import ContentCache, observe_managed
+        if self._benchmark_hashes is None:
+            self._benchmark_hashes = ContentCache()
+        return observe_managed(managed, model_id, self._benchmark_hashes)
+
     def models(self):
         result = []
         exe, cpu = dense_files()
@@ -701,27 +739,8 @@ class EngineManager:
 
     def gpu_inventory(self):
         """Read physical identities without starting, waking or reconfiguring GPUs."""
-        rows = [
-            {**row, "id": row["uuid"], "location": "host", "available": True}
-            for row in self.resources()["gpus"] if row.get("uuid")
-        ]
-        from v100_recover import V100_UUID, VM, owned_vm, ssh
-        if not (VM / "id_ed25519").is_file():
-            return rows
-        guest = {"id": V100_UUID, "name": "Tesla V100", "location": "vm",
-                 "available": False, "reason": "The isolated V100 VM is offline or its identity is unavailable."}
-        try:
-            if owned_vm():
-                raw = ssh("nvidia-smi --query-gpu=name,uuid --format=csv,noheader", timeout=5).stdout
-                for line in raw.splitlines():
-                    parts = [part.strip() for part in line.split(",")]
-                    if len(parts) == 2 and parts[1] == V100_UUID and "V100" in parts[0]:
-                        guest.update(name=parts[0], available=True, reason=None)
-                        break
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            pass
-        rows.append(guest)
-        return rows
+        from gpu_discovery import discover_gpu_routes
+        return discover_gpu_routes(query=_command)
 
     def resources(self):
         mem = _memory()
@@ -898,7 +917,7 @@ class EngineManager:
                 conn.request("POST", route, json.dumps(body).encode(), headers)
                 reply = conn.getresponse()
                 if reply.status != 200:
-                    raise EngineError("Tokenizer refused this conversation")
+                    raise EngineHTTPError(reply.status, "Tokenizer refused this conversation")
                 data = reply.read(16 * 1024**2 + 1)
                 if len(data) > 16 * 1024**2:
                     raise EngineError("Excessive tokenizer result")
@@ -997,6 +1016,22 @@ class EngineManager:
                     result["vram_ceiling_mib"] = settings["vram_ceiling_mib"]
         return result
 
+    def residency_policy_fence(self, *, wait=True):
+        from training_cpu_handoff import policy_fence
+        return policy_fence(self, wait=wait)
+
+    def validate_residency_policy(self, policy):
+        if policy == "never":
+            return
+        # An immutable live sleep-enabled process cannot promise Always or the
+        # other keep-loaded modes. A normal unload/reload restores their recipe.
+        for profile in self.root.glob("*.service.cpu-sleep.json"):
+            name = profile.name.removesuffix(".cpu-sleep.json")
+            record = self.root / (name + ".json")
+            if (record.is_file() and load_json(record).get("native_sleep_seconds")
+                    and _unit(name).get("ActiveState") in ("active", "activating", "deactivating")):
+                raise EngineBusy("Unload the explicit CPU sleep profile before changing Keep Models Loaded policy")
+
     def load(self, model_id, settings=None):
         with self._change(physical=True):
             managed = self._managed_serving()
@@ -1004,6 +1039,7 @@ class EngineManager:
                 managed.validate_settings(model_id, settings)
                 if managed.status(model_id)["state"] not in ("loaded", "loading"):
                     self._admit_devices(managed.spec(model_id), settings)
+                managed.prepare_guards(model_id)
                 return managed.load(model_id, settings)
             spec = self._spec(model_id)
             current, _, unit = self._observe(spec)
@@ -1020,7 +1056,15 @@ class EngineManager:
                         "Unload this model before changing its active engine settings"
                     )
                 return current
-            if current["state"] != "loading":
+            if current.get("resource_window_parked") and current.get("native_sleep_seconds"):
+                raise EngineBusy("The exact training resource owner must restore this parked CPU model")
+            if current.get("native_sleeping"):
+                chosen = self.validate_settings(model_id, requested)
+                if any(current["settings"].get(k) != v for k, v in chosen.items()):
+                    raise EngineError("Unload this CPU model before changing its admitted settings")
+                from training_cpu_handoff import wake_existing
+                wake_existing(self, model_id)
+            elif current["state"] != "loading":
                 self._launch(
                     spec,
                     ctx,
@@ -1039,14 +1083,19 @@ class EngineManager:
                         + self._name(model_id)
                     )
                 time.sleep(0.5)
-            if model_id == INKLING_POOL:
-                from pooled_engine import private_json, release
-                release(self, current, unit, private_json(self._record(model_id)),
-                        _command, _unit, _members)
-            raise EngineError(
+            cause = (
                 "Engine did not become ready within its startup deadline; inspect "
                 + self._name(model_id)
             )
+            try:
+                # A failed load must not leave its process holding the GPU/RAM
+                # indefinitely. Keep both admission locks until the same owned
+                # unit settles; calling public unload here would reacquire flock
+                # through another file descriptor and deadlock.
+                self._unload_locked(model_id)
+            except Exception as cleanup_error:
+                raise EngineError(cause + "; startup cleanup is unverified: " + str(cleanup_error)) from cleanup_error
+            raise EngineError(cause)
 
     @staticmethod
     def physical_devices(spec, settings=None):
@@ -1068,6 +1117,12 @@ class EngineManager:
                 raise EngineBusy(str(exc)) from exc
 
     def _launch(self, spec, ctx, threads, profile, requested=None):
+        device = (requested or {}).get("gpu", spec["gpu"])
+        fence = self.residency_policy_fence() if device == "CPU" else contextlib.nullcontext()
+        with fence:
+            return self._launch_under_policy_fence(spec, ctx, threads, profile, requested)
+
+    def _launch_under_policy_fence(self, spec, ctx, threads, profile, requested=None):
         mid = spec["id"]
         unit = self._name(mid)
         mem = _memory()
@@ -1252,6 +1307,10 @@ class EngineManager:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             key = secrets.token_hex(32)
+            sleep_record, sleep_args = {}, []
+            if device == "CPU":
+                from training_cpu_handoff import launch_options
+                sleep_record, sleep_args = launch_options(self, mid)
             atomic_json(
                 self._record(mid),
                 dict(
@@ -1270,6 +1329,7 @@ class EngineManager:
                     context=ctx,
                     threads=threads,
                     profile=profile,
+                    **sleep_record,
                 ),
             )
             keyfile = self.root / (unit + ".key")
@@ -1322,6 +1382,7 @@ class EngineManager:
                 "--api-key-file",
                 str(keyfile),
             ]
+            command.extend(sleep_args)
             if adapter_paths:
                 for adapter in adapter_paths:
                     command.extend(["--lora", adapter])
@@ -1360,79 +1421,83 @@ class EngineManager:
 
     def unload(self, model_id):
         with self._change(physical=True):
-            managed = self._managed_serving()
-            if managed.handles(model_id):
-                return managed.unload(model_id)
-            spec = self._spec(model_id)
-            current, conn, unit = self._observe(spec)
-            if model_id == INKLING_POOL:
-                from pooled_engine import private_json, release
-                record = self._record(model_id)
-                rec = private_json(record) if record.exists() else {}
-                return release(self, current, unit, rec, _command, _unit, _members)
-            if current.get("ownership") == "external-strata":
-                raise EngineError(
-                    "Strata Desktop owns this engine. Its own unload control is required to release its GPU memory."
-                )
-            active = unit.get("ActiveState") in ("active", "activating", "deactivating")
-            if not active:
-                return {
-                    **current,
-                    "state": "unloaded",
-                    "release_verified": False,
-                    "released_vram_mib": 0,
-                    "release_detail": "Engine was already stopped; no allocation was reclaimed by this request.",
-                }
-            pids = _members(unit)
-            recipe = self._record(model_id)
-            if not pids or not self._owns(
-                spec, unit, load_json(recipe) if recipe.exists() else {}
-            ):
-                raise EngineError("Cannot prove engine process ownership for unload")
-            before = _gpu_allocations() if model_id in (PRIMARY, INKLING) else []
-            owned = sum(mib for pid, _, mib in before if pid in pids)
-            guest_before = _v100_guard() if current.get("gpu") == GPU_V100 else {}
-            _command(["systemctl", "--user", "stop", self._name(model_id)], timeout=45)
-            if _unit(self._name(model_id)).get("ActiveState") in (
-                "active",
-                "activating",
-                "deactivating",
-            ):
-                raise EngineError(
-                    "The owned unit remains active; release is unverified"
-                )
-            remaining = (
-                sum(mib for pid, _, mib in _gpu_allocations() if pid in pids)
-                if model_id in (PRIMARY, INKLING)
-                else 0
+            return self._unload_locked(model_id)
+
+    def _unload_locked(self, model_id):
+        """Settle owned execution while the caller retains the lifecycle locks."""
+        managed = self._managed_serving()
+        if managed.handles(model_id):
+            return managed.unload(model_id)
+        spec = self._spec(model_id)
+        current, conn, unit = self._observe(spec)
+        if model_id == INKLING_POOL:
+            from pooled_engine import private_json, release
+            record = self._record(model_id)
+            rec = private_json(record) if record.exists() else {}
+            return release(self, current, unit, rec, _command, _unit, _members)
+        if current.get("ownership") == "external-strata":
+            raise EngineError(
+                "Strata Desktop owns this engine. Its own unload control is required to release its GPU memory."
             )
-            if current.get("gpu") == GPU_V100:
-                released = 0
-                deadline = time.monotonic() + 12
-                while time.monotonic() < deadline and guest_before:
-                    now = _v100_guard()
-                    if now:
-                        released = max(
-                            0, (guest_before["mem_used"] - now["mem_used"]) // 1048576
-                        )
-                        if released >= 1024:
-                            break
-                    time.sleep(0.4)
-                verified = released >= 1024
-            else:
-                released = max(0, owned - remaining)
-                verified = owned > 0 and not remaining
+        active = unit.get("ActiveState") in ("active", "activating", "deactivating")
+        if not active:
             return {
-                **self.status(model_id),
-                "release_verified": verified,
-                "released_vram_mib": released,
-                "release_detail": (
-                    "Retired the owned GPU allocations."
-                    if verified
-                    else "Owned engine exited; no attributable GPU allocation change was verified."
-                ),
-                "released_process_ids": sorted(pids),
+                **current,
+                "state": "unloaded",
+                "release_verified": False,
+                "released_vram_mib": 0,
+                "release_detail": "Engine was already stopped; no allocation was reclaimed by this request.",
             }
+        pids = _members(unit)
+        recipe = self._record(model_id)
+        if not pids or not self._owns(
+            spec, unit, load_json(recipe) if recipe.exists() else {}
+        ):
+            raise EngineError("Cannot prove engine process ownership for unload")
+        before = _gpu_allocations() if model_id in (PRIMARY, INKLING) else []
+        owned = sum(mib for pid, _, mib in before if pid in pids)
+        guest_before = _v100_guard() if current.get("gpu") == GPU_V100 else {}
+        _command(["systemctl", "--user", "stop", self._name(model_id)], timeout=45)
+        if _unit(self._name(model_id)).get("ActiveState") in (
+            "active",
+            "activating",
+            "deactivating",
+        ):
+            raise EngineError(
+                "The owned unit remains active; release is unverified"
+            )
+        remaining = (
+            sum(mib for pid, _, mib in _gpu_allocations() if pid in pids)
+            if model_id in (PRIMARY, INKLING)
+            else 0
+        )
+        if current.get("gpu") == GPU_V100:
+            released = 0
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline and guest_before:
+                now = _v100_guard()
+                if now:
+                    released = max(
+                        0, (guest_before["mem_used"] - now["mem_used"]) // 1048576
+                    )
+                    if released >= 1024:
+                        break
+                time.sleep(0.4)
+            verified = released >= 1024
+        else:
+            released = max(0, owned - remaining)
+            verified = owned > 0 and not remaining
+        return {
+            **self.status(model_id),
+            "release_verified": verified,
+            "released_vram_mib": released,
+            "release_detail": (
+                "Retired the owned GPU allocations."
+                if verified
+                else "Owned engine exited; no attributable GPU allocation change was verified."
+            ),
+            "released_process_ids": sorted(pids),
+        }
 
     @contextlib.contextmanager
     def generate(self, model_id, payload, stream=False, cancel_event=None):
@@ -1481,10 +1546,9 @@ class EngineManager:
             response = conn.getresponse()
             try:
                 if not 200 <= response.status < 300:
-                    error = response.read(1024).decode(errors="replace")
-                    raise EngineError(
-                        f"Engine returned HTTP {response.status}: {error}"
-                    )
+                    # Error bodies may echo private prompts or authentication.
+                    # Preserve the typed status for bounded recovery, not the body.
+                    raise EngineHTTPError(response.status)
                 yield response
             finally:
                 response.close()

@@ -52,7 +52,7 @@ public sealed partial class DeveloperSavedProjectsPage
         {
             "SetupDraftName" => _setupDraftName,
             "SetupStatus" => _setupStatus,
-            "SetupFormVisible" => _startSurface is "new" or "extension",
+            "SetupFormVisible" => (_startSurface is "new" or "extension") && (ShowAdvancedTemplates || _editingSetupDraftWasSaved),
             "SetupSaveLabel" => _editingSetupDraftWasSaved ? "Save draft changes" : "Save setup draft",
             "CanSaveSetupDraft" => IsActionAvailable("dev.setup.save"),
             "CanStartAnotherDraft" => IsActionAvailable("dev.setup.new"),
@@ -333,6 +333,7 @@ public sealed partial class DeveloperSavedProjectsPage
         _editingSetupDraftId = draft.Id; _editingSetupDraftWasSaved = true; _setupDraftName = draft.Name;
         _startSurface = draft.Flow; _manualFolderPath = draft.Destination;
         _templateProjectName = Path.GetFileName(Path.TrimEndingDirectorySeparator(draft.Destination));
+        _templateDestinationParent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(draft.Destination)) ?? "";
         _selectedTemplateProviderId = draft.ProviderId ?? ""; _selectedTemplateId = draft.TemplateId ?? "";
         _templateQuery = "";
         _templateProviderIndex = _templateProjectTypeIndex = _templateLanguageIndex = _templateFrameworkIndex =

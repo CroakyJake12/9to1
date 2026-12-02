@@ -38,18 +38,22 @@ public sealed partial class SpaceTaskWidgetPage
     private async Task RefreshOriginalRunControlsAsync(DesktopOriginalWorkLifetime.Original original,
         long generation, ITaskContextObservation observation, CancellationToken token)
     {
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        token.ThrowIfCancellationRequested();
         TaskRunOriginalRunControlAvailability? availability = null;
         if (_source.HasConfiguredCommandOwner && observation.HasCurrentCommandIdentity && observation.Snapshot?.OwnerBinding is not null)
         {
             var snapshot = observation.Snapshot;
             original.DemandPublication();
             availability = await original.AwaitAsync(InvokeOriginalSource(() =>
-                _canonical.GetOriginalRunControlAvailabilityAsync(snapshot.TaskId, snapshot.ExecutionId, token))).ConfigureAwait(false);
+                _canonical.GetOriginalRunControlAvailabilityAsync(snapshot.TaskId, snapshot.ExecutionId, CancellationToken.None))).ConfigureAwait(false);
+            if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
             DemandSameRunControlContext(availability.CanonicalTaskContext, snapshot);
         }
         var actual = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
             OwnNestedOriginalSource(() =>
             {
+                if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
                 original.DemandPublication(); DemandCurrent(generation);
                 _runControlAvailability = availability;
                 NotifyOriginal(original, generation);
@@ -64,6 +68,8 @@ public sealed partial class SpaceTaskWidgetPage
     private async Task RunOriginalControlBodyAsync(DesktopOriginalWorkLifetime.Original original,
         long generation, string command, TaskExecutionSnapshot captured, CancellationToken commandToken)
     {
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        commandToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
             if (_runControlCommand is { HasLiveWork: true })
@@ -73,10 +79,13 @@ public sealed partial class SpaceTaskWidgetPage
         }
         original.DemandPublication();
         var current = await original.AwaitAsync(InvokeOriginalSource(() =>
-            ReadOriginalTaskContextAsync(commandToken, OwnNestedOriginalSource))).ConfigureAwait(false);
+            ReadOriginalTaskContextAsync(CancellationToken.None, OwnNestedOriginalSource))).ConfigureAwait(false);
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        commandToken.ThrowIfCancellationRequested();
         if (current.Snapshot is not { } same || same.TaskId != captured.TaskId || same.ExecutionId != captured.ExecutionId)
             throw new InvalidOperationException("The original Task/Run changed before its control was admitted.");
         original.DemandPublication();
+        commandToken.ThrowIfCancellationRequested();
         if (command == "task.resume-original")
         {
             SpaceOriginalRunResumeObservation observer;

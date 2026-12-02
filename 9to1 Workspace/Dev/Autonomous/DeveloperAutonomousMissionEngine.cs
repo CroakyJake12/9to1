@@ -22,7 +22,7 @@ public sealed record DeveloperLiveStreamSnapshot(
 /// and opposite-model review, lossless context compaction, durable checkpoints, guarded integration,
 /// and automatic progression across requirements without external agent prompting.
 /// </summary>
-public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
+public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
 {
     public const string WorkerSystemPrompt =
         """
@@ -85,6 +85,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
     private CancellationTokenSource? _completionCts;
     private Task? _completionEnded;
     private bool _pauseRequested;
+    private bool _explicitReworkInProgress;
     private bool _disposed;
     private IDisposable? _missionLease;
 
@@ -95,7 +96,12 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         DeveloperGuardedCommandRunner? runner = null,
         DeveloperGuardedIntegrator? integrator = null)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.MaxTurnsPerTask is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "A finite cumulative turn limit must be positive; null means no total-turn ceiling.");
+        if (options.MaxIdleTurns <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "The consecutive non-progress limit must be positive.");
+        _options = options with { InvocationPolicy = options.InvocationPolicy?.Normalize(options.RepositoryRoot) };
         if (options.StreamIdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "The model stream idle timeout must be positive.");
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
@@ -118,12 +124,169 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
     public string TerminalOutput { get { lock (_gate) return _terminalBuffer.ToString(); } }
     public bool IsRunning { get { lock (_gate) return _activeLoop is { IsCompleted: false }; } }
 
+    /// <summary>
+    /// Explicitly reopens one inspected blocked task in its retained worktree.
+    /// Use a fresh engine: validation must not normalize or rewrite the old mission.
+    /// This never starts inference, clears a host Stop latch or resets turn counters.
+    /// </summary>
+    public async Task<DeveloperBlockedTaskReworkReceipt> ReopenBlockedTaskForReworkAsync(
+        string existingMissionId, DeveloperBlockedTaskReworkRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.TaskId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Reason);
+        if (request.Reason.Length > 4000) throw new ArgumentException("The explicit rework reason is too long.", nameof(request));
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (_disposed || _explicitReworkInProgress || _missionLease is not null || _mission is not null
+                || _activeLoop is { IsCompleted: false } || _completionCts is not null)
+                throw new InvalidOperationException("Explicit blocked-task rework requires a fresh, quiescent engine.");
+            _explicitReworkInProgress = true;
+        }
+        IDisposable? pendingLease = null;
+        try
+        {
+            pendingLease = _store.AcquireMissionLease(existingMissionId);
+            var saved = _store.LoadMission(existingMissionId)
+                ?? throw new KeyNotFoundException("The retained mission does not exist.");
+            if (saved.State != DeveloperAutonomousMissionState.Blocked || saved.ActiveTask is not null
+                || saved.ActiveDulcheRunId is not null || saved.CompletionStopUnconfirmed)
+                throw new InvalidOperationException("Only a settled blocked mission without active work or uncertain effects can be reopened.");
+            DemandReworkConfigurationBinding(saved);
+            var task = saved.BlockedTasks.Where(item => item.TaskId == request.TaskId)
+                .OrderByDescending(item => item.TurnCount).ThenByDescending(item => item.CompletedAt).FirstOrDefault()
+                ?? throw new InvalidOperationException("The exact blocked task is absent.");
+            if (task.State != DeveloperMissionTaskState.Blocked || task.Integration is not null
+                || task.NoProgressReview is { CompletedAt: null }
+                || task.RecordIds.Count == 0 || saved.CompletedTasks.Any(item => item.TaskId == task.TaskId)
+                || task.RecordIds.Any(id => !saved.BlockedRecordIds.Contains(id, StringComparer.Ordinal))
+                || task.RecordIds.Any(id => saved.CompletedRecordIds.Contains(id, StringComparer.Ordinal)
+                    || saved.CompletedTasks.Any(item => item.RecordIds.Contains(id, StringComparer.Ordinal))))
+                throw new InvalidOperationException("Completed or unbound requirements cannot be reopened as blocked work.");
+            if (task.TurnCount < 0 || task.IdleTurns < 0 || task.TurnCount != request.ExpectedTurnCount
+                || (_options.MaxTurnsPerTask is int turnLimit && turnLimit <= task.TurnCount)
+                || _options.MaxIdleTurns <= task.IdleTurns)
+                throw new InvalidOperationException("Rework requires an unbounded or sufficient explicit cumulative turn policy and headroom above the preserved consecutive non-progress count.");
+            var policySha = DeveloperBlockedTaskReworkRequest.ComputeInvocationPolicySha256(saved.RepositoryRoot, saved.InvocationPolicy);
+            if (task.BaseRevision != request.ExpectedBaseRevision || saved.CurrentRevision != request.ExpectedCurrentRevision
+                || task.DiffSha256 != request.ExpectedDiffSha256 || saved.TranscriptChainHead != request.ExpectedHistoryChainHead
+                || policySha != request.ExpectedInvocationPolicySha256
+                || DeveloperBlockedTaskReworkRequest.ComputeTaskSnapshotSha256(task) != request.ExpectedTaskSnapshotSha256)
+                throw new InvalidOperationException("The reviewed task, revision, diff, history or policy pin changed.");
+            if (!_store.VerifyTranscriptIntegrity(existingMissionId, out var integrityError))
+                throw new InvalidDataException("The retained transcript failed verification: " + integrityError);
+            var history = _store.ReadTranscript(existingMissionId);
+            if (history.Count != saved.TranscriptCount || (history.LastOrDefault()?.ChainSha256 ?? "") != saved.TranscriptChainHead)
+                throw new InvalidDataException("The saved history counters do not identify the retained canonical transcript.");
+            DemandTaskInvocationPolicy(task);
+            if (string.IsNullOrWhiteSpace(task.WorktreePath) || string.IsNullOrWhiteSpace(task.BaseRevision))
+                throw new InvalidOperationException("The blocked task has no retained worktree/base identity.");
+            var worktree = Path.GetFullPath(task.WorktreePath);
+            await DeveloperAutonomousWorkspaceTools.ValidateRetainedWorktreeAsync(saved.RepositoryRoot, worktree,
+                task.CurrentRevision ?? task.BaseRevision, cancellationToken).ConfigureAwait(false);
+            var integrationHead = await DeveloperAutonomousWorkspaceTools.RunGitAsync(saved.RepositoryRoot,
+                ["rev-parse", "--verify", "refs/heads/" + saved.IntegrationBranch + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
+            if (integrationHead != saved.CurrentRevision)
+                throw new InvalidOperationException("The retained integration branch changed after the reviewed mission revision.");
+            var diff = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+            if (diff.DiffSha256 != request.ExpectedDiffSha256)
+                throw new InvalidOperationException("The retained worktree diff changed; no rework was admitted.");
+            var allowedScope = task.AllowedSourcePaths.Concat(task.AllowedTestPaths).ToArray();
+            foreach (var path in allowedScope)
+                _ = DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktree, path);
+            // Recovery must retain ordinary task scope even for older missions
+            // without an invocation policy. Include both sides of tracked renames.
+            var trackedPaths = await DeveloperAutonomousWorkspaceTools.RunGitAsync(worktree,
+                ["diff", "--no-renames", "--name-only", "-z", "HEAD", "--"], 30, cancellationToken).ConfigureAwait(false);
+            foreach (var path in diff.ChangedPaths.Concat(trackedPaths.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                .Distinct(StringComparer.Ordinal))
+            {
+                DeveloperAutonomousWorkspaceTools.ValidateTaskWritePath(worktree, path, allowedScope);
+                DemandInvocationWritePath(task, path);
+            }
+            if (JsonSerializer.Serialize(_store.LoadMission(existingMissionId), DeveloperAutonomousMissionStore.JsonOptions)
+                != JsonSerializer.Serialize(saved, DeveloperAutonomousMissionStore.JsonOptions))
+                throw new InvalidOperationException("The retained mission changed during explicit recovery validation.");
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var reworkId = "rework-" + Guid.NewGuid().ToString("N");
+            var receipt = new DeveloperBlockedTaskReworkReceipt(reworkId, existingMissionId, task.TaskId, task,
+                task.TurnCount, _options.MaxTurnsPerTask, task.IdleTurns, _options.MaxIdleTurns,
+                diff.DiffSha256, worktree, saved.TranscriptChainHead, policySha, request.Reason.Trim(), DateTimeOffset.UtcNow);
+            // Prepared evidence precedes the state change. It does not claim that
+            // rework was admitted. A later failure leaves the host Stop latch intact.
+            _store.SaveReceipt(existingMissionId, reworkId, receipt);
+            lock (_gate)
+            {
+                _mission = saved;
+                _missionLease = pendingLease;
+                pendingLease = null;
+            }
+            var intent = AppendTranscript("user", $"EXPLICIT REWORK REQUEST for {task.TaskId} ({reworkId}).\n"
+                + $"Retain the same objective, permissions, worktree and prior evidence. Cumulative turns remain {task.TurnCount}; "
+                + (_options.MaxTurnsPerTask is int configuredTurnLimit
+                    ? $"the explicitly configured cumulative maximum is {configuredTurnLimit}.\n"
+                    : "the selected policy has no cumulative turn ceiling.\n")
+                + $"Reason: {receipt.Reason}\n"
+                + "This records a paused recovery request, not successful verification or permission to replay confirmed effects.");
+            cancellationToken.ThrowIfCancellationRequested();
+            var checkpoint = new DeveloperMissionCheckpoint("cp-" + reworkId, existingMissionId, task.TaskId,
+                DeveloperAutonomousMissionState.Paused, task.BaseRevision, saved.CurrentRevision, diff.DiffSha256,
+                diff.ChangedPaths, intent.Index + 1, intent.ChainSha256, saved.LastPromptTokens,
+                "explicit_rework_prepared", "Prepared paused rework; the matching mission ReworkId and final event establish admission.",
+                DateTimeOffset.UtcNow, worktree);
+            _store.SaveCheckpoint(checkpoint);
+            var current = RequireMission();
+            var restored = task with
+            {
+                State = DeveloperMissionTaskState.ReworkRequired, ReworkId = reworkId,
+                BlockerReason = null, CompletedAt = null, Review = null,
+                ChangedPaths = diff.ChangedPaths, DiffText = diff.UnifiedDiff, DiffSha256 = diff.DiffSha256
+            };
+            cancellationToken.ThrowIfCancellationRequested();
+            SetMission(current with
+            {
+                State = DeveloperAutonomousMissionState.Paused, ActiveTask = restored,
+                BlockedRecordIds = current.BlockedRecordIds.Except(task.RecordIds, StringComparer.Ordinal).ToArray(),
+                Checkpoints = current.Checkpoints.Append(checkpoint).ToArray(),
+                ResourceAdmissionDeferral = null, UpdatedAt = DateTimeOffset.UtcNow
+            }, persist: true);
+            RecordEvent("blocked_task_reopened", $"Prepared explicit paused rework for {task.TaskId}; cumulative turns remain {task.TurnCount}.",
+                task.TaskId, details: reworkId);
+            return receipt;
+        }
+        finally
+        {
+            pendingLease?.Dispose();
+            lock (_gate) _explicitReworkInProgress = false;
+        }
+    }
+
+    private void DemandReworkConfigurationBinding(DeveloperAutonomousMission mission)
+    {
+        static string? Full(string? path) => string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+        if (Full(mission.RepositoryRoot) != Full(_options.RepositoryRoot)
+            || Full(mission.ProgrammeDirectory) != Full(_options.ProgrammeDirectory)
+            || mission.Objective != _options.Objective || mission.IntegrationBranch != _options.IntegrationBranch
+            || mission.WorkerModelId != _options.WorkerModelId || mission.SupervisorModelId != _options.SupervisorModelId
+            || mission.AutoAdvance != _options.AutoAdvance || mission.GuardedIntegration != _options.GuardedIntegration
+            || mission.RequireSupervisorReview != _options.RequireSupervisorReview
+            || mission.RequireTestFileChange != _options.RequireTestFileChange || mission.EnableReasoning != _options.EnableReasoning
+            || !DeveloperAutonomousInvocationPolicy.Equivalent(mission.RepositoryRoot, mission.InvocationPolicy, _options.InvocationPolicy))
+            throw new InvalidOperationException("Rework must preserve the configured objective, repository, models, permissions and invocation policy.");
+    }
+
+    private static string TaskReceiptName(DeveloperMissionTask task, string kind) =>
+        task.ReworkId is null ? $"{task.TaskId}-{kind}" : $"{task.TaskId}-{task.ReworkId}-{kind}";
+
     public async Task<DeveloperAutonomousMission> InitializeOrResumeAsync(
         string? existingMissionId = null,
         CancellationToken cancellationToken = default,
         bool resumeExistingForRepository = false)
     {
-        if (_missionLease is not null)
+        if (_missionLease is not null || _explicitReworkInProgress)
             throw new InvalidOperationException("This engine already owns an initialized mission.");
         IDisposable? pendingLease = null;
         try
@@ -144,6 +307,11 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             pendingLease = _store.AcquireMissionLease(resolvedMissionId);
             var loaded = _store.LoadMission(resolvedMissionId)
                 ?? throw new KeyNotFoundException($"Mission '{resolvedMissionId}' was not found.");
+            if (_options.InvocationPolicy is not null && Path.GetFullPath(loaded.RepositoryRoot) != repoRoot)
+                throw new InvalidOperationException("The policy-bound mission belongs to a different selected repository.");
+            if (!DeveloperAutonomousInvocationPolicy.Equivalent(repoRoot, _options.InvocationPolicy, loaded.InvocationPolicy))
+                throw new InvalidOperationException("The saved mission invocation policy differs from the selected immutable policy.");
+            if (loaded.ActiveTask is { } savedTask) DemandTaskInvocationPolicy(savedTask);
             if (!_store.VerifyTranscriptIntegrity(loaded.MissionId, out var integrityError))
                 throw new InvalidDataException($"Mission transcript integrity check failed: {integrityError}");
             var normalizedState = loaded.State is DeveloperAutonomousMissionState.SelectingTask
@@ -164,6 +332,8 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 ProgrammeDirectory = _catalog?.RootDirectory ?? loaded.ProgrammeDirectory,
                 AutoAdvance = _options.AutoAdvance,
                 GuardedIntegration = _options.GuardedIntegration,
+                InvocationPolicy = _options.InvocationPolicy,
+                ResourceAdmissionDeferral = null,
                 EnableReasoning = _options.EnableReasoning,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -202,6 +372,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             WorkerModelId = workerModel,
             SupervisorModelId = supervisorModel,
             PreferredOwner = _options.PreferredOwner,
+            InvocationPolicy = _options.InvocationPolicy,
             State = DeveloperAutonomousMissionState.Idle,
             AutoAdvance = _options.AutoAdvance,
             GuardedIntegration = _options.GuardedIntegration,
@@ -277,9 +448,11 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         lock (_gate)
         {
             var mission = RequireMission();
+            if (_explicitReworkInProgress) throw new InvalidOperationException("Explicit rework has not settled.");
             if (_activeLoop is { IsCompleted: false })
                 return _activeLoop;
             DemandNoUnconfirmedCompletion(mission);
+            DemandNoPendingNoProgressReview(mission);
             _pauseRequested = false;
             _runCts?.Dispose();
             _runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -294,9 +467,11 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         lock (_gate)
         {
             var mission = RequireMission();
+            if (_explicitReworkInProgress) throw new InvalidOperationException("Explicit rework has not settled.");
             if (_activeLoop is { IsCompleted: false })
                 throw new InvalidOperationException("An autonomous mission run is already in progress.");
             DemandNoUnconfirmedCompletion(mission);
+            DemandNoPendingNoProgressReview(mission);
             _pauseRequested = false;
             _runCts?.Dispose();
             _runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -312,11 +487,16 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         {
             _pauseRequested = true;
         }
+        CancelResourceAdmissionDeferral("Owner pause cancelled resource continuation.");
         RecordEvent("pause_requested", "Pause requested at the next safe step boundary.");
     }
 
-    public async Task StopActiveRunAsync(CancellationToken cancellationToken = default)
+    public Task StopActiveRunAsync(CancellationToken cancellationToken = default) =>
+        StopActiveRunAsync(DeveloperMissionStopIntent.Owner, cancellationToken);
+
+    public async Task StopActiveRunAsync(DeveloperMissionStopIntent intent, CancellationToken cancellationToken = default)
     {
+        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(intent));
         CancellationTokenSource? loopCancellation;
         CancellationTokenSource? completionCancellation;
         Task? completionEnded;
@@ -351,14 +531,32 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 current = RequireMission();
             }
             DemandNoUnconfirmedCompletion(current);
+            var cancelledResourceWait = intent == DeveloperMissionStopIntent.Owner &&
+                CancelResourceAdmissionDeferral("Owner stop cancelled resource continuation.");
+            current = RequireMission();
             if (loop is null && completionEnded is null)
+            {
+                if (cancelledResourceWait)
+                    RecordEvent("mission_stopped", "Resource wait stopped; durable objective and worktree preserved.");
                 return;
+            }
 
             if (current.State is not (DeveloperAutonomousMissionState.Completed or DeveloperAutonomousMissionState.Blocked
                 or DeveloperAutonomousMissionState.Failed))
                 TransitionMissionState(DeveloperAutonomousMissionState.Paused);
             RecordEvent("mission_stopped", "Autonomous run stopped; durable checkpoint and worktree preserved.");
         }
+    }
+
+    private bool CancelResourceAdmissionDeferral(string message)
+    {
+        lock (_gate)
+        {
+            if (_mission is not { } current || current.ResourceAdmissionDeferral is null) return false;
+            SetMission(current with { ResourceAdmissionDeferral = null, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
+        }
+        RecordEvent(DeveloperResourceAdmissionDeferral.CancelledEventKind, message);
+        return true;
     }
 
     private static void CancelIfAvailable(CancellationTokenSource? source)
@@ -536,7 +734,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 BindingDigest: ComputeReviewBindingDigest(updatedTask),
                 ReviewedAt: DateTimeOffset.UtcNow);
             updatedTask = updatedTask with { Review = review, State = DeveloperMissionTaskState.Approved };
-            _store.SaveReceipt(current.MissionId, $"{updatedTask.TaskId}-review", review);
+            _store.SaveReceipt(current.MissionId, TaskReceiptName(updatedTask, "review"), review);
             SetMission(current with { ActiveTask = updatedTask, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
         }
 
@@ -558,7 +756,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             Reason: reason.Trim(),
             BindingDigest: ComputeReviewBindingDigest(task),
             ReviewedAt: DateTimeOffset.UtcNow);
-        _store.SaveReceipt(current.MissionId, $"{task.TaskId}-review", review);
+        _store.SaveReceipt(current.MissionId, TaskReceiptName(task, "review"), review);
         var updatedTask = task with { Review = review, State = DeveloperMissionTaskState.ReworkRequired };
         SetMission(current with
         {
@@ -587,7 +785,29 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
                 var current = RequireMission();
                 var status = await ReadModelStatusAsync(cancellationToken).ConfigureAwait(false);
-                DulcheUnixSocketGateway.DemandHardwareSafeguards(status, _options.MemoryFloorMiB, _options.DiskFloorGiB);
+                try
+                {
+                    DulcheUnixSocketGateway.DemandAutonomousAdmission(status, _options.MemoryFloorMiB, _options.DiskFloorGiB);
+                }
+                catch (DeveloperResourceAdmissionDeferredException deferred)
+                {
+                    PauseForResourceAdmission(deferred, cancellationToken);
+                    return;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_pauseRequested)
+                {
+                    TransitionMissionState(DeveloperAutonomousMissionState.Paused);
+                    return;
+                }
+                current = RequireMission();
+                // A fresh live observation is required before leaving a resource
+                // wait, including when the same native engine is resumed in place.
+                if (current.ResourceAdmissionDeferral is not null)
+                {
+                    SetMission(current with { ResourceAdmissionDeferral = null, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
+                    current = RequireMission();
+                }
 
                 var (worker, supervisor, ctx) = SelectModelsFromStatus(status, current.WorkerModelId, current.SupervisorModelId);
                 if (worker != current.WorkerModelId || supervisor != current.SupervisorModelId || ctx != current.ContextBudgetTokens)
@@ -685,6 +905,41 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             }
             throw;
         }
+    }
+
+    private void PauseForResourceAdmission(DeveloperResourceAdmissionDeferredException deferred, CancellationToken token)
+    {
+        DeveloperAutonomousMission paused;
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var current = RequireMission();
+            DemandNoUnconfirmedCompletion(current);
+            if (_completionCts is not null || current.ActiveDulcheRunId is not null ||
+                current.State == DeveloperAutonomousMissionState.Integrating)
+                throw new InvalidOperationException("Unsettled effects cannot become a resource-admission wait.");
+            if (current.State is DeveloperAutonomousMissionState.Completed or DeveloperAutonomousMissionState.Blocked
+                or DeveloperAutonomousMissionState.Failed)
+                return;
+            if (_pauseRequested || current.ActiveTask?.State is DeveloperMissionTaskState.ReviewPending
+                or DeveloperMissionTaskState.Blocked or DeveloperMissionTaskState.Integrated)
+            {
+                SetMission(current with { State = DeveloperAutonomousMissionState.Paused,
+                    ResourceAdmissionDeferral = null, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
+                return;
+            }
+            var observed = DateTimeOffset.UtcNow;
+            paused = current with
+            {
+                State = DeveloperAutonomousMissionState.Paused,
+                ResourceAdmissionDeferral = new(deferred.Resource, deferred.Available, deferred.Minimum,
+                    observed, current.CurrentRevision, current.ActiveTask?.TaskId),
+                UpdatedAt = observed
+            };
+            SetMission(paused, persist: true);
+        }
+        RecordEvent(DeveloperResourceAdmissionDeferral.EventKind, deferred.Message,
+            paused.ActiveTask?.TaskId, details: JsonSerializer.Serialize(paused.ResourceAdmissionDeferral));
     }
 
     private static bool HasBlockedRequirements(DeveloperAutonomousMission mission) =>
@@ -797,10 +1052,18 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         var workerModelId = worker.Id;
         var current = RequireMission();
         var task = current.ActiveTask ?? throw new InvalidOperationException("No active task.");
-        if (task.TurnCount >= _options.MaxTurnsPerTask)
+        DemandTaskInvocationPolicy(task);
+        if (_options.MaxTurnsPerTask is int turnLimit && task.TurnCount >= turnLimit)
         {
-            await RecordBlockedTaskAsync(task, $"Exceeded maximum turns ({_options.MaxTurnsPerTask}) without verified completion.", cancellationToken).ConfigureAwait(false);
+            await RecordBlockedTaskAsync(task, $"Reached the explicitly configured cumulative turn limit ({turnLimit}) without verified completion; retained cumulative turns: {task.TurnCount}.", cancellationToken).ConfigureAwait(false);
             return true;
+        }
+        if (task.IdleTurns >= _options.MaxIdleTurns)
+        {
+            if (!await ReviewNoProgressAsync(task, cancellationToken).ConfigureAwait(false))
+                return RequireMission().ActiveTask is null;
+            current = RequireMission();
+            task = current.ActiveTask ?? throw new InvalidOperationException("The reviewed task is no longer active.");
         }
 
         var (messages, promptTokens, newEpoch) = await _context.BuildWorkingContextAsync(
@@ -847,6 +1110,26 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
         var assistantMsg = AppendTranscript("assistant", completion.Content, completion.ReasoningContent, op, target);
 
+        // Persist the exact reply binding before notes, parse-error receipts or tool
+        // effects. A missing event is unbound evidence, never an inferred success.
+        // The store writes transcript and events separately; event failure must
+        // escape before dispatch rather than silently discarding this provenance.
+        var binding = new DeveloperWorkerCompletionBinding(
+            MissionId: current.MissionId,
+            TaskId: task.TaskId,
+            CompletionReportedRunId: string.IsNullOrWhiteSpace(completion.RunId) ? null : completion.RunId,
+            RequestedModelId: workerModelId,
+            CompletionReportedModelId: completion.ModelId,
+            AssistantMessageIndex: assistantMsg.Index,
+            AssistantMessageSha256: assistantMsg.Sha256,
+            AssistantChainSha256: assistantMsg.ChainSha256,
+            ContentSha256: DeveloperAutonomousMissionStore.Sha256Hex(assistantMsg.Content),
+            ParsedJsonObject: parseError is null && action is not null);
+        RecordEvent(DeveloperWorkerCompletionBinding.EventKind,
+            "Worker reply appended to the canonical transcript; action dispatch and outcome are separate.",
+            task.TaskId, workerModelId, JsonSerializer.Serialize(binding, DeveloperAutonomousMissionStore.JsonOptions));
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Capture optional cumulative memory note from model action.
         if (action?["memory"] is JsonObject memObj)
         {
@@ -862,7 +1145,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
         if (parseError is not null || action is null)
         {
-            await AdvanceTurnAsync(task, changed: false, freshRead: false, op: "parse_error",
+            await AdvanceTurnAsync(task, freshRead: false, op: "parse_error",
                 receipt: $"Rejected: {parseError}. Return ONE valid JSON object with an 'op' field.",
                 visitedDigest: null, cancellationToken: cancellationToken).ConfigureAwait(false);
             return RequireMission().ActiveTask is null;
@@ -876,14 +1159,13 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         if (!mutatingOp && (task.VisitedActionDigests.Contains(actionDigest, StringComparer.Ordinal)
             || task.VisitedActionDigests.Contains(DeveloperAutonomousMissionStore.Sha256Hex(action.ToJsonString()), StringComparer.Ordinal)))
         {
-            await AdvanceTurnAsync(task, changed: false, freshRead: false, op: op,
+            await AdvanceTurnAsync(task, freshRead: false, op: op,
                 receipt: "Rejected: identical read-only action already executed since the last edit. Use retained receipts or make a concrete code edit.",
                 visitedDigest: null, cancellationToken: cancellationToken).ConfigureAwait(false);
             return RequireMission().ActiveTask is null;
         }
 
         string receipt;
-        var changed = false;
         var freshRead = false;
         string? visitedDigest = mutatingOp ? null : actionDigest;
 
@@ -925,6 +1207,9 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     if (action["edits"] is JsonArray editsArr && editsArr.Count > 0)
                     {
                         foreach (var item in editsArr.OfType<JsonObject>())
+                            DemandInvocationWritePath(task, item["path"]?.ToString() ?? action["path"]?.ToString()
+                                ?? throw new ArgumentException("Each edit requires 'path'."));
+                        foreach (var item in editsArr.OfType<JsonObject>())
                         {
                             var p = item["path"]?.ToString() ?? action["path"]?.ToString()
                                 ?? throw new ArgumentException("Each edit requires 'path'.");
@@ -937,21 +1222,21 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     else
                     {
                         var p = action["path"]?.ToString() ?? throw new ArgumentException("edit_file requires 'path'.");
+                        DemandInvocationWritePath(task, p);
                         var oldStr = action["old"]?.ToString() ?? throw new ArgumentException("edit_file requires 'old'.");
                         var newStr = action["new"]?.ToString() ?? throw new ArgumentException("edit_file requires 'new'.");
                         var (_, afterSha, _) = DeveloperAutonomousWorkspaceTools.EditFileExact(worktree, p, oldStr, newStr, allowedScope);
                         summaries.Add($"Edited {p} (sha256={afterSha[..12]})");
                     }
-                    changed = true;
                     receipt = string.Join("; ", summaries);
                     break;
                 }
                 case "create_file":
                 {
                     var p = action["path"]?.ToString() ?? throw new ArgumentException("create_file requires 'path'.");
+                    DemandInvocationWritePath(task, p);
                     var content = action["content"]?.ToString() ?? throw new ArgumentException("create_file requires 'content'.");
                     var sha = DeveloperAutonomousWorkspaceTools.CreateNewFile(worktree, p, content, allowedScope);
-                    changed = true;
                     receipt = $"Created {p} ({content.Length} chars, sha256={sha[..12]}).";
                     break;
                 }
@@ -973,7 +1258,8 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                         ? action["test_project"]?.ToString() ?? task.TestProject ?? buildProj
                         : null;
                     var filter = action["filter"]?.ToString() ?? task.TestFilter;
-                    var report = await RunVerificationForTaskAsync(task, buildProj, testProj, filter, cancellationToken).ConfigureAwait(false);
+                    var report = await RunVerificationForTaskAsync(task, buildProj, testProj, filter, cancellationToken,
+                        allowBuildOnly: op == "run_build").ConfigureAwait(false);
                     receipt = FormatVerificationReceipt(report);
                     freshRead = !IsTransientVerificationFailure(report);
                     // Resource admission and timeout failures supply no reusable verification.
@@ -1063,11 +1349,10 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException or KeyNotFoundException)
         {
             receipt = $"Rejected: {ex.Message}";
-            changed = false;
             freshRead = false;
         }
 
-        await AdvanceTurnAsync(RequireMission().ActiveTask ?? task, changed, freshRead, op, receipt,
+        await AdvanceTurnAsync(RequireMission().ActiveTask ?? task, freshRead, op, receipt,
             visitedDigest, cancellationToken).ConfigureAwait(false);
         return RequireMission().ActiveTask is null;
     }
@@ -1082,16 +1367,20 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var worktree = task.WorktreePath!;
+        DemandTaskInvocationPolicy(task);
+        DemandVerificationInvocationPolicy(worktree, buildProject, testProject, testFilter);
         var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+        await DemandInvocationDiffAsync(task, changedPaths, cancellationToken).ConfigureAwait(false);
         if (changedPaths.Count == 0)
             return (false, "Cannot complete task: no file edits were made yet. Edit source and test files first, or use defer_task if genuinely blocked.", false);
 
         var current = RequireMission();
         if (current.RequireTestFileChange && !string.IsNullOrWhiteSpace(testProject ?? task.TestProject))
         {
-            var hasTestEdit = changedPaths.Any(p =>
-                p.Contains("test", StringComparison.OrdinalIgnoreCase)
-                || p.Contains("spec", StringComparison.OrdinalIgnoreCase));
+            var hasTestEdit = _options.InvocationPolicy is { } policy
+                ? changedPaths.Any(p => policy.AllowedTestPaths.Contains(p, StringComparer.Ordinal))
+                : changedPaths.Any(p => p.Contains("test", StringComparison.OrdinalIgnoreCase)
+                    || p.Contains("spec", StringComparison.OrdinalIgnoreCase));
             if (!hasTestEdit)
                 return (false, "Cannot complete task: add or update a focused automated test file covering this requirement before calling complete_task.", false);
         }
@@ -1182,11 +1471,15 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         string buildProject,
         string? testProject,
         string? testFilter,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowBuildOnly = false)
     {
-        TransitionMissionState(DeveloperAutonomousMissionState.Verifying);
         var worktree = task.WorktreePath!;
-        var (_, _, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+        DemandTaskInvocationPolicy(task);
+        DemandVerificationInvocationPolicy(worktree, buildProject, testProject, testFilter, allowBuildOnly);
+        var (beforePaths, _, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+        await DemandInvocationDiffAsync(task, beforePaths, cancellationToken).ConfigureAwait(false);
+        TransitionMissionState(DeveloperAutonomousMissionState.Verifying);
 
         AppendTerminalLine($"=== Guarded verification for {task.TaskId} ({buildProject}) ===");
         RecordEvent("verification_started", $"Running guarded build/test for {task.TaskId} ({buildProject}).", task.TaskId);
@@ -1201,17 +1494,18 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             AppendTerminalLine,
             cancellationToken).ConfigureAwait(false);
 
-        _store.SaveReceipt(RequireMission().MissionId, $"{task.TaskId}-verify", report);
+        _store.SaveReceipt(RequireMission().MissionId, TaskReceiptName(task, "verify"), report);
 
         var (changedPaths, unifiedDiff, currentDiffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+        await DemandInvocationDiffAsync(task, changedPaths, cancellationToken).ConfigureAwait(false);
         var updatedTask = RequireMission().ActiveTask! with
         {
             ChangedPaths = changedPaths,
             DiffText = unifiedDiff,
             DiffSha256 = currentDiffSha,
-            BuildProject = report.BuildProject,
-            TestProject = report.TestProject,
-            TestFilter = report.TestFilter,
+            BuildProject = _options.InvocationPolicy?.BuildProject ?? report.BuildProject,
+            TestProject = _options.InvocationPolicy?.TestProject ?? report.TestProject,
+            TestFilter = _options.InvocationPolicy is { } policy ? policy.TestFilter : report.TestFilter,
             Verification = report,
             Review = null,
             State = report.BuildSucceeded && report.TestsSucceeded
@@ -1230,6 +1524,52 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
     }
 
     private static string? NormalizeTestFilter(string? filter) => string.IsNullOrWhiteSpace(filter) ? null : filter;
+
+    private void DemandTaskInvocationPolicy(DeveloperMissionTask task)
+    {
+        if (_options.InvocationPolicy is not { } policy) return;
+        if (task.AllowedSourcePaths is null || task.AllowedTestPaths is null
+            || !task.AllowedSourcePaths.SequenceEqual(policy.AllowedSourcePaths, StringComparer.Ordinal)
+            || !task.AllowedTestPaths.SequenceEqual(policy.AllowedTestPaths, StringComparer.Ordinal))
+            throw new UnauthorizedAccessException("The task edit scope differs from the immutable invocation policy.");
+        DemandVerificationInvocationPolicy(task.WorktreePath ?? _options.RepositoryRoot,
+            task.BuildProject, task.TestProject, task.TestFilter);
+    }
+
+    private void DemandVerificationInvocationPolicy(string worktree, string? buildProject, string? testProject,
+        string? testFilter, bool allowBuildOnly = false)
+    {
+        if (_options.InvocationPolicy is not { } policy) return;
+        var build = string.IsNullOrWhiteSpace(buildProject) ? null
+            : DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktree, buildProject);
+        var test = string.IsNullOrWhiteSpace(testProject) ? null
+            : DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktree, testProject);
+        if (build != policy.BuildProject || !(test == policy.TestProject || allowBuildOnly && test is null)
+            || NormalizeTestFilter(testFilter) != policy.TestFilter)
+            throw new UnauthorizedAccessException("Verification must use the invocation policy's pinned build project, test project and filter.");
+    }
+
+    private void DemandInvocationWritePath(DeveloperMissionTask task, string path)
+    {
+        if (_options.InvocationPolicy is not { } policy) return;
+        var clean = DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(task.WorktreePath!, path);
+        if (!policy.AllowedSourcePaths.Contains(clean, StringComparer.Ordinal)
+            && !policy.AllowedTestPaths.Contains(clean, StringComparer.Ordinal))
+            throw new UnauthorizedAccessException($"Path '{clean}' is outside the invocation policy's explicit file scope.");
+    }
+
+    private async Task DemandInvocationDiffAsync(DeveloperMissionTask task, IReadOnlyList<string> changedPaths,
+        CancellationToken cancellationToken)
+    {
+        if (_options.InvocationPolicy is null) return;
+        // Porcelain's rename display supplies a destination. Include both tracked
+        // sides so an allowed destination cannot hide an unassigned deletion.
+        var tracked = await DeveloperAutonomousWorkspaceTools.RunGitAsync(task.WorktreePath!,
+            ["diff", "--no-renames", "--name-only", "-z", "HEAD", "--"], 30, cancellationToken).ConfigureAwait(false);
+        foreach (var path in changedPaths.Concat(tracked.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            .Distinct(StringComparer.Ordinal))
+            DemandInvocationWritePath(task, path);
+    }
 
     private static bool MatchesVerification(
         DeveloperBuildVerificationReport? report,
@@ -1333,7 +1673,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             BindingDigest: bindingDigest,
             ReviewedAt: DateTimeOffset.UtcNow);
 
-        _store.SaveReceipt(current.MissionId, $"{task.TaskId}-review", receipt);
+        _store.SaveReceipt(current.MissionId, TaskReceiptName(task, "review"), receipt);
 
         var runRecord = new DeveloperDelegatedAgentRun(
             RunId: "rev-" + Guid.NewGuid().ToString("N")[..8],
@@ -1366,10 +1706,17 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         string workerModelId,
         CancellationToken cancellationToken)
     {
+        DemandTaskInvocationPolicy(task);
+        if (_options.InvocationPolicy is not null)
+        {
+            var (changedPaths, _, _) = await DeveloperAutonomousWorkspaceTools
+                .CaptureDiffAsync(task.WorktreePath!, cancellationToken).ConfigureAwait(false);
+            await DemandInvocationDiffAsync(task, changedPaths, cancellationToken).ConfigureAwait(false);
+        }
         TransitionMissionState(DeveloperAutonomousMissionState.Integrating);
         var current = RequireMission();
         var receipt = await _integrator.IntegrateTaskAsync(current, task, workerModelId, cancellationToken).ConfigureAwait(false);
-        _store.SaveReceipt(current.MissionId, $"{task.TaskId}-integration", receipt);
+        _store.SaveReceipt(current.MissionId, TaskReceiptName(task, "integration"), receipt);
 
         var completedTask = task with
         {
@@ -1381,6 +1728,10 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
         var updatedMission = RequireMission() with
         {
+            // Integration and its exact receipt are complete. Persist that safe
+            // boundary together with the new revision; an earlier crash still
+            // retains Integrating and cannot be reclassified as a resource wait.
+            State = DeveloperAutonomousMissionState.SelectingTask,
             ActiveTask = null,
             CurrentRevision = receipt.CommitRevision,
             CompletedTasks = RequireMission().CompletedTasks.Append(completedTask).ToArray(),
@@ -1437,7 +1788,6 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
     private async Task AdvanceTurnAsync(
         DeveloperMissionTask task,
-        bool changed,
         bool freshRead,
         string op,
         string receipt,
@@ -1446,9 +1796,10 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
     {
         var worktree = task.WorktreePath!;
         var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
-        // An earlier item in an edit batch may have succeeded before a later item failed.
-        // Invalidate stale read receipts whenever the actual source changed.
-        changed |= (changedPaths.Count > 0 || task.ChangedPaths.Count > 0)
+        // Measure actual retained source progress, not whether an edit branch ran.
+        // A successful empty/net-zero batch must not reset idle or replay protection;
+        // a partial edit followed by a rejected item still invalidates stale receipts.
+        var changed = (changedPaths.Count > 0 || task.ChangedPaths.Count > 0)
             && !StringComparer.Ordinal.Equals(task.DiffSha256, diffSha);
         var visited = changed
             ? Array.Empty<string>()
@@ -1466,6 +1817,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             Review = task.Review?.DiffSha256 == diffSha ? task.Review : null,
             TurnCount = task.TurnCount + 1,
             IdleTurns = idle,
+            NoProgressReview = changed || freshRead ? null : task.NoProgressReview,
             VisitedActionDigests = visited
         };
 
@@ -1487,7 +1839,126 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             await SaveCheckpointAsync($"edit_{op}", $"Saved edit checkpoint on turn {updatedTask.TurnCount} ({changedPaths.Count} changed file(s)).", cancellationToken).ConfigureAwait(false);
 
         if (idle >= _options.MaxIdleTurns)
-            await RecordBlockedTaskAsync(updatedTask, $"Reached {_options.MaxIdleTurns} consecutive non-progress turns.", cancellationToken).ConfigureAwait(false);
+            await ReviewNoProgressAsync(updatedTask, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> ReviewNoProgressAsync(DeveloperMissionTask task, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_pauseRequested)
+        {
+            TransitionMissionState(DeveloperAutonomousMissionState.Paused);
+            return false;
+        }
+        if (task.NoProgressReview is { } previous)
+        {
+            if (previous.CompletedAt is null)
+            {
+                PauseForPendingNoProgressReview(task.TaskId,
+                    "The previous no-progress advisory is pending or interrupted; inspect retained evidence before continuing.");
+                return false;
+            }
+            var guidance = previous.GuidanceMessageIndex is int index
+                ? _store.ReadTranscript(RequireMission().MissionId).FirstOrDefault(message => message.Index == index)
+                : null;
+            if (previous.TurnCount == task.TurnCount && previous.IdleTurns == task.IdleTurns
+                && previous.DiffSha256 == task.DiffSha256 && guidance is not null
+                && guidance.Sha256 == previous.GuidanceMessageSha256 && guidance.ChainSha256 == previous.GuidanceChainSha256
+                && guidance.Operation == "no_progress_review" && guidance.Target == previous.ReviewId)
+            {
+                var retainedDiff = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(task.WorktreePath!, cancellationToken).ConfigureAwait(false);
+                if (retainedDiff.DiffSha256 == previous.DiffSha256) return true;
+            }
+            await RecordBlockedTaskAsync(task,
+                $"No source change or fresh evidence followed the supervisor advisory '{previous.ReviewId}', or its retained binding no longer matches. "
+                + $"Inspect guidance receipt '{previous.GuidanceReceiptName}' and the latest rejected tool receipt. "
+                + $"This is the consecutive non-progress recovery boundary, not a total-turn ceiling; retained cumulative turns: {task.TurnCount}.",
+                cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        var current = RequireMission();
+        DemandNoUnconfirmedCompletion(current);
+        var review = new DeveloperNoProgressReview("no-progress-" + Guid.NewGuid().ToString("N"),
+            task.TurnCount, task.IdleTurns, task.DiffSha256, DateTimeOffset.UtcNow);
+        var pending = task with { NoProgressReview = review };
+        // Persist intent before dispatch. A restart must never infer permission to
+        // repeat a pending advisory or to replay the worker's confirmed effects.
+        _store.SaveReceipt(current.MissionId, review.ReviewId + "-request", new { task.TaskId, review });
+        SetMission(current with { ActiveTask = pending, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
+        RecordEvent("no_progress_review_requested",
+            $"Requested supervisor guidance after {task.IdleTurns} consecutive non-progress turns; cumulative turns remain {task.TurnCount}.",
+            task.TaskId, current.SupervisorModelId, review.ReviewId);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_pauseRequested)
+            {
+                PauseForPendingNoProgressReview(task.TaskId, "Owner pause retained the undispatched no-progress review intent.");
+                return false;
+            }
+            var recentReceipts = _store.ReadTranscript(current.MissionId)
+                .Where(message => message.Role == "user" && message.Content.StartsWith("Tool receipt (", StringComparison.Ordinal))
+                .TakeLast(3).Select(message => Truncate(message.Content, 2000));
+            var advisory = await DelegateToSupervisorAsync(
+                $"Review consecutive non-progress for task {task.TaskId}. Original mission objective: {Truncate(current.Objective, 2000)}\n"
+                + $"Cumulative turns: {task.TurnCount}; consecutive non-progress: {task.IdleTurns}; diff: {task.DiffSha256}.\n"
+                + "Diagnose the actual receipts and give one concrete next action using the retained source/evidence and allowed scope. "
+                + "Do not approve integration, change permissions, reset counters or ask to replay a confirmed effect. "
+                + "This advisory permits one next worker attempt; continued ineffective action will remain blocked.\n"
+                + string.Join("\n\n", recentReceipts), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(advisory.LiveContent))
+                throw new InvalidDataException("The no-progress advisory contained no usable guidance.");
+            var fresh = RequireMission();
+            var active = fresh.ActiveTask ?? throw new InvalidOperationException("The task changed during no-progress review.");
+            var captured = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(task.WorktreePath!, cancellationToken).ConfigureAwait(false);
+            if (active.TaskId != task.TaskId || active.TurnCount != task.TurnCount || active.IdleTurns != task.IdleTurns
+                || active.NoProgressReview != review || active.DiffSha256 != review.DiffSha256 || captured.DiffSha256 != review.DiffSha256)
+                throw new InvalidOperationException("The task or worktree changed during no-progress review; guidance is not an action allowance.");
+            var receiptName = review.ReviewId + "-guidance";
+            _store.SaveReceipt(fresh.MissionId, receiptName, advisory);
+            var guidance = AppendTranscript("user",
+                $"SUPERVISOR NO-PROGRESS ADVISORY {review.ReviewId} for {task.TaskId}:\n{advisory.LiveContent}\n\n"
+                + "Use this guidance for the next worker action within the unchanged objective and permissions. "
+                + "Cumulative/idle counts and prior receipts remain retained. This is not implementation approval or verification.",
+                operation: "no_progress_review", target: review.ReviewId);
+            cancellationToken.ThrowIfCancellationRequested();
+            var completed = review with
+            {
+                CompletedAt = DateTimeOffset.UtcNow, DelegationRunId = advisory.RunId, GuidanceReceiptName = receiptName,
+                GuidanceMessageIndex = guidance.Index, GuidanceMessageSha256 = guidance.Sha256, GuidanceChainSha256 = guidance.ChainSha256
+            };
+            fresh = RequireMission();
+            SetMission(fresh with { ActiveTask = active with { NoProgressReview = completed }, UpdatedAt = DateTimeOffset.UtcNow }, persist: true);
+            RecordEvent("no_progress_review_completed",
+                "Supervisor advisory retained; one next worker action may demonstrate progress without resetting counters or approving integration.",
+                task.TaskId, advisory.ModelId, review.ReviewId);
+            cancellationToken.ThrowIfCancellationRequested();
+            return !_pauseRequested;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            current = RequireMission();
+            if (current.CompletionStopUnconfirmed || current.ActiveDulcheRunId is not null) throw;
+            cancellationToken.ThrowIfCancellationRequested();
+            PauseForPendingNoProgressReview(task.TaskId, "No-progress advisory did not settle: " + Truncate(error.Message, 1000));
+            return false;
+        }
+    }
+
+    private void PauseForPendingNoProgressReview(string taskId, string reason)
+    {
+        lock (_gate) _pauseRequested = true;
+        TransitionMissionState(DeveloperAutonomousMissionState.Paused);
+        RecordEvent("no_progress_review_pending", reason, taskId);
+    }
+
+    private static void DemandNoPendingNoProgressReview(DeveloperAutonomousMission mission)
+    {
+        if (mission.ActiveTask?.NoProgressReview is { CompletedAt: null })
+            throw new InvalidOperationException("The retained no-progress advisory is pending or interrupted. Inspect it before restarting; no review or worker effect will be replayed automatically.");
     }
 
     private async Task<DeveloperCompletionResult> StreamModelAsync(
@@ -1528,7 +1999,7 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
-            if (_completionCts is not null)
+            if (_completionCts is not null || _explicitReworkInProgress)
                 throw new InvalidOperationException("This mission already has a model completion in progress.");
             DemandNoUnconfirmedCompletion(RequireMission());
             _completionCts = streamCancellation;
@@ -1551,8 +2022,6 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
             PublishStream(new(role, request.ModelId, null, "", "", null, true));
             SetCompletionOwnership(unconfirmed: true, runId: null);
             dispatched = true;
-            idle.CancelAfter(_options.StreamIdleTimeout);
-
             transport = _gateway.StreamCompletionAsync(
                 request,
                 chunk =>
@@ -1561,8 +2030,15 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     {
                         if (!receiving || streamCancellation.IsCancellationRequested)
                             return;
+                        // Any chunk retains the existing dispatch/ownership evidence.
                         receivedChunk = true;
-                        idle.CancelAfter(_options.StreamIdleTimeout);
+                        if (!string.IsNullOrEmpty(chunk.ContentDelta) || !string.IsNullOrEmpty(chunk.ReasoningDelta))
+                        {
+                            // Queueing and prefill precede token streaming. Only
+                            // actual content/reasoning starts the inactivity clock;
+                            // caller/Host deadlines and Stop still bound the request.
+                            idle.CancelAfter(_options.StreamIdleTimeout);
+                        }
                         reasoning.Append(chunk.ReasoningDelta);
                         content.Append(chunk.ContentDelta);
                         if (chunk.TokensPerSecond is > 0)
@@ -1579,7 +2055,6 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
                             return;
                         activeRunId = runId;
                         SetCompletionOwnership(unconfirmed: true, runId);
-                        idle.CancelAfter(_options.StreamIdleTimeout);
                     }
                 },
                 streamCancellation.Token);
@@ -1768,6 +2243,13 @@ public sealed class DeveloperAutonomousMissionEngine : IAsyncDisposable
         IReadOnlyList<string> PreviewFiles)
         ResolveModuleProjectsAndScope(string worktreeRoot, DeveloperProgrammeModuleSummary module, DeveloperProgrammeRecord record)
     {
+        if (_options.InvocationPolicy is { } selectedPolicy)
+        {
+            var policy = selectedPolicy.Normalize(worktreeRoot);
+            return (policy.BuildProject, policy.TestProject, policy.TestFilter,
+                policy.AllowedSourcePaths, policy.AllowedTestPaths,
+                policy.AllowedSourcePaths.Concat(policy.AllowedTestPaths).ToArray());
+        }
         if (!string.IsNullOrWhiteSpace(_options.DefaultBuildProject))
         {
             return (

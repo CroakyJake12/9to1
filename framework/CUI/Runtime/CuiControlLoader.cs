@@ -46,6 +46,13 @@ public sealed partial class CuiControlLoader : IDisposable
     private readonly List<CuiLiveBinding> _liveBindings = [];
     private readonly HashSet<Control> _applyingHostValues = new(ReferenceEqualityComparer.Instance);
     private readonly List<CuiLiveConditional> _liveConditionals = [];
+    // Repeat item notifications address one exact scope. Index structural
+    // membership so each row does not scan the entire mounted scene. Values and
+    // conditions are still read afresh on every existing notification.
+    private readonly Dictionary<ICuiBindingContext, List<CuiLiveBinding>> _bindingsByContext = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ICuiBindingContext, List<CuiLiveConditional>> _conditionalsByContext = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<CuiLiveConditional> _currentConditionals = new(ReferenceEqualityComparer.Instance);
+    private bool _contextIndexesCurrent;
     private readonly List<CuiRepeatState> _repeats = [];
     private readonly Dictionary<RepeatItemScope, PropertyChangedEventHandler> _scopeChangedHandlers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Control, CuiComponent> _authoredControls = new(ReferenceEqualityComparer.Instance);
@@ -320,7 +327,8 @@ public sealed partial class CuiControlLoader : IDisposable
                 _liveConditionals[index] = entry with { Context = next };
         }
 
-        foreach (var entry in _liveBindings.Where(entry => ReferenceEquals(entry.Context, next)).ToArray())
+        InvalidateContextIndexes();
+        foreach (var entry in BindingsForContext(next))
         {
             if (!_liveBindings.Contains(entry)) continue;
             try
@@ -524,6 +532,7 @@ public sealed partial class CuiControlLoader : IDisposable
             _localState.Clear();
             _declaredVariables.Clear();
             _liveConditionals.Clear();
+            InvalidateContextIndexes();
             foreach (var repeat in _repeats.ToArray()) Attempt(repeat.Dispose);
             foreach (var scope in _scopeChangedHandlers.Keys.ToArray()) Attempt(() => UnsubscribeScope(scope));
             _repeats.Clear();
@@ -794,6 +803,7 @@ public sealed partial class CuiControlLoader : IDisposable
         _resourceScope.Clear();
         _liveBindings.Clear();
         _liveConditionals.Clear();
+        InvalidateContextIndexes();
         ClearRepeatSubscriptions();
         _repeats.Clear();
         foreach (var control in _authoredControls.Keys.ToArray()) DetachPresentation(control);
@@ -1774,7 +1784,10 @@ public sealed partial class CuiControlLoader : IDisposable
         host.ZIndex = layer;
         CuiRuntimeIdentity.SetStableId(host, ComposeStableId(component.StableId));
         if (component.Condition.IsLive && component.Condition.Test is CuiBindingValue binding)
+        {
             _liveConditionals.Add(new CuiLiveConditional(host, component, binding.Path, layer, _bindingContext!, _themeNames.Peek()) { LastValue = conditionValue });
+            InvalidateContextIndexes();
+        }
         return host;
     }
 
@@ -2101,6 +2114,7 @@ public sealed partial class CuiControlLoader : IDisposable
         // Phase 2 — live binding/bookkeeping that does not invoke authored callbacks.
         _liveBindings.RemoveAll(binding => removed.Contains(binding.Control));
         _liveConditionals.RemoveAll(conditional => removed.Contains(conditional.Host));
+        InvalidateContextIndexes();
 
         // Phase 3 — callback-producing retirement (repeats, scopes, presentations, native context menus).
         foreach (var repeat in _repeats.Where(repeat => repeat.HostControl is not null && removed.Contains(repeat.HostControl)).ToArray())
@@ -2571,7 +2585,7 @@ public sealed partial class CuiControlLoader : IDisposable
 
     private void RefreshBindingsForContext(ICuiBindingContext context, string? propertyName)
     {
-        foreach (var binding in _liveBindings.Where(binding => ReferenceEquals(binding.Context, context)).ToArray())
+        foreach (var binding in BindingsForContext(context))
         {
             var leaf = binding.Binding.Path[(binding.Binding.Path.LastIndexOf('.') + 1)..];
             if (!string.IsNullOrEmpty(propertyName)
@@ -2581,6 +2595,62 @@ public sealed partial class CuiControlLoader : IDisposable
             ApplyObservedBinding(binding.Control, binding.PropertyName, binding.Binding, context, binding.Span);
         }
         RefreshLiveConditionals(propertyName, context);
+    }
+
+    private void InvalidateContextIndexes()
+    {
+        _contextIndexesCurrent = false;
+        // Drop retired controls and scopes immediately, before cleanup can
+        // publish a callback. A later lookup rebuilds only current membership.
+        _bindingsByContext.Clear();
+        _conditionalsByContext.Clear();
+        _currentConditionals.Clear();
+    }
+
+    private void EnsureContextIndexes()
+    {
+        if (_contextIndexesCurrent) return;
+        foreach (var binding in _liveBindings)
+        {
+            // A context-less load can contain null even though the historical
+            // record type is non-nullable. Global refresh still visits it.
+            if (binding.Context is not { } context) continue;
+            if (!_bindingsByContext.TryGetValue(context, out var entries))
+                _bindingsByContext.Add(context, entries = []);
+            entries.Add(binding);
+        }
+        foreach (var conditional in _liveConditionals)
+        {
+            _currentConditionals.Add(conditional);
+            if (conditional.Context is not { } context) continue;
+            if (!_conditionalsByContext.TryGetValue(context, out var entries))
+                _conditionalsByContext.Add(context, entries = []);
+            entries.Add(conditional);
+        }
+        _contextIndexesCurrent = true;
+    }
+
+    private CuiLiveBinding[] BindingsForContext(ICuiBindingContext context)
+    {
+        EnsureContextIndexes();
+        // Binding application can synchronously add or retire controls. Keep
+        // the existing snapshot iteration semantics during those callbacks.
+        return _bindingsByContext.TryGetValue(context, out var entries) ? entries.ToArray() : [];
+    }
+
+    private CuiLiveConditional[] ConditionalsForContext(ICuiBindingContext? context)
+    {
+        EnsureContextIndexes();
+        return context is null ? _liveConditionals.ToArray()
+            : _conditionalsByContext.TryGetValue(context, out var entries) ? entries.ToArray() : [];
+    }
+
+    private bool IsCurrentConditional(CuiLiveConditional conditional)
+    {
+        EnsureContextIndexes();
+        // LastValue is mutable: record-value hashing would lose membership
+        // after an ordinary branch transition. Only exact live entries count.
+        return _currentConditionals.Contains(conditional);
     }
 
     private bool EvaluateCondition(CuiCondition condition)
@@ -2885,7 +2955,10 @@ public sealed partial class CuiControlLoader : IDisposable
 
         // Live values update from host notifications; OneTime is a snapshot.
         if (binding.Mode != CuiBindingMode.OneTime)
+        {
             _liveBindings.Add(new CuiLiveBinding(control, propName, binding, sourceSpan, _bindingContext!));
+            InvalidateContextIndexes();
+        }
 
         // Apply initial value
         var context = _bindingContext!;
@@ -3191,9 +3264,9 @@ public sealed partial class CuiControlLoader : IDisposable
 
     private void RefreshLiveConditionals(string? propertyName, ICuiBindingContext? context = null)
     {
-        foreach (var conditional in _liveConditionals.ToArray())
+        foreach (var conditional in ConditionalsForContext(context))
         {
-            if (!_liveConditionals.Contains(conditional)) continue;
+            if (!IsCurrentConditional(conditional)) continue;
             var leaf = conditional.Path[(conditional.Path.LastIndexOf('.') + 1)..];
             var root = LocalVariableRoot(conditional.Path);
             if (!string.IsNullOrEmpty(propertyName)

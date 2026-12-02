@@ -90,7 +90,7 @@ internal sealed class NativeHomeThemeCreator : IDisposable
         _showInCategory = show;
         _showPalette = palette;
         var editing = _open && show;
-        _host.Set("HomeAppearanceMaxWidth", palette ? 682d : editing ? 1080d : 1000d);
+        _host.Set("HomeAppearanceMaxWidth", palette ? 682d : editing ? 1080d : 1220d);
         _host.Set("HomeThemeCreatorVisible", editing);
         _host.Set("HomeThemeGalleryVisible", !editing && !palette);
         _host.Set("HomePaletteVisible", palette);

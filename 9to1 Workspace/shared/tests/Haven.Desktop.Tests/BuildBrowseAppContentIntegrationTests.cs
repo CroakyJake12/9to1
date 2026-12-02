@@ -32,6 +32,7 @@ public sealed class BuildBrowseAppContentIntegrationTests
         Assert.Equal(Guid.Empty, address.TaskId);
         Assert.Equal(Guid.Empty, address.ExecutionId);
         Assert.Equal(Guid.Empty, address.ContextId);
+        Assert.False(address.IsManualProject);
         Assert.Equal(BuildBrowseAppContentAddress.Landing, address);
     }
 
@@ -53,9 +54,88 @@ public sealed class BuildBrowseAppContentIntegrationTests
         Assert.Equal(task, parsed.TaskId);
         Assert.Equal(run, parsed.ExecutionId);
         Assert.Equal(ctx, parsed.ContextId);
+        Assert.False(parsed.IsManualProject);
+        Assert.Equal(16, address.ResourceSegments.Count); // Existing agent addresses retain their original shape.
 
         var reencoded = BuildBrowseAppContentAddress.For(parsed.ProjectReference!, parsed.TaskId, parsed.ExecutionId, parsed.ContextId);
         Assert.Equal(address, reencoded);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("scm-main")]
+    [InlineData("Repo/refs:Team α #1")]
+    public void Build_manual_project_address_roundtrips_the_exact_reference_without_Task_Run_or_context(string? repository)
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 7, Guid.NewGuid(), 3, Guid.NewGuid(), repository);
+        var address = BuildBrowseAppContentAddress.ForManual(reference);
+        var parsed = BuildBrowseAppContentAddress.Parse(address);
+
+        Assert.True(parsed.IsManualProject);
+        Assert.Equal(reference, parsed.ProjectReference);
+        Assert.Equal(Guid.Empty, parsed.TaskId);
+        Assert.Equal(Guid.Empty, parsed.ExecutionId);
+        Assert.Equal(Guid.Empty, parsed.ContextId);
+        Assert.Equal("manual", address.ResourceSegments[10]);
+        Assert.DoesNotContain("task", address.ResourceSegments);
+        Assert.DoesNotContain("run", address.ResourceSegments);
+        Assert.DoesNotContain("ctx", address.ResourceSegments);
+        Assert.Equal(address, BuildBrowseAppContentAddress.ForManual(parsed.ProjectReference!));
+    }
+
+    [Fact]
+    public void Build_agent_project_address_preserves_the_selected_repository_binding()
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 7, Guid.NewGuid(), 3,
+            Guid.NewGuid(), "Exact/Repo:Upper-Case α");
+        var task = Guid.NewGuid(); var run = Guid.NewGuid(); var context = Guid.NewGuid();
+        var address = BuildBrowseAppContentAddress.For(reference, task, run, context);
+        var parsed = BuildBrowseAppContentAddress.Parse(address);
+
+        Assert.False(parsed.IsManualProject);
+        Assert.Equal(reference, parsed.ProjectReference);
+        Assert.Equal(task, parsed.TaskId); Assert.Equal(run, parsed.ExecutionId); Assert.Equal(context, parsed.ContextId);
+        Assert.Equal(address, BuildBrowseAppContentAddress.For(parsed.ProjectReference!, task, run, context));
+    }
+
+    [Fact]
+    public void Build_repository_binding_roundtrips_across_the_content_segment_length_limit()
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 1, Guid.NewGuid(), 1, Guid.NewGuid(),
+            new string('α', 400) + "/refs:main");
+        var address = BuildBrowseAppContentAddress.ForManual(reference);
+        var parsed = BuildBrowseAppContentAddress.Parse(address);
+
+        Assert.All(address.ResourceSegments, segment => Assert.InRange(segment.Length, 1, 512));
+        Assert.True(address.ResourceSegments.Count > 13);
+        Assert.Equal(reference, parsed.ProjectReference);
+        Assert.Equal(address, BuildBrowseAppContentAddress.ForManual(parsed.ProjectReference!));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/manual/repo")]
+    [InlineData("/manual/other/value")]
+    [InlineData("/manual/repo/YQ/Yg")]
+    [InlineData("/manual/repo/YR")]
+    [InlineData("/manual/repo/_w")]
+    [InlineData("/manual/repo/IA")]
+    [InlineData("/manual/task/44444444-4444-4444-4444-444444444444")]
+    [InlineData("/task/44444444-4444-4444-4444-444444444444/run/55555555-5555-5555-5555-555555555555")]
+    public void Build_manual_address_refuses_ambiguous_incomplete_or_noncanonical_identity_suffixes(string suffix)
+    {
+        const string project = "9to1://dev/projects/22222222-2222-2222-2222-222222222222/workspace/11111111-1111-1111-1111-111111111111/roots/33333333-3333-3333-3333-333333333333/wsrv/7/prv/3";
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.Parse(AppContentAddress.Parse(project + suffix)));
+    }
+
+    [Fact]
+    public void Build_manual_address_rejects_invalid_project_reference_before_an_open_can_start()
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 7, Guid.NewGuid(), 3, Guid.NewGuid());
+        foreach (var invalid in new[] { reference with { WorkspaceId = Guid.Empty }, reference with { ProjectId = Guid.Empty },
+            reference with { RootId = Guid.Empty }, reference with { WorkspaceRevision = 0 },
+            reference with { ProjectRevision = 0 }, reference with { RepositoryBindingId = " " } })
+            Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForManual(invalid));
     }
 
     [Fact]

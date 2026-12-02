@@ -1,4 +1,6 @@
 using System.Reflection;
+using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -225,12 +227,59 @@ public sealed class SpacesHomePageTests
             window.Show();
             await page.ActivateAsync(CancellationToken.None);
 
-            await page.Controller.CreateCustomSpaceAsync();
-            Assert.True(page.Controller.State.PendingRenameSpaceId.HasValue);
+            // V6 Create opens the Builder, not an inline rename draft. Exercise
+            // the actual explicit rename command on an existing custom definition.
+            var target = await registry.CreateAsync("Rename target");
+            Assert.True(await page.Controller.SelectSpaceAsync(target.Id));
+            Assert.Equal(target.Id, page.Controller.State.Selection?.Id);
+            // Controller selection completes before its coalesced UI publication.
+            // Exercise the actual available native command, not an unpublished snapshot.
+            var publication = System.Diagnostics.Stopwatch.StartNew();
+            while (page.IsActionAvailable("spaces.rename") != true && publication.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.True(page.IsActionAvailable("spaces.rename") == true);
+            await page.DispatchAsync("spaces.rename", target.Id);
+            await page.DispatchAsync("spaces.set-rename-draft", "Unsaved name");
+            Assert.Equal(target.Id, page.Controller.State.PendingRenameSpaceId);
+            Assert.Equal("Unsaved name", page.Controller.State.RenameDraft);
             Assert.False(await page.TryPrepareToCloseAsync());
 
             page.Controller.CancelRename();
             Assert.True(await page.TryPrepareToCloseAsync());
+        }
+        finally
+        {
+            _ = await Record.ExceptionAsync(page.CloseAndDrainAsync);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Archived_rail_target_does_not_dispatch_or_replace_mounted_workspace()
+    {
+        var registry = new SpaceRegistry(new Settings());
+        var target = await registry.CreateAsync("Retired route");
+        await registry.SetCurrentSpaceIdAsync(SpaceRegistry.ChatSpaceId);
+        var queued = 0;
+        var page = new SpacesHomePage(registry, new NoOpActionHost(), SpacesHomePage.ImmediateReadinessInstance,
+            queueNavigation: (_, _) => { queued++; return true; });
+        var window = new Window { Width = 1280, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            await page.ActivateAsync(CancellationToken.None);
+            var workspace = new Border { Name = "retained-chat", Width = 200, Height = 100 };
+            Assert.True(TryMount(page, workspace));
+            await registry.SetArchivedAsync(target.Id, true);
+            await page.DispatchAsync("spaces.select", target.Id);
+            Assert.Equal(0, queued);
+            Assert.Equal(SpaceRegistry.ChatSpaceId, page.Controller.State.Selection?.Id);
+            Assert.Equal(SpaceRegistry.ChatSpaceId, await registry.GetCurrentSpaceIdAsync());
+            Assert.Same(workspace, MountedContent(page));
+            Assert.Contains("unavailable", page.Controller.State.StatusMessage);
         }
         finally
         {
@@ -258,14 +307,31 @@ public sealed class SpacesHomePageTests
 
             // Opening the manager is presentation-only: it must not create a Space nor detach the
             // mounted chat/draft, and it reveals the SAME canonical management surface.
-            await page.DispatchAsync("spaces.manage");
+            await page.DispatchAsync("spaces.manage", null);
             Assert.True(page.Controller.State.IsManaging);
             Assert.Empty(page.Controller.State.CustomSpaces);
             Assert.Same(workspace, MountedContent(page));
 
+            // Space settings explicitly opens rather than toggles an already-open manager.
+            await page.DispatchAsync("spaces.open-manager", null);
+            Assert.True(page.Controller.State.IsManaging);
+            Assert.Same(workspace, MountedContent(page));
+
             // Returning restores the SAME mounted workspace instance.
-            await page.DispatchAsync("spaces.manage");
+            await page.DispatchAsync("spaces.manage", null);
             Assert.False(page.Controller.State.IsManaging);
+            Assert.Same(workspace, MountedContent(page));
+
+            // The existing owner publication callback, not an admitted navigation,
+            // dismisses the manager and transient selector as one presentation update.
+            await page.DispatchAsync("spaces.open-manager", null);
+            await page.DispatchAsync("spaces.toggle-space-switcher", null);
+            Assert.True(page.Controller.State.IsManaging);
+            Assert.True(page.Controller.State.SpaceSwitcherOpen);
+            typeof(SpacesHomePage).GetMethod("NotifyNavigationPublished",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
+            Assert.False(page.Controller.State.IsManaging);
+            Assert.False(page.Controller.State.SpaceSwitcherOpen);
             Assert.Same(workspace, MountedContent(page));
         }
         finally

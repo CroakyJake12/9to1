@@ -7,6 +7,29 @@ namespace HavenOS.Apps.Spaces.Tests;
 
 public sealed class SpacesHomeControllerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stale_explicit_selection_retains_current_space_and_rename_draft(bool archive)
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var first = await registry.CreateAsync("Retained");
+        var stale = await registry.CreateAsync("Stale");
+        var controller = new SpacesHomeController(registry);
+        Assert.True(await controller.SelectSpaceAsync(first.Id));
+        await controller.StartRenameAsync(first.Id);
+        controller.SetRenameDraft("Retained unsaved name");
+        if (archive) await registry.SetArchivedAsync(stale.Id, true);
+
+        Assert.False(await controller.SelectSpaceAsync(archive ? stale.Id : Guid.NewGuid()));
+        Assert.Equal(first.Id, controller.State.Selection?.Id);
+        Assert.Equal(first.Id, controller.State.PendingRenameSpaceId);
+        Assert.Equal("Retained unsaved name", controller.State.RenameDraft);
+        Assert.Equal(first.Id, await registry.GetCurrentSpaceIdAsync());
+        Assert.False(controller.State.IsLoading);
+        Assert.Contains("unavailable", controller.State.StatusMessage);
+    }
+
     [Fact]
     public async Task LoadAsync_exposes_built_ins_and_empty_custom_list()
     {
@@ -108,6 +131,68 @@ public sealed class SpacesHomeControllerTests
     }
 
     [Fact]
+    public async Task Settings_opens_manager_once_and_preserves_selection_and_navigation_during_catalogue_search()
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var custom = await registry.CreateAsync("Unique custom space");
+        var controller = new SpacesHomeController(registry);
+        await controller.LoadAsync();
+        var selected = controller.State.Selection!.Id;
+        controller.ToggleSpaceOverflow();
+        Assert.True(controller.State.SpaceOverflowOpen);
+        controller.OpenManage();
+        Assert.True(controller.State.IsManaging);
+        Assert.False(controller.State.SpaceOverflowOpen);
+        controller.OpenManage();
+        Assert.True(controller.State.IsManaging);
+        controller.SetQuery("no matching space name");
+        var bindings = new SpacesHomeCuiBindings(() => controller.State, (_, _, _) => ValueTask.CompletedTask);
+        Assert.Empty(controller.State.BuiltIns);
+        Assert.Empty(controller.State.CustomSpaces);
+        Assert.True(bindings.TryGetValue("spaces.builtIns", out var builtIns));
+        Assert.Equal(8, Assert.IsAssignableFrom<IReadOnlyList<SpacesHomeItem>>(builtIns).Count);
+        Assert.True(bindings.TryGetValue("spaces.customSpaces", out var customSpaces));
+        Assert.Equal(custom.Id, Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SpacesHomeItem>>(customSpaces)).Id);
+        controller.CloseManage();
+        Assert.Equal(selected, controller.State.Selection!.Id);
+        Assert.True(bindings.TryGetValue("spaces.catalogueEmpty", out var empty));
+        Assert.Equal(true, empty);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_published_navigation_dismisses_transient_sidebar_surfaces(bool overflow)
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var controller = new SpacesHomeController(registry);
+        await controller.LoadAsync();
+        controller.OpenManage();
+        if (overflow) controller.ToggleSpaceOverflow();
+        else controller.ToggleSpaceSwitcher();
+        Assert.False(await controller.SelectSpaceAsync(Guid.NewGuid()));
+        Assert.True(controller.State.IsManaging);
+        Assert.Equal(overflow, controller.State.SpaceOverflowOpen);
+        Assert.Equal(!overflow, controller.State.SpaceSwitcherOpen);
+
+        Assert.True(await controller.SelectSpaceAsync(SpaceRegistry.StudySpaceId));
+        // Even a persisted selection is not proof that the workspace mounted.
+        Assert.True(controller.State.IsManaging);
+        Assert.Equal(overflow, controller.State.SpaceOverflowOpen);
+        Assert.Equal(!overflow, controller.State.SpaceSwitcherOpen);
+        controller.CompleteNavigationPresentation();
+        Assert.False(controller.State.IsManaging);
+        Assert.False(controller.State.SpaceOverflowOpen);
+        Assert.False(controller.State.SpaceSwitcherOpen);
+        Assert.False(controller.State.SidebarCollapsed);
+        Assert.Equal(SpaceRegistry.StudySpaceId, controller.State.Selection?.Id);
+        Assert.Equal(SpaceRegistry.StudySpaceId, await registry.GetCurrentSpaceIdAsync());
+        var revision = controller.State.Revision;
+        controller.CompleteNavigationPresentation();
+        Assert.Equal(revision, controller.State.Revision);
+    }
+
+    [Fact]
     public async Task Manager_and_sidebar_presentation_survive_reload_and_explicit_creation()
     {
         var registry = new SpaceRegistry(new MemorySettingsStore());
@@ -187,6 +272,44 @@ public sealed class SpacesHomeControllerTests
         await controller.LoadAsync();
         Assert.Equal("book", Assert.Single(controller.State.CustomSpaces).IconKey);
         Assert.Equal("book", (await registry.GetAsync(custom.Id))!.IconKey);
+    }
+
+    [Fact]
+    public async Task Superseded_create_retains_new_definition_without_redirecting_newer_workspace()
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var host = new DetailsActionHost();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = false;
+        var controller = new SpacesHomeController(registry, host, null, null, async token =>
+        {
+            if (!hold) return;
+            hold = false;
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+        });
+        await controller.LoadAsync();
+        hold = true;
+        var create = controller.CreateCustomSpaceAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(await controller.SelectSpaceAsync(SpaceRegistry.StudySpaceId));
+            var currentRevision = controller.State.Revision;
+            release.TrySetResult();
+            await create.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(SpaceRegistry.StudySpaceId, controller.State.Selection?.Id);
+            Assert.Equal(SpaceRegistry.StudySpaceId, await registry.GetCurrentSpaceIdAsync());
+            Assert.Equal(currentRevision, controller.State.Revision);
+            Assert.Empty(host.Actions);
+            Assert.Single(await registry.GetAllAsync(), space => !space.IsBuiltIn);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await create.WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]

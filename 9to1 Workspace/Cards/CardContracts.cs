@@ -116,7 +116,12 @@ public sealed record CardReviewRecord(
     string? TopicId,
     CardReviewRating Rating,
     string EvidenceType,
-    DateTimeOffset ReviewedAt);
+    DateTimeOffset ReviewedAt)
+{
+    // Older private records did not capture a card revision. Keep that unknown
+    // when reading them; never substitute the current card or set revision.
+    public int? ReviewedCardRevision { get; init; }
+}
 
 // A new card must arrive from the canonical shared rich-content editor.
 // No empty placeholder, Markdown flattening or fabricated media objects.

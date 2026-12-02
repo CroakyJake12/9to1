@@ -129,6 +129,26 @@ public sealed class DeveloperAutonomousWorkspaceTools
         return fullWorktree;
     }
 
+    /// <summary>Validates an existing registered child without creating, repairing or resetting it.</summary>
+    public static async Task ValidateRetainedWorktreeAsync(
+        string repositoryRoot, string worktreePath, string expectedHead,
+        CancellationToken cancellationToken = default)
+    {
+        var parent = Path.GetFullPath(repositoryRoot);
+        var child = Path.GetFullPath(worktreePath);
+        if (!Directory.Exists(child) || !File.Exists(Path.Combine(child, ".git"))
+            || new DirectoryInfo(child).LinkTarget is not null
+            || new FileInfo(Path.Combine(child, ".git")).LinkTarget is not null
+            || child.IndexOfAny(['\r', '\n', '\0']) >= 0)
+            throw new InvalidOperationException("The retained isolated worktree must already exist without a symlink root or Git marker.");
+        var parentTop = await ResolveWorktreeTopAsync(parent, cancellationToken).ConfigureAwait(false);
+        var common = await ResolveGitCommonDirectoryAsync(parent, cancellationToken).ConfigureAwait(false);
+        await ValidateExistingWorktreeAsync(child, parentTop, common, expectedHead, cancellationToken).ConfigureAwait(false);
+        var registered = await RunGitAsync(parent, ["worktree", "list", "--porcelain"], 30, cancellationToken).ConfigureAwait(false);
+        if (!registered.Split('\n').Any(line => line.TrimEnd('\r') == "worktree " + child))
+            throw new InvalidOperationException("The retained worktree is not registered to the configured repository.");
+    }
+
     private static async Task ValidateExistingWorktreeAsync(
         string worktreePath,
         string expectedParentTop,
@@ -423,13 +443,16 @@ public sealed class DeveloperAutonomousWorkspaceTools
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
         var cleanFolder = NormalizeAndValidateRelativePath(worktreeRoot, relativeFolder, allowRoot: true);
-        var args = new List<string> { "grep", "-n", "-i", "-I", "-F", "-m", "10", "-e", query, "--" };
+        // A validated folder is a literal path, not a Git pathspec expression.
+        var args = new List<string> { "--literal-pathspecs", "grep", "-n", "-i", "-I", "-F", "-m", "10", "-e", query, "--" };
         args.Add(string.IsNullOrEmpty(cleanFolder) ? "." : cleanFolder);
         var result = await RunGitDetailedAsync(worktreeRoot, args, 30, cancellationToken).ConfigureAwait(false);
+        // Git grep exit 1 means no matches; any other nonzero status is a tool failure,
+        // even when stdout is empty. Do not feed false negative evidence to the agent.
+        if (result.ExitCode != 0 && result.ExitCode != 1)
+            throw new InvalidOperationException($"Search failed (exit {result.ExitCode}): {result.StdErr.Trim()}");
         if (result.ExitCode == 1 || string.IsNullOrWhiteSpace(result.StdOut))
             return "No matches found.";
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException($"Search failed: {result.StdErr}");
         var lines = result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(Math.Clamp(maxMatches, 1, 200));
         return string.Join('\n', lines);
     }
@@ -543,6 +566,14 @@ public sealed class DeveloperAutonomousWorkspaceTools
     {
         var segments = relativePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         return segments.Any(seg => BlockedSegments.Contains(seg, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Read-only validation using the same path and task scope rules as edits and file creation.</summary>
+    public static void ValidateTaskWritePath(
+        string worktreeRoot, string relativePath, IReadOnlyCollection<string>? allowedPaths)
+    {
+        var clean = NormalizeAndValidateRelativePath(worktreeRoot, relativePath);
+        EnforceAllowedScope(clean, allowedPaths);
     }
 
     private static void EnforceAllowedScope(string cleanRelativePath, IReadOnlyCollection<string>? allowedPaths)

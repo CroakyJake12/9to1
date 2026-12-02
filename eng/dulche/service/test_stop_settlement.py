@@ -76,6 +76,8 @@ class StopSettlementTests(unittest.TestCase):
         # The worker test below invokes the real _execute method with a held fake engine.
         self.jobs = Scheduler.__new__(Scheduler)
         self.jobs.state = self.state
+        from run_recovery import RunRecovery
+        self.jobs.recovery = RunRecovery(self.state)
         self.jobs.cv = threading.Condition(self.state.lock)
         self.jobs.active = {}
         self.jobs.closing = False
@@ -141,7 +143,10 @@ class StopSettlementTests(unittest.TestCase):
 
     def start_http(self):
         self.socket_path = str(Path(self.temp.name) / "fixture.sock")
-        self.server = UnixServer(self.socket_path, Handler)
+        try:
+            self.server = UnixServer(self.socket_path, Handler)
+        except PermissionError:
+            self.skipTest("This host denies Unix socket creation; real management transport remains unqualified")
         os.chmod(self.socket_path, 0o600)
         self.server.controller = self.ctx
         self.server_thread = threading.Thread(

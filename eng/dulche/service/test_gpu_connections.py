@@ -263,6 +263,16 @@ class PinTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 vf.guest_recipe({**good, key: value})
 
+    def test_guest_recipe_requires_the_volta_supported_driver_branch(self):
+        good = wrapper()
+        for version in ("535.183.01", "570.86.10", "590.1", "5800.178.04", "0580.178.04"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "R580"):
+                vf.guest_recipe({**good, "driver_version": version})
+        for version in ("580.173.02", "580.178.04", "580.196.07"):
+            with self.subTest(version=version):
+                parsed = vf.guest_recipe({**good, "driver_version": version})
+                self.assertEqual(parsed["driver_version"], version)
+
     def test_primitive_cuda_results_do_not_qualify_model_runtime(self):
         import hashlib
         recipe = {"alias": INKLING_POOL, "physical_devices": ["rtx5080", "v100"],
@@ -287,10 +297,15 @@ class PinTests(unittest.TestCase):
                      "greedy_match": True, "dual_allocations_observed": True, "stop_verified": True,
                      "baseline_output_sha256": "e" * 64, "candidate_output_sha256": "e" * 64}
             path.write_text(json.dumps(proof))
+            path.chmod(0o600)
             recipe["volta_forever_qualification"] = {
                 "schema": proof["schema"], "recipe_sha256": fingerprint,
                 "evidence_path": str(path), "evidence_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             self.assertEqual(vf.require_pool(recipe)["payload_sha256"], vf.PAYLOAD_TREE)
+            path.chmod(0o660)
+            with self.assertRaisesRegex(ValueError, "owned, protected and bounded"):
+                vf.require_pool(recipe)
+            path.chmod(0o600)
             for changes in ({"context": 65536}, {"rpc_sha256": "f" * 64},
                             {"volta_forever": {**wrapper(), "driver_version": "580.199.01"}},
                             {"volta_forever": {**wrapper(), "cuda12_files_sha256": {"libcublas.so.12": "f" * 64}}}):

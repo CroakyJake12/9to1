@@ -7,6 +7,10 @@ internal sealed partial class ChatConversationHeaderBindings
     private Func<TaskExecutionSnapshot?>? _readScopedTask;
     private TaskExecutionSnapshot? _toolTask;
     private IReadOnlyList<Dictionary<string, object?>> _planRows = [], _delegatedRows = [];
+    private ChatActionGraphProjection _actionGraph = ChatActionGraphProjection.Empty;
+    private ChatActionGraphPalette? _graphPalette;
+    private ChatActionGraphImage? _graphImage;
+    private double _graphWidth = 300, _graphScale = 1;
     private bool _toolsHorizontal, _summaryPinned, _toolPanelFocusRequested;
     internal string? PanelKey => _panel;
     internal string ToolBubble => _panel is "pinned" ? "pinned" : _panel is "options" ? "options" : "advanced";
@@ -27,18 +31,17 @@ internal sealed partial class ChatConversationHeaderBindings
         var task = _readScopedTask?.Invoke();
         if (ReferenceEquals(task, _toolTask) || task is not null && _toolTask is not null &&
             task.TaskId == _toolTask.TaskId && task.ExecutionId == _toolTask.ExecutionId &&
+            task.ContextId == _toolTask.ContextId &&
             task.PersistenceRevision == _toolTask.PersistenceRevision && task.State == _toolTask.State) return;
         _toolTask = task;
-        var plan = task?.Plan ?? [];
-        var ordinals = plan.Select((node, index) => (node.ActionId, Number: index + 1))
-            .GroupBy(item => item.ActionId).ToDictionary(group => group.Key, group => group.First().Number);
-        _planRows = plan.Select((node, index) => new Dictionary<string, object?>
+        _actionGraph = ChatActionGraphProjection.Create(task);
+        _graphImage = null;
+        _planRows = _actionGraph.Steps.Select(node => new Dictionary<string, object?>
         {
-            ["Id"] = node.ActionId, ["Title"] = node.Summary, ["Number"] = index + 1,
-            ["State"] = PlanState(node.State),
-            ["Dependency"] = node.ParentActionId is { } parent
-                ? ordinals.TryGetValue(parent, out var number) ? $"Step {number} → Step {index + 1}" : "Parent step is outside this recorded plan."
-                : "No recorded parent step"
+            ["Id"] = node.ActionId, ["Key"] = node.Key, ["Title"] = node.Title, ["Number"] = node.Number,
+            ["GraphLabel"] = node.Label, ["State"] = node.State, ["Dependency"] = node.Relationship,
+            ["Diagnostic"] = node.Diagnostic, ["HasDiagnostic"] = node.Diagnostic.Length > 0,
+            ["AccessibleName"] = node.AccessibleName
         }).ToArray();
         _delegatedRows = (task?.Delegations ?? []).Select(item => new Dictionary<string, object?>
         {
@@ -53,6 +56,23 @@ internal sealed partial class ChatConversationHeaderBindings
         }).ToArray();
         if (notify) Refresh();
     }
+
+    internal void SetGraphRenderingContext(ChatActionGraphPalette? palette, double width, double scale)
+    {
+        if (_retired) return;
+        width = double.IsFinite(width) && width > 0 ? Math.Round(width, 2) : 300;
+        scale = double.IsFinite(scale) && scale > 0 ? scale : 1;
+        if (Equals(_graphPalette, palette) && _graphWidth == width && _graphScale == scale) return;
+        _graphPalette = palette; _graphWidth = width; _graphScale = scale;
+        _graphImage = null;
+        // Rendering changes do not alter panel selection, its focus request or the
+        // canonical records. The retained CUI Image receives a new vector source.
+        Refresh();
+    }
+
+    private object GraphImage => _panel == "graph" && _actionGraph.Steps.Count > 0 && _graphPalette is { } palette
+        ? _graphImage ??= _actionGraph.Draw(palette, _graphWidth, _graphScale)
+        : ChatActionGraphImage.Empty;
 
     internal void SetToolsGeometry(double width, double height)
     {
@@ -111,6 +131,17 @@ internal sealed partial class ChatConversationHeaderBindings
         "Tools.PinnedVisible" => _panel == "pinned",
         "Tools.AdvancedVisible" => _panel == "advanced",
         "Tools.GraphVisible" => _panel == "graph",
+        "Tools.HasGraph" => _actionGraph.Steps.Count > 0 && _graphPalette is not null,
+        "Tools.GraphImage" => GraphImage,
+        "Tools.GraphHeight" => _actionGraph.Height,
+        "Tools.GraphDescription" => $"Recorded parent links for {_toolTask?.PromptSummary ?? _title}. " +
+            $"{_actionGraph.Steps.Count} steps and {_actionGraph.Links.Count} links. Full step descriptions and link notes follow.",
+        "Tools.GraphEmptyMessage" => _toolTask is null
+            ? "No task is linked to this conversation. No action graph is recorded here."
+            : "This task has no recorded plan steps or parent links yet.",
+        "Tools.GraphRenderUnavailable" => _actionGraph.Steps.Count > 0 && _graphPalette is null,
+        "Tools.GraphHasProblems" => _actionGraph.ProblemCount > 0,
+        "Tools.GraphProblemSummary" => $"{_actionGraph.ProblemCount} recorded steps have unavailable or invalid parent links. Their details are retained below.",
         "Tools.DelegatedVisible" => _panel == "delegated",
         "Tools.OutputsVisible" => _panel == "outputs",
         "Tools.ShowBack" => _panel is "graph" or "work" or "summary" or "delegated" or "outputs",
@@ -137,13 +168,6 @@ internal sealed partial class ChatConversationHeaderBindings
         _ => null
     };
 
-    private static string PlanState(TaskPlanNodeState state) => state switch
-    {
-        TaskPlanNodeState.Pending => "Pending", TaskPlanNodeState.Running => "Recorded: running",
-        TaskPlanNodeState.Completed => "Completed", TaskPlanNodeState.Failed => "Failed",
-        TaskPlanNodeState.Superseded => "Replaced", TaskPlanNodeState.Cancelled => "Stopped",
-        TaskPlanNodeState.WaitingSafeBoundary => "Waiting", TaskPlanNodeState.RequiresReexecution => "Needs re-execution", _ => state.ToString()
-    };
     private static string TaskState(TaskExecutionLifecycle state) => state switch
     {
         TaskExecutionLifecycle.Completed => "Completed", TaskExecutionLifecycle.Cancelled => "Stopped",

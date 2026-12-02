@@ -69,7 +69,10 @@ public sealed record WorkspaceClosedTabSnapshot(
     int Index,
     string? EngineOverride,
     bool IsPinned,
-    DateTimeOffset ClosedAt);
+    DateTimeOffset ClosedAt)
+{
+    public string? TitleOverride { get; init; }
+}
 
 public sealed record WorkspaceSessionSnapshot(
     int SchemaVersion,

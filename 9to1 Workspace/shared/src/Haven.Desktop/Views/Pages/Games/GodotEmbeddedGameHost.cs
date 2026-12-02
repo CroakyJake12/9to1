@@ -1,0 +1,465 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Platform;
+using Avalonia.Controls.Presenters;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Haven.Application.Games;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Haven.Desktop.Views.Pages.Games;
+
+/// <summary>
+/// Owns a genuine platform child window for Godot's --wid game renderer. A run
+/// lease keeps that native child alive until the caller observes process exit.
+/// The page must connect StopRequested to its owned runner before acquiring it.
+/// </summary>
+internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
+{
+    private IPlatformHandle? _handle;
+    private IPlatformHandle? _pendingDestroy;
+    private RunLease? _run;
+    private bool _attached, _disposed;
+    private nint _clipDisplay, _clippedHolder;
+    private PixelRect? _lastClip;
+    private bool _shapeUnavailable;
+
+    public event EventHandler? StateChanged;
+    public event EventHandler? StopRequested;
+    public bool HasRunLease => _run is not null;
+    public bool IsReady => EmbeddedWindow is not null;
+    public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
+
+    public GodotEmbeddedWindow? EmbeddedWindow
+    {
+        get
+        {
+            if (_disposed || !_attached || !IsEffectivelyVisible || _handle is null || _handle.Handle == IntPtr.Zero)
+                return null;
+            // --wid alone does not guarantee embedding. Only the implemented,
+            // verified native attachment path may advertise play readiness.
+            if (!OperatingSystem.IsLinux() || _handle.HandleDescriptor != "XID") return null;
+            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+            var width = Bounds.Width * scale;
+            var height = Bounds.Height * scale;
+            if (!double.IsFinite(width) || !double.IsFinite(height) || width < 1 || height < 1
+                || width > 8192 || height > 8192 || width * height > 16777216) return null;
+            return new(_handle.Handle, _handle.HandleDescriptor, (int)width, (int)height);
+        }
+    }
+
+    public GodotEmbeddedGameHost()
+    {
+        Focusable = true;
+        // Avalonia's X11 NativeControlHost places a separate, raised native
+        // holder in the top-level. A scroll presenter does not clip that window.
+        // Shape the HOLDER, not just the Godot child (which would leave a black
+        // holder over the shell). Do not resize the game's logical framebuffer.
+        LayoutUpdated += (_, _) => UpdateNativeClip();
+        SizeChanged += (_, _) =>
+        {
+            if (_run?.Attachment is { IsAttached: true } attached && EmbeddedWindow is { } target)
+            {
+                try { attached.Resize(target.Width, target.Height); }
+                catch (Exception) { StopRequested?.Invoke(this, EventArgs.Empty); }
+            }
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        };
+        PointerPressed += (_, _) => FocusGame();
+        GotFocus += (_, e) =>
+        {
+            if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional or NavigationMethod.Pointer)
+                FocusGame();
+        };
+    }
+
+    public IDisposable AcquireRun(out GodotEmbeddedWindow embeddedWindow)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_run is not null) throw new InvalidOperationException("Stop the existing embedded game before starting another.");
+        if (StopRequested is null) throw new InvalidOperationException("Connect the embedded window's stop request to its owned runner before play.");
+        embeddedWindow = EmbeddedWindow ?? throw new InvalidOperationException(
+            "The embedded game viewport is not ready. Keep its native view visible before playing.");
+        var lease = new RunLease(this, _handle!);
+        _run = lease;
+        try { StateChanged?.Invoke(this, EventArgs.Empty); }
+        catch { _run = null; throw; }
+        return lease;
+    }
+
+    /// <summary>Adopts only the exact process started by the runner, before RunAsync reports a successful attachment.</summary>
+    public Task EnsureAttachedAsync(GodotOwnedProcess process, CancellationToken token) =>
+        Dispatcher.UIThread.InvokeAsync(() => EnsureAttachedCoreAsync(process, token));
+
+    private async Task EnsureAttachedCoreAsync(GodotOwnedProcess process, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        token.ThrowIfCancellationRequested();
+        var lease = _run ?? throw new InvalidOperationException("The embedded game no longer owns a native host lease.");
+        if (lease.Attachment is not null) throw new InvalidOperationException("The owned game already has an attachment attempt.");
+        var target = EmbeddedWindow ?? throw new InvalidOperationException("The native game viewport is no longer available.");
+        lease.Attachment = new X11Attachment(process, target.Handle);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(_run, lease) || !_attached || _disposed)
+                throw new InvalidOperationException("The native game viewport retired before attachment completed.");
+            target = EmbeddedWindow ?? throw new InvalidOperationException("The native game viewport became hidden before attachment.");
+            if (lease.Attachment.TryAttach(target.Width, target.Height))
+            { UpdateNativeClip(); StateChanged?.Invoke(this, EventArgs.Empty); return; }
+            await Task.Delay(25, token);
+        }
+    }
+
+    /// <summary>Call only from an explicit user focus gesture; attaching a game never steals focus.</summary>
+    public void FocusGame()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_run?.Attachment is not { IsAttached: true } attached) return;
+        try { attached.Focus(); }
+        catch (Exception) { StopRequested?.Invoke(this, EventArgs.Empty); }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _attached = true;
+        base.OnAttachedToVisualTree(e);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        if (_run is not null) StopRequested?.Invoke(this, EventArgs.Empty);
+        CloseNativeClip();
+        base.OnDetachedFromVisualTree(e);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+    {
+        var handle = base.CreateNativeControlCore(parent);
+        _handle = handle;
+        return handle;
+    }
+
+    protected override void DestroyNativeControlCore(IPlatformHandle control)
+    {
+        if (ReferenceEquals(_handle, control))
+        {
+            CloseNativeClip();
+            _handle = null;
+        }
+        if (_run is not null && ReferenceEquals(_run.Handle, control))
+        {
+            // Avalonia first reparents the owned child into its orphan window.
+            // Do not destroy it beneath a live Godot process during retirement.
+            _pendingDestroy = control;
+            StopRequested?.Invoke(this, EventArgs.Empty);
+        }
+        else base.DestroyNativeControlCore(control);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // This is an intersection in host-local DIPs, independently of native
+    // rendering or its position in an outer scroll viewer.
+    private Rect GetViewportClip()
+    {
+        var visible = new Rect(Bounds.Size);
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            if (!ancestor.IsVisible) return default;
+            if (!ancestor.ClipToBounds && ancestor is not ScrollContentPresenter && ancestor is not TopLevel)
+                continue;
+            var transform = ancestor.TransformToVisual(this);
+            if (transform is null) return default;
+            visible = visible.Intersect(new Rect(ancestor.Bounds.Size).TransformToAABB(transform.Value));
+            if (visible.Width <= 0 || visible.Height <= 0) return default;
+        }
+        return visible;
+    }
+
+    internal static PixelRect PixelClip(Rect visible, double scale)
+    {
+        // Round inward to avoid even a one-pixel overlap into application chrome.
+        if (!double.IsFinite(scale) || scale <= 0 || visible.Width <= 0 || visible.Height <= 0)
+            return default;
+        var left = (int)Math.Clamp(Math.Ceiling(visible.X * scale), 0, 8192);
+        var top = (int)Math.Clamp(Math.Ceiling(visible.Y * scale), 0, 8192);
+        var right = (int)Math.Clamp(Math.Floor(visible.Right * scale), left, 8192);
+        var bottom = (int)Math.Clamp(Math.Floor(visible.Bottom * scale), top, 8192);
+        return new PixelRect(left, top, right - left, bottom - top);
+    }
+
+    private void UpdateNativeClip()
+    {
+        if (!_attached || _disposed || _shapeUnavailable || !OperatingSystem.IsLinux()
+            || !IsEffectivelyVisible || _handle is not { HandleDescriptor: "XID" } handle || handle.Handle == 0
+            || TopLevel.GetTopLevel(this) is not { } top
+            || top.TryGetPlatformHandle() is not { HandleDescriptor: "XID" } topHandle)
+            return;
+        if (_clipDisplay == 0)
+        {
+            try
+            {
+                _clipDisplay = XOpenDisplayForClip(0);
+                if (_clipDisplay == 0) return;
+                if (XShapeQueryExtension(_clipDisplay, out _, out _) == 0)
+                { CloseNativeClip(); _shapeUnavailable = true; return; }
+            }
+            catch (DllNotFoundException) { CloseNativeClip(); _shapeUnavailable = true; return; }
+            catch (EntryPointNotFoundException) { CloseNativeClip(); _shapeUnavailable = true; return; }
+        }
+        // Verify the immediate holder belongs to this exact top-level before
+        // touching it. Never shape a root window or another app's window.
+        var holder = GetClipParent(handle.Handle);
+        if (holder == 0 || holder == topHandle.Handle || GetClipParent(holder) != topHandle.Handle)
+            return;
+        var clip = PixelClip(GetViewportClip(), top.RenderScaling);
+        if (_clippedHolder == holder && _lastClip == clip) return;
+        var rectangles = clip.Width > 0 && clip.Height > 0
+            ? new[] { new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height) }
+            : Array.Empty<XShapeRectangle>();
+        XShapeCombineRectangles(_clipDisplay, holder, 0 /* ShapeBounding */, 0, 0,
+            rectangles, rectangles.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        XFlushForClip(_clipDisplay);
+        _clippedHolder = holder; _lastClip = clip;
+    }
+
+    private nint GetClipParent(nint window)
+    {
+        var result = XQueryTreeForClip(_clipDisplay, window, out _, out var parent, out var children, out _);
+        if (children != 0) XFreeForClip(children);
+        return result == 0 ? 0 : parent;
+    }
+
+    private void CloseNativeClip()
+    {
+        if (_clipDisplay != 0) { XCloseDisplayForClip(_clipDisplay); _clipDisplay = 0; }
+        _clippedHolder = 0; _lastClip = null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct XShapeRectangle(short x, short y, ushort width, ushort height)
+    {
+        private readonly short X = x, Y = y;
+        private readonly ushort Width = width, Height = height;
+    }
+    [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")] private static extern nint XOpenDisplayForClip(nint display);
+    [DllImport("libX11.so.6", EntryPoint = "XCloseDisplay")] private static extern int XCloseDisplayForClip(nint display);
+    [DllImport("libX11.so.6", EntryPoint = "XQueryTree")] private static extern int XQueryTreeForClip(nint display, nint window,
+        out nint root, out nint parent, out nint children, out uint count);
+    [DllImport("libX11.so.6", EntryPoint = "XFree")] private static extern int XFreeForClip(nint value);
+    [DllImport("libX11.so.6", EntryPoint = "XFlush")] private static extern int XFlushForClip(nint display);
+    [DllImport("libXext.so.6")] private static extern int XShapeQueryExtension(nint display, out int eventBase, out int errorBase);
+    [DllImport("libXext.so.6")] private static extern void XShapeCombineRectangles(nint display, nint window, int kind,
+        int xOffset, int yOffset, [In] XShapeRectangle[] rectangles, int count, int operation, int ordering);
+
+    private void Release(RunLease lease)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!ReferenceEquals(_run, lease)) return;
+        if (lease.Attachment?.IsProcessAlive == true)
+            throw new InvalidOperationException("The owned game must exit before its native attachment lease is released.");
+        lease.Attachment?.Dispose();
+        _run = null;
+        if (_pendingDestroy is { } retired)
+        {
+            _pendingDestroy = null;
+            base.DestroyNativeControlCore(retired);
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed) return;
+        if (_run is not null) throw new InvalidOperationException("Observe the owned game's exit before disposing its embedded window.");
+        _disposed = true;
+        CloseNativeClip();
+        // NativeControlHost retains the handle until visual detachment; destroying
+        // it here would leave its live platform attachment with a stale handle.
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private sealed class RunLease(GodotEmbeddedGameHost owner, IPlatformHandle handle) : IDisposable
+    {
+        private GodotEmbeddedGameHost? _owner = owner;
+        internal IPlatformHandle Handle { get; } = handle;
+        internal X11Attachment? Attachment { get; set; }
+        public void Dispose()
+        {
+            if (_owner is not { } current) return;
+            current.Release(this);
+            _owner = null;
+        }
+    }
+
+    /// <summary>All calls stay on the UI thread, matching NativeControlHost's native lifetime.</summary>
+    internal sealed class X11Attachment : IDisposable
+    {
+        private readonly GodotOwnedProcess _identity;
+        private readonly Process _process;
+        private readonly nint _host;
+        private nint _display, _pidAtom, _child;
+        public bool IsAttached => _child != 0 && _display != 0;
+        public bool IsProcessAlive
+        {
+            get
+            {
+                try { return !_process.HasExited && _process.StartTime.ToUniversalTime().Ticks == _identity.StartTimeUtcTicks; }
+                catch (InvalidOperationException) { return false; }
+            }
+        }
+
+        internal X11Attachment(GodotOwnedProcess identity, nint host)
+        {
+            if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Native game attachment currently requires X11.");
+            _identity = identity; _host = host;
+            _process = Process.GetProcessById(identity.ProcessId);
+            try
+            {
+                DemandProcess();
+                _display = XOpenDisplay(0);
+                if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
+                _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
+                if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
+            }
+            catch { Dispose(); throw; }
+        }
+
+        internal bool TryAttach(int width, int height)
+        {
+            DemandProcess();
+            if (_display == 0) throw new ObjectDisposedException(nameof(X11Attachment));
+            // With --wid the installed engine still initially owns a root window.
+            // Search a bounded root tree and adopt only its exact PID, never by title.
+            var root = XDefaultRootWindow(_display);
+            var queue = new Queue<(nint Window, int Depth)>();
+            // --wid can already have placed the renderer several levels below
+            // the WM frame and the Avalonia holder. Search our exact host
+            // directly, independently of the bounded root-tree fallback.
+            queue.Enqueue((_host, 0));
+            queue.Enqueue((root, 0));
+            var seen = new HashSet<nint>();
+            var visited = 0;
+            while (queue.Count > 0 && visited++ < 4096)
+            {
+                var (window, depth) = queue.Dequeue();
+                if (!seen.Add(window)) continue;
+                if (window != root && window != _host && Pid(window) == _identity.ProcessId)
+                {
+                    DemandProcess();
+                    // Reparenting an already embedded OpenGL window can
+                    // disrupt its renderer. Adopt it in place when possible.
+                    if (Parent(window) != _host)
+                        XReparentWindow(_display, window, _host, 0, 0);
+                    XMoveResizeWindow(_display, window, 0, 0, (uint)width, (uint)height);
+                    XMapWindow(_display, window);
+                    XSync(_display, false);
+                    if (Parent(window) != _host || Pid(window) != _identity.ProcessId)
+                        throw new InvalidOperationException("The owned game window did not attach to the requested native viewport.");
+                    _child = window;
+                    Resize(width, height);
+                    return true;
+                }
+                if (depth >= 3) continue;
+                foreach (var child in Children(window))
+                {
+                    if (queue.Count + visited >= 4096) break;
+                    queue.Enqueue((child, depth + 1));
+                }
+            }
+            return false;
+        }
+
+        internal void Resize(int width, int height)
+        {
+            DemandAttached();
+            XMoveResizeWindow(_display, _child, 0, 0, (uint)width, (uint)height);
+            XSync(_display, false);
+            if (XGetGeometry(_display, _child, out _, out _, out _, out var actualWidth, out var actualHeight, out _, out _) == 0
+                || actualWidth != (uint)width || actualHeight != (uint)height)
+                throw new InvalidOperationException("The embedded game did not resize with its native viewport.");
+        }
+
+        internal void Focus()
+        {
+            DemandAttached();
+            XSetInputFocus(_display, _child, 2 /* RevertToParent */, 0 /* CurrentTime */);
+            XFlush(_display);
+        }
+
+        private void DemandProcess()
+        {
+            if (!IsProcessAlive) throw new InvalidOperationException("The exact owned game process exited or changed identity before attachment.");
+        }
+        private void DemandAttached()
+        {
+            DemandProcess();
+            if (!IsAttached || Parent(_child) != _host || Pid(_child) != _identity.ProcessId)
+                throw new InvalidOperationException("The exact owned native game attachment is no longer current.");
+        }
+        private int Pid(nint window)
+        {
+            var result = XGetWindowProperty(_display, window, _pidAtom, 0, 1, false, 6 /* XA_CARDINAL */,
+                out var type, out var format, out var count, out _, out var data);
+            try
+            {
+                if (result != 0 || type != 6 || format != 32 || count == 0 || data == 0) return 0;
+                // Xlib expands format-32 properties into native unsigned longs.
+                return unchecked((int)Marshal.ReadIntPtr(data).ToInt64());
+            }
+            finally { if (data != 0) XFree(data); }
+        }
+        private nint Parent(nint window)
+        {
+            var result = XQueryTree(_display, window, out _, out var parent, out var children, out _);
+            if (children != 0) XFree(children);
+            return result == 0 ? 0 : parent;
+        }
+        private nint[] Children(nint window)
+        {
+            var result = XQueryTree(_display, window, out _, out _, out var children, out var count);
+            try
+            {
+                if (result == 0 || children == 0) return [];
+                var length = (int)Math.Min(count, 4096U);
+                var found = new nint[length];
+                for (var i = 0; i < length; i++) found[i] = Marshal.ReadIntPtr(children, i * IntPtr.Size);
+                return found;
+            }
+            finally { if (children != 0) XFree(children); }
+        }
+        public void Dispose()
+        {
+            if (_display != 0) { XCloseDisplay(_display); _display = 0; }
+            _child = 0;
+            _process.Dispose();
+        }
+
+        [DllImport("libX11.so.6")] private static extern nint XOpenDisplay(nint displayName);
+        [DllImport("libX11.so.6")] private static extern int XCloseDisplay(nint display);
+        [DllImport("libX11.so.6")] private static extern nint XDefaultRootWindow(nint display);
+        [DllImport("libX11.so.6", CharSet = CharSet.Ansi)] private static extern nint XInternAtom(nint display, string name, bool onlyIfExists);
+        [DllImport("libX11.so.6")] private static extern int XGetWindowProperty(nint display, nint window, nint property,
+            nint offset, nint length, bool delete, nint requestedType, out nint actualType, out int actualFormat,
+            out nuint count, out nuint bytesAfter, out nint propertyData);
+        [DllImport("libX11.so.6")] private static extern int XQueryTree(nint display, nint window, out nint root,
+            out nint parent, out nint children, out uint count);
+        [DllImport("libX11.so.6")] private static extern int XReparentWindow(nint display, nint window, nint parent, int x, int y);
+        [DllImport("libX11.so.6")] private static extern int XMoveResizeWindow(nint display, nint window, int x, int y, uint width, uint height);
+        [DllImport("libX11.so.6")] private static extern int XGetGeometry(nint display, nint drawable, out nint root,
+            out int x, out int y, out uint width, out uint height, out uint borderWidth, out uint depth);
+        [DllImport("libX11.so.6")] private static extern int XMapWindow(nint display, nint window);
+        [DllImport("libX11.so.6")] private static extern int XSetInputFocus(nint display, nint window, int revertTo, nint time);
+        [DllImport("libX11.so.6")] private static extern int XSync(nint display, bool discard);
+        [DllImport("libX11.so.6")] private static extern int XFlush(nint display);
+        [DllImport("libX11.so.6")] private static extern int XFree(nint data);
+    }
+}

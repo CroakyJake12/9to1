@@ -79,7 +79,10 @@ public sealed partial class TaskExecutionCoordinator
             if (previous.OriginalToolCheckpoint is not null && previous.OriginalProviderInvocationInvoked)
             {
                 var chat = previous.OriginalChatOwner ?? throw new InvalidOperationException("The actual original Chat owner is unavailable.");
-                var prepared = await stage.Await(() => PrepareOriginalToolCheckpointContinuationAsync(previous, chat, token)).ConfigureAwait(false);
+                // The external entry was checked before this owner stage was published.
+                // Keep the child preparation retained without treating our own admitted
+                // source callback as a new external process-retirement join.
+                var prepared = await stage.Await(() => PrepareOriginalToolCheckpointContinuationCoreAsync(previous, chat, token)).ConfigureAwait(false);
                 var actualSource = stage.Invoke(() => ClaimOriginalToolCheckpointContinuation(prepared, chat, CancellationToken.None))
                     as CanonicalChatProcessProducer ?? throw new InvalidOperationException("No actual checkpoint continuation producer was registered.");
                 var resumed = await RequireOriginalProcessSnapshotAsync(taskId, token).ConfigureAwait(false);

@@ -14,6 +14,8 @@
     <Action name="start">
       <Set Target="StepWelcome" Value="false" />
       <Set Target="StepSignIn" Value="true" />
+      <Set Target="ShowSignInStatus" Value="false" />
+      <Set Target="ShowStoredStatus" Value="false" />
     </Action>
 
     <!-- Sign-in decision + automatic discovery (typed domain op). The result decides the next
@@ -27,7 +29,16 @@
     </Action>
 
     <Action name="notnow" command="onboarding.notnow" result="Result">
+      <Set Target="StepWelcome" Value="false" When="{Binding Result.Succeeded}" />
+      <Set Target="StepSignIn" Value="false" When="{Binding Result.Succeeded}" />
+      <Set Target="ShowSignInStatus" Value="false" When="{Binding Result.Succeeded}" />
+      <Set Target="ShowSignInStatus" Value="true" When="!{Binding Result.Succeeded}" />
+      <Set Target="ShowStoredStatus" Value="false" />
+    </Action>
+
+    <Action name="back-to-welcome">
       <Set Target="StepSignIn" Value="false" />
+      <Set Target="StepWelcome" Value="true" />
       <Set Target="ShowSignInStatus" Value="false" />
       <Set Target="ShowStoredStatus" Value="false" />
     </Action>
@@ -73,74 +84,104 @@
 
   <Theme Name="user_preference">
     <Page>
-      <Container id="onboarding-root" background="{Resource CuiBackgroundBrush}" Type="Overlay">
-        <Container id="onboarding-scroll" vertical-scrolling="true" Type="Grid">
-          <Container id="onboarding-card" padding="24" margin="16" max-width="560" horizontal-alignment="Center" vertical-alignment="Center" Type="Vertical Stack">
-
-            <!-- STRUCTURED RECOVERY: shown only when the startup read reported damaged state. -->
+      <Container id="onboarding-root" Background="{Resource CuiBackgroundBrush}" Type="Overlay">
+        <Container id="onboarding-scroll" VerticalScrolling="true" Type="Grid">
+          <Container id="onboarding-card" Padding="30 52" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Top" Type="Vertical Stack" CellGap="0">
             <If Condition="{Binding RecoveryRequired}">
-              <Container id="onboarding-recovery" Type="Vertical Stack">
-                <Text id="onboarding-recovery-title" text="Your setup needs attention" font-size="30" font-weight="Bold" foreground="{Resource CuiTextBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-recovery-code" text="{Binding RecoveryCode}" foreground="{Resource CuiAccentBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-recovery-message" text="{Binding RecoveryMessage}" foreground="{Resource CuiTextSoftBrush}" margin="0 8 0 24" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-recovery-note" text="The original data was preserved and nothing was overwritten." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Container Type="Wrap" horizontal-alignment="Center">
-                  <Button id="onboarding-retry" action="retry-recovery" content="Retry" min-height="44" />
-                  <Button id="onboarding-quit" action="quit-app" content="Close" min-height="44" margin="12 0 0 0" />
+              <Container id="onboarding-recovery" Type="Vertical Stack" CellGap="0">
+                <Text id="onboarding-atlas-text-1" Text="GET STARTED" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                <Text id="onboarding-recovery-title" Text="Your setup needs attention" FontSize="32" FontWeight="900" Margin="0 15" TextWrapping="Wrap" TextAlignment="Center" />
+                <Container id="onboarding-atlas-container-2" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
+                  <Text id="onboarding-recovery-code" Text="{Binding RecoveryCode}" Foreground="{Resource CuiAccentTextForegroundBrush}" FontWeight="750" TextWrapping="Wrap" />
+                  <Text id="onboarding-recovery-message" Text="{Binding RecoveryMessage}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                  <Text id="onboarding-recovery-note" Text="The original data was preserved and nothing was overwritten." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap" />
+                  <Button id="onboarding-retry" Action="retry-recovery" Content="Retry" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Stretch" FontWeight="750" />
+                  <Button id="onboarding-quit" Action="quit-app" Content="Close" MinHeight="40" CornerRadius="14" Background="{Resource CuiTransparentBrush}" BorderWidth="0" HorizontalAlignment="Stretch" FontWeight="750" />
                 </Container>
-              </Container>
-            </If>
-
-            <!-- Normal first-run flow: shown only when no structured recovery is active. -->
-            <If Condition="!{Binding RecoveryRequired}">
-              <Container id="onboarding-steps" Type="Vertical Stack">
-
-            <!-- WELCOME -->
-            <If Condition="{Binding StepWelcome}">
-              <Container id="onboarding-welcome" Type="Vertical Stack">
-                <Text id="onboarding-welcome-title" text="Welcome to" font-size="30" font-weight="Bold" foreground="{Resource CuiTextBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-logo" text="9to1" font-size="56" font-weight="Bold" foreground="{Resource CuiAccentBrush}" margin="0 4 0 24" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-welcome-copy" text="A short, skippable first-run before normal Home use. No account or download is required." foreground="{Resource CuiTextSoftBrush}" margin="0 0 0 28" text-wrapping="Wrap" text-alignment="Center" />
-                <Button id="onboarding-start" action="start" content="Start" min-height="46" max-width="260" horizontal-alignment="Center" accessible-name="Start using 9to1" />
-              </Container>
-            </If>
-
-            <!-- SIGN IN -->
-            <If Condition="{Binding StepSignIn}">
-              <Container id="onboarding-signin" Type="Vertical Stack">
-                <Text id="onboarding-signin-title" text="Sign In?" font-size="30" font-weight="Bold" foreground="{Resource CuiTextBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-signin-copy" text="Signing in provides access to cloud and connection features. Your local tools keep working either way." foreground="{Resource CuiTextSoftBrush}" margin="0 8 0 24" text-wrapping="Wrap" text-alignment="Center" />
-                <Container Type="Wrap" horizontal-alignment="Center">
-                  <Button id="onboarding-signin-primary" action="signin" content="Sign In" min-height="44" accessible-name="Sign in to 9to1" />
-                  <Button id="onboarding-notnow" action="notnow" content="Not Now" min-height="44" margin="12 0 0 0" accessible-name="Continue in local-only mode" />
-                </Container>
-              </Container>
-            </If>
-
-            <!-- DOWNLOAD MODELS? -->
-            <If Condition="{Binding StepDownload}">
-              <Container id="onboarding-download" Type="Vertical Stack">
-                <Text id="onboarding-download-title" text="Download Models?" font-size="30" font-weight="Bold" foreground="{Resource CuiTextBrush}" text-wrapping="Wrap" text-alignment="Center" />
-                <Text id="onboarding-download-copy" text="Local models give you unlimited on-device AI. Recommended models are not available yet. You can browse and install models in Home’s model settings." foreground="{Resource CuiTextSoftBrush}" margin="0 8 0 20" text-wrapping="Wrap" text-alignment="Center" />
-                <Button id="onboarding-continue" action="continue-no-model" min-height="44" max-width="380" horizontal-alignment="Center" padding="16 12" accessible-name="Continue without downloading a model">
-                  <Text text="Continue without downloading" text-wrapping="Wrap" text-alignment="Center" />
-                </Button>
-              </Container>
-            </If>
-
-              <!-- Set remains literal-only. Render the genuine command message directly;
-                   successful sign-in/local continuation selects an empty status control. -->
-              <If Condition="{Binding ShowSignInStatus}">
-                <Text id="onboarding-status-signin" text="{Binding Result.Message}" foreground="{Resource CuiTextSoftBrush}" margin="0 20 0 0" text-wrapping="Wrap" text-alignment="Center" />
-              </If>
-              <Else>
                 <If Condition="{Binding ShowStoredStatus}">
-                  <Text id="onboarding-status-stored" text="{Binding StatusText}" foreground="{Resource CuiTextSoftBrush}" margin="0 20 0 0" text-wrapping="Wrap" text-alignment="Center" />
+                  <Text id="onboarding-atlas-text-3" Text="{Binding StatusText}" Margin="0 14 0 0" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
+              </Container>
+            </If>
+            <If Condition="!{Binding RecoveryRequired}">
+              <Container id="onboarding-steps" Type="Vertical Stack" CellGap="0">
+                <If Condition="{Binding StepWelcome}">
+                  <Container id="onboarding-welcome" Type="Vertical Stack" CellGap="0">
+                    <Text id="onboarding-logo" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+                    <Text id="onboarding-atlas-text-4" Text="GET STARTED" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-welcome-title" Text="Welcome to 9to1" FontSize="32" FontWeight="900" Margin="0 15" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Text id="onboarding-welcome-copy" Text="Choose how to set up this device." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Container id="onboarding-app-icons" Type="Wrap" HorizontalAlignment="Center" CellGap="12" Margin="0 30">
+                      <Image id="onboarding-atlas-image-5" Source="icon:chat" Width="48" Height="48" />
+                      <Image id="onboarding-atlas-image-6" Source="icon:dashboard" Width="48" Height="48" />
+                      <Image id="onboarding-atlas-image-7" Source="icon:file-pen" Width="48" Height="48" />
+                      <Image id="onboarding-atlas-image-8" Source="icon:space-agent" Width="48" Height="48" />
+                      <Image id="onboarding-atlas-image-9" Source="icon:pen" Width="48" Height="48" />
+                      <Image id="onboarding-atlas-image-10" Source="icon:build" Width="48" Height="48" />
+                    </Container>
+                    <Container id="onboarding-local-choice" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="0">
+                      <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontWeight="850" TextAlignment="Center" TextWrapping="Wrap" />
+                      <Text id="onboarding-atlas-text-12" Text="Your documents save locally. You can add an account and AI models whenever you’re ready." Margin="0 12 0 22" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                      <Text id="onboarding-files-quick-guide" Text="Before your first project, set up an empty workspace folder in Files." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Button id="onboarding-continue-local" Action="notnow" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
+                        <Container id="onboarding-atlas-container-13" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="false" VerticalAlignment="Center">
+                          <Image id="onboarding-atlas-image-14" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" />
+                          <Text id="onboarding-atlas-text-15" Text="Continue locally" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                      <Button id="onboarding-start" Action="start" MinHeight="40" CornerRadius="14" Padding="16 9" Margin="0 14 0 0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" HorizontalAlignment="Center" AccessibleName="Sign in to sync">
+                        <Container id="onboarding-atlas-container-16" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="false" VerticalAlignment="Center">
+                          <Image id="onboarding-atlas-image-17" Source="icon:globe" Width="17" Height="17" VerticalAlignment="Center" />
+                          <Text id="onboarding-atlas-text-18" Text="Sign in to sync" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                    </Container>
+                    <Text id="onboarding-atlas-text-19" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Container id="onboarding-files-guidance" Type="Vertical Stack" Margin="0 18 0 0" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" CellGap="6">
+                      <Text id="onboarding-atlas-text-20" Text="Set up your local Files workspace" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
+                      <Text id="onboarding-atlas-text-21" Text="After setup, open Files from Home and select an existing empty folder for your workspace. Choose project destinations inside that folder. Build can also offer Files setup when you create your first project. No folder access is granted automatically." FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                  </Container>
+                </If>
+                <If Condition="{Binding StepSignIn}">
+                  <Container id="onboarding-signin" Type="Vertical Stack" CellGap="0">
+                    <Text id="onboarding-atlas-text-22" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" />
+                    <Text id="onboarding-atlas-text-23" Text="ACCOUNT (OPTIONAL)" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-signin-title" Text="Sign in to sync" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Container id="onboarding-atlas-container-24" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
+                      <Text id="onboarding-signin-copy" Text="Signing in provides access to cloud and connection features. Your local tools keep working either way." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" FontWeight="650" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Button id="onboarding-signin-primary" Action="signin" Content="Sign in" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Center" FontSize="14" FontWeight="750" AccessibleName="Sign in to 9to1" />
+                      <Button id="onboarding-notnow" Action="notnow" Content="Not Now" MinHeight="40" CornerRadius="14" Padding="16 9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" HorizontalAlignment="Center" FontSize="14" FontWeight="750" AccessibleName="Continue in local-only mode" />
+                    </Container>
+                    <Button id="onboarding-atlas-button-25" Action="back-to-welcome" Content="Back" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="40" HorizontalAlignment="Left" Margin="0 14 0 0" />
+                    <Text id="onboarding-atlas-text-26" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                  </Container>
+                </If>
+                <If Condition="{Binding StepDownload}">
+                  <Container id="onboarding-download" Type="Vertical Stack" CellGap="0">
+                    <Text id="onboarding-atlas-text-27" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" />
+                    <Text id="onboarding-atlas-text-28" Text="MODELS (OPTIONAL)" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-download-title" Text="Download Models?" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Container id="onboarding-atlas-container-29" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
+                      <Text id="onboarding-download-copy" Text="Local models give you on-device AI. Recommended model downloads are not available in this setup flow yet. Browse and install models in Home’s model settings." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Button id="onboarding-continue" Action="continue-no-model" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Stretch" AccessibleName="Continue without downloading a model">
+                        <Text id="onboarding-atlas-text-30" Text="Continue without downloading" FontSize="14" FontWeight="750" TextWrapping="Wrap" TextAlignment="Center" />
+                      </Button>
+                    </Container>
+                    <Text id="onboarding-atlas-text-31" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                  </Container>
+                </If>
+                <If Condition="{Binding ShowSignInStatus}">
+                  <Text id="onboarding-status-signin" Text="{Binding Result.Message}" Foreground="{Resource CuiTextSoftBrush}" Margin="0 20 0 0" TextWrapping="Wrap" TextAlignment="Center" />
                 </If>
                 <Else>
-                  <Text id="onboarding-status" foreground="{Resource CuiTextSoftBrush}" margin="0 20 0 0" text-wrapping="Wrap" text-alignment="Center" />
+                  <If Condition="{Binding ShowStoredStatus}">
+                    <Text id="onboarding-status-stored" Text="{Binding StatusText}" Foreground="{Resource CuiTextSoftBrush}" Margin="0 20 0 0" TextWrapping="Wrap" TextAlignment="Center" />
+                  </If>
+                  <Else>
+                    <Text id="onboarding-status" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                  </Else>
                 </Else>
-              </Else>
               </Container>
             </If>
           </Container>

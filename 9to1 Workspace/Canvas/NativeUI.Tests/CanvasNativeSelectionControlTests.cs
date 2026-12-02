@@ -139,13 +139,22 @@ public sealed class CanvasNativeSelectionControlTests
                 await KeyboardClick(window, surface, "Clear selection");
                 Assert.Equal(f.Opened.CasRevisionId, (await f.Bridge.OpenAsync(f.FileId, f.Opened.StoreId, ct)).CasRevisionId);
                 // Pure domain fixture only: no altered body is supplied as a real Files read.
-                var locked = CanvasArtifactCodec.Deserialize(CanvasArtifactCodec.Serialize(f.Opened.Artifact));
-                locked.Pages[0].Layers[0] = locked.Pages[0].Layers[0] with { IsLocked = true };
+                var locking = new CanvasArtifactSession(f.Opened.Artifact);
+                var unlocked = locking.GetArtifactSnapshot(); var page = unlocked.Pages[0];
+                var historyBefore = Assert.IsType<ProductivitySnapshotHistory>(unlocked.SemanticHistory);
+                var request = new CanvasMutationRequest(unlocked.RevisionId, Guid.NewGuid(),
+                    new(f.Workspace.Actor.ActorId, f.Workspace.Actor.ActorId, "Disposable layer-lock fixture"));
+                Assert.True(locking.SetLayerLocked(request, page.PageId, page.Layers[0].LayerId, true).IsSuccess);
+                var locked = locking.GetArtifactSnapshot();
+                Assert.Equal(unlocked.ArtifactId, locked.ArtifactId);
+                Assert.NotEqual(unlocked.RevisionId, locked.RevisionId);
+                Assert.Equal(historyBefore.Undo.Count + 1, Assert.IsType<ProductivitySnapshotHistory>(locked.SemanticHistory).Undo.Count);
                 using var nativeLocked = CanvasRnoteDocument.Open(CanvasArtifactCodec.Serialize(locked));
                 var metadata = nativeLocked.CaptureStrokeSelection(nativeLocked.Identity.RevisionId);
                 Assert.All(metadata.Strokes, value => { Assert.True(value.IsLocked); Assert.False(value.CanDelete); Assert.False(value.CanTranslate); });
                 Assert.NotNull(nativeLocked.PreviewSelectionTarget(205, 100, nativeLocked.Identity.RevisionId));
                 Assert.Throws<InvalidOperationException>(() => nativeLocked.PreviewQuickErase(205, 100, nativeLocked.Identity.RevisionId));
+                Assert.Equal(f.Opened.CasRevisionId, (await f.Bridge.OpenAsync(f.FileId, f.Opened.StoreId, ct)).CasRevisionId);
             }
             finally { window.Close(); await surface.CloseAndDrainAsync(); }
             return true;
@@ -168,8 +177,8 @@ public sealed class CanvasNativeSelectionControlTests
         using var gzip = new GZipStream(zipped, CompressionMode.Decompress);
         using var native = JsonDocument.Parse(gzip);
         var entity = Assert.Single(native.RootElement.GetProperty("data").GetProperty("engine_snapshot")
-            .GetProperty("stroke_components").EnumerateArray().Select(slot => slot.GetProperty("value"))
-            .Where(value => value.ValueKind != JsonValueKind.Null));
+            .GetProperty("stroke_components").EnumerateArray().Select(slot => slot.GetProperty("value")),
+            value => value.ValueKind != JsonValueKind.Null);
         var path = entity.GetProperty("brushstroke").GetProperty("path");
         AssertElement(path.GetProperty("start"), feedback.Geometry.Start);
         var segments = path.GetProperty("segments").EnumerateArray().ToArray();
@@ -295,19 +304,22 @@ public sealed class CanvasNativeSelectionControlTests
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "canvas-native-selection-" + Guid.NewGuid().ToString("N"));
-        public HomeLocalProfileIdentity Profiles { get; private set; } = null!;
-        public HomePermissionTrustService Permissions { get; private set; } = null!;
-        public HomeCoreRuntime Runtime { get; private set; } = null!;
-        public HomeResourceOperationBroker Broker { get; private set; } = null!;
+        private readonly CancellationTokenSource _process = new();
+        private HomeNativeWindowsComposition _home = null!;
+        private NativeFilesWorkspaceService _files = null!;
+        private NativeFilesWorkspaceAuthority _authority = null!;
+        public HomeLocalProfileIdentity Profiles => _home.Profiles;
+        public HomePermissionTrustService Permissions => _home.Permissions;
+        public HomeCoreRuntime Runtime => _home.Runtime;
+        public HomeResourceOperationBroker Broker => _home.Broker;
         public NativeFilesWorkspace Workspace { get; private set; } = null!;
         public CanvasFilesArtifactBridge Bridge { get; private set; } = null!;
         public CanvasHomeStrokeOperation Owner { get; private set; } = null!;
         public CanvasFilesOpenResult Opened { get; private set; } = null!;
         public HostedItemId FileId { get; private set; }
         public HostedItemId FolderId { get; private set; }
-        private ResourceAuthorizationService _resources = null!;
         public ICuiSceneReadiness Readiness => ReadinessFor(Opened.CasRevisionId);
-        public ICuiSceneReadiness ReadinessFor(FilesRevisionId revision) => new CanvasOriginalResourceReadiness(Runtime, Profiles, _resources,
+        public ICuiSceneReadiness ReadinessFor(FilesRevisionId revision) => new CanvasOriginalResourceReadiness(Runtime, Profiles, _home.Resources,
             "canvas.file.open", _ => ValueTask.FromResult<IReadOnlyList<ResourceScope>>([new("files.item", FileId.ToString(), revision.ToString(), ResourceAccess.Read)]));
         public async Task<CanvasRnoteDocument> OpenDocument(CancellationToken ct)
         {
@@ -317,34 +329,92 @@ public sealed class CanvasNativeSelectionControlTests
         }
         public static async Task<Fixture> Create(CancellationToken ct)
         {
-            var f = new Fixture(); Directory.CreateDirectory(f._root);
-            var home = new FileHomeCoreStateStore(Path.Combine(f._root, "home.json"));
-            f.Profiles = new(home, new OperatingSystemPrincipalSource());
-            var files = new NativeFilesWorkspaceService(home, f.Profiles);
-            f.Permissions = new(home, new CanvasNativeActionPolicies().TryGet);
-            var ownership = new HomeLocalStoreOwnership(home, f.Profiles, new HomeLocalStoreEvidenceRegistry([files]), f.Permissions);
-            var authority = new NativeFilesWorkspaceAuthority(files, f.Profiles, new HomeResourceStoreOwnershipAuthority(ownership, f.Profiles));
-            var directory = Path.Combine(f._root, "selected-empty-workspace"); Directory.CreateDirectory(directory);
-            await files.ConfigureNewAsync(directory, ownership, ct);
-            f.Workspace = (await authority.GetCurrentAsync(ct))!;
-            f.FolderId = f.Workspace.Configuration.AppFolders["canvas"];
-            f._resources = new(f.Profiles, [new FilesArtifactResourceResolver(async (actor, token) =>
-            { var current = await authority.GetCurrentAsync(token); return current?.Actor == actor ? current.Provider : null; },
-            async (actor, app, token) =>
-            { var current = await authority.GetCurrentAsync(token); return current?.Actor == actor && current.Configuration.AppFolders.TryGetValue(app, out var folder) ? folder : null; })]);
-            f.Broker = new(f._resources, f.Permissions);
-            f.Runtime = new([new HomeCoreStateService(home), new HomePermissionsCoreService(f.Permissions, f.Profiles)]);
-            await f.Runtime.StartAsync(ct);
-            f.Bridge = new(f.Profiles, actor => actor == f.Workspace.Actor ? f.Workspace.Provider : null,
-                f.Workspace.Directories, f._resources, () => true,
-                (actor, provider, token) => authority.CaptureCommitAuthorityAsync(actor, provider, () => true, token));
-            using var blank = CanvasRnoteDocument.Create("Native selection canvas");
-            blank.DrawStroke(Enumerable.Range(0,36).Select(index=>new RnotePointerSample(100+index*6,100,.2+index*.01)).ToArray(),blank.Identity.RevisionId);
-            blank.DrawStroke(Enumerable.Range(0, 36).Select(index => new RnotePointerSample(100 + index * 6, 200, .5)).ToArray(), blank.Identity.RevisionId);
-            f.FileId = (await f.Bridge.CreateAsync(blank.Snapshot, ct)).FileId;
-            f.Opened = await f.Bridge.OpenAsync(f.FileId,f.Workspace.Configuration.StoreId, ct);
-            f.Owner = new(f.Bridge, f.Broker, f.Profiles); return f;
+            var f = new Fixture();
+            try
+            {
+                f._home = new(new FileHomeCoreStateStore(Path.Combine(f._root, "Home", "home.json")),
+                    new OperatingSystemPrincipalSource(), new Paths(f._root),
+                    new("canvas.native.selection." + Guid.NewGuid().ToString("N")), originalActionPolicies: [new CanvasNativeActionPolicies()],
+                    configureOriginalStores: identity =>
+                    {
+                        f._files = new(identity.StateStore, identity.Profiles);
+                        return new([f._files], new Dictionary<Type, object> { [typeof(NativeFilesWorkspaceService)] = f._files });
+                    },
+                    configureOriginalResolvers: ownership =>
+                    {
+                        f._authority = new(f._files, ownership.Identity.Profiles, ownership.Ownership);
+                        return new([new FilesArtifactResourceResolver(f._authority)],
+                            new Dictionary<Type, object> { [typeof(NativeFilesWorkspaceAuthority)] = f._authority });
+                    });
+                await f._home.StartOriginalAsync();
+                var directory = Path.Combine(f._root, "selected-empty-workspace"); Directory.CreateDirectory(directory);
+                await f._files.ConfigureNewAsync(directory, f._home.LocalStoreOwnership, ct);
+                f.Workspace = await f._authority.GetCurrentAsync(ct)
+                    ?? throw new InvalidOperationException("The genuine Files owner was not bound.");
+                f.FolderId = f.Workspace.Configuration.AppFolders["canvas"];
+                f.Bridge = new(f.Profiles, actor => actor == f.Workspace.Actor ? f.Workspace.Provider : null,
+                    f.Workspace.Directories, f._home.Resources, () => !f._process.IsCancellationRequested,
+                    captureOriginalHomeFence: (actor, provider, capability, token) =>
+                    {
+                        if (actor != f.Workspace.Actor || !ReferenceEquals(provider, f.Workspace.Provider))
+                            throw new UnauthorizedAccessException("The original selection fixture owner changed.");
+                        return f._authority.CaptureOriginalCanvasCommitFenceAsync(f.Workspace, f.Broker, capability,
+                            () => !f._process.IsCancellationRequested, token);
+                    }, originalFilesRoot: f.Workspace.Configuration.RootDirectory);
+                using var blank = CanvasRnoteDocument.Create("Native selection canvas");
+                blank.DrawStroke(Enumerable.Range(0,36).Select(index=>new RnotePointerSample(100+index*6,100,.2+index*.01)).ToArray(),blank.Identity.RevisionId);
+                blank.DrawStroke(Enumerable.Range(0, 36).Select(index => new RnotePointerSample(100 + index * 6, 200, .5)).ToArray(), blank.Identity.RevisionId);
+
+                // Seed through the same registered Home/Files owners and a real, exact creation approval.
+                var folder = await f.Workspace.Provider.GetAsync(f.FolderId, ct);
+                Assert.True(folder.IsSuccess);
+                var intent = CanvasCreateIntent.Capture(blank.Snapshot,
+                    new(f.FolderId, folder.Value!.CurrentRevisionId) { ExpectedStoreId = f.Workspace.Configuration.StoreId });
+                var request = await f.Broker.AuthorizeAsync(CanvasCreateIntent.TargetAppId, CanvasCreateIntent.ActionId,
+                    intent.Scopes, intent.Arguments, "Create disposable native selection fixture", null,
+                    "canvas-native-selection-fixture", ct);
+                Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
+                Assert.True((await f.Permissions.DecideAsync(request.RequestId, HomeApprovalChoice.Accept, cancellationToken: ct)).Succeeded);
+                var capability = Assert.IsType<HomeResourceExecutionCapability>(
+                    await f.Broker.BeginExecutionCapabilityAsync(request.RequestId, intent.Arguments, ct));
+                var committed = await new CanvasHomeCreateOperation(f.Bridge, f.Broker, f.Profiles).ExecuteAsync(intent, capability, ct);
+                Assert.True(f.Bridge.TryGetOriginalCommit(capability, out var acknowledged));
+                Assert.Equal(committed.FileId, acknowledged!.FileId);
+                Assert.Equal(committed.FilesRevision.Id, acknowledged.Revision.Id);
+                Assert.True((await f.Broker.CompleteExecutionAsync(capability, new(HomePermissionRequestState.Succeeded,
+                    "CANVAS_SELECTION_FIXTURE_CREATED", "Disposable selection fixture committed.",
+                    [new("files.item", committed.FileId.ToString())]), ct)).Succeeded);
+                f.FileId = committed.FileId;
+                f.Opened = await f.Bridge.OpenAsync(f.FileId, f.Workspace.Configuration.StoreId, ct);
+                Assert.Equal(committed.FilesRevision.Id, f.Opened.CasRevisionId);
+                Assert.Equal(CanvasArtifactCodec.Serialize(committed.Artifact), CanvasArtifactCodec.Serialize(f.Opened.Artifact));
+                f.Owner = new(f.Bridge, f.Broker, f.Profiles); return f;
+            }
+            catch (Exception original)
+            {
+                try { await f.DisposeAsync(); }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("Canvas selection fixture creation and cleanup both failed.", original, cleanup);
+                }
+                throw;
+            }
         }
-        public async ValueTask DisposeAsync() { await Runtime.DisposeAsync(); Directory.Delete(_root, true); }
+        public async ValueTask DisposeAsync()
+        {
+            var errors = new List<Exception>(); Task? close = null;
+            try { _process.Cancel(); } catch (Exception error) { errors.Add(error); }
+            try { if (_home is not null) { close = _home.CloseAndDrainAsync(); await close; } }
+            catch (Exception error) { errors.Add((Exception?)close?.Exception ?? error); }
+            try { _process.Dispose(); } catch (Exception error) { errors.Add(error); }
+            try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch (Exception error) { errors.Add(error); }
+            if (errors.Count != 0) throw new AggregateException("Genuine Canvas selection fixture did not drain.", errors);
+        }
+    }
+    private sealed class Paths(string root) : IAppPaths
+    {
+        public string DataDirectory => root; public string DatabasePath => Path.Combine(root, "database");
+        public string BrowserProfileDirectory => Path.Combine(root, "browser"); public string AttachmentsDirectory => Path.Combine(root, "attachments");
+        public string LogsDirectory => Path.Combine(root, "logs"); public string LegacyStatePath => Path.Combine(root, "legacy");
     }
 }

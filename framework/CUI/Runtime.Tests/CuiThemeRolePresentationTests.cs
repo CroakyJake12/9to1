@@ -105,6 +105,43 @@ public sealed class CuiThemeRolePresentationTests
         }
     }
 
+    [Theory]
+    [InlineData(CuiAppearance.Dark)]
+    [InlineData(CuiAppearance.SuperDark)]
+    [InlineData(CuiAppearance.Bright)]
+    [InlineData(CuiAppearance.SuperBright)]
+    public void Playful_action_states_pair_readable_ink_with_generated_gradient_without_changing_chrome(CuiAppearance appearance)
+    {
+        foreach (var accent in new string?[] { null, "#4845FF", "#2563EB", "#FAE342", "#168B4F", "#D64B25", "#808080" })
+        {
+            var palette = CuiSurfacePaletteCatalog.For("Home", appearance, CuiTheme.Playful, accent);
+            var resources = new ResourceDictionary();
+            CuiThemeResourceApplier.ApplyToResources(resources, palette);
+            Assert.Equal(palette.Panel, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiPanelBrush"]).Color);
+            Assert.Equal(palette.Text, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiTextBrush"]).Color);
+            foreach (var role in new[] { "Primary", "Secondary", "Tertiary" })
+            foreach (var state in new[] { "", "Hover", "Pressed" })
+            {
+                var fill = Assert.IsAssignableFrom<IGradientBrush>(resources[$"CuiAccent{role}{state}Brush"]);
+                var ink = Assert.IsAssignableFrom<ISolidColorBrush>(resources[$"CuiAccent{role}{state}ForegroundBrush"]).Color;
+                var stops = fill.GradientStops.OrderBy(stop => stop.Offset).ToArray();
+                foreach (var (a, b) in stops.Zip(stops.Skip(1)))
+                    for (var step = 0; step <= 32; step++)
+                    {
+                        byte Channel(byte from, byte to) => (byte)Math.Round(from + (to - from) * step / 32d);
+                        var colour = Color.FromRgb(Channel(a.Color.R, b.Color.R), Channel(a.Color.G, b.Color.G), Channel(a.Color.B, b.Color.B));
+                        Assert.True(CuiContrast.Ratio(ink, colour) >= 4.5,
+                            $"{appearance}/{accent ?? "default"}/{role}/{state}: {ink} on {colour}");
+                    }
+            }
+            Assert.Same(resources["CuiAccentSecondaryForegroundBrush"], resources["HavenModelReasoningBalancedForegroundBrush"]);
+            CuiThemeResourceApplier.ApplyToResources(resources, palette, new() { HighContrast = true });
+            foreach (var role in new[] { "Primary", "Secondary", "Tertiary" })
+            foreach (var state in new[] { "", "Hover", "Pressed" })
+                Assert.Same(resources["CuiTextBrush"], resources[$"CuiAccent{role}{state}ForegroundBrush"]);
+        }
+    }
+
     [Fact]
     public void Glow_surface_field_follows_the_chosen_accent_without_replacing_solid_document_tokens()
     {

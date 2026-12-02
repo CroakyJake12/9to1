@@ -1,5 +1,9 @@
 namespace Haven.Core;
 
+/// <summary>Typed identity and locality retained from the admitted provider catalogue.
+/// Human-readable labels never determine dispatch identity or whether a model is remote.</summary>
+public sealed record ModelProviderIdentity(string ProviderId, string ModelId, bool IsLocal);
+
 /// <summary>
 /// Represents a model descriptor.
 /// </summary>
@@ -12,6 +16,12 @@ public sealed record ModelDescriptor(
     IReadOnlySet<ToolCapability> Capabilities,
     DateTimeOffset ModifiedAt)
 {
+    /// <summary>The provider's human-readable catalogue label. Name remains the exact
+    /// dispatch identity; presentation never rewrites a request or saved selection.</summary>
+    public string? DisplayName { get; init; }
+    public ModelProviderIdentity? ProviderIdentity { get; init; }
+    public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
+
     /// <summary>
     /// Checks whether the model supports a capability.
     /// </summary>

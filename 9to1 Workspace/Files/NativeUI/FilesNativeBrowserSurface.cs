@@ -32,7 +32,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private readonly List<(Guid? ID, string Title, bool IsTrash)> _history = [(null, "Files", false)];
     private readonly ListBox _items = new();
     private long _selectionEpoch;
-    private readonly TextBox _search = new() { PlaceholderText = "Search this folder", Width = 280, MaxLength = 256 };
+    private readonly TextBox _search = new() { PlaceholderText = "Search this folder", Width = 280 };
     private readonly TextBox _editName = new() { PlaceholderText = "Folder or item name", Width = 210, MaxLength = 255 };
     private readonly string _mutationSession = Guid.NewGuid().ToString("N");
     private FilesNativeBrowserService.PreparedMutation? _pendingMutation;
@@ -923,11 +923,30 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         ["Manage access", "9to1.Files.Share.Get"], ["Technical details", "9to1.Files.TechnicalDetails"]];
     private ContextMenu BuildRowContextMenu(Control container)
     {
-        var context = new ContextMenu();
+        var context = new ContextMenu
+        {
+            Width = 270, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
+        };
+        var caption = new TextBlock
+        {
+            FontSize = 10, MaxWidth = 230, TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        };
+        context.Items.Add(new MenuItem
+        {
+            Header = caption, IsEnabled = false, Padding = new Avalonia.Thickness(10, 10, 10, 12)
+        });
+        var commandItems = new List<(MenuItem Item, string Command)>();
         (FilesNativeBrowserPage Page, HostedItemMetadata Row, long SelectionEpoch)? captured = null;
         foreach (var (label, command) in RowContextMenuCommands.Select(row => (row[0], row[1])))
         {
-            var menuItem = new MenuItem { Header = label };
+            if (command is "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Share.Get")
+                context.Items.Add(new Separator());
+            var menuItem = new MenuItem
+            {
+                Header = label, FontSize = 11, Padding = new Avalonia.Thickness(10, 11),
+                CornerRadius = new Avalonia.CornerRadius(8)
+            };
+            commandItems.Add((menuItem, command));
             menuItem.Click += async (_, _) =>
             {
                 if (captured is not { } target || !context.IsOpen || !OriginalAlive() ||
@@ -949,13 +968,15 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             { args.Cancel = true; return; }
             RunOriginalNativeMutation(() => _items.SelectedItem = row);
             captured = (page, row, _selectionEpoch);
-            foreach (var (menuItem, pair) in context.Items.OfType<MenuItem>().Zip(RowContextMenuCommands))
-                menuItem.IsEnabled = CanInvokeRowMenu(pair[1]);
+            caption.Text = row.Name;
+            foreach (var (menuItem, command) in commandItems)
+                menuItem.IsEnabled = CanInvokeRowMenu(command);
         };
         context.Closed += (_, _) =>
         {
             var original = captured;
             captured = null;
+            caption.Text = "";
             // A dismissed menu returns to its same current row. Invoked commands clear
             // captured before dispatch, so Rename keeps its actual editor focus and
             // navigation can never be pulled back to the menu's former container.

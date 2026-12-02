@@ -417,10 +417,12 @@ public sealed partial class ChatCloudPermissionCallerTests
         { await foreach (var _ in rig.Service.ContinueUnstartedOriginalAsync(original.TaskId, original.ExecutionId, default)) { } }
     }
 
-    [Fact]
-    public async Task One_actual_service_completes_136_source_approved_same_run_continuations_without_leaking_original_admission_capacity()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_actual_service_completes_136_source_approved_same_run_continuations_without_leaking_original_admission_capacity(bool temporary)
     {
-        await using var rig = new Rig();
+        await using var rig = new Rig(temporary: temporary);
         var completedTasks = new HashSet<Guid>();
         var completedRuns = new HashSet<Guid>();
         for (var index = 0; index < 136; index++)
@@ -518,7 +520,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         public ChatSessionService Service { get; }
         public List<ChatStreamEvent> Stream { get; } = [];
         private readonly string _root = Path.Combine(Path.GetTempPath(), "astra-ask-caller-" + Guid.NewGuid().ToString("N"));
-        public Rig(bool temporary = true, IExecutionEventSink? originalEvents = null, bool originalResponseRegistration = false)
+        public Rig(bool temporary = true, IExecutionEventSink? originalEvents = null, bool originalResponseRegistration = false, ITaskExecutionRepository? taskRepository = null)
         {
             Conversation = Conversation with { IsTemporary = temporary };
             Directory.CreateDirectory(_root);
@@ -528,7 +530,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Runtime = new((task, run, attempt, token) => tasks!.TryGetIssuedAttemptAsync(task, run, attempt, token));
             Capture? originalCapture = null;
             Settlement = new(Runtime, () => originalCapture?.OriginalAsk);
-            Tasks = tasks = new(TaskRows, originalEvents ?? Events, admissionAuthority: Authority, runtimeSettlement: Settlement);
+            Tasks = tasks = new(taskRepository ?? TaskRows, originalEvents ?? Events, admissionAuthority: Authority, runtimeSettlement: Settlement);
             Remediation = new(RemediationRows, new Secrets(), originalEvents ?? Events, Registry);
             Owner = new(Source, Authority, () => Tasks, Remediation, RemediationRows, Registry, originalEvents ?? Events);
             Capture = originalCapture = new(Tasks, Authority, Source, Provider, Runtime) { BindApprovedResponse = originalResponseRegistration };
@@ -564,6 +566,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         TaskRunCentralCloudUsePermissionSource source, Provider provider, TaskRunOriginalFrameOwner runtime) : ITaskRunProviderContextCapture
     {
         public bool AskDuringCapture = true;
+        public Action<TaskExecutionSnapshot, TaskRunRouteCandidate>? BeforeSyntheticScope;
         public int ChatCaptures; public int ToolCaptures;
         public Task? OriginalToolCapture = null;
         public TaskCompletionSource ToolCaptureEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -593,6 +596,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             var current = (await tasks.GetAsync(observation.TaskId, token))!;
             var candidate = await authority.CaptureSelectedRouteAsync(current, provider.Model, [ToolCapability.Text], [], token);
+            BeforeSyntheticScope?.Invoke(current, candidate);
             await using var scope = await source.AcquireOriginalAsync(current.OwnerBinding!, candidate, token);
             TaskRunAttemptAdmission issued;
             if (observation.AttemptId is { } sameAttempt)

@@ -168,6 +168,40 @@ public sealed class RecentBoardCatalogTests
     }
 
     [Fact]
+    public async Task Retained_catalogues_merge_records_and_reload_saved_previews()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "boards-retained-recents-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var first = new BoardsLocalDocuments("profile", root);
+            using var retained = new BoardsLocalDocuments("profile", root);
+            using var other = new BoardsLocalDocuments("other-profile", root);
+            var version = retained.Recent.ChangeVersion;
+            var id = await first.CreateAsync();
+            Assert.True(retained.Recent.ChangeVersion > version);
+            Assert.Single(await retained.Recent.LoadCardsAsync(retained.Store));
+            var secondId = await retained.CreateAsync();
+            Assert.Equal(2, first.Recent.References.Count);
+            Assert.Equal(2, retained.Recent.References.Count);
+            Assert.Empty(other.Recent.References);
+
+            version = retained.Recent.ChangeVersion;
+            await using (var editor = await first.OpenAsync(id))
+            {
+                editor.Document.Title = "Updated title";
+                editor.MarkDirty();
+                await editor.SaveAsync();
+            }
+            Assert.True(retained.Recent.ChangeVersion > version);
+            var cards = await retained.Recent.LoadCardsAsync(retained.Store);
+            Assert.Equal("Updated title", Assert.Single(cards, card => card.Path == first.PathFor(id)).Title);
+            Assert.Contains(cards, card => card.Path == retained.PathFor(secondId));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public async Task Landing_card_reports_missing_board_instead_of_fabricating_content()
     {
         var root = Path.Combine(Path.GetTempPath(), "boards-recents", Guid.NewGuid().ToString("N"));

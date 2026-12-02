@@ -1,5 +1,6 @@
 """Private guest-local rendezvous for already-owned v8 control and weight pipes."""
 from contextlib import ExitStack, contextmanager
+import math
 import os
 from pathlib import Path
 import selectors
@@ -79,12 +80,45 @@ def relay_weight_channel(connection, std_in, std_out, *, deadline, still_owned):
     """Bidirectional, bounded SSH relay over Unix socket, no external listener.
 
     stdout carries original bytes only. No network, file selection, model
-    interpretation, or release authority is added here.
+    interpretation, or release authority is added here. Each readiness result
+    is only an I/O hint: current ownership and the total deadline are checked
+    again before each read, write or half-close. A slow ownership callback
+    cannot extend that deadline. Its own lifetime remains supervisor-owned.
     """
     if (type(connection) is not socket.socket or connection.family != socket.AF_UNIX
             or any(not callable(getattr(stream, "fileno", None)) for stream in (std_in, std_out))
             or not callable(still_owned)):
         raise CustodyError("Invalid already-owned guest weight relay endpoints.")
+    try:
+        valid_deadline = type(deadline) in (int, float) and math.isfinite(deadline)
+    except OverflowError:
+        valid_deadline = False
+    if not valid_deadline:
+        raise CustodyError("The owned guest weight relay requires a finite deadline.")
+
+    def remaining():
+        value = deadline - monotonic()
+        if value <= 0:
+            raise CustodyError("The owned guest weight relay lost its live lease.")
+        return value
+
+    def require_owned():
+        remaining()
+        if still_owned() is not True:
+            raise CustodyError("The owned guest weight relay lost its live lease.")
+        # Recompute AFTER potentially slow process/guard observations. A
+        # positive value sampled before the callback grants no later work.
+        return remaining()
+
+    def owned_io(operation, *args):
+        # Observation failures are not transient data-channel EAGAIN. Keep
+        # that authority boundary outside the actual nonblocking I/O catch.
+        require_owned()
+        try:
+            return operation(*args)
+        except BlockingIOError:
+            return None
+
     src, sink, sock = std_in.fileno(), std_out.fileno(), connection.fileno()
     if len({src, sink, sock}) != 3:
         raise CustodyError("Guest weight relay endpoints must be independent pipes.")
@@ -95,10 +129,9 @@ def relay_weight_channel(connection, std_in, std_out, *, deadline, still_owned):
         for fd in before:
             os.set_blocking(fd, False)
         while not (src_eof and sock_eof and not left and not right):
-            remaining = deadline - monotonic()
-            if remaining <= 0 or still_owned() is not True:
-                raise CustodyError("The owned guest weight relay lost its live lease.")
+            require_owned()
             if src_eof and not left and not half_closed:
+                require_owned()
                 connection.shutdown(socket.SHUT_WR)
                 half_closed = True
             with selectors.DefaultSelector() as found:
@@ -110,25 +143,26 @@ def relay_weight_channel(connection, std_in, std_out, *, deadline, still_owned):
                         | (selectors.EVENT_WRITE if left else 0))
                 if mask:
                     found.register(sock, mask)
-                for key, flags in found.select(min(remaining, .25)):
-                    try:
-                        if key.fd == src:
-                            data = os.read(src, _CHUNK - len(left))
+                for key, flags in found.select(min(remaining(), .25)):
+                    if key.fd == src:
+                        data = owned_io(os.read, src, _CHUNK - len(left))
+                        if data is not None:
                             src_eof = not data
                             left.extend(data)
-                        elif key.fd == sink:
-                            n = os.write(sink, right)
+                    elif key.fd == sink:
+                        n = owned_io(os.write, sink, right)
+                        if n is not None:
                             del right[:n]
-                        else:
-                            if flags & selectors.EVENT_READ:
-                                data = connection.recv(_CHUNK - len(right))
+                    else:
+                        if flags & selectors.EVENT_READ:
+                            data = owned_io(connection.recv, _CHUNK - len(right))
+                            if data is not None:
                                 sock_eof = not data
                                 right.extend(data)
-                            if flags & selectors.EVENT_WRITE:
-                                n = connection.send(left)
+                        if flags & selectors.EVENT_WRITE:
+                            n = owned_io(connection.send, left)
+                            if n is not None:
                                 del left[:n]
-                    except BlockingIOError:
-                        continue
     finally:
         for fd, blocking in before.items():
             os.set_blocking(fd, blocking)

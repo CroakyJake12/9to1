@@ -31,7 +31,7 @@
             </Repeat>
           </Container>
         </Container>
-        <Container Type="Vertical Stack" CellGap="10" Active="{Binding ShowProjectSelection}" id="assistant-project-selection">
+        <Container Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding ShowProjectSelection}" id="assistant-project-selection">
           <Text Text="{Binding ProjectSelectionTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
           <Text Text="Choose a project to continue working on it or open it in Dev." TextWrapping="Wrap" />
           <Text Text="{Binding ProjectSelectionStatus}" TextWrapping="Wrap" AccessibleName="Canonical project selection status" />
@@ -72,7 +72,7 @@
           </Repeat>
         </Container>
         <Text Text="No messages yet. Write a message below, or save a draft for later." FontSize="14" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding ShowEmptyConversation}" />
-        <Container Type="Vertical Stack" AccessibleName="Current Task progress" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" Active="{Binding HasTaskProgress}" id="assistant-task-progress">
+        <Container Type="Vertical Stack" AccessibleName="Current Task progress" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" Active="{Binding HasTaskProgress}" id="assistant-task-progress">
           <Text Text="Current Task" FontSize="18" FontWeight="SemiBold" />
           <Text Text="{Binding TaskObjective}" FontWeight="SemiBold" TextWrapping="Wrap" />
           <Text Text="{Binding TaskExecutionStatus}" TextWrapping="Wrap" />
@@ -136,7 +136,7 @@
           <Text Text="{Binding SelectedModelLabel}" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" AccessibleName="Selected model" TextTrimming="CharacterEllipsis" tooltip="{Binding SelectedModelLabel}" />
           <Text Text="{Binding ModelAvailabilityHelp}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Model availability help" Active="{Binding ShowModelAvailabilityHelp}" />
         </Container>
-        <Container id="assistant-message-composer" Type="Vertical Stack" AccessibleName="Assistant message composer" CellGap="6" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="24" CompoundFocus="True">
+        <Container id="assistant-message-composer" Type="Vertical Stack" AccessibleName="Assistant message composer" CellGap="6" Padding="8,14" Background="{Resource CuiPanelBrush}" CornerRadius="27" CompoundFocus="True">
           <Container Type="Vertical Stack" AccessibleName="Draft attachments" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="56" CellGap="6" Active="{Binding HasDraftAttachments}">
             <Repeat Source="{Binding DraftAttachments}" As="attachment" Key="{Binding attachment.Id}">
               <Container Type="Vertical Stack" CellGap="4" Padding="6" Margin="0,0,0,4" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
@@ -147,10 +147,10 @@
               </Container>
             </Repeat>
           </Container>
-          <Input id="conversation-draft" Type="Text" MinHeight="72" MaxHeight="88" TextWrapping="Wrap" AccessibleName="Message to your Assistant" PlaceholderText="What would you like to do?" Value="{Binding Prompt, Mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditPrompt}" EmbeddedInput="True" Background="Transparent" BorderWidth="0" Padding="8,6" FontSize="14" FontWeight="SemiBold" />
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" AccessibleName="Assistant actions">
-            <Button id="conversation-attach-file" action="assistants.attachment.pick" Interactive="{Binding CanPickAttachment}" AccessibleName="Attach a file from Files" HorizontalAlignment="Left" VerticalAlignment="Bottom" Padding="10,8" Chromeless="True" FontSize="13" FontWeight="SemiBold">Attach</Button>
-            <Container Column="1" Type="Wrap" CellGap="6" VerticalAlignment="Bottom">
+          <Container id="assistant-compact-compose-row" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="6" AccessibleName="Assistant actions">
+            <Button id="conversation-attach-file" action="assistants.attachment.pick" Interactive="{Binding CanPickAttachment}" AccessibleName="Attach a file from Files" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,8" MinHeight="36" Chromeless="True" FontSize="13" FontWeight="SemiBold">Attach</Button>
+            <Input id="conversation-draft" Column="1" Type="Text" MinHeight="44" MaxHeight="88" TextWrapping="Wrap" AccessibleName="Message to your Assistant" PlaceholderText="What would you like to do?" Value="{Binding Prompt, Mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditPrompt}" EmbeddedInput="True" Background="Transparent" BorderWidth="0" Padding="4" FontSize="15" FontWeight="SemiBold" />
+            <Container Column="2" Type="Wrap" CellGap="6" VerticalAlignment="Center">
               <Button id="assistant-send" action="assistants.send" Text="{Binding SendLabel}" Interactive="{Binding CanSend}" Active="{Binding ShowChatComposer}" Padding="14,9" CornerRadius="18" FontSize="13" FontWeight="SemiBold" AccentRole="Primary" />
               <Button id="assistant-stop-reply" action="StopOriginalReply" AccessibleName="Stop this reply" Interactive="{Binding CanStopReply}" Active="{Binding ShowStopReply}" Padding="12,9" CornerRadius="18" FontSize="13" FontWeight="SemiBold">Stop</Button>
             </Container>

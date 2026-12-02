@@ -6,7 +6,7 @@ namespace HavenOS.Apps.Stacks;
 /// Implements Stack's canonical project/domain rules over a durable project store.
 /// Provider and UI adapters call these same operations; they must not implement parallel mutation rules.
 /// </summary>
-public sealed class StackEngine
+public sealed partial class StackEngine
 {
     private readonly IStackProjectStore _store;
     private readonly TimeProvider _clock;
@@ -139,6 +139,7 @@ public sealed class StackEngine
             };
             parent.ChildDomainIds.Add(child.Id);
             state.Domains.Add(child);
+            InheritActiveFreezes(state, child);
             AddAudit(state, actor, $"{childKind}Created", state.ProjectId, child.Id, parent.HeadRevisionId, child.BaseRevisionId, "Succeeded");
             await SaveAsync(state, cancellationToken).ConfigureAwait(false);
             return ToSnapshot(child);
@@ -248,7 +249,21 @@ public sealed class StackEngine
         }
     }
 
-    public async Task ApplyChangeAsync(Guid domainId, StackMutation mutation, StackActor actor, CancellationToken cancellationToken = default)
+    public Task ApplyChangeAsync(Guid domainId, StackMutation mutation, StackActor actor, CancellationToken cancellationToken = default)
+        => ApplyChangeCoreAsync(domainId, mutation, actor, null, cancellationToken);
+
+    public Task ApplyObservedChangeAsync(StackPersistedSourceObservation observation, StackMutation mutation,
+        StackActor actor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(mutation);
+        if (mutation.Kind != StackMutationKind.Upsert)
+            throw new ArgumentException("The observed text editing path accepts upserts only.", nameof(mutation));
+        return ApplyChangeCoreAsync(observation.DomainId, mutation, actor, observation, cancellationToken);
+    }
+
+    private async Task ApplyChangeCoreAsync(Guid domainId, StackMutation mutation, StackActor actor,
+        StackPersistedSourceObservation? observation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(mutation);
         Demand(actor, StackCapability.Contribute, domainId.ToString("D"));
@@ -257,11 +272,24 @@ public sealed class StackEngine
         try
         {
             StackManifest state = await GetStateAsync(cancellationToken).ConfigureAwait(false);
+            if (observation is not null)
+                await DemandObservedMutationAsync(observation, state, domainId, actor, cancellationToken).ConfigureAwait(false);
             await CascadeAsync(state, FindDomain(state, state.MainDomainId), actor, cancellationToken).ConfigureAwait(false);
             StackDomainRecord domain = FindDomain(state, domainId);
             EnsureWritableDomain(domain);
             EnsureMutationNotFrozen(state, domain, mutation);
             EnsureRootEditable(state, domain, mutation.Path);
+            if (observation is not null)
+            {
+                var previous = observation.Tree.Files;
+                var current = BuildEffectiveTree(state, domainId);
+                if (!Equivalent(previous.GetValueOrDefault(mutation.Path), current.GetValueOrDefault(mutation.Path)))
+                    throw Failure(StackFailureCode.RevisionConflict,
+                        "Upstream reconciliation would change the reviewed file. Reconcile and reopen before editing.", domainId);
+                if (state.Conflicts.Any(conflict => conflict.DomainId == domainId && !conflict.IsResolved &&
+                    StringComparer.OrdinalIgnoreCase.Equals(conflict.Path, mutation.Path)))
+                    throw Failure(StackFailureCode.ConflictUnresolved, "Resolve the source conflict before editing this file.", domainId);
+            }
             ApplyWorkingMutation(domain, mutation);
             AddAudit(state, actor, "SourceChanged", state.ProjectId, domainId, domain.HeadRevisionId, domain.HeadRevisionId, "Succeeded", mutation.Path);
             await SaveAsync(state, cancellationToken).ConfigureAwait(false);
@@ -327,12 +355,23 @@ public sealed class StackEngine
             ? [mutation.Path, destination] : [mutation.Path];
     }
 
-    public async Task<StackRevision> CreateCommitAsync(
+    public Task<StackRevision> CreateCommitAsync(
         Guid domainId,
         string message,
         StackActor actor,
         IReadOnlyCollection<string>? changeSelection = null,
         CancellationToken cancellationToken = default)
+        => CreateCommitCoreAsync(domainId, message, actor, changeSelection, null, cancellationToken);
+
+    public Task<StackRevision> CreateObservedCommitAsync(StackPersistedSourceObservation observation,
+        string message, StackActor actor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        return CreateCommitCoreAsync(observation.DomainId, message, actor, null, observation, cancellationToken);
+    }
+
+    private async Task<StackRevision> CreateCommitCoreAsync(Guid domainId, string message, StackActor actor,
+        IReadOnlyCollection<string>? changeSelection, StackPersistedSourceObservation? observation, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
         Demand(actor, StackCapability.Contribute, domainId.ToString("D"));
@@ -340,6 +379,8 @@ public sealed class StackEngine
         try
         {
             StackManifest state = await GetStateAsync(cancellationToken).ConfigureAwait(false);
+            if (observation is not null)
+                await DemandObservedMutationAsync(observation, state, domainId, actor, cancellationToken).ConfigureAwait(false);
             await CascadeAsync(state, FindDomain(state, state.MainDomainId), actor, cancellationToken).ConfigureAwait(false);
             StackDomainRecord domain = FindDomain(state, domainId);
             EnsureWritableDomain(domain);
@@ -396,34 +437,33 @@ public sealed class StackEngine
             await CascadeAsync(state, FindDomain(state, state.MainDomainId), actor, cancellationToken).ConfigureAwait(false);
             StackDomainRecord domain = FindDomain(state, domainId);
             var effective = BuildEffectiveTree(state, domainId);
-            int added = 0;
-            int deleted = 0;
-            int modified = 0;
-            foreach (string path in domain.BaseTree.Keys.Union(effective.Keys, StringComparer.OrdinalIgnoreCase))
-            {
-                domain.BaseTree.TryGetValue(path, out StackResource? before);
-                effective.TryGetValue(path, out StackResource? after);
-                if (Equivalent(before, after))
-                {
-                    continue;
-                }
-
-                if (before is null && after is not null) added++;
-                else if (before is not null && after is null) deleted++;
-                else if (before is not null && after is not null) modified++;
-            }
-
-            StackMutation[] changes = domain.LocalChanges.Values.Concat(domain.WorkingChanges.Values)
-                .OrderBy(static mutation => mutation.Path, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            int renamed = changes.Count(static mutation => mutation.Kind == StackMutationKind.Rename);
+            var changes = DescribeDomainChanges(domain, effective);
             await SaveAsync(state, cancellationToken).ConfigureAwait(false);
-            return new StackDomainChanges(added, deleted, modified, renamed, changes);
+            return changes;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private static StackDomainChanges DescribeDomainChanges(StackDomainRecord domain, IReadOnlyDictionary<string, StackResource> effective)
+    {
+        int added = 0, deleted = 0, modified = 0;
+        foreach (string path in domain.BaseTree.Keys.Union(effective.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            domain.BaseTree.TryGetValue(path, out StackResource? before);
+            effective.TryGetValue(path, out StackResource? after);
+            if (Equivalent(before, after)) continue;
+            if (before is null && after is not null) added++;
+            else if (before is not null && after is null) deleted++;
+            else if (before is not null && after is not null) modified++;
+        }
+        StackMutation[] changes = domain.LocalChanges.Values.Concat(domain.WorkingChanges.Values)
+            .OrderBy(static mutation => mutation.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(mutation => mutation with { Resource = mutation.Resource?.Copy() }).ToArray();
+        return new StackDomainChanges(added, deleted, modified,
+            changes.Count(static mutation => mutation.Kind == StackMutationKind.Rename), changes);
     }
 
     public async Task<IReadOnlyList<StackConflict>> GetConflictsAsync(Guid? domainId, StackActor actor, CancellationToken cancellationToken = default)
@@ -1159,16 +1199,19 @@ public sealed class StackEngine
         try
         {
             StackManifest state = await GetStateAsync(cancellationToken).ConfigureAwait(false);
-            return new StackProjectSummary(state.ProjectId, state.Name, state.StorageMode, state.AuthorityMode,
-                state.ActiveDomainId ?? state.MainDomainId, state.Domains.Count(static domain => !domain.IsDeleted),
-                state.Conflicts.Count(static conflict => !conflict.IsResolved), state.Freezes.Count(static freeze => freeze.State == StackFreezeState.Active),
-                state.RevisionSequence);
+            return DescribeProject(state);
         }
         finally
         {
             _gate.Release();
         }
     }
+
+    private static StackProjectSummary DescribeProject(StackManifest state) => new(state.ProjectId, state.Name,
+        state.StorageMode, state.AuthorityMode, state.ActiveDomainId ?? state.MainDomainId,
+        state.Domains.Count(static domain => !domain.IsDeleted),
+        state.Conflicts.Count(static conflict => !conflict.IsResolved),
+        state.Freezes.Count(static freeze => freeze.State == StackFreezeState.Active), state.RevisionSequence);
 
     private async Task<StackDomainSnapshot> CreateExpectedChildAsync(Guid parentId, StackDomainKind expectedParentKind, string name, StackActor actor, CancellationToken cancellationToken)
     {
@@ -1180,6 +1223,8 @@ public sealed class StackEngine
         {
             StackManifest state = await GetStateAsync(cancellationToken).ConfigureAwait(false);
             StackDomainRecord parent = FindDomain(state, parentId);
+            if (parent.IsDeleted)
+                throw Failure(StackFailureCode.DomainNotFound, "Deleted domains cannot own new development domains.", parentId);
             if (parent.Kind != expectedParentKind)
             {
                 throw Failure(StackFailureCode.InvalidHierarchy, $"A {expectedParentKind} is required for this operation.", parentId);
@@ -1198,6 +1243,7 @@ public sealed class StackEngine
             };
             parent.ChildDomainIds.Add(child.Id);
             state.Domains.Add(child);
+            InheritActiveFreezes(state, child);
             AddAudit(state, actor, $"{childKind}Created", state.ProjectId, child.Id, parent.HeadRevisionId, child.BaseRevisionId, "Succeeded");
             await SaveAsync(state, cancellationToken).ConfigureAwait(false);
             return ToSnapshot(child);
@@ -1207,6 +1253,22 @@ public sealed class StackEngine
             _gate.Release();
         }
 
+    }
+
+    // Persist inherited scope in the same atomic source operation as the new domain.
+    // Enforcement and thaw reconciliation both read this set; a presentation-only
+    // ancestry check would leave new descendants editable through other interfaces.
+    private static void InheritActiveFreezes(StackManifest state, StackDomainRecord child)
+    {
+        var ancestry = new HashSet<Guid>();
+        for (var parentId = child.ParentId; parentId is Guid id; parentId = FindDomain(state, id).ParentId)
+        {
+            if (!ancestry.Add(id))
+                throw Failure(StackFailureCode.InvalidHierarchy, "A new domain cannot inherit a cyclic ancestry.", child.Id);
+        }
+        foreach (var freeze in state.Freezes)
+            if (StackFreezeScope.InheritsOnNewDescendant(freeze, ancestry))
+                freeze.DescendantDomainIds.Add(child.Id);
     }
 
     private async Task<StackManifest> GetStateAsync(CancellationToken cancellationToken)

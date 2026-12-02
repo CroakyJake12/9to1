@@ -56,23 +56,23 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         SearchCommand = new AsyncRelayCommand(LoadMessagesAsync);
-        ComposeCommand = new RelayCommand(OpenNewCompose);
-        CloseComposeCommand = new RelayCommand(CloseCompose);
-        SaveDraftCommand = new AsyncRelayCommand(SaveDraftAsync);
-        RequestSendCommand = new RelayCommand(RequestSend);
-        ConfirmSendCommand = new AsyncRelayCommand(ConfirmSendAsync);
-        CancelSendCommand = new RelayCommand(() => IsSendConfirmationOpen = false);
-        ReplyCommand = new RelayCommand(() => OpenResponse(MailResponseKind.Reply));
-        ReplyAllCommand = new RelayCommand(() => OpenResponse(MailResponseKind.ReplyAll));
-        ForwardCommand = new RelayCommand(() => OpenResponse(MailResponseKind.Forward));
+        ComposeCommand = new RelayCommand(OpenNewCompose, () => CanEditCompose);
+        CloseComposeCommand = new RelayCommand(CloseCompose, () => CanEditCompose);
+        SaveDraftCommand = new AsyncRelayCommand(SaveDraftAsync, () => CanEditCompose);
+        RequestSendCommand = new RelayCommand(RequestSend, () => CanEditCompose);
+        ConfirmSendCommand = new AsyncRelayCommand(ConfirmSendAsync, () => CanEditCompose);
+        CancelSendCommand = new RelayCommand(() => { if (CanEditCompose) IsSendConfirmationOpen = false; }, () => CanEditCompose);
+        ReplyCommand = new RelayCommand(() => OpenResponse(MailResponseKind.Reply), () => CanEditCompose);
+        ReplyAllCommand = new RelayCommand(() => OpenResponse(MailResponseKind.ReplyAll), () => CanEditCompose);
+        ForwardCommand = new RelayCommand(() => OpenResponse(MailResponseKind.Forward), () => CanEditCompose);
         ArchiveCommand = new AsyncRelayCommand(ArchiveAsync);
         DeleteCommand = new AsyncRelayCommand(DeleteAsync);
         ToggleReadCommand = new AsyncRelayCommand(ToggleReadAsync);
         ToggleFlagCommand = new AsyncRelayCommand(ToggleFlagAsync);
         SummarizeCommand = new AsyncRelayCommand(SummarizeAsync);
-        DraftWithAiCommand = new AsyncRelayCommand(DraftWithAiAsync);
+        DraftWithAiCommand = new AsyncRelayCommand(DraftWithAiAsync, () => CanEditCompose);
         CloseAiCommand = new RelayCommand(() => IsAiPanelVisible = false);
-        RemoveComposeAttachmentCommand = new RelayCommand<MailComposeAttachmentItem>(RemoveComposeAttachment);
+        RemoveComposeAttachmentCommand = new RelayCommand<MailComposeAttachmentItem>(RemoveComposeAttachment, _ => CanEditCompose);
 
         _ = InitializeAsync();
     }
@@ -88,7 +88,9 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         get => _selectedAccount;
         set
         {
+            if (!CanEditCompose) return;
             if (!SetProperty(ref _selectedAccount, value)) return;
+            InvalidateComposeCallbacks();
             RaisePropertyChanged(nameof(AccountLabel));
             RaiseCapabilityProperties();
             _ = LoadAccountAsync();
@@ -138,11 +140,11 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     public bool IsStale { get => _isStale; private set => SetProperty(ref _isStale, value); }
     public bool IsComposeOpen { get => _isComposeOpen; private set => SetProperty(ref _isComposeOpen, value); }
     public bool IsSendConfirmationOpen { get => _isSendConfirmationOpen; private set => SetProperty(ref _isSendConfirmationOpen, value); }
-    public string ComposeTo { get => _composeTo; set => SetProperty(ref _composeTo, value); }
-    public string ComposeCc { get => _composeCc; set => SetProperty(ref _composeCc, value); }
-    public string ComposeBcc { get => _composeBcc; set => SetProperty(ref _composeBcc, value); }
-    public string ComposeSubject { get => _composeSubject; set => SetProperty(ref _composeSubject, value); }
-    public string ComposeBody { get => _composeBody; set => SetProperty(ref _composeBody, value); }
+    public string ComposeTo { get => _composeTo; set { if (CanEditCompose) SetProperty(ref _composeTo, value); } }
+    public string ComposeCc { get => _composeCc; set { if (CanEditCompose) SetProperty(ref _composeCc, value); } }
+    public string ComposeBcc { get => _composeBcc; set { if (CanEditCompose) SetProperty(ref _composeBcc, value); } }
+    public string ComposeSubject { get => _composeSubject; set { if (CanEditCompose) SetProperty(ref _composeSubject, value); } }
+    public string ComposeBody { get => _composeBody; set { if (CanEditCompose) SetProperty(ref _composeBody, value); } }
     public string ComposeStatus { get => _composeStatus; private set => SetProperty(ref _composeStatus, value); }
     public bool IsAiPanelVisible { get => _isAiPanelVisible; private set => SetProperty(ref _isAiPanelVisible, value); }
     public string AiTitle { get => _aiTitle; private set => SetProperty(ref _aiTitle, value); }
@@ -190,7 +192,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     public void AddComposeAttachment(string fileName, string contentType, byte[] content)
     {
-        if (content.Length == 0) return;
+        if (!CanEditCompose || content.Length == 0) return;
         ComposeAttachments.Add(new MailComposeAttachmentItem(fileName, contentType, content));
         ComposeStatus = $"Attached {fileName}.";
         NotifyComposeChanged();
@@ -364,6 +366,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void OpenNewCompose()
     {
+        if (!CanEditCompose) return;
         ResetCompose();
         IsComposeOpen = true;
         ComposeStatus = "New message";
@@ -371,7 +374,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void OpenResponse(MailResponseKind kind)
     {
-        if (SelectedMessage is null || SelectedAccount is null) return;
+        if (!CanEditCompose || SelectedMessage is null || SelectedAccount is null) return;
         ResetCompose();
         _composeResponseKind = kind;
         _composeSourceMessageId = SelectedMessage.Id;
@@ -407,18 +410,22 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void CloseCompose()
     {
+        if (!CanEditCompose) return;
         IsSendConfirmationOpen = false;
         IsComposeOpen = false;
     }
 
     private async Task SaveDraftAsync()
     {
+        if (!CanEditCompose) return;
         var draft = BuildDraft();
         if (draft is null) return;
+        var generation = ComposeGeneration;
         try
         {
             ComposeStatus = "Saving draft…";
             var result = await _mail.SaveDraftAsync(draft, CancellationToken.None);
+            if (!CanPublishCompose(generation)) return;
             if (result.Succeeded)
             {
                 _composeLocalDraftId = result.LocalDraftId ?? _composeLocalDraftId;
@@ -429,12 +436,13 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ApplyComposeFailure(ex);
+            if (CanPublishCompose(generation)) ApplyComposeFailure(ex);
         }
     }
 
     private void RequestSend()
     {
+        if (!CanEditCompose) return;
         if (BuildDraft() is null) return;
         IsSendConfirmationOpen = true;
         ComposeStatus = "Review recipients before sending.";
@@ -442,13 +450,19 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private async Task ConfirmSendAsync()
     {
+        if (!CanEditCompose) return;
         var draft = BuildDraft();
         if (draft is null) return;
+        InvalidateComposeCallbacks();
+        var generation = ComposeGeneration;
+        IsComposeSending = true;
         try
         {
             IsSendConfirmationOpen = false;
+            CancelDraftAutosave();
             ComposeStatus = "Sending…";
             var result = await _mail.SendAsync(draft, CancellationToken.None);
+            if (generation != ComposeGeneration) return;
             if (!result.Succeeded)
             {
                 ApplyComposeFailure(result);
@@ -460,10 +474,16 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             ResetCompose();
             await LoadMessagesAsync();
         }
+        catch (OperationCanceledException)
+        {
+            var status = await ReadInterruptedSendStatusAsync(draft.LocalId);
+            if (generation == ComposeGeneration) ComposeStatus = status;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ApplyComposeFailure(ex);
+            if (generation == ComposeGeneration) ApplyComposeFailure(ex);
         }
+        finally { IsComposeSending = false; }
     }
 
     private async Task ArchiveAsync() => await MutateSelectedAsync((account, id) => _mail.ArchiveAsync(account, id, CancellationToken.None));
@@ -513,12 +533,13 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private async Task DraftWithAiAsync()
     {
-        if (SelectedMessage is null) return;
+        if (!CanEditCompose || SelectedMessage is null) return;
         await RunAiAsync("Draft reply", $"Draft a concise professional reply to this email. Return only the draft body and do not invent facts.\n\nSubject: {SelectedMessage.Subject}\nFrom: {SelectedMessage.From.Label}\n\n{SelectedMessage.PlainTextBody}", applyToCompose: true);
     }
 
     private async Task RunAiAsync(string title, string prompt, bool applyToCompose)
     {
+        var generation = ComposeGeneration;
         try
         {
             IsAiPanelVisible = true;
@@ -535,7 +556,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
                 model.Name, [new OllamaMessage("user", prompt)], EffortLevel.Low,
                 "You are 9to1 Mail's contextual writing assistant. Work only from the supplied email content."), CancellationToken.None);
             AiText = text.Trim();
-            if (applyToCompose)
+            if (applyToCompose && CanPublishCompose(generation))
             {
                 OpenResponse(MailResponseKind.Reply);
                 ComposeBody = AiText;
@@ -598,14 +619,21 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void RemoveComposeAttachment(MailComposeAttachmentItem? item)
     {
-        if (item is null || !ComposeAttachments.Remove(item)) return;
+        if (!CanEditCompose || item is null || !ComposeAttachments.Remove(item)) return;
         NotifyComposeChanged();
     }
 
     private void ResetCompose()
     {
+        InvalidateComposeCallbacks();
         CancelDraftAutosave();
-        ComposeTo = ComposeCc = ComposeBcc = ComposeSubject = ComposeBody = string.Empty;
+        // The send owner resets its accepted snapshot while ordinary setters stay
+        // fenced until completion; observers cannot start another compose midway.
+        SetProperty(ref _composeTo, string.Empty, nameof(ComposeTo));
+        SetProperty(ref _composeCc, string.Empty, nameof(ComposeCc));
+        SetProperty(ref _composeBcc, string.Empty, nameof(ComposeBcc));
+        SetProperty(ref _composeSubject, string.Empty, nameof(ComposeSubject));
+        SetProperty(ref _composeBody, string.Empty, nameof(ComposeBody));
         ResetRichCompose();
         ComposeAttachments.Clear();
         _composeDraftId = null;
@@ -658,8 +686,10 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void ApplyComposeFailure(MailOperationResult result) => ComposeStatus = SafeFailureMessage(result);
 
-    private static string SafeFailureMessage(MailOperationResult result) => result.FailureKind switch
+    internal static string SafeFailureMessage(MailOperationResult result) => result.FailureKind switch
     {
+        MailFailureKind.None when result.Succeeded => result.Message,
+        MailFailureKind.SendUnconfirmed => result.Message,
         MailFailureKind.NotConnected => "Connect a Mail account to continue.",
         MailFailureKind.ReconnectRequired => "Your Mail session needs to be reconnected in Settings.",
         MailFailureKind.PermissionDenied => "9to1 does not currently have permission for that Mail action.",

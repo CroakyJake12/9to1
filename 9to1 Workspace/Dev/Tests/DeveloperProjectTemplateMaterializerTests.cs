@@ -8,6 +8,38 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperProjectTemplateMaterializerTests
 {
     [Fact]
+    public async Task BuiltInStartersMaterializeRealSourceAndRequireAnAiBrief()
+    {
+        var provider = new DeveloperStarterProjectProvider();
+        var catalog = new DeveloperProjectCatalog([provider]);
+        var options = (await catalog.SearchAsync(new())).Value!;
+        Assert.Equal(7, options.Count);
+        var materializer = new DeveloperProjectTemplateMaterializer([provider]);
+        foreach (var option in options.Where(option => option.Template.TemplateId != "start-ai"))
+        {
+            var result = await materializer.PrepareAsync(option, "Sample");
+            Assert.True(result.Succeeded);
+            Assert.NotEmpty(result.Value!.Files);
+            Assert.True(materializer.IsIssued(result.Value));
+            if (option.Template.TemplateId == "godot-game")
+            {
+                Assert.Contains(result.Value.Files, f => f.RelativePath == "project.godot" && f.Text.Contains("res://main.tscn"));
+                Assert.Contains(result.Value.Files, f => f.RelativePath == "main.tscn" && f.Text.Contains("Node2D"));
+            }
+            if (option.Template.TemplateId == "csharp-cui")
+            {
+                Assert.Contains(result.Value.Files, f => f.RelativePath == "Program.cs" && f.Text.Contains("CuiControlLoader"));
+                Assert.Contains(result.Value.Files, f => f.RelativePath == "Main.cui");
+            }
+        }
+        var ai = options.Single(option => option.Template.TemplateId == "start-ai");
+        Assert.False((await materializer.PrepareAsync(ai, "Sample")).Succeeded);
+        var brief = await materializer.PrepareAsync(ai, "Sample", projectBrief: "Build a small calendar app.");
+        Assert.True(brief.Succeeded);
+        Assert.Equal("Build a small calendar app.", brief.Value!.Files.Single(f => f.RelativePath == "PROJECT-BRIEF.md").Text);
+    }
+
+    [Fact]
     public async Task Prepare_ProducesStableBoundedFilesAndUtf8Digests()
     {
         var provider = new ContentProvider([

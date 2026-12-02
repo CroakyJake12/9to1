@@ -170,3 +170,48 @@ class TwoRankCheckpoint:
         except (KeyError, TypeError) as error:
             raise CustodyError("Invalid two-rank checkpoint record.") from error
         return result
+
+
+@dataclass(frozen=True, slots=True)
+class JointRecoveryObservation:
+    """A verified durable prefix, never permission to run or restore inference."""
+    last_checkpoint: ArtifactRef
+    committed_steps: int
+    first_uncommitted_claimed: bool
+
+
+def observe_settled_joint_attempt(store, attempt, base, owners, *, max_steps, verify_settled):
+    """Read the exact contiguous prefix under independent stopped-owner evidence.
+
+    The caller must independently establish that both original rank processes
+    and the checkpoint publisher are settled, not merely that an SSH client
+    died. A missing pointer is never recovered from orphan fragments. A
+    corrupt pointer or later record after a gap fails closed. No writes or
+    optimizer replay occur; even an unclaimed step requires a fresh attempt.
+    """
+    if (type(max_steps) is not int or not 1 <= max_steps <= 400
+            or not callable(verify_settled) or verify_settled(attempt, owners) is not True):
+        raise CustodyError("Joint recovery requires independent settled owners and a bounded recipe.")
+    first = TwoRankCheckpoint(store, attempt, 1, base, owners)
+    first._validate_base()
+    previous, completed, gap, claimed = base, 0, False, False
+    for step in range(1, max_steps + 1):
+        current = TwoRankCheckpoint(store, attempt, step, previous, owners)
+        if gap:
+            # lstat-style existence includes broken symbolic links; never
+            # treat a malformed later pointer as absent.
+            if (current.claim.exists() or current.claim.is_symlink()
+                    or current.commit_record.exists() or current.commit_record.is_symlink()):
+                raise CustodyError("Joint checkpoint records occur after an uncommitted step.")
+            continue
+        if current.commit_record.is_symlink() or current.claim.is_symlink():
+            raise CustodyError("Unexpected symbolic link in joint checkpoint records.")
+        result = current.committed()
+        if result is None:
+            gap = True
+            claimed = current.claim.exists()
+        else:
+            previous, completed = result, step
+    if verify_settled(attempt, owners) is not True:
+        raise CustodyError("Joint owners changed during checkpoint observation.")
+    return JointRecoveryObservation(previous, completed, claimed)

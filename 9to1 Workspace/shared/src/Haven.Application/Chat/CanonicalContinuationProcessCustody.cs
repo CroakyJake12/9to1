@@ -31,6 +31,7 @@ internal sealed class CanonicalContinuationProcessCustody(TaskExecutionCoordinat
     private bool _fault;
     internal TaskRunUnstartedContinuationBinding? OriginalPreparation;
     internal TaskRunColdContinuationBinding? OriginalColdPreparation;
+    internal CanonicalChatProcessProducer? OriginalOuter;
     internal IAsyncEnumerable<ChatStreamEvent>? OriginalChild;
     internal Task? OriginalChildDispose;
     internal bool IteratorClosed;

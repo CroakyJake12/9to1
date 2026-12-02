@@ -6,6 +6,7 @@ using HavenOS.Apps.Assistants.Canonical;
 using HavenOS.Apps.Assistants.Contracts;
 using HavenOS.Apps.Assistants.Core;
 using HavenOS.Files.NativeHost;
+using HavenOS.Apps.Flow;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Home.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,7 +55,7 @@ public sealed partial class App
                 principal, paths, new("9to1.home.desktop.v1"),
                 protectedInstalledPeerVerifier: rootClient ?? (IHomeNativeInstalledPeerVerifier?)linuxRootClient,
                 originalResourceResolvers: OriginalWindowsDeveloperResolvers().Concat(OriginalInstalledHomeAppsResolvers()).Concat(linuxRootClient is null ? Array.Empty<ICanonicalResourceAccessResolver>() : new ICanonicalResourceAccessResolver[] { linuxRootClient.OriginalPackageResourceResolver }).Concat([_actualAssistantTaskContextWriteResolver!, _actualAssistantMemoryWriteResolver!, _actualAssistantCapabilityInitializationResolver!, _actualAssistantMiniComputerOperationResolver!, _actualAssistantMiniComputerIdentityResolver!, _actualAutomationLibraryWriteResolver!, _actualAutomationCreationGraphRegistry!, _actualAssistantAttachmentReadResolver!, _actualAssistantAttachmentImportResolver!, _actualAssistantAttachmentEgressResolver!, _actualGeneratedUiResolver!, notesResolver]),
-                originalActionPolicies: OriginalWindowsDeveloperPolicies().Concat(OriginalInstalledHomeAppsPolicies()).Concat(linuxRootClient is null ? Array.Empty<IHomeActionPolicySource>() : new IHomeActionPolicySource[] { new HomeNativePackageActionPolicies() }).Concat([new FilesNativeBrowserActionPolicySource(), new FilesOriginalBrowserDownloadActionPolicySource(), new SiteNativeActionPolicies(), _actualAssistantTaskContextWritePolicy!, _actualAssistantMemoryWritePolicy!, new HomeUcmlContextActionPolicy(), _actualAssistantCapabilityInitializationPolicy!, _actualAssistantMiniComputerOperationPolicy!, _actualAssistantMiniComputerIdentityPolicy!, _actualAutomationLibraryWritePolicy!, _actualAutomationCreationGraphPolicy!, _actualAssistantAttachmentReadPolicy!, _actualAssistantAttachmentImportPolicy!, _actualAssistantAttachmentEgressPolicy!, _actualGeneratedUiPolicy!, new HomeModelRouteActionPolicies(), new HomeNotesActionPolicies(), new global::HavenOS.Apps.Canvas.CanvasNativeActionPolicies()]),
+                originalActionPolicies: OriginalWindowsDeveloperPolicies().Concat(OriginalInstalledHomeAppsPolicies()).Concat(linuxRootClient is null ? Array.Empty<IHomeActionPolicySource>() : new IHomeActionPolicySource[] { new HomeNativePackageActionPolicies() }).Concat([new FilesNativeBrowserActionPolicySource(), new FilesOriginalBrowserDownloadActionPolicySource(), new SiteNativeActionPolicies(), _actualAssistantTaskContextWritePolicy!, _actualAssistantMemoryWritePolicy!, new HomeUcmlContextActionPolicy(), _actualAssistantCapabilityInitializationPolicy!, _actualAssistantMiniComputerOperationPolicy!, _actualAssistantMiniComputerIdentityPolicy!, _actualAutomationLibraryWritePolicy!, _actualAutomationCreationGraphPolicy!, _actualAssistantAttachmentReadPolicy!, _actualAssistantAttachmentImportPolicy!, _actualAssistantAttachmentEgressPolicy!, _actualGeneratedUiPolicy!, new HomeModelRouteActionPolicies(), new HomeNotesActionPolicies(), new global::HavenOS.Apps.Canvas.CanvasNativeActionPolicies(), new FlowNativeActionPolicies()]),
                 originalBorrowedHomeStartupExpected: _actualLinuxNativeHomeStartupOwner is not null,
                 configureOriginalPackageService: linuxRootClient is null ? null : linuxRootClient.CreateOriginalPackageOperationsService,
                 configureOriginalOwners: owners =>
@@ -87,6 +88,11 @@ public sealed partial class App
                         [typeof(SpacesLocalStoreEvidenceProvider)] = spacesEvidence
                     });
                 },
+                configureOriginalProductivity: owners =>
+                {
+                    var flow = new FlowHomeRunActionProvider(owners);
+                    return new([flow], new Dictionary<Type, object> { [typeof(FlowHomeRunActionProvider)] = flow });
+                },
                 configureOriginalResolvers: ownership =>
                 {
                     var projectContexts = CreateOriginalAssistantProjectContextReadOwner(ownership);
@@ -118,6 +124,8 @@ public sealed partial class App
             collection.AddSingleton(spacesEvidence);
             RegisterOriginalSpacesStoreSetup(collection, _actualWindowsHome, spacesSettings, spacesEvidence);
             collection.AddSingleton(files!); collection.AddSingleton(authority!); collection.AddSingleton(resolver!);
+            collection.AddSingleton((FlowHomeRunActionProvider)(_actualWindowsHome.Services.GetService(typeof(FlowHomeRunActionProvider))
+                ?? throw new InvalidOperationException("The SAME original Flow action provider is unavailable.")));
             collection.AddSingleton(personalDen!);
             RegisterOriginalAssistantSqliteOwners(collection);
             collection.AddSingleton(ordinary);

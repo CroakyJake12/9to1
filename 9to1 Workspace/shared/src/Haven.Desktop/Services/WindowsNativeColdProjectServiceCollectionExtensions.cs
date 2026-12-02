@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Haven.Application;
 using Haven.Infrastructure;
 using HavenOS.Apps.Dev;
@@ -8,7 +9,7 @@ namespace Haven.Desktop.Services;
 
 public static class WindowsNativeColdProjectServiceCollectionExtensions
 {
-    /// <summary>After original Infra/cold/Windows Home/Files/Dev registrations, before Build.
+    /// <summary>After original Infra/cold/native Home/Files/Dev registrations, before Build.
     /// The domain must already contain the original current-project resolver/policy. They
     /// borrow the SAME source through this configured journal. Configuration is unverified;
     /// the real protected claim, current Files/native sources and manual READ remain required.</summary>
@@ -16,7 +17,12 @@ public static class WindowsNativeColdProjectServiceCollectionExtensions
         HomeNativeWindowsComposition sameHome)
     {
         ArgumentNullException.ThrowIfNull(services); ArgumentNullException.ThrowIfNull(sameHome);
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The genuine current project/native source requires Windows.");
+        // The shared native Home owns both Windows and Linux process-local startup.
+        // Linux must have the same 64-bit descriptor primitives required by the
+        // existing kernel/credential owners; registration does not qualify a READ.
+        if (!OperatingSystem.IsWindows() && !(OperatingSystem.IsLinux()
+            && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64))
+            throw new PlatformNotSupportedException("The genuine current project/native source requires Windows or Linux x64/arm64.");
         foreach (var type in new[] { typeof(HomeColdProjectReadReconciliation), typeof(ITaskRunColdProjectResourceSource),
             typeof(FilesDeveloperOriginalCurrentProjectSelection), typeof(IDeveloperOriginalCurrentProjectSelectionSource),
             typeof(IDeveloperOriginalCurrentProjectNativeSource), typeof(IDeveloperOriginalCurrentProjectReadAdmissionSource), typeof(IDeveloperOriginalProjectCommandReadSource), typeof(IDeveloperProjectOriginalWorkspaceMetadataStore) })

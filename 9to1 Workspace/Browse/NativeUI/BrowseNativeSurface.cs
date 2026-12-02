@@ -214,6 +214,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private readonly Grid _root = new();
     private readonly Grid _surfaces = new();
     private readonly Canvas _dragAnchorLayer = new() { ClipToBounds = false, IsHitTestVisible = false };
+    private readonly Border _paneSplitDropPreview = new() { Name = "BrowsePaneSplitDropPreview",
+        IsHitTestVisible = false, IsVisible = false, Opacity = .22, CornerRadius = new CornerRadius(12) };
     private readonly Border _tabDragAnchor = new() { Name = "BrowseTabDragAnchor", Width = 1, Height = 1, Background = Brushes.Transparent,
         IsHitTestVisible = false };
     private readonly Border _splitDivider = new() { Background = Brushes.Gray, Width = 1, IsVisible = false };
@@ -232,6 +234,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     public BrowseEngineViewport(BrowseNativeWorkspace workspace)
     {
         _workspace = workspace; _root.Children.Add(_surfaces); _root.Children.Add(_dragAnchorLayer);
+        _dragAnchorLayer.Children.Add(_paneSplitDropPreview);
         _dragAnchorLayer.Children.Add(_tabDragAnchor); Content = _root;
         _surfaces.ColumnDefinitions = new ColumnDefinitions("*,1,*");
         _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
@@ -451,7 +454,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
         if (controls.Any(control => control.Name is "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
-            or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion")) return;
+            or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
         // Preserve the original pointer target/default action and its focus/caret.
     }
@@ -483,6 +486,14 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             var deltaX = position.X - _tabDragStart.X; var deltaY = position.Y - _tabDragStart.Y;
             if (deltaX * deltaX + deltaY * deltaY < 64) return;
             _tabDragActive = true;
+            // The title Button takes capture after the tunnelling press handler.
+            // Observe that actual owner once dragging starts, so release/cancel
+            // also clears its pressed state without dispatching a tab click.
+            if (_tabDragCapture is null && args.Pointer.Captured is InputElement owner)
+            {
+                _tabDragCapture = owner;
+                owner.AddHandler(InputElement.PointerCaptureLostEvent, OnTabPointerCaptureLost, RoutingStrategies.Direct);
+            }
             ShowTabDragPreview(args.GetPosition(this));
         }
         else MoveTabDragAnchor(args.GetPosition(this));
@@ -563,7 +574,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             };
             _tabDragPreview = new Popup { PlacementTarget = _tabDragAnchor, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false,
                 IsHitTestVisible = false, TakesFocusFromNativeControl = false, Child = preview };
-            CuiPopupPresentation.RequestTransparency(_tabDragPreview);
+            CuiPopupPresentation.RequestNonInteractive(_tabDragPreview);
             _root.Children.Add(_tabDragPreview);
         }
         _tabDragPreview.IsOpen = true;
@@ -575,6 +586,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void UpdateTabDropTarget(Point point)
     {
+        _paneSplitDropPreview.IsVisible = false;
         if (_findKeyScope is not { } scope || !_tabDragActive)
         { _workspace.SetTabDropIndicator(null, BrowseNativeWorkspace.TabDropZone.None); _tabDropTarget = null; _tabDropZone = BrowseNativeWorkspace.TabDropZone.None; return; }
         // Hit-test the actual clipped viewport, so overflow arrows and rows
@@ -596,11 +608,41 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 zone = BrowseNativeWorkspace.TabDropZone.Invalid;
             _tabDropTarget = row; _tabDropZone = zone; _workspace.SetTabDropIndicator(row, zone); return;
         }
+        if (TrySetPaneSplitDropTarget(scope, point, hit)) return;
         _tabDropTarget = null; _tabDropZone = BrowseNativeWorkspace.TabDropZone.None;
         _workspace.SetTabDropIndicator(null, BrowseNativeWorkspace.TabDropZone.None);
     }
+
+    private bool TrySetPaneSplitDropTarget(CuiSceneHost scope, Point point, Visual? hit)
+    {
+        // Page-edge drops use the same current tab identities and split permission as
+        // strip drops. Overlays, the centre, and an already split page do not admit one.
+        if (_tabDragSource is not { } source || _workspace.HasOpenTransientMenu ||
+            _workspace.State.PaneTabIds.Count != 0 || hit is null ||
+            !(ReferenceEquals(hit, this) || this.IsVisualAncestorOf(hit) || hit.IsVisualAncestorOf(this)) ||
+            scope.TranslatePoint(point, this) is not { } local ||
+            !new Rect(default, Bounds.Size).Contains(local) ||
+            !_workspace.TryGetCurrentTabRow(_workspace.State.SelectedTabId.ToString("D"), out var target) || target is null)
+            return false;
+        var edge = Math.Clamp(Bounds.Width * .12, 36, 96);
+        var zone = local.X <= edge ? BrowseNativeWorkspace.TabDropZone.SplitBefore :
+            local.X >= Bounds.Width - edge ? BrowseNativeWorkspace.TabDropZone.SplitAfter : BrowseNativeWorkspace.TabDropZone.None;
+        if (zone == BrowseNativeWorkspace.TabDropZone.None || !_workspace.CanDropTabRows(source, target, zone)) return false;
+        _tabDropTarget = target; _tabDropZone = zone;
+        _workspace.SetTabDropIndicator(target, zone);
+        _paneSplitDropPreview.Background = scope.TryFindResource("CuiAccentBrush", out var accent) && accent is IBrush brush
+            ? brush : new SolidColorBrush(Color.Parse("#5585ef"));
+        _paneSplitDropPreview.Width = Bounds.Width / 2;
+        _paneSplitDropPreview.Height = Bounds.Height;
+        Canvas.SetLeft(_paneSplitDropPreview, zone == BrowseNativeWorkspace.TabDropZone.SplitBefore ? 0 : Bounds.Width / 2);
+        Canvas.SetTop(_paneSplitDropPreview, 0);
+        _paneSplitDropPreview.IsVisible = true;
+        return true;
+    }
+
     private void ClearTabDrag()
     {
+        _paneSplitDropPreview.IsVisible = false;
         var preview = _tabDragPreview;
         var target = _tabDropTarget;
         var pointer = _tabDragPointer; var capture = _tabDragCapture; var wasDrag = _tabDragActive;
@@ -680,6 +722,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         RefreshOriginalViews();
         UpdateTabStops(CurrentSceneFocus());
         ObserveTabSearchFocus();
+        ObserveTabNameFocus();
     }
     private bool IsTabDragContextCurrent()
     {
@@ -689,6 +732,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         return _tabDropZone is BrowseNativeWorkspace.TabDropZone.None or BrowseNativeWorkspace.TabDropZone.Invalid ||
             _workspace.CanDropTabRows(source, target, _tabDropZone);
     }
+    private (bool Split, Haven.Core.SplitOrientation Orientation, double Ratio)? _renderedPaneLayout;
+
     private void RefreshOriginalViews()
     {
         if (!_workspace.IsReady) return;
@@ -696,26 +741,33 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var currentApps = new HashSet<IBrowseAppContentSession>(ReferenceEqualityComparer.Instance);
         var split = state.PaneTabIds.Count == 2;
         _splitDivider.IsVisible = split;
-        if (split && state.SplitOrientation == Haven.Core.SplitOrientation.Horizontal)
+        var layout = (split, state.SplitOrientation, state.PrimaryPaneRatio);
+        // Binding/status notifications do not change pane geometry. Replacing the
+        // definitions on each one forced every retained editor to measure again.
+        if (_renderedPaneLayout != layout)
         {
-            _surfaces.ColumnDefinitions = new ColumnDefinitions("*");
-            _surfaces.RowDefinitions = new RowDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
-            _splitDivider.Width = double.NaN; _splitDivider.Height = 1;
-            Grid.SetColumn(_splitDivider, 0); Grid.SetRow(_splitDivider, 1);
-            Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
-        }
-        else if (split)
-        {
-            _surfaces.ColumnDefinitions = new ColumnDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
-            _surfaces.RowDefinitions = new RowDefinitions("*");
-            _splitDivider.Width = 1; _splitDivider.Height = double.NaN;
-            Grid.SetColumn(_splitDivider, 1); Grid.SetRow(_splitDivider, 0);
-            Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
-        }
-        else
-        {
-            _surfaces.ColumnDefinitions = new ColumnDefinitions("*,1,*");
-            _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
+            _renderedPaneLayout = layout;
+            if (split && state.SplitOrientation == Haven.Core.SplitOrientation.Horizontal)
+            {
+                _surfaces.ColumnDefinitions = new ColumnDefinitions("*");
+                _surfaces.RowDefinitions = new RowDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
+                _splitDivider.Width = double.NaN; _splitDivider.Height = 1;
+                Grid.SetColumn(_splitDivider, 0); Grid.SetRow(_splitDivider, 1);
+                Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
+            }
+            else if (split)
+            {
+                _surfaces.ColumnDefinitions = new ColumnDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
+                _surfaces.RowDefinitions = new RowDefinitions("*");
+                _splitDivider.Width = 1; _splitDivider.Height = double.NaN;
+                Grid.SetColumn(_splitDivider, 1); Grid.SetRow(_splitDivider, 0);
+                Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
+            }
+            else
+            {
+                _surfaces.ColumnDefinitions = new ColumnDefinitions("*,1,*");
+                _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
+            }
         }
         var selectedHasView = false;
         foreach (var tab in state.Tabs)

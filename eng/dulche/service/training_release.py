@@ -11,33 +11,52 @@ import subprocess
 import sys
 import tempfile
 
+from training_release_dependencies import snapshot_modules
+
+
+# Preserve explicit runtime assets as roots; discover additional local imports.
+SUPERVISOR_MODULES = (
+    'alora_backend.py',
+    'alora_cpu_reference.py',
+    'alora_evaluation.py',
+    'alora_evaluation_compat.py',
+    'alora_objective.py',
+    'dulchectl.py',
+    'engine_profiles.py',
+    'gpu_device.py',
+    'gpu_process_utilization.py',
+    'physical_admission.py',
+    'pooled_runtime.py',
+    'pooled_backend.py',
+    'pooled_budget.py',
+    'pooled_health.py',
+    'run_recovery.py',
+    'state.py',
+    'swarm_recipe_grants.py',
+    'thermal_policy.py',
+    'training_admission.py',
+    'training_api.py',
+    'training_budget.py',
+    'training_conversion.py',
+    'training_cycle.py',
+    'training_gate_resources.py',
+    'training_jobs.py',
+    'training_mentor_review.py',
+    'training_preparation.py',
+    'training_worker_client.py',
+    'training_worker_exec.py',
+    'v100_authority.py',
+    'v100_recover.py',
+)
+
 
 def prepare(source, destination):
-    modules = (
-        "training_jobs.py",
-        "training_cycle.py",
-        "training_budget.py",
-        "training_worker_exec.py",
-        "training_worker_client.py",
-        "dulchectl.py",
-        "engine_profiles.py",
-        "physical_admission.py",
-        "pooled_runtime.py",
-        "pooled_backend.py",
-        "pooled_budget.py",
-        "pooled_health.py",
-    )
+    blobs = snapshot_modules(source, SUPERVISOR_MODULES)
     custody = source / "custody"
     if not custody.is_dir():
         custody = source.parents[2] / "9to1 Models/Dulche Alpha/Training/custody"
-    files = {name: source / name for name in modules}
-    files.update(
-        {
-            "custody/" + name: custody / name
-            for name in ("__init__.py", "artifacts.py", "provenance.py")
-        }
-    )
-    blobs = {rel: p.read_bytes() for rel, p in files.items()}
+    blobs.update({"custody/" + name: (custody / name).read_bytes()
+                  for name in ("__init__.py", "artifacts.py", "provenance.py")})
     digests = {rel: hashlib.sha256(data).hexdigest() for rel, data in blobs.items()}
     raw = json.dumps(digests, sort_keys=True, indent=2).encode()
     name = hashlib.sha256(raw).hexdigest()
@@ -60,7 +79,9 @@ def prepare(source, destination):
                 "-B",
                 "-c",
                 "import sys; from pathlib import Path; sys.path.insert(0, str(Path.cwd())); "
-                "import training_cycle, training_jobs, physical_admission, pooled_runtime; "
+                "import training_cycle, training_jobs, training_gate_resources, training_api, "
+                "training_conversion, jobs, physical_admission, pooled_runtime, "
+                "training_mentor_review, gpu_device, gpu_process_utilization; "
                 "training_jobs.custody_path(); import custody.artifacts, custody.provenance",
             ],
             cwd=staging,

@@ -1,24 +1,32 @@
 <Cui id="9to1.Canvas.Workspace" version="1">
   <Page>
-    <Container id="canvas-shell" accessible-name="Canvas workspace" Type="Grid" RowSizes="Auto 1fr Auto">
-      <Container id="canvas-document-controls" orientation="Horizontal" Type="Wrap">
-        <Button id="canvas-open" action="9to1.Canvas.Artifact.Open" content="Open" accessible-name="Open Canvas artifact through Files" Interactive="{Binding CanOpen}" />
-        <Button id="canvas-import" action="9to1.Canvas.Import" content="Import" accessible-name="Import Rnote or Xournal++ document" Interactive="{Binding CanImport}" />
-        <Text id="canvas-title" text="{Binding DisplayName}" accessible-name="Canvas document name" />
-        <Button id="canvas-save" action="9to1.Canvas.Artifact.Save" content="Flush" accessible-name="Flush Canvas revision to Files" Interactive="{Binding CanFlush}" />
-        <Button id="canvas-undo" action="9to1.Canvas.History.Undo" content="Undo" accessible-name="Undo Canvas document operation" Interactive="{Binding CanUndo}" />
-        <Button id="canvas-redo" action="9to1.Canvas.History.Redo" content="Redo" accessible-name="Redo Canvas document operation" Interactive="{Binding CanRedo}" />
-        <Button id="canvas-fit" action="9to1.Canvas.View.Fit" content="Fit" accessible-name="Fit the canvas in this view" Interactive="{Binding CanFitView}" />
-        <Button id="canvas-zoom-out" action="9to1.Canvas.View.ZoomOut" content="−" accessible-name="Zoom out the canvas view" Interactive="{Binding CanZoomOut}" />
-        <Button id="canvas-zoom-in" action="9to1.Canvas.View.ZoomIn" content="+" accessible-name="Zoom in the canvas view" Interactive="{Binding CanZoomIn}" />
+    <Container id="canvas-shell" accessible-name="Canvas workspace" Type="Grid" RowSizes="Auto 1fr Auto Auto">
+      <Container id="canvas-document-controls" Type="Wrap" CellGap="12" padding="20,13" VerticalAlignment="Center">
+        <Container Type="Overlay" background="{Resource CuiPanelBrush}" corner-radius="24" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" padding="18,12">
+          <Text id="canvas-title" text="{Binding DisplayName}" font-size="14" font-weight="SemiBold" VerticalAlignment="Center" accessible-name="Canvas document name" />
+        </Container>
+        <Container Type="Wrap" CellGap="4" background="{Resource CuiPanelBrush}" corner-radius="24" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" padding="6">
+          <Button id="canvas-open" action="9to1.Canvas.Artifact.Open" content="Open" accessible-name="Open Canvas artifact through Files" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanOpen}" />
+          <Button id="canvas-import" action="9to1.Canvas.Import" content="Import" accessible-name="Import Rnote or Xournal++ document" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanImport}" />
+          <Button id="canvas-save" action="9to1.Canvas.Artifact.Save" content="Save" accessible-name="Flush Canvas revision to Files" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanFlush}" />
+          <Button id="canvas-undo" action="9to1.Canvas.History.Undo" content="Undo" accessible-name="Undo Canvas document operation" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanUndo}" />
+          <Button id="canvas-redo" action="9to1.Canvas.History.Redo" content="Redo" accessible-name="Redo Canvas document operation" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanRedo}" />
+        </Container>
       </Container>
       <Object id="canvas-surface" accessible-name="Editable Canvas drawing surface" Type="CanvasSpatialSurface" Row="1" />
-      <Button id="canvas-ai-indicator" horizontal-alignment="Right" vertical-alignment="Top" margin="12" action="9to1.Canvas.Tool.ai" content="{Binding AiIndicatorLabel}" accessible-name="Restore existing Canvas AI session" Row="1" Interactive="{Binding CanAITool}" Active="{Binding AiIndicatorVisible}" />
-      <Container id="canvas-floating-tools" horizontal-alignment="Center" vertical-alignment="Bottom" margin="12" Type="Vertical Stack" Row="1" CellGap="8">
-        <Container id="canvas-tool-options" background="{Resource CuiPanelBrush}" padding="12" corner-radius="12" accessible-name="Canvas contextual tool options" Type="Overlay" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding ToolOptionsVisible}">
+      <Container id="canvas-view-controls" accessible-name="Canvas view controls" Type="Horizontal Stack" Row="1" horizontal-alignment="Right" vertical-alignment="Top" margin="20,12" CellGap="8" padding="9,3" corner-radius="24" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+        <Button id="canvas-zoom-out" action="9to1.Canvas.View.ZoomOut" content="−" accessible-name="Zoom out the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomOut}" />
+        <Text id="canvas-view-zoom" text="{Binding ViewZoomLabel}" font-size="11" font-weight="SemiBold" vertical-alignment="Center" accessible-name="Canvas view zoom" />
+        <Button id="canvas-zoom-in" action="9to1.Canvas.View.ZoomIn" content="+" accessible-name="Zoom in the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomIn}" />
+        <Button id="canvas-fit" action="9to1.Canvas.View.Fit" content="Fit" accessible-name="Fit the canvas in this view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanFitView}" />
+      </Container>
+      <Button id="canvas-ai-indicator" horizontal-alignment="Right" vertical-alignment="Top" margin="20,60,20,12" action="9to1.Canvas.Tool.ai" content="{Binding AiIndicatorLabel}" accessible-name="Restore existing Canvas AI session" Row="1" Interactive="{Binding CanAITool}" Active="{Binding AiIndicatorVisible}" />
+      <!-- Reserve layout space for tool controls instead of covering native ink and pointer targets. -->
+      <Container id="canvas-floating-tools" horizontal-alignment="Center" vertical-alignment="Bottom" margin="12,3,12,5" max-width="840" Type="Vertical Stack" Row="2" CellGap="4">
+        <Container id="canvas-tool-options" background="{Resource CuiPanelBrush}" padding="5,8" corner-radius="24" accessible-name="Canvas contextual tool options" Type="Overlay" max-height="160" VerticalScrolling="True" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding ToolOptionsVisible}">
           <Container Type="Vertical Stack" CellGap="4">
-            <Text text="{Binding SelectedToolName}" accessible-name="Selected Canvas tool" />
-            <Text text="{Binding ToolOptionsSummary}" text-wrapping="Wrap" accessible-name="Current tool options" />
+            <Text text="{Binding SelectedToolName}" font-size="14" font-weight="SemiBold" accessible-name="Selected Canvas tool" />
+            <Text text="{Binding ToolOptionsSummary}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Current tool options" />
             <Container Type="Vertical Stack" CellGap="6" Active="{Binding SelectionOptionsVisible}">
               <Container Type="Wrap" CellGap="6">
                 <Button action="9to1.Canvas.Selection.Previous" content="Previous selection" accessible-name="Select previous visible stroke" Interactive="{Binding CanChooseSelection}" />
@@ -53,38 +61,38 @@
               <Button action="9to1.Canvas.Erase.Chosen" content="Erase chosen stroke" accessible-name="Review deletion of chosen stroke in Home" Interactive="{Binding CanEraseChosenTarget}" />
             </Container>
             <Text text="{Binding EraseInputStatus}" text-wrapping="Wrap" accessible-name="Eraser input status" Active="{Binding EraserOptionsVisible}" />
-            <Container Type="Horizontal Stack" CellGap="4" Active="{Binding PenOptionsVisible}">
-              <Button action="9to1.Canvas.Ink.Solid" content="Solid" accessible-name="Use solid ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Marker" content="Marker" accessible-name="Use marker ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Black" content="Black" accessible-name="Use black ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Red" content="Red" accessible-name="Use red ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Blue" content="Blue" accessible-name="Use blue ink" Interactive="{Binding CanEditInk}" />
+            <Container Type="Wrap" CellGap="4" Active="{Binding PenOptionsVisible}">
+              <Button action="9to1.Canvas.Ink.Solid" content="Solid" accessible-name="Use solid ink" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.Marker" content="Marker" accessible-name="Use marker ink" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.Black" content="Black" background="#FF000000" foreground="#FFFFFFFF" min-height="30" corner-radius="15" padding="12,5" accessible-name="Use black ink" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.Red" content="Red" background="#FFFF0000" foreground="#FF000000" min-height="30" corner-radius="15" padding="12,5" accessible-name="Use red ink" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.Blue" content="Blue" background="#FF0000FF" foreground="#FFFFFFFF" min-height="30" corner-radius="15" padding="12,5" accessible-name="Use blue ink" Interactive="{Binding CanEditInk}" />
             </Container>
-            <Container Type="Horizontal Stack" CellGap="4" Active="{Binding PenOptionsVisible}">
-              <Button action="9to1.Canvas.Ink.Narrower" content="Narrower" accessible-name="Decrease pen width" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Wider" content="Wider" accessible-name="Increase pen width" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.LessOpaque" content="Less opaque" accessible-name="Decrease ink opacity" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.MoreOpaque" content="More opaque" accessible-name="Increase ink opacity" Interactive="{Binding CanEditInk}" />
+            <Container Type="Wrap" CellGap="4" Active="{Binding PenOptionsVisible}">
+              <Button action="9to1.Canvas.Ink.Narrower" content="Narrower" accessible-name="Decrease pen width" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.Wider" content="Wider" accessible-name="Increase pen width" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.LessOpaque" content="Less opaque" accessible-name="Decrease ink opacity" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
+              <Button action="9to1.Canvas.Ink.MoreOpaque" content="More opaque" accessible-name="Increase ink opacity" min-height="34" corner-radius="17" padding="10,5" Interactive="{Binding CanEditInk}" />
             </Container>
           </Container>
         </Container>
-        <Container id="canvas-primary-toolbar" background="{Resource CuiPanelBrush}" padding="12" corner-radius="12" accessible-name="Canvas primary tools" Type="Overlay" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-          <Container Type="Horizontal Stack" CellGap="8">
-            <Button id="canvas-tool-select" action="9to1.Canvas.Tool.select" content="{Binding SelectToolLabel}" accessible-name="Select tool" Interactive="{Binding CanSelectTool}" />
-            <Button id="canvas-tool-pan" action="9to1.Canvas.Tool.pan" content="{Binding PanToolLabel}" accessible-name="Pan tool" Interactive="{Binding CanPanTool}" />
-            <Button id="canvas-tool-pen" action="9to1.Canvas.Tool.pen" content="{Binding PenToolLabel}" accessible-name="Pen tool" Interactive="{Binding CanPenTool}" />
-            <Button id="canvas-tool-eraser" action="9to1.Canvas.Tool.eraser" content="{Binding EraserToolLabel}" accessible-name="Eraser tool" Interactive="{Binding CanEraserTool}" />
-            <Button id="canvas-tool-insert" action="9to1.Canvas.Tool.insert" content="{Binding InsertToolLabel}" accessible-name="Insert tool" Interactive="{Binding CanInsertTool}" />
-            <Button id="canvas-tool-tools" action="9to1.Canvas.Tool.tools" content="{Binding ToolsToolLabel}" accessible-name="Specialised tools" Interactive="{Binding CanToolsTool}" />
-            <Button id="canvas-tool-ai" action="9to1.Canvas.Tool.ai" content="{Binding AIToolLabel}" accessible-name="Canvas contextual AI" Interactive="{Binding CanAITool}" />
+        <Container id="canvas-primary-toolbar" background="{Resource CuiPanelBrush}" padding="7" corner-radius="30" accessible-name="Canvas primary tools" Type="Overlay" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+          <Container Type="Wrap" CellGap="4" HorizontalAlignment="Center">
+            <Button id="canvas-tool-select" action="9to1.Canvas.Tool.select" content="{Binding SelectToolLabel}" Selected="{Binding SelectToolSelected}" accessible-name="Select tool" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanSelectTool}" />
+            <Button id="canvas-tool-pan" action="9to1.Canvas.Tool.pan" content="{Binding PanToolLabel}" Selected="{Binding PanToolSelected}" accessible-name="Pan tool" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanPanTool}" />
+            <Button id="canvas-tool-pen" action="9to1.Canvas.Tool.pen" content="{Binding PenToolLabel}" Selected="{Binding PenToolSelected}" accessible-name="Pen tool" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanPenTool}" />
+            <Button id="canvas-tool-eraser" action="9to1.Canvas.Tool.eraser" content="{Binding EraserToolLabel}" Selected="{Binding EraserToolSelected}" accessible-name="Eraser tool" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanEraserTool}" />
+            <Button id="canvas-tool-insert" action="9to1.Canvas.Tool.insert" content="{Binding InsertToolLabel}" Selected="{Binding InsertToolSelected}" accessible-name="Insert tool" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanInsertTool}" />
+            <Button id="canvas-tool-tools" action="9to1.Canvas.Tool.tools" content="{Binding ToolsToolLabel}" Selected="{Binding ToolsToolSelected}" accessible-name="Specialised tools" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanToolsTool}" />
+            <Button id="canvas-tool-ai" action="9to1.Canvas.Tool.ai" content="{Binding AIToolLabel}" Selected="{Binding AIToolSelected}" accessible-name="Canvas contextual AI" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanAITool}" />
           </Container>
         </Container>
-        <Text text="{Binding ToolCapabilityStatus}" text-wrapping="Wrap" accessible-name="Tool capability status" />
+        <Text text="{Binding ToolCapabilityStatus}" font-size="11" max-width="640" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" horizontal-alignment="Center" accessible-name="Tool capability status" />
       </Container>
-      <Container id="canvas-status" Type="Vertical Stack" Row="2" CellGap="4">
-        <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" accessible-name="Canvas persistence state" />
-        <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" accessible-name="Canvas compatibility report" />
-        <Text id="canvas-selection" text="{Binding SelectionSummary}" accessible-name="Canvas selected object information" />
+      <Container id="canvas-status" Type="Vertical Stack" Row="3" CellGap="2" padding="20,3" max-height="64" VerticalScrolling="True">
+        <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas persistence state" />
+        <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
+        <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
       </Container>
     </Container>
   </Page>

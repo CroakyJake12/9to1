@@ -153,9 +153,9 @@ public sealed class SpaceTasksDashboardCuiScene : UserControl, ICuiWritableBindi
         {
             "id" => task is null ? "context-" + row.ContextId.ToString("D") : "task-" + task.TaskId.ToString("D"), "observation" => row, "title" => row.Title,
             "openLabel" => "Open existing task " + row.Title,
-            "accessibleName" => row.Title + "; " + Status(row),
+            "accessibleName" => row.Title + "; " + Status(row) + (Waiting(row) is { Length: > 0 } waiting ? "; " + waiting : ""),
             "hasPermissionReview" => row.PermissionReview is { CanRespond: true },
-            "permissionPrimary" => row.PermissionReview is { CanRespond: true } && task?.State != TaskExecutionLifecycle.Blocked,
+            "waiting" => Waiting(row),
             "status" => Status(row), "completed" => task?.State == TaskExecutionLifecycle.Completed,
             "summary" => task is null ? "No canonical task has been started." : task.PromptSummary,
             "origin" => row is AuthorizedTaskContextObservation external
@@ -169,10 +169,13 @@ public sealed class SpaceTasksDashboardCuiScene : UserControl, ICuiWritableBindi
             "identity" => task is null ? $"Conversation {row.ContextId:D}" : $"Task {task.TaskId:D}; run {task.ExecutionId:D}",
             _ => null
         };
-        return path is "id" or "observation" or "title" or "openLabel" or "accessibleName" or "status" or "completed" or "summary" or "progress" or "observationText" or "checkpoint" or "identity" or "origin" or "hasPermissionReview" or "permissionPrimary";
+        return path is "id" or "observation" or "title" or "openLabel" or "accessibleName" or "status" or "completed" or "summary" or "progress" or "observationText" or "checkpoint" or "identity" or "origin" or "hasPermissionReview" or "waiting";
     }
+    // A pending approval describes what the task is waiting for. It does not
+    // replace the recorded lifecycle or establish observed execution.
+    private static string Waiting(ITaskContextObservation row) => row.PermissionReview is { CanRespond: true }
+        ? "Waiting for approval" : "";
     internal static string Status(ITaskContextObservation row) => row.Snapshot?.State == TaskExecutionLifecycle.Blocked ? "Blocked · details available"
-        : row.PermissionReview is { CanRespond: true } ? "Permission needed"
         : row.HasObservedLiveExecution ? $"Working · observed {row.Activity!.ObservedAt.LocalDateTime:g}" : row.Snapshot?.State switch
     {
         TaskExecutionLifecycle.Completed => "Completed · not verified",

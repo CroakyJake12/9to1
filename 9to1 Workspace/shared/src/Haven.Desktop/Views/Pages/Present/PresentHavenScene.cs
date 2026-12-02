@@ -45,7 +45,7 @@ internal sealed partial class PresentHavenScene : IDisposable
         badgeLabel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         badgeLabel.Accessibility.AccessibleName = "Presentation deck badge";
         badgeLabel.SetValue(HavenProperties.FontWeight, 700);
-        badgeLabel.SetValue(HavenProperties.Foreground, "AccentForeground");
+        badgeLabel.SetValue(HavenProperties.Foreground, "TextOnAccent");
 
         DeckBadge.Add(badgeLabel);
         Header.Add(DeckBadge);

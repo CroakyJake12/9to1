@@ -96,7 +96,7 @@ public sealed partial class WorkspaceToolService
             invocation.Fence.RunOriginalEffect(invocation.Root, WorkspaceToolEffectKind.AtomicWrite, path, digest, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                RenameOriginalStagedHandle(originalHandle, path, replaceIfExists: manualFence?.RequiresAbsentTarget != true);
+                RenameOriginalStagedHandle(originalHandle, path, replaceIfExists: manualFence?.RequiresAbsentTarget != true && !invocation.ReviewRequiresAbsentTarget(path));
                 renamed = true;
                 return true;
             });

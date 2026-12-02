@@ -43,6 +43,10 @@ public static class CuiPropertyPresentation
         if (!Projections.TryGetValue(control, out var projection)) return false;
         return projection.IsEmbeddedInput;
     }
+    // Track paging buttons and embedded edit boxes are hit targets owned by a
+    // compound control. A separate hover wash would paint only part of its rail.
+    internal static bool SuppressesTemplateHover(Control control) =>
+        Projections.TryGetValue(control, out var projection) && projection.SuppressesTemplateHover;
     public static void Register(Control control, string name, Type valueType, object? builtInDefault, Action<object?> apply) =>
         Get(control).Register(name, valueType, builtInDefault, apply);
     /// <summary>Mark an input as embedded: it owns no inner hover/focus box; the outer compound control owns visible focus.</summary>
@@ -107,6 +111,8 @@ public static class CuiPropertyPresentation
         private bool _compoundFocus;
         /// <summary>True once the control is configured as an embedded (compound-focus) input.</summary>
         public bool IsEmbeddedInput => _compoundFocus;
+        public bool SuppressesTemplateHover => _compoundFocus ||
+            _part is TemplatePart.RailButton or TemplatePart.ScrollBar or TemplatePart.EmbeddedInput;
         private bool _chromeless;
         private CuiFontRole _fontRole;
         private CuiAccentRole _accentRole;
@@ -221,6 +227,18 @@ public static class CuiPropertyPresentation
             }), CuiPropertyLevel.BuiltIn, "CUI keyboard focus indicator", 0);
             Watch("CuiControlPadding", "Padding"); Watch("CuiControlMinHeight", "MinHeight");
             Watch("CuiControlRadius", "CornerRadius"); Watch("CuiControlBorderWidth", "BorderWidth");
+            if (control is Button and not (CheckBox or RadioButton or ToggleSwitch))
+            {
+                Watch("CuiButtonBorderWidth", "BorderWidth", "CUI button boundary", 1);
+                // Separate the ordinary action geometry from fields/choices and
+                // keep authored instance geometry and custom font roles authoritative.
+                const string atlasButton = "CUI button metrics";
+                Watch("CuiButtonPadding", "Padding", atlasButton, 1);
+                Watch("CuiButtonMinHeight", "MinHeight", atlasButton, 1);
+                Watch("CuiButtonRadius", "CornerRadius", atlasButton, 1);
+                Watch("CuiButtonFontSize", "FontSize", atlasButton, 1);
+                Watch("CuiButtonFontWeight", "FontWeight", atlasButton, 1);
+            }
             Watch("CuiControlBorderBrush", "BorderColor");
             Watch(control is TextBox or ComboBox or NumericUpDown ? "CuiInputSurfaceBrush" : "CuiButtonBrush", "Background");
             if (control is TextBox or ComboBox or NumericUpDown) Watch("CuiInputRadius", "CornerRadius", "CUI field shape", 1);

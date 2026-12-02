@@ -587,7 +587,7 @@ public sealed partial class App
     {
         var failures = new List<Exception>();
         try { await PublishSettledAttemptAsync(); }
-        catch (Exception failure) { AddAppCause(failures, failure); }
+        catch (Exception failure) { WriteOriginalCloseDiagnostic("close publication failed: " + failure); AddAppCause(failures, failure); }
         finally
         {
 #if !ANDROID
@@ -610,10 +610,12 @@ public sealed partial class App
         {
             await JoinOriginalAppTaskAsync(actualHandoff, failures);
             ThrowAppCauses(failures); // SAME actual origin/handoff terminal before encompassing retirement.
+            WriteOriginalCloseDiagnostic("close publication: handoff settled, prepared=" + attempt.Prepared);
             if (!attempt.Prepared) return;
             Dispatcher.UIThread.VerifyAccess();
             if (!IsOriginalDocumentCloseAttemptCurrent(attempt))
             {
+                WriteOriginalCloseDiagnostic("close publication: prepared cohort is no longer current; captured windows=" + attempt.Windows.Length + ", current windows=" + attempt.Desktop?.Windows.Count);
 #if !ANDROID
                 // A startup lease (captured while initialization/loading was pending) becomes non-current
                 // when the actual owned startup transition completes and creates chrome/workspace. That
@@ -656,6 +658,7 @@ public sealed partial class App
                 var desktop = attempt.Desktop!;
                 DemandOriginalDesktopBorrowerJoins(_actualDesktopBorrowers.Concat(desktop.Windows.OfType<MainWindow>())
                     .Distinct(ReferenceEqualityComparer.Instance).ToArray());
+                WriteOriginalCloseDiagnostic("close publication: acquiring original unified retirement");
                 try { attempt.UnifiedRetirement = attempt.UnifiedLease!.BeginClose(); }
                 catch (Exception failure) { AddAppCause(failures, failure); }
                 // A throwing acquisition/observer can already have issued the real
@@ -663,7 +666,7 @@ public sealed partial class App
                 try { attempt.UnifiedReportedRetirement = unified.OriginalClose; }
                 catch (Exception observation) { AddAppCause(failures, observation); }
                 if (attempt.UnifiedRetirement is { } actual)
-                    await JoinOriginalAppTaskAsync(actual, failures);
+                    await TimeOriginalCloseStageAsync("close publication: original unified retirement", JoinOriginalAppTaskAsync(actual, failures));
                 try { attempt.UnifiedReportedRetirement ??= unified.OriginalClose; }
                 catch (Exception observation) { AddAppCause(failures, observation); }
                 if (attempt.UnifiedReportedRetirement is { } reported

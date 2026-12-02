@@ -102,7 +102,7 @@ public sealed class WorkspaceChangeSetService(IWorkspaceToolService tools)
         var added = changes.Sum(item => item.LinesAdded);
         var removed = changes.Sum(item => item.LinesRemoved);
         return new WorkspaceChangeSetResult(changes,
-            $"Applied {changes.Length} workspace file change{(changes.Length == 1 ? string.Empty : "s")} transactionally (+{added}/-{removed} lines)." );
+            $"Applied {changes.Length} workspace file change{(changes.Length == 1 ? string.Empty : "s")} (+{added}/-{removed} lines)." );
     }
 
     /// <summary>

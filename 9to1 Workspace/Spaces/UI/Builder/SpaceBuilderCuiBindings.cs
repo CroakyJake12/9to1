@@ -35,6 +35,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
     private readonly Func<IReadOnlyList<SpaceBuilderGraphContextChoice>> _graphContextChoices;
     private readonly Func<string> _graphContextStatus;
     private readonly Func<bool> _canChooseGraphContext;
+    private readonly Func<bool> _canInspectSavedFiles;
     private static readonly string[] CategoryOptions = ["Inherited", "Enabled", "Disabled"];
     private static readonly string[] WebAccessOptions = ["Allowed", "Ask", "Disabled"];
     private static readonly string[] CapabilityOverrideOptions = ["Inherit", "Enabled", "Disabled"];
@@ -66,7 +67,8 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         Func<bool>? canBrowseFiles = null,
         Func<IReadOnlyList<SpaceBuilderGraphContextChoice>>? graphContextChoices = null,
         Func<string>? graphContextStatus = null,
-        Func<bool>? canChooseGraphContext = null)
+        Func<bool>? canChooseGraphContext = null,
+        Func<bool>? canInspectSavedFiles = null)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _edit = edit ?? throw new ArgumentNullException(nameof(edit));
@@ -93,6 +95,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         _graphContextChoices = graphContextChoices ?? (() => []);
         _graphContextStatus = graphContextStatus ?? (() => "The graph context-selection owner is unavailable in this host.");
         _canChooseGraphContext = canChooseGraphContext ?? (() => false);
+        _canInspectSavedFiles = canInspectSavedFiles ?? (() => false);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -157,7 +160,9 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
                     revision = reference.RevisionToken ?? "Current revision",
                     policy = reference.Permission == SpaceContextPermission.Read
                         ? "Space read intent; Home authorization required" : reference.Permission.ToString(),
-                    included = reference.IncludedAutomatically
+                    included = reference.IncludedAutomatically,
+                    inspect = SavedFilesReferenceRequest(state, reference),
+                    canInspect = _isCurrent() && _canInspectSavedFiles() && SavedFilesReferenceRequest(state, reference) is not null
                 }).ToArray(),
             "builder.graphContextChoices" => _graphContextChoices(),
             "builder.graphContextStatus" => _graphContextStatus(),
@@ -384,6 +389,8 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
 
     public bool? IsActionAvailable(string command) => command switch
     {
+        "space-builder.files.inspect" => _isCurrent() && _canInspectSavedFiles() && _state().IsLoaded &&
+            !_state().IsBusy && !_state().HasChanges && !_state().HasConflict,
         "space-builder.graph-context.refresh" or "space-builder.graph-context.assign" => _isCurrent() && _state().CanEdit && !_state().IsBusy && _canChooseGraphContext(),
         "space-builder.save" => _isCurrent() && _state().CanSave,
         "space-builder.activate" => _isCurrent() && _state().CanActivate,
@@ -403,6 +410,22 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         "space-builder.example.add" or "space-builder.example.remove" => _isCurrent() && _state().CanEdit,
         _ => null
     };
+
+    private static SpaceBuilderSavedFilesReferenceRequest? SavedFilesReferenceRequest(
+        SpaceBuilderState state, SpaceContextReference reference)
+    {
+        if (!state.IsLoaded || state.IsBusy || state.HasChanges || state.HasConflict ||
+            state.SpaceRevision is not { } spaceRevision || spaceRevision < 1 ||
+            state.DraftRevision is not { } draftRevision || draftRevision < 1 ||
+            state.ActiveRevision is not { } activeRevision || activeRevision < 1 ||
+            reference.Kind != SpaceContextReferenceKind.File || reference.OwnerAppId != "files" ||
+            reference.Permission != SpaceContextPermission.Read || reference.IndexState != SpaceContextIndexState.NotRequired ||
+            reference.HostedFileId is not { } file || file == Guid.Empty ||
+            reference.ParentFolderId is not { } parent || parent == Guid.Empty ||
+            !Guid.TryParseExact(reference.RevisionToken, "D", out var revision) || revision == Guid.Empty)
+            return null;
+        return new(new(state.SpaceId, spaceRevision, reference, revision), draftRevision, activeRevision);
+    }
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
@@ -469,11 +492,17 @@ public sealed class SpaceBuilderContextReferenceRow
     public bool included { get; init; }
     public bool canMoveUp { get; init; }
     public bool canMoveDown { get; init; }
+    public bool canInspect { get; init; }
+    public SpaceBuilderSavedFilesReferenceRequest? inspect { get; init; }
     public SpaceBuilderContextOrderRequest moveUp { get; init; } = new(Guid.Empty, -1, Guid.Empty, -1);
     public SpaceBuilderContextOrderRequest moveDown { get; init; } = new(Guid.Empty, -1, Guid.Empty, -1);
 }
 
 public sealed record SpaceBuilderContextOrderRequest(Guid SpaceId, long DraftRevision, Guid ContextId, int ExpectedIndex);
+
+/// <summary>A captured display target only. The original Space and Files owners revalidate it before exposing metadata.</summary>
+public sealed record SpaceBuilderSavedFilesReferenceRequest(ProductivityArtifactReferenceSource Source,
+    long DraftRevision, long ActiveRevision);
 
 public sealed class SpaceBuilderModelCapabilityRow
 {

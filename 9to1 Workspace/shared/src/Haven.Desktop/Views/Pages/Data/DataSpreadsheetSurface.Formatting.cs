@@ -10,10 +10,11 @@ internal sealed partial class DataSpreadsheetSurface
     {
         var fill = CellMetadata(cell, DataCellFormatMetadata.Fill);
         if (!string.IsNullOrWhiteSpace(fill)) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(fill), 0, opacity * .72));
-        if (selected) context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(34, 86, 153, 255), 0, opacity));
+        if (selected) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(active ? "Surface" : "AccentSoft"), 0, opacity));
 
         var border = CellMetadata(cell, DataCellFormatMetadata.Border);
-        if (string.IsNullOrWhiteSpace(border)) border = active ? "Accent" : "Border";
+        if (active) border = "Accent";
+        else if (string.IsNullOrWhiteSpace(border)) border = "Border";
         context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenTokenBrush(border), active ? 2 : 1), 0, opacity));
 
         var value = FormatValue(cell, rawValue);
@@ -21,7 +22,7 @@ internal sealed partial class DataSpreadsheetSurface
         var family = CellMetadata(cell, DataCellFormatMetadata.FontFamily);
         if (string.IsNullOrWhiteSpace(family)) family = "Montserrat";
         if (CellMetadata(cell, DataCellFormatMetadata.Italic) == "true" && !family.Contains("Italic", StringComparison.OrdinalIgnoreCase)) family += " Italic";
-        var size = double.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontSize), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize) ? Math.Clamp(parsedSize, 7, 72) : 11;
+        var size = double.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontSize), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize) ? Math.Clamp(parsedSize, 7, 72) : 12;
         var weight = int.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontWeight), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedWeight) ? Math.Clamp(parsedWeight, 100, 900) : 450;
         var foreground = CellMetadata(cell, DataCellFormatMetadata.Foreground);
         if (string.IsNullOrWhiteSpace(foreground)) foreground = "TextPrimary";

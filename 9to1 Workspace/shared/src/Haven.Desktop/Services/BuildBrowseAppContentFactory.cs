@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
+using Haven.Desktop.Views.Pages.Files;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
@@ -139,7 +141,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
             var templateCatalog = new DeveloperProjectCatalog(templateProviders);
             var templateMaterializer = new DeveloperProjectTemplateMaterializer(templateProviders);
 
-            // 2) Construct the session FIRST with a non-throwing route-free ctor. No native route has
+            // 2) Construct the session FIRST with a route-free ctor that verifies the original store binding. No native route has
             //    been acquired yet, so construction cannot leak an acquired resource.
             var session = new BuildBrowseAppContentSession(request, location,
                 workspaces, development, coordinator, workbenchFactory,
@@ -188,7 +190,10 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
                     return await templateEntry.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value,
                         root, materialization, ct);
                 },
-                session.OpenExistingManualTemplateProjectAsync);
+                session.OpenExistingManualTemplateProjectAsync,
+                (owner, target, create, ct) => Dispatcher.UIThread.InvokeAsync<Task<string?>>(() =>
+                    PrepareProjectDestinationAsync(filesRoute, owner, target, create, ct),
+                    DispatcherPriority.Normal, ct).GetTask().Unwrap());
             return session;
 
             Task PresentOriginalReviewAsync(string requestId, CancellationToken token) =>
@@ -204,6 +209,90 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         catch { lifetime.Dispose(); throw; }
     }
 
+    // Build must not create a child and only THEN discover that the user's
+    // first-use profile has no Files workspace. Use the same explicit picker and
+    // guarded configuration route as Files itself; never mint a fallback store.
+    private static async Task<string?> PrepareProjectDestinationAsync(NativeFilesDesktopRoute route,
+        Control owner, string target, bool create, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var configured = await route.ReadOriginalSetupConfigurationAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (configured is null)
+        {
+            if (!create)
+                return "Set up your Files workspace first, then open an existing project inside that workspace. No project was registered.";
+            var selected = await FilesWorkspaceSetupPage.ChooseFolderAsync(owner);
+            token.ThrowIfCancellationRequested();
+            if (selected is null)
+                return "No Files workspace folder was chosen. No project folder was created. Choose an empty workspace folder and try again.";
+            // Check the exact project destination before configuring a root. No
+            // silent relocation of a user's typed project path.
+            var refusal = ValidateProjectDestination(selected, target, create);
+            if (refusal is not null) return refusal;
+            try
+            {
+                if (Directory.EnumerateFileSystemEntries(selected).Any())
+                    return "Choose an existing empty Files workspace folder, and use that folder as your project destination. No project folder was created.";
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return "The selected Files workspace cannot be inspected: " + error.Message + " No project folder was created.";
+            }
+            // Another Files tab may have completed the first-use setup.
+            configured = await route.ReadOriginalSetupConfigurationAsync(token);
+            if (configured is null)
+                configured = await route.ConfigureOriginalWorkspaceAsync(selected, token);
+        }
+        token.ThrowIfCancellationRequested();
+        return ValidateProjectDestination(configured.RootDirectory, target, create);
+    }
+
+    // Usability preflight only. Registration, actual kernel-bound source capture,
+    // Home READ/CREATE approvals and the original setup journal still authorise
+    // all canonical effects. A lexical check is not an authorisation grant.
+    internal static string? ValidateProjectDestination(string root, string target, bool create)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(target))
+                return "Choose an absolute local project destination inside your Files workspace.";
+            var canonicalRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var canonicalTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
+            var relative = Path.GetRelativePath(canonicalRoot, canonicalTarget);
+            if (relative == "." || relative == ".." || Path.IsPathRooted(relative) ||
+                relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return "Choose a project destination inside the Files workspace: " + canonicalRoot + ". The project must be a child folder; no project was created.";
+            var firstSegment = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+            if (string.Equals(firstSegment, ".9to1-files", OperatingSystem.IsWindows() ?
+                    StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return "Choose a project destination outside the internal Files metadata directory.";
+            // Only existing, direct parents may be used before the original
+            // registration owner independently opens the kernel-bound project.
+            var parent = create ? Path.GetDirectoryName(canonicalTarget) : canonicalTarget;
+            if (parent is null || !Directory.Exists(parent))
+                return "Choose an existing local " + (create ? "parent folder." : "project folder.");
+            for (string? path = parent; path is not null; path = Path.GetDirectoryName(path))
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    return "Choose a direct Files workspace folder rather than a symbolic link or redirected directory.";
+            if (create)
+            {
+                try
+                {
+                    if ((File.GetAttributes(canonicalTarget) & FileAttributes.ReparsePoint) != 0)
+                        return "The project destination is redirected. Choose a direct child folder.";
+                }
+                catch (FileNotFoundException) { } // A missing child is the expected new-project case.
+                catch (DirectoryNotFoundException) { } // Existing parent was checked above.
+            }
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return "The project destination could not be checked: " + error.Message;
+        }
+    }
+
     internal static IReadOnlyList<IDeveloperProjectTemplateContentProvider> ResolveTemplateProviders(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -214,6 +303,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         var builtIn = services.GetService<DeveloperCuiProjectTemplateProvider>() ?? builtInInstances.SingleOrDefault() ??
             new DeveloperCuiProjectTemplateProvider();
         if (!providers.Any(provider => ReferenceEquals(provider, builtIn))) providers.Add(builtIn);
+        if (!providers.Any(provider => provider.ProviderId == "9to1.starters")) providers.Add(new DeveloperStarterProjectProvider());
         return providers.AsReadOnly();
     }
 }

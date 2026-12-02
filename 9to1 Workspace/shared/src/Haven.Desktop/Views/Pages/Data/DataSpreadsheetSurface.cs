@@ -9,10 +9,10 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
 {
     public const int MaximumRows = 1_048_576;
     public const int MaximumColumns = 16_384;
-    private const double HeaderWidth = 54;
-    private const double HeaderHeight = 30;
+    private const double HeaderWidth = 42;
+    private const double HeaderHeight = 35;
     private const double BaseColumnWidth = 132;
-    private const double BaseRowHeight = 32;
+    private const double BaseRowHeight = 35;
     private const double MinimumZoom = .6;
     private const double MaximumZoom = 2;
     private DataSheet? _sheet;

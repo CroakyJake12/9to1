@@ -302,7 +302,12 @@ public sealed class BoardsLocalDocuments : IDisposable
         var destinationMatches = destination is null || destination.RecoveryHash == privateHash;
         var adapter = await ContractSessionAdapter.OpenLocalDraftAsync(Store, path,
             destinationMatches ? destination?.Path : null, destinationMatches ? destination?.Hash : null,
-            (savedPath, hash) => RecordDestination(id, savedPath, hash), token, heldLease: lease).ConfigureAwait(false);
+            (savedPath, hash) =>
+            {
+                RecordDestination(id, savedPath, hash);
+                // The durable board write succeeded; refresh previews in retained landing tabs.
+                Recent.Record(path);
+            }, token, heldLease: lease).ConfigureAwait(false);
         if (!destinationMatches)
             adapter.SetLocalRecoveryNotice("Recovered locally — destination metadata differs; use Save As to choose where to continue.");
         Recent.Record(path);

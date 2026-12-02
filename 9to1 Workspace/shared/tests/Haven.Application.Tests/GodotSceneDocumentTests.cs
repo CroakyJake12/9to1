@@ -1,0 +1,267 @@
+using System.Numerics;
+using System.Text;
+using Haven.Application.Games;
+using Haven.Infrastructure.Games;
+using Xunit;
+
+namespace Haven.Application.Tests;
+
+public sealed class GodotSceneDocumentTests
+{
+    private static string ProjectRoot => Path.Combine(Path.GetTempPath(), "9to1-scene-document-test");
+    private static GodotSceneDocument Parse(string text) => GodotSceneDocument.Parse(ProjectRoot, "scenes/actual.tscn", text);
+    private const string Scene = "[gd_scene load_steps=3 format=3]\r\n" +
+        "[ext_resource type=\"Script\" path=\"res://scripts/player.gd\" id=\"script_1\"]\r\n" +
+        "[sub_resource type=\"BoxMesh\" id=\"mesh_1\"]\r\nsize = Vector3(2, 4, 6)\r\n" +
+        "[node name=\"ActualRoot\" type=\"Node3D\"] ; retained header\r\n" +
+        "transform = Transform3D(0, 0, -2, 0, 3, 0, 4, 0, 0, 10, 20, 30)\r\n" +
+        "[node name=\"ImportedCrate\" type=\"MeshInstance3D\" parent=\".\"]\r\n" +
+        "transform = Transform3D(1.000, -0e0, 0, 0, 1, 0, 0, 0, 1, 1, 2.0, 3) ; keep exact basis\r\n" +
+        "mesh = SubResource(\"mesh_1\")\r\nscript = ExtResource(\"script_1\")\r\n" +
+        "speed = 7.500 ; exported property\r\nenabled = true\r\nlabel = \"hello; world\"\r\n" +
+        "metadata/unknown = {\n\"keep\": PackedStringArray(\"a\", \"b\")\n}\n";
+
+    [Fact]
+    public void Actual_nodes_basis_resources_and_parent_transform_are_read_without_normalising_source()
+    {
+        var document = Parse(Scene);
+        Assert.True(document.IsEditable);
+        Assert.Equal(Scene, document.SourceText);
+        Assert.Equal(2, document.Nodes.Count);
+        var parent = document.GetNode(".");
+        var child = document.GetNode("ImportedCrate");
+        Assert.Equal("ActualRoot", parent.Name);
+        Assert.Equal("scripts/player.gd", child.ScriptPath);
+        Assert.Equal(new Vector3(10, 20, 30), parent.Position);
+        Near(new(0, 90, 0), parent.RotationDegrees!.Value);
+        Near(new(2, 3, 4), parent.Scale!.Value);
+        Near(new(22, 26, 28), Vector3.Transform(Vector3.Zero, child.LocalTransform * parent.LocalTransform));
+        Assert.Equal(GodotPrimitiveMeshKind.Box, child.Mesh!.Kind);
+        Assert.Equal(new Vector3(2, 4, 6), child.Mesh.Size);
+        Assert.Equal("hello; world", child.Property("label")!.Text);
+        var raw = child.Property("speed")!;
+        Assert.Equal("7.500", Scene.Substring(raw.ValueSpan.Start, raw.ValueSpan.Length));
+        Assert.False(child.Property("metadata/unknown")!.IsEditable);
+        Assert.Equal(child.Identity, Parse(Scene + "; later harmless comment\n").GetNode(child.NodePath).Identity);
+    }
+
+    [Fact]
+    public void Position_edit_changes_only_selected_origin_token_and_retains_mixed_line_endings()
+    {
+        var document = Parse(Scene); var child = document.GetNode("ImportedCrate");
+        Assert.Equal(Scene, document.SetPosition(Scene, child.Identity, child.Position));
+        var edited = document.SetPosition(Scene, child.Identity, new Vector3(8, 2, 3));
+        Assert.Equal(Scene.Replace(", 1, 2.0, 3) ; keep exact basis", ", 8, 2.0, 3) ; keep exact basis", StringComparison.Ordinal), edited);
+        Assert.Equal(new Vector3(8, 2, 3), Parse(edited).GetNode(child.NodePath).Position);
+        Assert.Equal(child.Identity, Parse(edited).GetNode(child.NodePath).Identity);
+    }
+
+    [Fact]
+    public void Rotation_and_scale_use_Godot_YXZ_and_preserve_existing_origin_lexemes()
+    {
+        var document = Parse(Scene); var root = document.GetNode(".");
+        var rotated = document.SetRotationDegrees(Scene, root.Identity, new Vector3(15, 25, 35));
+        Assert.Contains(", 10, 20, 30)\r\n", rotated);
+        var changed = Parse(rotated).GetNode(".");
+        Near(new(15, 25, 35), changed.RotationDegrees!.Value);
+        Near(new(2, 3, 4), changed.Scale!.Value);
+        var scaled = Parse(rotated).SetScale(rotated, changed.Identity, new Vector3(5, 6, 7));
+        var final = Parse(scaled).GetNode(".");
+        Near(new(15, 25, 35), final.RotationDegrees!.Value);
+        Near(new(5, 6, 7), final.Scale!.Value);
+        Assert.Equal(new Vector3(10, 20, 30), final.Position);
+        Assert.EndsWith(Scene[Scene.IndexOf("[node name=\"ImportedCrate\"", StringComparison.Ordinal)..], scaled);
+    }
+
+    [Fact]
+    public void Transform2D_keeps_its_real_basis_when_translated_and_direct_components_remain_separate()
+    {
+        const string text = "[gd_scene format=3]\n[node name=\"Canvas\" type=\"Node2D\"]\n" +
+            "transform = Transform2D(0, 2, -3, 0, 40.0, 50) ; actual rotation and scale\n";
+        var document = Parse(text); var node = document.GetNode(".");
+        Near(new(0, 0, 90), node.RotationDegrees!.Value); Near(new(2, 3, 1), node.Scale!.Value);
+        var edited = document.SetPosition(text, node.Identity, new Vector2(40, 75));
+        Assert.Equal(text.Replace("40.0, 50)", "40.0, 75)", StringComparison.Ordinal), edited);
+        Assert.Throws<InvalidDataException>(() => document.SetPosition(text, node.Identity, new Vector3(1, 2, 3)));
+        const string direct = "[gd_scene format=3]\n[node name=\"Sprite\" type=\"Sprite2D\"]\nposition = Vector2(12, 34)\nrotation = 0.25\nscale = Vector2(2, 4)\n";
+        var simple = Parse(direct); var selected = simple.GetNode(".");
+        var moved = simple.SetPosition(direct, selected.Identity, new Vector2(18, 34));
+        Assert.Contains("rotation = 0.25\nscale = Vector2(2, 4)\n", moved);
+        var rotated = simple.SetRotationDegrees(direct, selected.Identity, new Vector3(0, 0, 180));
+        Near(new(0, 0, 180), Parse(rotated).GetNode(".").RotationDegrees!.Value);
+    }
+
+    [Fact]
+    public void Sheared_basis_is_not_replaced_by_an_invented_rotation_or_scale()
+    {
+        const string text = "[gd_scene format=3]\n[node name=\"Sheared\" type=\"Node3D\"]\ntransform = Transform3D(1, 0, 0, 0.5, 1, 0, 0, 0, 1, 4, 5, 6)\n";
+        var document = Parse(text); var node = document.GetNode(".");
+        Assert.True(node.HasSupportedTransform); Assert.Null(node.RotationDegrees); Assert.Null(node.Scale);
+        Assert.Contains("shear", node.TransformNotice);
+        Assert.Throws<InvalidDataException>(() => document.SetRotationDegrees(text, node.Identity, Vector3.Zero));
+        Assert.Equal(text.Replace(", 4, 5, 6)", ", 9, 5, 6)", StringComparison.Ordinal),
+            document.SetPosition(text, node.Identity, new Vector3(9, 5, 6)));
+    }
+
+    [Fact]
+    public void Exported_scalar_edits_preserve_all_unselected_text_and_reject_stale_or_wrong_identity()
+    {
+        var document = Parse(Scene); var node = document.GetNode("ImportedCrate");
+        Assert.Equal(Scene.Replace("speed = 7.500", "speed = 9.25", StringComparison.Ordinal),
+            document.EditProperty(Scene, node.Identity, "speed", "9.25"));
+        Assert.Equal(Scene.Replace("enabled = true", "enabled = false", StringComparison.Ordinal),
+            document.EditProperty(Scene, node.Identity, "enabled", "false"));
+        Assert.Throws<IOException>(() => document.EditProperty(Scene + "; changed", node.Identity, "speed", "1"));
+        Assert.Throws<InvalidDataException>(() => document.EditProperty(Scene, node.Identity with { SceneRelativePath = "other.tscn" }, "speed", "1"));
+        Assert.Throws<InvalidDataException>(() => document.EditProperty(Scene, node.Identity with { ProjectRoot = ProjectRoot + "-other" }, "speed", "1"));
+        Assert.Throws<InvalidDataException>(() => document.EditProperty(Scene, node.Identity, "not_exported", "1"));
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("1e100")]
+    [InlineData("7\n[node name=\"Injected\"]")]
+    [InlineData("load(\"res://code.gd\")")]
+    [InlineData("true")]
+    public void Unsafe_or_wrong_type_scalar_edits_do_not_produce_source(string value)
+    {
+        var document = Parse(Scene);
+        Assert.Throws<InvalidDataException>(() => document.EditProperty(Scene, document.GetNode("ImportedCrate").Identity, "speed", value));
+        Assert.Equal(Scene, document.SourceText);
+    }
+
+    [Theory]
+    [InlineData("[gd_scene format=3]\n[node name=\"Root\" type=\"Node3D\"]\nspeed = 1\nspeed = 2\n")]
+    [InlineData("[gd_scene format=3]\n[node name=\"Root\" type=\"Node3D\"]\n[node name=\"Duplicate\" type=\"Node3D\"]\n")]
+    [InlineData("[gd_scene format=3]\n[node name=\"Root\" type=\"Node3D\"]\nmetadata/broken = [1, 2)\n")]
+    [InlineData("[gd_scene format=3]\n[node name=\"Root\" type=\"Node3D\"]\nmetadata/broken = \"unfinished\n")]
+    public void Ambiguous_or_structurally_malformed_nodes_are_read_only(string text)
+    {
+        var document = Parse(text);
+        var node = Assert.Single(document.Nodes, n => n.NodePath == ".");
+        Assert.False(node.IsEditable);
+        Assert.Throws<InvalidDataException>(() => document.SetPosition(text, node.Identity, new Vector3(1, 2, 3)));
+    }
+
+    [Fact]
+    public void Multiline_builtin_script_and_fake_headers_are_preserved_without_execution()
+    {
+        var absentProject = Path.Combine(Path.GetTempPath(), "9to1-never-execute-" + Guid.NewGuid().ToString("N"));
+        const string text = "[gd_scene format=3]\n[sub_resource type=\"GDScript\" id=\"embedded\"]\n" +
+            "script/source = \"extends Node\n# [node name=\\\"Fake\\\" type=\\\"Node3D\\\"]\nfunc _ready():\n    OS.execute(\\\"never-run\\\", [])\n\"\n" +
+            "[node name=\"Real\" type=\"Node3D\"]\nscript = SubResource(\"embedded\")\nspeed = 2\n";
+        var document = GodotSceneDocument.Parse(absentProject, "scene.tscn", text);
+        Assert.Equal("Real", Assert.Single(document.Nodes).Name);
+        var edited = document.EditProperty(text, document.Nodes[0].Identity, "speed", "3");
+        Assert.Equal(text.Replace("speed = 2", "speed = 3", StringComparison.Ordinal), edited);
+        Assert.False(Directory.Exists(absentProject));
+    }
+
+    [Fact]
+    public void Hud_text_anchor_offsets_and_fixed_width_address_the_same_real_Control()
+    {
+        const string text = "[gd_scene format=3]\r\n[node name=\"HUD\" type=\"Control\"]\r\n" +
+            "[node name=\"Score\" type=\"Label\" parent=\".\"]\r\ntext = \"Score: 0\" ; preserve\r\n" +
+            "anchor_left = 1.0\r\nanchor_right = 1.0\r\noffset_left = -150\r\noffset_top = 20\r\noffset_right = -20\r\noffset_bottom = 50\r\n";
+        var document = Parse(text); var node = document.GetNode("Score");
+        Assert.Equal(new GodotControlRect(1130, 20, 130, 30), node.Control!.ResolveRect(new(1280, 720)));
+        var label = document.SetControlText(text, node.Identity, "Score: 1\nReady");
+        Assert.Contains("text = \"Score: 1\\nReady\" ; preserve\r\n", label);
+        var width = document.SetControlWidth(text, node.Identity, 150);
+        Assert.Equal(text.Replace("offset_right = -20", "offset_right = 0", StringComparison.Ordinal), width);
+        var anchored = document.SetControlAnchors(text, node.Identity, 0, 0, 0, 0);
+        Assert.Equal(node.Identity, Parse(anchored).GetNode("Score").Identity);
+        Assert.Equal(new GodotControlRect(-150, 20, 130, 30), Parse(anchored).GetNode("Score").Control!.ResolveRect(new(1280, 720)));
+        var moved = document.SetControlOffsets(text, node.Identity, -160, 25, -30, 55);
+        Assert.Equal(new GodotControlRect(1120, 25, 130, 30), Parse(moved).GetNode("Score").Control!.ResolveRect(new(1280, 720)));
+    }
+
+    [Fact]
+    public void Container_layout_and_stretched_width_are_not_silently_reinterpreted()
+    {
+        const string text = "[gd_scene format=3]\n[node name=\"HUD\" type=\"Label\"]\nlayout_mode = 2\ntext = \"Container label\"\n";
+        var document = Parse(text); var node = document.GetNode(".");
+        Assert.False(node.Control!.IsSupported);
+        Assert.Throws<InvalidDataException>(() => document.SetControlWidth(text, node.Identity, 100));
+        Assert.Contains("text = \"New text\"", document.SetControlText(text, node.Identity, "New text"));
+        const string stretched = "[gd_scene format=3]\n[node name=\"HUD\" type=\"Control\"]\nanchor_right = 1\n";
+        var stretch = Parse(stretched);
+        Assert.Null(stretch.GetNode(".").Control!.Width);
+        Assert.Throws<InvalidDataException>(() => stretch.SetControlWidth(stretched, stretch.GetNode(".").Identity, 100));
+    }
+
+    [Fact]
+    public void Missing_default_properties_are_inserted_without_rewriting_a_header_or_final_newline()
+    {
+        const string text = "[gd_scene format=3]\r\n[node name=\"Root\" type=\"Node3D\"] ; final comment";
+        var document = Parse(text); var root = document.GetNode(".");
+        var changed = document.SetPosition(text, root.Identity, new Vector3(1, 2, 3));
+        Assert.Equal(text + "\r\nposition = Vector3(1, 2, 3)", changed);
+        Assert.Equal(new Vector3(1, 2, 3), Parse(changed).GetNode(".").Position);
+        Assert.Throws<InvalidDataException>(() => document.SetPosition(text, root.Identity, new Vector3(float.NaN, 0, 0)));
+        Assert.Throws<InvalidDataException>(() => GodotSceneDocument.Parse(ProjectRoot, "../outside.tscn", text));
+        Assert.Throws<InvalidDataException>(() => Parse(new string('x', GodotSceneDocument.MaximumSourceBytes + 1)));
+    }
+
+    [Fact]
+    public void Primitive_defaults_and_Control_minimum_size_follow_declared_resource_and_layout_data()
+    {
+        const string text = "[gd_scene format=3]\n[sub_resource type=\"QuadMesh\" id=\"quad\"]\n" +
+            "[sub_resource type=\"CylinderMesh\" id=\"cone\"]\ntop_radius = 0\nbottom_radius = 2\nheight = 5\n" +
+            "[node name=\"Quad\" type=\"MeshInstance3D\"]\nmesh = SubResource(\"quad\")\n" +
+            "[node name=\"Cone\" type=\"MeshInstance3D\" parent=\".\"]\nmesh = SubResource(\"cone\")\n" +
+            "[node name=\"Label\" type=\"Label\" parent=\".\"]\noffset_right = 20\noffset_bottom = 10\n" +
+            "custom_minimum_size = Vector2(100, 30)\ngrow_horizontal = 2\ngrow_vertical = 0\n";
+        var document = Parse(text);
+        Assert.Equal(GodotPrimitiveMeshKind.Quad, document.GetNode(".").Mesh!.Kind);
+        Assert.Equal(new Vector3(1, 1, 0), document.GetNode(".").Mesh!.Size);
+        Assert.Equal(2, document.GetNode(".").Mesh!.PlaneOrientation);
+        var cone = document.GetNode("Cone").Mesh!;
+        Assert.Equal(0, cone.TopRadius); Assert.Equal(2, cone.BottomRadius); Assert.Equal(new Vector3(4, 5, 4), cone.Size);
+        Assert.Equal(new GodotControlRect(-40, -20, 100, 30), document.GetNode("Label").Control!.ResolveRect(new(1280, 720)));
+    }
+
+    [Fact]
+    public void Node_addition_is_unique_registered_and_preserves_connection_text()
+    {
+        const string text = "[gd_scene format=3]\n[node name=\"Root\" type=\"Node3D\"]\n" +
+            "[node name=\"Button\" type=\"Button\" parent=\".\"]\n" +
+            "[connection signal=\"pressed\" from=\"Button\" to=\".\" method=\"_on_pressed\"]\n";
+        var document = Parse(text); var root = document.GetNode(".");
+        var added = document.AddNode(text, root.Identity, "NewMarker", "Marker3D");
+        Assert.Equal("Marker3D", Parse(added).GetNode("NewMarker").Type);
+        Assert.EndsWith(text[text.IndexOf("[connection", StringComparison.Ordinal)..], added);
+        Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "Button", "Button"));
+        Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "New", "UnregisteredScript"));
+        Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "../Elsewhere", "Node3D"));
+        Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "Would.Be.Renamed", "Node3D"));
+    }
+
+    [Fact]
+    public async Task Native_property_draft_uses_existing_atomic_save_and_conflict_detection_without_running_scripts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-scene-save-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "scene.tscn");
+            await File.WriteAllBytesAsync(path, [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(Scene)], TestContext.Current.CancellationToken);
+            var workspace = new LocalGodotProjectWorkspace();
+            var baseline = await workspace.ReadAsync(root, "scene.tscn", TestContext.Current.CancellationToken);
+            var document = GodotSceneDocument.Parse(root, "scene.tscn", baseline.Text);
+            var draft = document.EditProperty(baseline.Text, document.GetNode("ImportedCrate").Identity, "speed", "12");
+            Assert.Equal(baseline.Text, (await workspace.ReadAsync(root, "scene.tscn", TestContext.Current.CancellationToken)).Text);
+            var saved = await workspace.SaveAsync(root, baseline, draft, TestContext.Current.CancellationToken);
+            Assert.Equal(draft, saved.Text); Assert.True(saved.Utf8Bom);
+            Assert.Equal(new byte[] { 0xef, 0xbb, 0xbf }, (await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken))[..3]);
+            var external = draft + "; external change\r\n";
+            await File.WriteAllTextAsync(path, external, TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<IOException>(() => workspace.SaveAsync(root, saved, draft + "; my later draft", TestContext.Current.CancellationToken));
+            Assert.Equal(external, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static void Near(Vector3 expected, Vector3 actual) => Assert.True(Vector3.Distance(expected, actual) < .002f,
+        $"Expected {expected}; actual {actual}.");
+}

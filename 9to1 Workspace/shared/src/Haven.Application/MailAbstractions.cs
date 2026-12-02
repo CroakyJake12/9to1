@@ -35,12 +35,12 @@ public enum MailResponseKind
 
 public enum MailFailureKind
 {
-    None, NotConnected, ReconnectRequired, PermissionDenied, Offline, InvalidRequest, ProviderError
+    None, NotConnected, ReconnectRequired, PermissionDenied, Offline, InvalidRequest, ProviderError, SendUnconfirmed
 }
 
 public enum MailDraftPersistenceState
 {
-    Unsaved, Saving, Saved, SaveFailed, Sending, SendFailed, Sent
+    Unsaved, Saving, Saved, SaveFailed, Sending, SendFailed, Sent, SendUnconfirmed
 }
 
 public sealed record MailAccount(Guid AccountId, CalendarProviderKind Provider, string DisplayName, string Address, MailProviderCapabilities Capabilities);
@@ -75,7 +75,8 @@ public sealed record MailDraft(
     IReadOnlyList<MailAddress> To, IReadOnlyList<MailAddress> Cc, IReadOnlyList<MailAddress> Bcc, string Subject,
     string Body, bool IsHtml, IReadOnlyList<MailDraftAttachment> Attachments,
     Guid LocalId = default, CalendarProviderKind? Provider = null, DateTimeOffset? UpdatedAt = null,
-    MailDraftPersistenceState PersistenceState = MailDraftPersistenceState.Unsaved, string? LastSafeError = null)
+    MailDraftPersistenceState PersistenceState = MailDraftPersistenceState.Unsaved, string? LastSafeError = null,
+    string? SendReceiptId = null)
 {
     public string? ProviderDraftId => DraftId;
 }

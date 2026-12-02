@@ -72,9 +72,51 @@ public sealed class CardSetOperationsTests
         CardReviewRecord learnerB = CardSetOperations.PreparePersonalReview(
             set, id, "student-B", CardReviewRating.Green, DateTimeOffset.Parse("2026-10-08T12:01:00+00:00"));
         Assert.Equal(set.Cards[0].CardId, learnerA.CardId);
+        Assert.Equal(set.Cards[0].Revision, learnerA.ReviewedCardRevision);
         Assert.NotEqual(learnerA.PrincipalId, learnerB.PrincipalId);
         Assert.NotEqual(learnerA.Rating, learnerB.Rating);
         Assert.DoesNotContain("student-A", CardSetOperations.ExportJson(set));
+    }
+
+    [Fact]
+    public void ReviewKeepsExactCardRevisionThroughSerializationAfterSetMetadataChanges()
+    {
+        CardSet original = WithTwoCards();
+        CardSet renamed = CardSetOperations.RenameSet(original, "Renamed Biology",
+            original.Revision, CardInteractionMode.Edit);
+        CardEntry card = renamed.Cards[0];
+        CardReviewRecord review = CardSetOperations.PreparePersonalReview(renamed,
+            card.CardId, "learner", CardReviewRating.Amber, DateTimeOffset.UtcNow);
+
+        CardReviewRecord? reopened = JsonSerializer.Deserialize<CardReviewRecord>(
+            JsonSerializer.Serialize(review));
+
+        Assert.NotEqual(renamed.Revision, card.Revision);
+        Assert.Equal(card.Revision, review.ReviewedCardRevision);
+        Assert.Equal(review, reopened);
+    }
+
+    [Fact]
+    public void LegacyReviewWithoutRecordedRevisionRemainsUnknown()
+    {
+        string legacyJson = JsonSerializer.Serialize(new
+        {
+            PrincipalId = "learner",
+            CardId = Guid.NewGuid(),
+            SetId = Guid.NewGuid(),
+            TopicId = "original-topic",
+            Rating = CardReviewRating.Green,
+            EvidenceType = "CardsReview",
+            ReviewedAt = DateTimeOffset.UtcNow,
+        });
+
+        CardReviewRecord? legacy = JsonSerializer.Deserialize<CardReviewRecord>(legacyJson);
+
+        Assert.NotNull(legacy);
+        Assert.Null(legacy.ReviewedCardRevision);
+        Assert.Equal("original-topic", legacy.TopicId);
+        Assert.Null(JsonSerializer.Deserialize<CardReviewRecord>(
+            JsonSerializer.Serialize(legacy))!.ReviewedCardRevision);
     }
 
     [Fact]

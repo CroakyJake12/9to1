@@ -23,8 +23,13 @@ public static class PlannerRecurrence
     {
         if (string.IsNullOrWhiteSpace(rule)) return null;
         var values = rule.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(part => part.Split('=', 2, StringSplitOptions.TrimEntries))
-            .Where(parts => parts.Length == 2)
+            .Select(part =>
+            {
+                var parts = part.Split('=', 2, StringSplitOptions.TrimEntries);
+                if (parts.Length != 2)
+                    throw new FormatException("Recurrence fragments must use key=value.");
+                return parts;
+            })
             .ToDictionary(parts => parts[0].ToUpperInvariant(), parts => parts[1].ToUpperInvariant(), StringComparer.OrdinalIgnoreCase);
         if (!values.TryGetValue("FREQ", out var frequency)) throw new FormatException("Recurrence requires FREQ.");
         var interval = 1;

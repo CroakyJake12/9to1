@@ -17,6 +17,14 @@ public sealed class DeveloperGitCommandTests
         Assert.Equal(project.Reference, command.Project); Assert.Contains("'--no-pager'", command.Command);
         Assert.Contains("'--no-optional-locks'", command.Command); Assert.Contains("'core.fsmonitor=false'", command.Command);
         Assert.Contains(OperatingSystem.IsWindows() ? "''" : "'\"'\"'", command.Command);
+        var expectedArguments = operation switch
+        {
+            DeveloperProjectGitInspectionKind.Status => "'status' '--porcelain=v1' '--branch' '--untracked-files=all'",
+            DeveloperProjectGitInspectionKind.Diff => "'diff' '--no-color' '--no-ext-diff' '--no-textconv' '--'",
+            DeveloperProjectGitInspectionKind.Branches => "'branch' '--list' '--no-color'",
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        Assert.EndsWith(expectedArguments, command.Command, StringComparison.Ordinal);
         if (operation == DeveloperProjectGitInspectionKind.Diff)
         { Assert.Contains("'--no-ext-diff'", command.Command); Assert.Contains("'--no-textconv'", command.Command); }
         Assert.Equal(64, command.DefinitionSha256.Length); Assert.Equal(command.DefinitionSha256, DeveloperGitCommand.Prepare(project, operation).Value!.DefinitionSha256);

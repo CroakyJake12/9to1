@@ -32,4 +32,10 @@
     <PackageReference Include="WebRtcVadSharp" VersionOverride="1.3.2" />
     <PackageReference Include="System.Speech" VersionOverride="10.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Trusted authoring renderer; staged privately without starting an owner's project. -->
+    <EmbeddedResource Include="Games/EngineBridge/project.godot" LogicalName="Haven.Infrastructure.Games.EngineBridge.project.godot" />
+    <EmbeddedResource Include="Games/EngineBridge/Bridge.tscn" LogicalName="Haven.Infrastructure.Games.EngineBridge.Bridge.tscn" />
+    <EmbeddedResource Include="Games/EngineBridge/Bridge.gd" LogicalName="Haven.Infrastructure.Games.EngineBridge.Bridge.gd" />
+  </ItemGroup>
 </Project>

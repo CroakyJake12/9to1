@@ -84,6 +84,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         _approvals.DemandExternalOriginalRetirementJoin();
         var controls = new CuiControlRegistry();
         controls.BindAuthoredControl("canvas-native-content", _ => _content);
+        controls.BindAuthoredControl("canvas-import-preview", _ => _importPreview);
         controls.BindAuthoredControl("canvas-home-approvals", _ => _approvals);
         _shell = new(controls, IsSettledNoEffectActionFailure);
         _model.Set("NewName", "Untitled canvas");
@@ -103,6 +104,8 @@ public sealed partial class CanvasHostSurface : ContentControl
     public Task RefreshOnActivationAsync(CancellationToken cancellationToken = default)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (!_closed && ImportReviewAvailable && _importPreparation is { } preparation)
+            return RefreshImportOnActivationAsync(preparation, cancellationToken);
         if (_closed || _view is not CanvasNativeCuiSurface surface || !EditorViewActive()) return Task.CompletedTask;
         return _originalWork.RunOriginalAsync(async token =>
         {
@@ -146,7 +149,8 @@ public sealed partial class CanvasHostSurface : ContentControl
             await _originalWork.ObserveOriginalAsync(Original(() => _shell.CaptureOriginalActionSettlement(_sceneInitialization)));
             token.ThrowIfCancellationRequested();
             if (_closed || _busy || _requestUncertain || _pendingRequest is not null || _pendingOwnership is not null ||
-                _pendingAudit is not null || _pendingBeginAudit is not null || _pendingExecute is not null || _pendingDisposable is not null)
+                _pendingAudit is not null || _pendingBeginAudit is not null || _pendingExecute is not null || _pendingDisposable is not null ||
+                _importPreparation is not null)
                 return null;
             return _preparedClose = new ClosePreparation(this);
         }
@@ -341,7 +345,8 @@ public sealed partial class CanvasHostSurface : ContentControl
     private void RefreshBindingsCore()
     {
         var idle = !_busy && !_closed && !_requestUncertain && !_preparing && _preparedClose is null;
-        var noPending = _pendingRequest is null && _pendingOwnership is null && _pendingAudit is null && _pendingBeginAudit is null;
+        var noHomePending = _pendingRequest is null && _pendingOwnership is null && _pendingAudit is null && _pendingBeginAudit is null;
+        var noPending = noHomePending && _importPreparation is null;
         var retained = HasRetainedCanvas();
         _model.Set("HasRetainedCanvas", retained);
         _model.Set("HasNoRetainedCanvas", !retained);
@@ -354,7 +359,11 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("CanReturnStart", standalone && idle && noPending);
         _model.Set("CanResume", idle && noPending && retained);
         _model.Set("OpenedName", _opened?.Artifact.DisplayName ?? "Canvas");
-        _model.Set("HasPendingRequest", !noPending || _requestUncertain);
+        _model.Set("HasPendingRequest", !noHomePending || _requestUncertain);
+        _model.Set("CanImport", standalone && idle && WriteAvailable() && noPending);
+        _model.Set("HasImportReview", ImportReviewAvailable);
+        _model.Set("CanCreateImportedCopy", standalone && idle && noHomePending && ImportReviewAvailable);
+        _model.Set("CanCancelImport", standalone && idle && noHomePending && ImportReviewAvailable);
         _model.Set("CanBrowse", canBrowse && idle && noPending);
         _model.Set("CanSearch", canBrowse && idle && noPending);
         _model.Set("HasNoDocuments", _documents.Length == 0);
@@ -372,7 +381,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         var choicePending = !_embeddedChoice.Task.IsCompleted;
         _model.Set("CanWrite", (standalone || chooser) && choiceAllowsCreate && (!chooser || choicePending) && idle && WriteAvailable() && noPending);
         _model.Set("CanCreate", (standalone || chooser) && choiceAllowsCreate && (!chooser || choicePending) && idle && WriteAvailable() && noPending);
-        _model.Set("CanFinish", idle && !noPending);
+        _model.Set("CanFinish", idle && !noHomePending);
         _model.Set("CanReviewWorkspace", (standalone || chooser) && idle && _ready && _workspace is null && _configuration is not null && noPending);
         _model.Set("CanPrevious", idle && _selected > 0); _model.Set("CanNext", idle && _selected + 1 < _documents.Length);
         _model.Set("CanOpen", standalone && idle && _documents.Length > 0 && noPending);
@@ -454,12 +463,19 @@ public sealed partial class CanvasHostSurface : ContentControl
         Task? publication = null;
         try
         {
+            // Preserve the camera and pen across an approved commit's fresh native surface.
+            // Never transfer presentation state between different Files stores/items/artifacts.
+            var presentation = _openedFile == fileId && _opened is { } previous &&
+                previous.StoreId == captured.StoreId && previous.Artifact.ArtifactId == captured.Artifact.ArtifactId &&
+                _view is CanvasNativeCuiSurface prior
+                    ? prior.CapturePresentationState() : null;
             publication = ShowViewAsync(surface, surface, async () =>
             {
                 await RequireOriginalOwnerAsync(original, captured.StoreId, ct);
                 if (!await _originalWork.ObserveOriginalAsync(Original(() => surface.RefreshAsync(ct))))
                     throw new UnauthorizedAccessException("Canvas source changed before native publication.");
                 ct.ThrowIfCancellationRequested();
+                if (presentation is not null) surface.RestorePresentationState(presentation);
             });
             await publication;
             _opened = captured; _openedFile = fileId;
@@ -493,9 +509,12 @@ public sealed partial class CanvasHostSurface : ContentControl
         Func<HomeResourceExecutionCapability, CancellationToken, Task<OwnerCommit>> execute, IDisposable? owned, CancellationToken ct)
     {
         if (_pendingRequest is not null || _pendingOwnership is not null || _pendingAudit is not null || _pendingBeginAudit is not null || _requestUncertain) { owned?.Dispose(); throw new InvalidOperationException("Finish the existing Home request first."); }
-        _pendingDisposable = owned; _requestUncertain = true; RefreshBindings();
-        var pending = await Original(() => Get<HomeResourceOperationBroker>().AuthorizeAsync("canvas", action, scopes, arguments, preview, null, "canvas-native-host", ct));
-        _requestUncertain = false; _pendingRequest = pending.RequestId; _pendingArguments = arguments.Clone(); _pendingExecute = execute;
+        // Preserve the exact snapshot/delegate BEFORE authorization can outlive or fail
+        // its acknowledgement. No request ID exists yet, so Finish cannot dispatch it.
+        _pendingDisposable = owned; _pendingArguments = arguments.Clone(); _pendingExecute = execute;
+        _requestUncertain = true; RefreshBindings();
+        var pending = await Original(() => Get<HomeResourceOperationBroker>().AuthorizeAsync("canvas", action, scopes, _pendingArguments, preview, null, "canvas-native-host", ct));
+        _pendingRequest = pending.RequestId; _requestUncertain = false;
         await Original(() => _approvals.FocusRequestAsync(pending.RequestId, ct));
         RefreshBindings(); return "Review this request in Home, then choose Finish approved request.";
     }
@@ -625,7 +644,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new InvalidOperationException("This Canvas action is unavailable.");
         var startOnly = action is "canvas.host.openItem" or "canvas.host.selectItem" or "canvas.host.open" or "canvas.host.create" or
             "canvas.host.search" or "canvas.host.page" or "canvas.host.previous" or "canvas.host.next" or
-            "canvas.host.setup" or "canvas.host.reviewOwnership";
+            "canvas.host.setup" or "canvas.host.reviewOwnership" or "canvas.host.import" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport";
         if (startOnly && _launchSurface?.IsEffectivelyVisible != true ||
             action == "canvas.host.resume" && _launchSurface?.IsEffectivelyVisible != true ||
             action == "canvas.host.start" && _workspaceSurface?.IsEffectivelyVisible != true)
@@ -648,6 +667,9 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new InvalidOperationException("This embedded Canvas chooser is only accepting an existing Canvas selection.");
         if (_embeddedChooser && (action is "canvas.host.create" or "canvas.host.selectItem") && _embeddedChoice.Task.IsCompleted)
             throw new InvalidOperationException("This embedded Canvas choice has already been completed or cancelled.");
+        if ((action is "canvas.host.import" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport") &&
+            (_embeddedTarget is not null || _embeddedChooser))
+            throw new InvalidOperationException("Native copy import is available only in standalone Canvas.");
         CanvasEmbeddedArtifactTarget? completedEmbeddedChoice = null;
         _busy = true; RefreshBindings();
         try
@@ -714,6 +736,10 @@ public sealed partial class CanvasHostSurface : ContentControl
                     completedEmbeddedChoice = PrepareEmbeddedCreationChoice(committed.Opened, committed.FileId);
             }
             else if (_pendingRequest is not null || _pendingOwnership is not null || _pendingAudit is not null || _pendingBeginAudit is not null || _requestUncertain) throw new InvalidOperationException("Finish the captured Home request first.");
+            else if (action == "canvas.host.cancelImport") await CancelImportAsync();
+            else if (action == "canvas.host.createImportedCopy") await CreateImportedCopyAsync(ct);
+            else if (_importPreparation is not null) throw new InvalidOperationException("Create the reviewed native copy or cancel its import first.");
+            else if (action == "canvas.host.import") await PrepareImportAsync(ct);
             else if (action == "canvas.host.start")
             {
                 // Navigation retains the same canonical document and its native

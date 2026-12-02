@@ -312,6 +312,8 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
                 var storedDraft = state.Drafts.FirstOrDefault(item => item.DraftId == draft.DraftId && item.AccountId == draft.AccountId && !item.IsDeleted)
                     ?? throw new MailStoreException(MailErrorCode.DraftNotFound, "The draft was not found.");
                 RequireResolvedDraft(storedDraft);
+                if (storedDraft.Revision != draft.Revision)
+                    throw new MailStoreException(MailErrorCode.DraftConflict, "The draft changed after review. Review the current revision before queueing a send.");
                 var existingOp = state.PendingOperations.FirstOrDefault(item => item.AccountId == draft.AccountId && item.IdempotencyKey == idempotencyKey);
                 if (existingOp is not null)
                 {
@@ -325,7 +327,13 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
                     MailMessageState.Queued, now, sendAt, null, null, 0, null, null, account.Sending.UndoSendDelay > TimeSpan.Zero);
                 var operation = new MailPendingOperation(Guid.NewGuid(), draft.AccountId, MailOperationKind.Send,
                     outgoing.MessageId, null, idempotencyKey, now, MailOperationState.Pending, null, null,
-                    new Dictionary<string, string> { ["draftId"] = draft.DraftId.ToString("D"), ["holdUntil"] = sendAt.ToString("O"), ["onlineAtQueue"] = isOnline.ToString() });
+                    new Dictionary<string, string>
+                    {
+                        ["draftId"] = storedDraft.DraftId.ToString("D"),
+                        ["draftRevision"] = storedDraft.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["holdUntil"] = sendAt.ToString("O"),
+                        ["onlineAtQueue"] = isOnline.ToString(),
+                    });
                 return state with { Outgoing = [.. state.Outgoing, outgoing], PendingOperations = [.. state.PendingOperations, operation] };
             }, cancellationToken: cancellationToken).ConfigureAwait(false);
             return MailResult<OutgoingMessage>.Success(outgoing!);
@@ -339,6 +347,7 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
     /// <summary>Schedules a send locally. Provider-side scheduling is advertised only by an adapter with a native scheduling implementation.</summary>
     public async Task<MailResult<OutgoingMessage>> QueueScheduledSendAsync(
         Guid draftId,
+        long expectedDraftRevision,
         DateTimeOffset sendAt,
         MailExecutionPolicy policy,
         DateTimeOffset now,
@@ -346,8 +355,8 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
-        if (!Enum.IsDefined(policy) || sendAt <= now)
-            return Fail<OutgoingMessage>(MailErrorCode.InvalidInput, "Choose a valid future send time and execution policy.", $"draft:{draftId}", "9to1.Mail.ScheduleSend");
+        if (expectedDraftRevision < 1 || !Enum.IsDefined(policy) || sendAt <= now)
+            return Fail<OutgoingMessage>(MailErrorCode.InvalidInput, "Choose a saved draft revision, a valid future send time and execution policy.", $"draft:{draftId}", "9to1.Mail.ScheduleSend");
 
         try
         {
@@ -357,6 +366,9 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
                 var draft = state.Drafts.FirstOrDefault(item => item.DraftId == draftId && !item.IsDeleted)
                     ?? throw new MailStoreException(MailErrorCode.DraftNotFound, "The draft was not found.");
                 RequireResolvedDraft(draft);
+                if (draft.Revision != expectedDraftRevision)
+                    throw new MailStoreException(MailErrorCode.DraftConflict,
+                        "The draft changed after schedule review. Review the current revision before scheduling a send.");
                 var existing = state.PendingOperations.FirstOrDefault(item => item.AccountId == draft.AccountId && item.IdempotencyKey == idempotencyKey);
                 if (existing is not null)
                 {
@@ -380,6 +392,7 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
                     new Dictionary<string, string>
                     {
                         ["draftId"] = draft.DraftId.ToString("D"),
+                        ["draftRevision"] = draft.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["scheduledAt"] = sendAt.ToUniversalTime().ToString("O"),
                         ["executionLocation"] = schedule.Location.ToString(),
                         ["executionGuarantee"] = schedule.Guarantee,
@@ -448,6 +461,12 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
         if (draft is null) return Fail<OutgoingMessage>(MailErrorCode.DraftNotFound, "The send draft is no longer available.", $"draft:{current.DraftId}", "9to1.Mail.Send");
         if (draft.IsConflict || draft.ConflictingRevision is not null)
             return Fail<OutgoingMessage>(MailErrorCode.DraftConflict, "Resolve both draft revisions before sending. The message remains queued.", $"draft:{current.DraftId}", "9to1.Mail.Send", recoverable: true);
+        var sendOperations = snapshot.PendingOperations.Where(operation => operation.AccountId == current.AccountId
+            && operation.TargetId == messageId && operation.Kind == MailOperationKind.Send).ToArray();
+        if (sendOperations.Length != 1 || !HasReviewedDraftRevision(sendOperations[0], draft))
+            return Fail<OutgoingMessage>(MailErrorCode.DraftConflict,
+                "The queued message no longer matches a recorded reviewed draft revision. Review the draft and create a new send revision; this message remains queued.",
+                $"draft:{current.DraftId}", "9to1.Mail.Send", recoverable: true);
         if (_authorizer is null)
             return Fail<OutgoingMessage>(MailErrorCode.PermissionRequired, "Home authorization is unavailable; the message remains queued.", $"outgoing:{messageId}", "9to1.Mail.Send", recoverable: true);
         if (!_providers.TryGetValue(account.Provider, out var provider))
@@ -575,7 +594,17 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
     {
         if (draft.IsConflict || draft.ConflictingRevision is not null)
             throw new MailStoreException(MailErrorCode.DraftConflict, "Resolve both draft revisions before queueing a send.");
+        if (draft.Revision < 1)
+            throw new MailStoreException(MailErrorCode.DraftConflict, "A saved draft revision is required before queueing a send.");
     }
+
+    // A legacy queue without this pin cannot establish which content was reviewed.
+    // Keep it recoverable rather than silently binding it to today's draft.
+    private static bool HasReviewedDraftRevision(MailPendingOperation operation, MailDraft draft) =>
+        operation.Arguments.TryGetValue("draftRevision", out var recordedRevision)
+        && long.TryParse(recordedRevision, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var revision)
+        && revision > 0 && revision == draft.Revision;
 
     private static OutgoingMessage ResolveExistingSend(MailState state, MailPendingOperation operation, MailDraft draft,
         DateTimeOffset? scheduledAt, MailExecutionPolicy? policy)
@@ -584,6 +613,9 @@ public sealed class MailDomainService(IMailStateStore store, IEnumerable<IMailPr
         if (operation.Kind != MailOperationKind.Send || outgoing is null || outgoing.AccountId != draft.AccountId
             || outgoing.DraftId != draft.DraftId || outgoing.ScheduledAt != scheduledAt)
             throw new MailStoreException(MailErrorCode.Conflict, "The idempotency key already identifies a different Mail operation.");
+        if (!HasReviewedDraftRevision(operation, draft))
+            throw new MailStoreException(MailErrorCode.DraftConflict,
+                "The idempotency key identifies a different or unrecorded draft revision. Review the current draft and use a new send revision.");
         if (policy is { } requestedPolicy)
         {
             var guarantee = requestedPolicy == MailExecutionPolicy.DeviceOnly

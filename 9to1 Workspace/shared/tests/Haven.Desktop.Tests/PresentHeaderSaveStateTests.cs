@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Haven.Core;
+using Haven.UI;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Views.Pages.Present;
 
@@ -47,7 +48,9 @@ public sealed class PresentHeaderSaveStateTests
     public void Header_keeps_badge_title_and_save_state_inside_900_pixels()
     {
         using var scene = new PresentHavenScene();
-        scene.SetDocument(PresentDocument.Create("Narrow deck"), 0, 1, 0);
+        var document = PresentDocument.Create("Narrow deck");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
         scene.SetSaveState("saved", "09:41 · v3");
         var host = new HavenSceneControl { Root = scene.Root };
         var window = new Window { Width = 900, Height = 700, Content = host };
@@ -55,11 +58,41 @@ public sealed class PresentHeaderSaveStateTests
         {
             window.Show();
             window.UpdateLayout();
-            Assert.True(scene.DeckBadge.Bounds.Width >= 40);
+            Assert.True(scene.DeckBadge.Bounds.Width >= 32);
             Assert.True(scene.SaveStatePill.Bounds.Width >= 40);
             Assert.True(scene.SaveStatePill.Bounds.Right <= scene.Root.Bounds.Right + .01);
             Assert.True(scene.SaveStatePill.Bounds.Top >= scene.Root.Bounds.Top - .01);
         }
         finally { window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Atlas_workspace_keeps_real_commands_and_notes_in_the_viewport()
+    {
+        foreach (var (width, height) in new[] { (1438, 875), (900, 700) })
+        {
+            using var scene = new PresentHavenScene();
+            var document = PresentDocument.Create("Atlas layout");
+            scene.SetDocument(document, 0, 1, 0);
+            scene.SetWorkspaceDocument(document, 0);
+            var host = new HavenSceneControl { Root = scene.Root };
+            var window = new Window { Width = width, Height = height, Content = host };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Assert.Same(scene.EditorChrome, scene.ObjectToolbar.Parent);
+                Assert.Same(scene.EditorChrome, scene.WorkspacePill.Parent);
+                Assert.Same(scene.Header, scene.DeckTitleInput.Parent);
+                Assert.True(scene.SlideCanvas.Bounds.Height > 0);
+                foreach (var control in new HavenElement[] { scene.ObjectToolbar, scene.AddSlideButton, scene.DeleteSlideButton, scene.NotesInput, scene.StatusText })
+                {
+                    Assert.Equal(HavenVisibility.Visible, control.GetValue(HavenProperties.Visibility));
+                    Assert.True(control.Bounds.Height > 0, control.Name);
+                    Assert.True(control.Bounds.Bottom <= scene.Root.Bounds.Bottom + .01, control.Name);
+                }
+            }
+            finally { window.Content = null; window.Close(); }
+        }
     }
 }

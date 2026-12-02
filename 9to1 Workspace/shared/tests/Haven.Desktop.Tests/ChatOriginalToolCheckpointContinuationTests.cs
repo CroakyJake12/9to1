@@ -299,6 +299,143 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [Fact]
+    public async Task Hosted_run_resume_completes_same_owner_after_refused_reentrant_command()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        await rig.RunAsync(false);
+        var original = rig.Service.CurrentCanonicalTask!;
+        var request = Assert.Single(rig.Stream, value => value.Kind == ChatStreamEventKind.PermissionRequired).PermissionRequest!;
+        await rig.Owner.ApproveOriginalAsync(request.Id, token);
+        rig.Client.RunApprovedOwnedFrame = true;
+        var clean = ExecutionContext.Capture()!;
+        Exception? reentrant = null;
+        Task<TaskRunOriginalResumeObservationLease>? forbidden = null;
+        var callbacks = 0;
+        var leaseReady = new TaskCompletionSource<TaskRunOriginalResumeObservationLease>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Capture.ApprovedProviderBody = async _ =>
+        {
+            callbacks++;
+            var sameLease = await leaseReady.Task.ConfigureAwait(false);
+            Assert.True(rig.Tasks.IsIssuedOriginalRunResumeObservation(sameLease));
+            var hosted = typeof(TaskRunOriginalResumeObservationLease).GetField("Original", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sameLease)!;
+            var custody = hosted.GetType().GetField("ProducerCustody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(hosted)!;
+            Assert.Same(rig.Tasks, custody.GetType().GetField("OriginalProcessOwner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(custody));
+            var invoke = custody.GetType().GetMethod("Invoke", BindingFlags.Instance | BindingFlags.NonPublic)!.MakeGenericMethod(typeof(bool));
+            // The asynchronous controlled frame is not itself a physical coordinator
+            // callback. Borrow the SAME issued host's actual source callback before
+            // restoring the caller's context; no reconstructed custody grants authority.
+            Assert.True(Assert.IsType<bool>(invoke.Invoke(custody, [new Func<bool>(() =>
+            {
+                ExecutionContext.Run(clean, _ => reentrant = Record.Exception(() =>
+                {
+                    forbidden = rig.Tasks.StartObservedOriginalRunResumeAsync(original.TaskId, original.ExecutionId, token);
+                }), null);
+                return true;
+            }), false])));
+            return false;
+        };
+        var lease = await rig.Tasks.StartObservedOriginalRunResumeAsync(original.TaskId, original.ExecutionId, token);
+        leaseReady.SetResult(lease);
+        var producer = ActualHostedProducer(lease);
+        try
+        {
+            var result = await producer.WaitAsync(token);
+            Assert.IsType<InvalidOperationException>(reentrant);
+            Assert.Null(forbidden);
+            Assert.True(rig.Tasks.IsIssuedOriginalRunResumeObservation(lease));
+            var copied = (TaskRunOriginalResumeObservationLease)typeof(object).GetMethod("MemberwiseClone",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(lease, null)!;
+            Assert.False(rig.Tasks.IsIssuedOriginalRunResumeObservation(copied));
+            Assert.Equal(TaskExecutionLifecycle.Completed, result.State);
+            var current = (await rig.Tasks.GetAsync(original.TaskId, token))!;
+            Assert.Equal(original.TaskId, current.TaskId);
+            Assert.Equal(original.ExecutionId, current.ExecutionId);
+            Assert.Equal(original.ContextId, current.ContextId);
+            Assert.Equal(original.OwnerBinding, current.OwnerBinding);
+            Assert.Equal(TaskExecutionLifecycle.Completed, current.State);
+            Assert.Single(current.Attempts);
+            Assert.Single(rig.Conversations.Messages, message => message.Role == MessageRole.User);
+            Assert.Equal(1, callbacks);
+            Assert.Equal(1, rig.Client.Dispatches);
+            Assert.Equal(0, rig.Workspace.Effects);
+            Assert.Equal(0, rig.Tasks.LiveOriginalInvocationCount);
+        }
+        finally
+        {
+            if (forbidden is not null) _ = await Record.ExceptionAsync(() => forbidden);
+            _ = await Record.ExceptionAsync(() => producer);
+            await lease.DetachAndDrainAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Actual_tool_callback_cannot_reenter_guarded_checkpoint_preparation(bool restoreContext)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var clean = ExecutionContext.Capture()!;
+        await using var rig = new Rig(temporary: false);
+        rig.Capture.AskDuringCapture = false;
+        var actualFailure = new IOException("actual retained finite provider failure");
+        var provider = new TaskCompletionSource<OllamaToolResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Client.OriginalToolFailure = provider.Task;
+        var callbackReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException? refused = null;
+        Task? forbidden = null;
+        var callbacks = 0;
+        rig.Client.OriginalToolCallback = () =>
+        {
+            try
+            {
+                callbacks++;
+                var request = rig.Client.ToolRequestEntered.Task.GetAwaiter().GetResult();
+                var boundary = ActualToolCheckpoint(rig, request.ExecutionContext!.TaskId);
+                var sameOriginal = CheckpointField<object>(boundary, "Custody");
+                var prepare = typeof(TaskExecutionCoordinator).GetMethod("PrepareOriginalToolCheckpointContinuationAsync",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                void Attempt()
+                {
+                    var wrapper = Assert.Throws<TargetInvocationException>(() =>
+                    {
+                        forbidden = (Task?)prepare.Invoke(rig.Tasks, [sameOriginal, rig.Service, token]);
+                    });
+                    refused = Assert.IsType<InvalidOperationException>(wrapper.InnerException);
+                }
+                if (restoreContext) ExecutionContext.Run(clean, _ => Attempt(), null);
+                else Attempt();
+                var bindings = (IDictionary)typeof(TaskExecutionCoordinator).GetField("_toolCheckpointContinuations",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Tasks)!;
+                Assert.Empty(bindings);
+                Assert.Equal(1, rig.Tasks.LiveOriginalInvocationCount);
+            }
+            finally { callbackReturned.TrySetResult(); }
+        };
+        var owning = rig.RunAsync(true);
+        try
+        {
+            await callbackReturned.Task.WaitAsync(token);
+            Assert.NotNull(refused);
+            Assert.Null(forbidden);
+            provider.SetException(actualFailure);
+            var outward = await Record.ExceptionAsync(() => owning.WaitAsync(token));
+            Assert.NotNull(outward);
+            Assert.Contains(Leaves(outward!), cause => ReferenceEquals(cause, actualFailure));
+            Assert.Equal(1, callbacks);
+            Assert.Equal(0, rig.Workspace.Effects);
+            Assert.Empty(rig.Service.CurrentCanonicalTask!.RecoveryHistory);
+            Assert.True(provider.Task.IsFaulted);
+        }
+        finally
+        {
+            provider.TrySetException(actualFailure);
+            if (forbidden is not null) _ = await Record.ExceptionAsync(() => forbidden);
+            _ = await Record.ExceptionAsync(() => owning);
+        }
+    }
+
     private static bool CheckpointOwnsActualSource(object original, Task sameActual)
     {
         var capture = original.GetType().GetMethod("CaptureRecoveryOriginals", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(original, null)!;

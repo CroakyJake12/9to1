@@ -40,7 +40,7 @@
   <Page>
     <Container Type="Vertical Stack" ID="InsertDestinations" CellGap="2" Background="Transparent">
       <Text Text="ADD WHERE" FontSize="11" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
-      <Button Type="Menu Item" ID="InsertAbove" Content="Add Block Above" AccessibleName="Add Block Above"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="InsertAbove" Content="Add Block Above" AccessibleName="Add Block Above"
               AccessibleDescription="{Binding AboveDescription}" IsEnabled="{Binding CanAbove}"
               Action="ChooseAbove" Height="34" MinHeight="34">
         <ActionEvent Type="PointerEnter" Action="AbovePointerEnter" />
@@ -48,7 +48,7 @@
         <ActionEvent Type="Focused" Action="AboveFocusEnter" />
         <ActionEvent Type="Blurred" Action="AboveFocusExit" />
       </Button>
-      <Button Type="Menu Item" ID="InsertBelow" Content="Add Block Below" AccessibleName="Add Block Below"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="InsertBelow" Content="Add Block Below" AccessibleName="Add Block Below"
               AccessibleDescription="{Binding BelowDescription}" IsEnabled="{Binding CanBelow}"
               Action="ChooseBelow" Height="34" MinHeight="34">
         <ActionEvent Type="PointerEnter" Action="BelowPointerEnter" />
@@ -56,7 +56,7 @@
         <ActionEvent Type="Focused" Action="BelowFocusEnter" />
         <ActionEvent Type="Blurred" Action="BelowFocusExit" />
       </Button>
-      <Button Type="Menu Item" ID="InsertReplace" Content="Replace Current Block" AccessibleName="Replace Current Block"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="InsertReplace" Content="Replace Current Block" AccessibleName="Replace Current Block"
               AccessibleDescription="{Binding ReplaceDescription}" IsEnabled="{Binding CanReplace}"
               Action="ChooseReplace" Height="34" MinHeight="34">
         <ActionEvent Type="PointerEnter" Action="ReplacePointerEnter" />

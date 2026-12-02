@@ -16,14 +16,23 @@ public sealed class RemediationCoordinator(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly RemediationContinuationRegistry _continuations = continuations ?? new RemediationContinuationRegistry();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _waiters = new();
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _requestLocks = new();
     private int _disposed;
+
+    private SemaphoreSlim RequestLock(Guid id) => _requestLocks.GetOrAdd(id, static _ => new(1, 1));
 
     public Task<RemediationRequest> RequestAsync(RemediationRequest request, CancellationToken cancellationToken) =>
         RequestAsync(request, null, cancellationToken);
 
+    public Task<RemediationRequest> RequestAsync(
+        RemediationRequest request,
+        Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>>? continuation,
+        CancellationToken cancellationToken) => RequestAsync(request, continuation, null, cancellationToken);
+
     public async Task<RemediationRequest> RequestAsync(
         RemediationRequest request,
         Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>>? continuation,
+        Action? cancel,
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
@@ -38,7 +47,7 @@ public sealed class RemediationCoordinator(
             ExpiresAt = now + request.IdleTimeout,
             CredentialReference = null
         };
-        if (continuation is not null) _continuations.Register(waiting.Id, continuation);
+        if (continuation is not null) _continuations.Register(waiting.Id, continuation, cancel);
         try
         {
             await repository.UpsertAsync(waiting, cancellationToken).ConfigureAwait(false);
@@ -62,15 +71,21 @@ public sealed class RemediationCoordinator(
     public async Task RecordInteractionAsync(Guid remediationId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
-        var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
-        if (request.State is not (RemediationState.Waiting or RemediationState.InProgress)) return;
-        var now = _time.GetUtcNow();
-        var maximum = request.CreatedAt + request.MaximumWait;
-        var expires = now + request.IdleTimeout;
-        if (expires > maximum) expires = maximum;
-        var updated = request with { State = RemediationState.InProgress, LastActivityAt = now, ExpiresAt = expires };
-        await repository.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
-        StartIdleWatch(updated);
+        var gate = RequestLock(remediationId);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
+            if (request.State is not (RemediationState.Waiting or RemediationState.InProgress)) return;
+            var now = _time.GetUtcNow();
+            var maximum = request.CreatedAt + request.MaximumWait;
+            var expires = now + request.IdleTimeout;
+            if (expires > maximum) expires = maximum;
+            var updated = request with { State = RemediationState.InProgress, LastActivityAt = now, ExpiresAt = expires };
+            await repository.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
+            StartIdleWatch(updated);
+        }
+        finally { gate.Release(); }
     }
 
     public async Task<RemediationRequest> SaveSecretAndResolveAsync(
@@ -128,27 +143,78 @@ public sealed class RemediationCoordinator(
     public async Task<RemediationRequest> ApproveAndResolveAsync(Guid remediationId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
-        var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
-        if (request.State == RemediationState.Completed)
+        var gate = RequestLock(remediationId);
+        RemediationRequest completed;
+        bool newlyApproved;
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (CanResume(request.Id))
-                await ResumeContinuationAsync(request, new RemediationResolution(Approved: true), cancellationToken).ConfigureAwait(false);
-            return request;
+            var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
+            if (request.State == RemediationState.Completed)
+            {
+                completed = request;
+                newlyApproved = false;
+            }
+            else
+            {
+                newlyApproved = true;
+                EnsureResolvable(request);
+                if (request.Type is not (RemediationType.PermissionRequest or RemediationType.Confirmation))
+                    throw new InvalidOperationException("This remediation does not support one-action approval.");
+                var now = _time.GetUtcNow();
+                completed = request with { State = RemediationState.Completed, LastActivityAt = now, ExpiresAt = null };
+                await repository.UpsertAsync(completed, cancellationToken).ConfigureAwait(false);
+                StopWaiter(remediationId);
+                events.TryPublish(new ExecutionEvent(
+                    Guid.NewGuid(), request.ExecutionId, Guid.NewGuid(), request.ActionId, ExecutionOrigin.Haven,
+                    ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed, "Action approved once",
+                    "The user approved only this blocked action; global permissions were not changed.", null,
+                    request.RequestingComponentId, now, now, now, RecoveryOfActionId: request.ActionId, RemediationId: request.Id));
+            }
         }
-        EnsureResolvable(request);
-        if (request.Type is not (RemediationType.PermissionRequest or RemediationType.Confirmation))
-            throw new InvalidOperationException("This remediation does not support one-action approval.");
-        var now = _time.GetUtcNow();
-        var completed = request with { State = RemediationState.Completed, LastActivityAt = now, ExpiresAt = null };
-        await repository.UpsertAsync(completed, cancellationToken).ConfigureAwait(false);
-        StopWaiter(remediationId);
-        events.TryPublish(new ExecutionEvent(
-            Guid.NewGuid(), request.ExecutionId, Guid.NewGuid(), request.ActionId, ExecutionOrigin.Haven,
-            ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed, "Action approved once",
-            "The user approved only this blocked action; global permissions were not changed.", null,
-            request.RequestingComponentId, now, now, now, RecoveryOfActionId: request.ActionId, RemediationId: request.Id));
-        await ResumeContinuationAsync(completed, new RemediationResolution(Approved: true), cancellationToken).ConfigureAwait(false);
+        finally { gate.Release(); }
+        // Approval has linearized against cancellation. Do not retain the request lock
+        // while the original action reports completion or calls another owner.
+        if (newlyApproved || CanResume(completed.Id))
+            await ResumeContinuationAsync(completed, new RemediationResolution(Approved: true), cancellationToken).ConfigureAwait(false);
         return completed;
+    }
+
+    public static bool CanCancel(RemediationRequest request) =>
+        request.Type is RemediationType.PermissionRequest or RemediationType.Confirmation &&
+        request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended &&
+        request.AllowedActions.Any(action => action.Equals("Cancel", StringComparison.OrdinalIgnoreCase));
+
+    public async Task<RemediationRequest> CancelAsync(Guid remediationId, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        var gate = RequestLock(remediationId);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
+            if (request.State == RemediationState.Cancelled)
+            {
+                _continuations.TryCancel(request.Id);
+                return request;
+            }
+            if (!CanCancel(request))
+                throw new InvalidOperationException("This pending remediation does not expose cancellation.");
+            var now = _time.GetUtcNow();
+            var cancelled = request with { State = RemediationState.Cancelled, LastActivityAt = now, ExpiresAt = null };
+            await repository.UpsertAsync(cancelled, cancellationToken).ConfigureAwait(false);
+            StopWaiter(remediationId);
+            // Only after durable cancellation retire the exact original. A generic resume
+            // callback is never invoked with a negative approval decision.
+            _continuations.TryCancel(request.Id);
+            events.TryPublish(new ExecutionEvent(
+                Guid.NewGuid(), request.ExecutionId, Guid.NewGuid(), request.ActionId, ExecutionOrigin.Haven,
+                ExecutionActionType.UserActionRequired, ExecutionActionStatus.Cancelled, "Pending action cancelled",
+                "The user cancelled this approval request. The tool was not approved or replayed.", null,
+                request.RequestingComponentId, now, now, now, RecoveryOfActionId: request.ActionId, RemediationId: request.Id));
+            return cancelled;
+        }
+        finally { gate.Release(); }
     }
 
     public async Task<RemediationRequest> RetryResolvedAsync(Guid remediationId, CancellationToken cancellationToken)
@@ -220,15 +286,21 @@ public sealed class RemediationCoordinator(
         {
             var delay = expiresAt - _time.GetUtcNow();
             if (delay > TimeSpan.Zero) await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false);
-            var current = await repository.GetAsync(remediationId, cancellationToken).ConfigureAwait(false);
-            if (current is null || current.State is not (RemediationState.Waiting or RemediationState.InProgress) || current.ExpiresAt > _time.GetUtcNow()) return;
-            var suspended = current with { State = RemediationState.Suspended, LastActivityAt = _time.GetUtcNow() };
-            await repository.UpsertAsync(suspended, cancellationToken).ConfigureAwait(false);
-            events.TryPublish(new ExecutionEvent(
-                Guid.NewGuid(), current.ExecutionId, Guid.NewGuid(), current.ActionId, ExecutionOrigin.Haven,
-                ExecutionActionType.Warning, ExecutionActionStatus.Suspended, "Waiting timed out", null,
-                $"9to1 stopped waiting after {(int)current.IdleTimeout.TotalSeconds} seconds. Resolve and resume later.",
-                current.RequestingComponentId, _time.GetUtcNow(), RemediationId: current.Id));
+            var gate = RequestLock(remediationId);
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var current = await repository.GetAsync(remediationId, cancellationToken).ConfigureAwait(false);
+                if (current is null || current.State is not (RemediationState.Waiting or RemediationState.InProgress) || current.ExpiresAt > _time.GetUtcNow()) return;
+                var suspended = current with { State = RemediationState.Suspended, LastActivityAt = _time.GetUtcNow() };
+                await repository.UpsertAsync(suspended, cancellationToken).ConfigureAwait(false);
+                events.TryPublish(new ExecutionEvent(
+                    Guid.NewGuid(), current.ExecutionId, Guid.NewGuid(), current.ActionId, ExecutionOrigin.Haven,
+                    ExecutionActionType.Warning, ExecutionActionStatus.Suspended, "Waiting timed out", null,
+                    $"9to1 stopped waiting after {(int)current.IdleTimeout.TotalSeconds} seconds. Resolve and resume later.",
+                    current.RequestingComponentId, _time.GetUtcNow(), RemediationId: current.Id));
+            }
+            finally { gate.Release(); }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         finally

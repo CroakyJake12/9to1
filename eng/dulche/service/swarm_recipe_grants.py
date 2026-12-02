@@ -12,6 +12,42 @@ def recipe_digest(recipe):
     return hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
 
 
+CLOSED_SWARMS = {"stopped", "limit_reached", "completed", "completed_unverified"}
+
+
+def child_stop_reason(state, sid, tid, kind=None):
+    """Check durable parent/task latches even before the Swarm owner starts."""
+    with state.lock:
+        if not state.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='swarms'"
+        ).fetchone():
+            return "Swarm owner is unavailable"
+        row = state.db.execute("SELECT doc FROM swarms WHERE id=?", (sid,)).fetchone()
+        if not row:
+            return "Swarm owner is unavailable"
+        doc = json.loads(row[0])
+        if doc.get("stop_latched") or doc.get("state") in CLOSED_SWARMS:
+            return "Swarm parent is stopped or terminal"
+        # Old requests used the reserved mentor identity. New requests carry
+        # the exact job kind, so a task named mentor cannot impersonate it.
+        if kind in ("mentor_plan", "mentor_review"):
+            return None if tid == "mentor" else "Invalid mentor identity"
+        if kind is None and tid == "mentor" and tid not in doc.get("tasks", {}):
+            return None
+        if kind == "blocker_review":
+            review = next((r for r in doc.get("blocker_reviews", []) if r.get("id") == tid), None)
+            if (not review or review.get("status") != "pending"
+                    or doc.get("blocker_review_id") != tid or doc.get("stage") != "blocker_review"
+                    or review.get("working_agent_id") != sid + ":mentor"
+                    or review.get("reviewer_agent_id") != sid + ":blocker-review:" + tid):
+                return "Independent blocker-review identity is unavailable or retired"
+            return None
+        task = doc.get("tasks", {}).get(tid)
+        if not isinstance(task, dict) or task.get("stop_latched"):
+            return "Swarm task is missing or stopped"
+        return None
+
+
 def authorize_recipe(state, request, name, recipe):
     """Recheck a swarm task's delegated grant before enqueue and execution.
 
@@ -30,6 +66,8 @@ def authorize_recipe(state, request, name, recipe):
             if not row:
                 raise Fault(403, "Unknown swarm recipe grant")
             doc = json.loads(row[0])
+        if doc.get("stop_latched") or doc.get("state") in CLOSED_SWARMS:
+            raise Fault(403, "Swarm parent no longer has an active recipe grant")
         task = doc.get("tasks", {}).get(tid)
         if not isinstance(task, dict) or task.get("stop_latched"):
             raise Fault(403, "Swarm task has no active recipe grant")
@@ -56,6 +94,7 @@ def authorize_recipe(state, request, name, recipe):
         root = Path(config["working_directory"])
         if not Path(recipe["cwd"]).resolve().is_relative_to(root):
             raise Fault(403, "Recipe working directory is outside the swarm grant")
+        return task
     except Fault as error:
         # Do not copy command arguments, generated content or private reasoning into audit.
         state.audit(

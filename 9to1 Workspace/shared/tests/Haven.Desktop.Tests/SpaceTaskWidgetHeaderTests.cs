@@ -132,7 +132,23 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(TaskExecutionLifecycle.Cancelled, stopped.State);
             Assert.Equal(initial.TaskId, stopped.TaskId); Assert.Equal(initial.ExecutionId, stopped.ExecutionId);
             Assert.Equal(initial.PromptSummary, stopped.PromptSummary);
-            Assert.Equal(recordedQueue, Assert.Single(stopped.Queue));
+            var cancelledQueue = Assert.Single(stopped.Queue);
+            Assert.NotNull(stopped.QueueStopRequestedAt);
+            Assert.Equal(QueuedFollowUpState.Cancelled, cancelledQueue.State);
+            Assert.Equal("Stopped by the user before queued child admission.", cancelledQueue.Blocker);
+            Assert.Equal(recordedQueue.TaskId, cancelledQueue.TaskId);
+            Assert.Equal(recordedQueue.OwnerTaskId, cancelledQueue.OwnerTaskId);
+            Assert.Equal(recordedQueue.OriginatingExecutionId, cancelledQueue.OriginatingExecutionId);
+            Assert.Equal(recordedQueue.Summary, cancelledQueue.Summary);
+            Assert.Equal(recordedQueue.Input, cancelledQueue.Input);
+            Assert.Equal(recordedQueue.CreationOrder, cancelledQueue.CreationOrder);
+            Assert.Equal(recordedQueue.Position, cancelledQueue.Position);
+            Assert.Equal(recordedQueue.DependencyTaskId, cancelledQueue.DependencyTaskId);
+            Assert.Equal(recordedQueue.CreatedAt, cancelledQueue.CreatedAt);
+            Assert.Equal(recordedQueue.IdempotencyKey, cancelledQueue.IdempotencyKey);
+            Assert.True(cancelledQueue.UpdatedAt >= recordedQueue.UpdatedAt);
+            Assert.Null(cancelledQueue.Execution);
+            Assert.Null(await rig.Tasks.GetAsync(cancelledQueue.TaskId, token));
             Assert.Equal("Keep this unsent correction", widget.OriginalComposer.Source.Draft);
             Assert.Equal("Stopped", HeaderState(root));
             Assert.False(stop.IsEffectivelyEnabled);
@@ -774,9 +790,10 @@ public sealed partial class ChatCloudPermissionCallerTests
     private static async Task<QueuedFollowUpTask> RecordPriorQueuedFollowUpAsync(Rig rig,
         TaskExecutionSnapshot snapshot, string summary, CancellationToken token)
     {
-        // Explicit legacy fixture history: reopening/Stop must preserve already saved
-        // rows even while no original next-task consumer is composed. This does not
-        // submit a new Queue command or manufacture executable queued input.
+        // Explicit legacy fixture history, without executable queued input. Reopening
+        // preserves the row; the actual canonical queue owner's Stop preserves its
+        // identity/content while marking it Cancelled before child admission. This
+        // does not submit a new Queue command or reconstruct missing input.
         Assert.Empty(snapshot.Queue);
         var recorded = new QueuedFollowUpTask(Guid.NewGuid(), snapshot.TaskId, snapshot.ExecutionId, summary,
             1, 0, QueuedFollowUpState.Queued, null, snapshot.UpdatedAt, snapshot.UpdatedAt) { Input = null };

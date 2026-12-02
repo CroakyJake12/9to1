@@ -28,7 +28,7 @@ public sealed partial class CanvasHostSurface
         _view is null && _content.Content is null && _opened is null && _openedFile is null &&
         _pendingRequest is null && _pendingOwnership is null && _pendingAudit is null &&
         _pendingBeginAudit is null && !_requestUncertain && _pendingExecute is null &&
-        _pendingDisposable is null && _retainedOriginalCommit is null;
+        _pendingDisposable is null && _retainedOriginalCommit is null && _importPreparation is null;
 
     private NoEffectReadProof? CaptureReadAdmission(string action)
     {
@@ -172,6 +172,11 @@ public sealed partial class CanvasHostSurface
         Task[] sources; lock (_sourceGate) sources = _sourceTasks.ToArray();
         foreach (var actual in sources)
             try { await actual; } catch (Exception error) { CaptureOriginalFailure(errors, actual, error); }
+        Task? imports = null;
+        try { _ = Original(() => imports = CloseImportOwnersAsync()); }
+        catch (Exception error) { errors.Add(error); }
+        if (imports is not null)
+            try { await imports; } catch (Exception error) { CaptureOriginalFailure(errors, imports, error); }
         Task? view = null;
         try
         {

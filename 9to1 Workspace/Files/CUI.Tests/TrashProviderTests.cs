@@ -7,7 +7,8 @@ internal static class TrashProviderTests
         await RoundTripPreservesSubtreeAcrossReopen();
         await NativeCommitRequiresCurrentAuthorityAndRevisions();
         await RestoreConflictPreservesBothItems();
-        Console.WriteLine("Files Trash provider checks: 3 passed (real durable storage; native Home/UI not exercised).");
+        await LongSearchUsesExactPhraseAndPreservesTrash();
+        Console.WriteLine("Files Trash provider checks: 4 passed (real durable storage; native Home/UI not exercised).");
     }
 
     private static async Task RoundTripPreservesSubtreeAcrossReopen() => await WithStore(async (provider, path, location) =>
@@ -77,6 +78,25 @@ internal static class TrashProviderTests
         Check.True((await provider.GetTrashedAsync(original.Id)).IsSuccess);
         Check.Equal(replacement.Id, (await provider.ListAsync(null, null, null, default)).Items.Single().Id);
         Check.Equal(3, (await provider.GetChangesAsync(null, 100, default)).Items.Count);
+    });
+
+    private static async Task LongSearchUsesExactPhraseAndPreservesTrash() => await WithStore(async (provider, _, _) =>
+    {
+        var prefix = new string('a', 512);
+        var first = await Create(provider, null, prefix + " first");
+        var second = await Create(provider, null, prefix + " second");
+        Check.True((await provider.MutateAsync(Operation("Delete", first), null, default)).IsSuccess);
+        Check.True((await provider.MutateAsync(Operation("Delete", second), null, default)).IsSuccess);
+        var before = await provider.GetStoreEvidenceAsync();
+        var exact = await provider.ListTrashForOriginalStoreAsync(before.StoreId, prefix.ToUpperInvariant() + " first", null, 1);
+        Check.Equal(first.Id, exact.Items.Single().Metadata.Id);
+        Check.Equal(0, (await provider.ListTrashForOriginalStoreAsync(before.StoreId, prefix + " missing", null, 1)).Items.Count);
+        var page = await provider.ListTrashForOriginalStoreAsync(before.StoreId, prefix, null, 1);
+        Check.Equal(first.Id, page.Items.Single().Metadata.Id);
+        Check.Equal(second.Id, (await provider.ListTrashForOriginalStoreAsync(before.StoreId, prefix, page.NextPageToken, 1)).Items.Single().Metadata.Id);
+        Check.Equal(2, (await provider.ListTrashForOriginalStoreAsync(before.StoreId, "", null, 100)).Items.Count);
+        Check.Equal(before, await provider.GetStoreEvidenceAsync(before.StoreId));
+        await Check.ThrowsAsync<FilesOriginalStoreReadChangedException>(() => provider.ListTrashForOriginalStoreAsync(Guid.NewGuid(), prefix, null, 1));
     });
 
     private static async Task WithStore(Func<DurableDriveProvider, string, FilesLocationId, Task> action)

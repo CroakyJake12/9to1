@@ -8,6 +8,7 @@ signed job/deadline/guard facts. No use from the scalar TrainingJobs launcher.
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 import json
+import math
 import os
 import selectors
 import struct
@@ -18,7 +19,7 @@ from .artifacts import CustodyError
 from .rank_stream import _read_exact, _write_all
 from .v8_joint_registration import JointRegistration, RankProcessReceipt, verify_live_joint_processes
 from .v8_linux_process_owner import LinuxRankHandle
-from .v8_owned_endpoints import WORKER_ID, owned_endpoint_argv
+from .v8_owned_endpoints import RegisteredEndpoint, WORKER_ID, owned_endpoint_argv
 from .v8_scoped_linux import ApprovedScopeLimits, pin_scoped_rank, scoped_worker_argv
 
 _LENGTH = struct.Struct("!I")
@@ -40,12 +41,21 @@ def _read_bounded(stream, count, deadline):
         return bytes(data)
 
 
+def _unique_fields(items):
+    row = {}
+    for key, value in items:
+        if key in row:
+            raise ValueError("Duplicate rank receipt field")
+        row[key] = value
+    return row
+
+
 def _hello(child, deadline):
     n, = _LENGTH.unpack(_read_bounded(child.stdout, _LENGTH.size, deadline))
     if not 0 < n <= _MAX_HELLO:
         raise CustodyError("Owned rank startup receipt is oversized.")
     try:
-        row = json.loads(_read_bounded(child.stdout, n, deadline))
+        row = json.loads(_read_bounded(child.stdout, n, deadline), object_pairs_hook=_unique_fields)
         if type(row) is not dict or type(row.get("cuda_capability")) is not list:
             raise ValueError
         row["cuda_capability"] = tuple(row["cuda_capability"])
@@ -96,6 +106,25 @@ def _close_owned_child(child):
             child.wait(timeout=2)
 
 
+def verify_registered_endpoints(registration, native, guest):
+    """The launch archive and GPU must be the ones in the trusted registration.
+
+    This does not attest the interpreter or dependency tree; the independent
+    installed owner must still verify those before admission.
+    """
+    from .v8_supervised_bootstrap import verify_installation
+
+    if type(registration) is not JointRegistration or len(registration.runtime_bindings) != 2:
+        raise CustodyError("Missing original joint registration.")
+    for rank, endpoint in enumerate((guest, native)):
+        binding = registration.runtime_bindings[rank]
+        if (type(endpoint) is not RegisteredEndpoint or binding[0] != rank
+                or endpoint.gpu_uuid != binding[3] or endpoint.archive_sha256 != binding[5]):
+            raise CustodyError("Joint launch endpoint differs from its registered GPU or bundle.")
+        verify_installation(endpoint.installed_supervisor, registration, rank)
+    return True
+
+
 class JointTrainingJobs:
     def __init__(self, registration, *, native, guest, owner_home, known_hosts, native_uid,
                  native_scope_limits, live_admission, observe_guest, verify_weight_peer, native_log, guest_log,
@@ -105,6 +134,7 @@ class JointTrainingJobs:
                 or not callable(live_admission) or not callable(observe_guest)
                 or not callable(verify_weight_peer)):
             raise CustodyError("The signed v8 joint supervisor is not installed.")
+        verify_registered_endpoints(registration, native, guest)
         self.registry = registration
         self.native, self.guest, self.owner_home, self.known_hosts = native, guest, owner_home, known_hosts
         self.native_uid, self.native_scope_limits = native_uid, native_scope_limits
@@ -120,16 +150,35 @@ class JointTrainingJobs:
         returning from this function is not a GPU release receipt.
         """
         if (not callable(serve_owned_step) or not callable(independent_teardown)
-                or not monotonic() < launch_deadline):
+                or type(launch_deadline) not in (int, float)
+                or not math.isfinite(launch_deadline) or not monotonic() < launch_deadline):
             raise CustodyError("The joint first-start cutoff or supervisor is unavailable.")
+        verify_registered_endpoints(self.registry, self.native, self.guest)
+
+        def require_live():
+            # The independent callback may take time. Check the cutoff on
+            # both sides; do not start another process on stale authority.
+            if (not monotonic() < launch_deadline
+                    or self.live_admission(attempt, self.registry) is not True
+                    or not monotonic() < launch_deadline):
+                raise CustodyError("Joint startup cutoff or current compute admission expired.")
+            return True
+
         argv = owned_endpoint_argv(registration_id=WORKER_ID, attempt_id=attempt, native=self.native,
                                    guest=self.guest, approved_home=self.owner_home, known_hosts=self.known_hosts,
-                                   verified_joint_launch=lambda a, n, g: self.live_admission(a, self.registry))
+                                   verified_joint_launch=lambda a, n, g: require_live())
         argv = (scoped_worker_argv(argv[0], attempt=attempt, rank=1, limits=self.native_scope_limits), *argv[1:])
         children = []
+        dispatch_issued = False
         try:
             with ExitStack() as cleanup:
                 for args, log in zip(argv, self.logs):
+                    require_live()
+                    # A launch may create its scope/SSH process before the
+                    # caller receives an acknowledgement. The independent
+                    # owner must reconcile that exact attempt even if no
+                    # Popen object was returned; never infer no child here.
+                    dispatch_issued = True
                     child = _launch(args, log)
                     children.append(child)
                     cleanup.callback(_close_owned_child, child)
@@ -142,14 +191,15 @@ class JointTrainingJobs:
                     observe_owned_process=lambda receipt: (
                         handle.confirms(receipt) if receipt.logical_rank == 1
                         else self.observe_guest(receipt, guest) is True))
-                if (self.verify_weight_peer(weight, guest_receipt, launch_deadline) is not True
-                        or self.live_admission(attempt, self.registry) is not True):
-                    raise CustodyError("The original V100 weight channel or current compute admission is not verified.")
+                if self.verify_weight_peer(weight, guest_receipt, launch_deadline) is not True:
+                    raise CustodyError("The original V100 weight channel is not verified.")
+                require_live()
                 for process in (host, guest):
+                    require_live()
                     _write_all(process.stdin, b"G")
                     process.stdin.flush()
                 owned = OwnedJointChannels(host, guest, weight, handle, receipts)
                 return serve_owned_step(owned)
         finally:
-            if children:
+            if dispatch_issued:
                 independent_teardown(attempt, tuple(children))

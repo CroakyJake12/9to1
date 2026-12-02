@@ -22,6 +22,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
         ICanonicalAutomationLibraryOriginalObservation Observation, AutomationOwnerRead<AutomationDefinition> Row);
     private readonly ICanonicalAutomationLibraryOriginalReadSource? _source;
     private readonly HomeLocalProfileIdentity? _profiles;
+    private readonly AuthenticatedResourceActor? _expectedActor;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly object _gate = new();
     private readonly List<Command> _commands = [];
@@ -41,15 +42,29 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal OriginalAutomationLibraryBindings(ICanonicalAutomationLibraryOriginalReadSource? actualSource,
-        HomeLocalProfileIdentity? actualProfiles, ICanonicalAutomationDefinitionOriginalProcessSource? actualWriter = null)
+        HomeLocalProfileIdentity? actualProfiles, ICanonicalAutomationDefinitionOriginalProcessSource? actualWriter = null,
+        AuthenticatedResourceActor? expectedActor = null)
     {
         if ((actualSource is null) != (actualProfiles is null))
             throw new ArgumentException("Retain the configured library source and its actual Home profile together.");
         _source = actualSource; _profiles = actualProfiles; _writer = actualWriter;
+        if (expectedActor is not null && actualProfiles is null)
+            throw new ArgumentException("A Browse actor requires the actual Home profile source.");
+        _expectedActor = expectedActor;
         if (actualWriter is not null && actualSource is null) throw new ArgumentException("The actual writer requires its configured saved library.");
         _status = actualSource is null ? "Open Automations from Home to view your saved library."
             : "Your saved automations will appear here.";
         _work = new(RetireGraphPublicationAndLibraryAsync, JoinGraphPublicationAndLibraryAsync);
+    }
+    internal bool CanPrepareOriginalBrowseClose => !_retiring && !_busy && !HasUnsubmittedEdits
+        && (_creationSubmitted || _newAutomationName.Length == 0);
+    private async Task<AuthenticatedResourceActor?> ReadActorAsync(Command command, CancellationToken token)
+    {
+        // Keep the raw scoped Home observation in the existing Command ledger.
+        var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain, token).AsTask());
+        if (_expectedActor is not null && actor != _expectedActor)
+            throw new UnauthorizedAccessException("The actual Automations tab Home actor changed.");
+        return actor;
     }
     internal Task InitializeAsync() => OriginalInitialization ??= _source is null ? Task.CompletedTask : Start("refresh", null);
 
@@ -77,7 +92,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
             "CanEditName" => CanEditDraft, "CanEditContent" => CanEditDraft && !_editGraph,
             "HasEditDay" => _selectedTarget?.Row.Value.ScheduleKind == AutomationScheduleKind.Weekly,
             "CanSaveEdits" => IsActionAvailable("save-edits") == true,
-            "CanDiscardEdits" => IsActionAvailable("discard-edits") == true, _ => CreationValue(path) ?? GraphValue(path) ?? GraphEditingValue(path) ?? RunsValue(path)
+            "CanDiscardEdits" => IsActionAvailable("discard-edits") == true, _ => CreationValue(path) ?? GraphValue(path) ?? GraphEditingValue(path) ?? GraphTestValue(path) ?? RunsValue(path)
         };
         return value is not null;
     }
@@ -110,11 +125,12 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
             _selectedTarget!.Row.RetainedProtectedDescriptors.ContainsKey("archived_at") && _selectedTarget!.Row is { RequiresRecovery: false, Value: { IsEnabled: false, ArchivedAt: not null } },
         "save-edits" => CanEditDraft && EditValuesChanged,
         "discard-edits" => !_editSubmitted && EditValuesChanged,
-        _ => CreationActionAvailable(command) || GraphActionAvailable(command) || GraphEditingActionAvailable(command) || RunsActionAvailable(command)
+        _ => CreationActionAvailable(command) || GraphActionAvailable(command) || GraphEditingActionAvailable(command) || GraphTestActionAvailable(command) || RunsActionAvailable(command)
     });
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (command == "test-graph-draft") return new(StartGraphTest(parameter, cancellationToken));
         if (command is "save-graph-draft" or "activate-graph-draft") return new(StartGraphPublication(command, parameter));
         if (command == "recover-graph-publication") return new(StartGraphPublicationRecovery(command, parameter));
         if (command is "open-graph-editor" or "add-graph-node" or "select-edit-node" or "select-graph-port" or
@@ -164,15 +180,13 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                        CancellationToken.None).AsTask()) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
+                    var actor = await ReadActorAsync(command, CancellationToken.None) ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     if (target is not null)
                     {
                         command.Run(() => DemandActualRow(target, actor));
                         await command.Read(() => _source!.RevalidateOriginalObservationWithinSourceAsync(
                             target.Observation, actor, command.Run, command.Retain, CancellationToken.None));
-                        var current = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                            CancellationToken.None).AsTask());
+                        var current = await ReadActorAsync(command, CancellationToken.None);
                         if (current != actor) throw new UnauthorizedAccessException("Your Home profile changed while opening this saved automation.");
                         Haven.Application.NodeGraph.GraphDocument? canonical = null;
                         ICanonicalAutomationOriginalGraphPublicationRecovery? graphRecovery = null;
@@ -232,8 +246,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
                                 page.NextContinuation is { } next && !_source.IsIssuedOriginalContinuation(next))
                                 throw new UnauthorizedAccessException("The configured saved library did not issue this page.");
                         });
-                        var current = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain,
-                            CancellationToken.None).AsTask());
+                        var current = await ReadActorAsync(command, CancellationToken.None);
                         if (current != actor) throw new UnauthorizedAccessException("Your Home profile changed while reading the saved library.");
                         await command.Join();
                         if (!_work.IsRetiring && epoch == _epoch && search == _search)
@@ -292,7 +305,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     public bool TryGetItemValue(object item, string path, out object? value)
     {
         if (TryGetCreationItemValue(item, path, out value) || TryGetGraphItemValue(item, path, out value) ||
-            TryGetGraphEditingItemValue(item, path, out value) || TryGetRunItemValue(item, path, out value)) return true;
+            TryGetGraphEditingItemValue(item, path, out value) || TryGetGraphTestItemValue(item, path, out value) || TryGetRunItemValue(item, path, out value)) return true;
         value = item is LibraryRow row && _rows.Any(current => ReferenceEquals(current, row)) ? path switch
         { "Key" => row.Key, "Name" => row.Name, "Status" => row.Status, "Schedule" => row.Schedule, "Target" => row.Target,
           "CanOpen" => !_retiring && !_busy && !HasUnsubmittedEdits && row.Target is RowTarget target &&

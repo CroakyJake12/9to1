@@ -50,9 +50,9 @@ public sealed partial class BrowseNativeWorkspace
             "TabSearchEmpty" => _tabSearchRows.Length == 0,
             "TabSearchSummary" => $"{_tabSearchRows.Length} of {_allTabRows.Length} open tabs · this window",
             "TabSearchTooltip" => string.IsNullOrWhiteSpace(TabSearchShortcut) ? "Search open tabs" : $"Search open tabs ({TabSearchShortcut})",
-            "TabSearchWidth" => Math.Max(260, Math.Min(440, _searchViewportWidth - 24)),
-            "TabSearchMaxHeight" => Math.Max(180, Math.Min(480, _searchViewportHeight - 72)),
-            "Browse.TabClusterMaximumWidth" => Math.Max(130, _searchViewportWidth - (available ? 96 : 0) - 114),
+            "TabSearchWidth" => Math.Max(0, Math.Min(390, _searchViewportWidth - 30)),
+            "TabSearchMaxHeight" => Math.Max(0, Math.Min(480, _searchViewportHeight - 60)),
+            "Browse.TabClusterMaximumWidth" => Math.Max(130, _searchViewportWidth - (available ? 96 : 0) - 120),
             _ => null
         };
         return value is not null;

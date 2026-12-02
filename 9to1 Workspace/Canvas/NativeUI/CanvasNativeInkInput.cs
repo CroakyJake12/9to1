@@ -1,5 +1,6 @@
 using Avalonia.Input;
 using HavenOS.Files;
+using System.Runtime.ExceptionServices;
 
 namespace HavenOS.Apps.Canvas;
 
@@ -18,6 +19,7 @@ public sealed class CanvasNativeInkInput : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private readonly List<RnotePointerSample> _samples = [];
+    private readonly List<Exception> _releaseErrors = [];
     private IPointer? _pointer;
     private (Guid ArtifactId, Guid RevisionId)? _captured;
     private CanvasRnoteInkStyle? _style;
@@ -73,15 +75,8 @@ public sealed class CanvasNativeInkInput : IDisposable
     }
     private void Released(object? sender, PointerReleasedEventArgs args)
     {
-        if (_disposed || _retiring) return;
-        var actual = _originalWork.RunOriginalAsync(token => ReleasedOriginalAsync(sender, args, token), _lifetime.Token);
-        _ = ObserveReleasedAsync(actual);
-    }
-    private async Task ObserveReleasedAsync(Task actual)
-    { try { await actual; } catch { /* The SAME failed source remains retained and joined. */ } }
-    private async Task ReleasedOriginalAsync(object? sender, PointerReleasedEventArgs args, CancellationToken originalToken)
-    {
-        if (_pointer != args.Pointer) return;
+        if (_disposed || _retiring || _pointer != args.Pointer) return;
+        var queued = false;
         try
         {
             if (!CanCapture || _captured is null || _style is null) { CancelCapture("Pen input is no longer available."); return; }
@@ -94,22 +89,75 @@ public sealed class CanvasNativeInkInput : IDisposable
             var intent = _expectedStoreId==Guid.Empty
                 ? CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_samples,_style)
                 : CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_expectedStoreId,_samples,_style);
-            ReleaseCapture(); _samples.Clear(); _captured = null; _style = null;
-            _submitting = true; _submitted = true; Status = "Review this captured stroke in Home."; Changed?.Invoke(this, EventArgs.Empty);
-            await _originalWork.ObserveOriginalAsync(_requestOperation(intent, originalToken));
-            Status = "The stroke request was submitted. The owning transaction determines its committed revision.";
+            // Native MouseUp clears capture immediately after this event. Finish the exact
+            // immutable intent now; no native event args or mutable samples cross the queue.
+            _submitting = true; _submitted = true;
+            ReleaseCapture(); ClearCapturedInput();
+            if (_disposed || _retiring || _lifetime.IsCancellationRequested) return;
+            Status = "Review this captured stroke in Home.";
+            var actual = _originalWork.RunOriginalAsync(token => SubmitCapturedOriginalAsync(intent, token), _lifetime.Token);
+            queued = true;
+            _ = ObserveReleasedAsync(actual);
         }
         catch (Exception error)
         {
-            // A request callback can already have created durable Home state. Never automatically resubmit.
-            Status = "Check Home for this stroke request before trying again. " + error.Message; throw;
+            // These synchronous input/cleanup failures have no acquired source Task. Retain
+            // their exact identities for independent cleanup instead of fabricating a task.
+            RetainReleaseFailure(error);
+            Status = "Canvas input could not finish this stroke. " + error.Message;
         }
         finally
         {
-            ReleaseCapture(); _samples.Clear(); _captured = null; _style = null; _submitting = false;
-            Changed?.Invoke(this, EventArgs.Empty); args.Handled = true;
+            try { ReleaseCapture(); } catch (Exception error) { RetainReleaseFailure(error); }
+            ClearCapturedInput();
+            if (!queued) _submitting = false;
+            args.Handled = true;
+            NotifyReleased();
         }
     }
+    private async Task ObserveReleasedAsync(Task actual)
+    { try { await actual; } catch { /* The SAME failed source remains retained and joined. */ } }
+    private async Task SubmitCapturedOriginalAsync(CanvasStrokeWriteIntent intent, CancellationToken originalToken)
+    {
+        var requestStarted = false;
+        try
+        {
+            if (_disposed || _retiring || originalToken.IsCancellationRequested || _lifetime.IsCancellationRequested) return;
+            // HasSubmittedStroke deliberately closes the surface's Pen capability. Check the
+            // underlying source and captured revision here, not that self-denying capability.
+            if (_tools.Selected != CanvasPrimaryTool.Pen || !_isAvailable())
+            { Status = "Pen input is no longer available; no stroke request was issued."; return; }
+            if (_document.Identity != (intent.ArtifactId, intent.ExpectedArtifactRevision))
+            { Status = "The Canvas revision changed before submission. Reopen its current revision."; return; }
+            // Availability observers may synchronously retire the owner or change tools.
+            // Recheck those local predicates without invoking the external observer again.
+            if (_disposed || _retiring || originalToken.IsCancellationRequested || _lifetime.IsCancellationRequested) return;
+            if (_tools.Selected != CanvasPrimaryTool.Pen)
+            { Status = "Pen input is no longer available; no stroke request was issued."; return; }
+            requestStarted = true;
+            var actual = _requestOperation(intent, originalToken)
+                ?? throw new InvalidOperationException("The Canvas stroke request supplied no original Task.");
+            await _originalWork.ObserveOriginalAsync(actual);
+            if (!_disposed && !_retiring)
+                Status = "The stroke request was submitted. The owning transaction determines its committed revision.";
+        }
+        catch (Exception error)
+        {
+            // A callback may already have created durable Home state. Keep the one-shot
+            // latch, and never replace its acquired Task or automatically submit again.
+            Status = requestStarted
+                ? "Check Home for this stroke request before trying again. " + error.Message
+                : "The captured stroke could not be submitted. " + error.Message;
+            throw;
+        }
+        finally { _submitting = false; NotifyReleased(); }
+    }
+    private void ClearCapturedInput()
+    { _samples.Clear(); _captured = null; _style = null; }
+    private void RetainReleaseFailure(Exception error)
+    { if (!_releaseErrors.Any(existing => ReferenceEquals(existing, error))) _releaseErrors.Add(error); }
+    private void NotifyReleased()
+    { try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception error) { RetainReleaseFailure(error); } }
     private bool Add(double x, double y, PointerPointProperties properties, PointerType type)
     {
         if (_samples.Count >= RnoteCanvasEngine.MaximumStrokeSamples)
@@ -147,10 +195,26 @@ public sealed class CanvasNativeInkInput : IDisposable
     public void Dispose() { _ = CloseAndDrainAsync(); }
     private void DisposeOriginal()
     {
-        if (_disposed) return; _disposed = true; _lifetime.Cancel(); CancelCapture("Canvas input closed.");
-        _viewport.PointerPressed -= Pressed; _viewport.PointerMoved -= Moved; _viewport.PointerReleased -= Released;
-        _viewport.PointerCaptureLost -= CaptureLost; _viewport.DetachedFromVisualTree -= Detached; _tools.Changed -= ToolChanged;
-        _viewport.ViewChanged -= ViewChanged;
-        _lifetime.Dispose();
+        if (_disposed) return; _disposed = true;
+        var errors = new List<Exception>();
+        Attempt(_lifetime.Cancel);
+        Attempt(ReleaseCapture); ClearCapturedInput(); _submitting = false; Status = "Canvas input closed.";
+        Attempt(() => _viewport.PointerPressed -= Pressed);
+        Attempt(() => _viewport.PointerMoved -= Moved);
+        Attempt(() => _viewport.PointerReleased -= Released);
+        Attempt(() => _viewport.PointerCaptureLost -= CaptureLost);
+        Attempt(() => _viewport.DetachedFromVisualTree -= Detached);
+        Attempt(() => _tools.Changed -= ToolChanged);
+        Attempt(() => _viewport.ViewChanged -= ViewChanged);
+        Attempt(() => Changed?.Invoke(this, EventArgs.Empty));
+        Attempt(_lifetime.Dispose);
+        foreach (var error in _releaseErrors) Add(error);
+        if (errors.Count == 1) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count != 0) throw new AggregateException("Canvas native input and cleanup did not drain successfully.", errors);
+
+        void Attempt(Action cleanup)
+        { try { cleanup(); } catch (Exception error) { Add(error); } }
+        void Add(Exception error)
+        { if (!errors.Any(existing => ReferenceEquals(existing, error))) errors.Add(error); }
     }
 }

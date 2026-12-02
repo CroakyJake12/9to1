@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Haven.Core;
 using HavenOS.Apps.Dev;
 
@@ -5,8 +7,9 @@ namespace Haven.Desktop.Services;
 
 /// <summary>
 /// Resource identity for an Open-in-Build native content address. It names the EXACT existing
-/// canonical project (workspace/project/root with their current revisions) plus the canonical
-/// Task/Run/context the workbench borrows when the address is a project-open request. It is
+/// canonical project (workspace/project/root/repository with their saved revisions). A manual
+/// address opens the existing project without a Task; an agent address also names the canonical
+/// Task/Run/context the workbench borrows. It is
 /// identity only: it grants no project, task, permission or readiness authority.
 /// </summary>
 internal sealed record BuildBrowseAppContentAddress(
@@ -16,9 +19,13 @@ internal sealed record BuildBrowseAppContentAddress(
     Guid ContextId)
 {
     internal const string Authority = "dev";
+    private static readonly UTF8Encoding RepositoryEncoding = new(false, true);
 
     /// <summary>The plain Build landing (no specific project) opens the saved-project discovery entry.</summary>
     internal static readonly BuildBrowseAppContentAddress Landing = new(null, Guid.Empty, Guid.Empty, Guid.Empty);
+
+    internal bool IsManualProject => ProjectReference is not null && TaskId == Guid.Empty
+        && ExecutionId == Guid.Empty && ContextId == Guid.Empty;
 
     internal static BuildBrowseAppContentAddress Parse(AppContentAddress address)
     {
@@ -28,12 +35,13 @@ internal sealed record BuildBrowseAppContentAddress(
 
         var segments = address.ResourceSegments;
         if (segments.Count == 0) return Landing;
-        if (segments.Count != 16 || segments[0] != "projects")
+        if (segments.Count < 11 || segments[0] != "projects")
             throw new FormatException("A Build location requires its canonical project reference.");
 
         Guid RequireGuid(string segment, string what) => Guid.TryParseExact(segment, "D", out var id) && id != Guid.Empty
             ? id : throw new FormatException($"A Build location requires a canonical {what}.");
-        long RequireLong(string segment, string what) => long.TryParse(segment, out var value) && value >= 1
+        long RequireLong(string segment, string what) => long.TryParse(segment, NumberStyles.None,
+            CultureInfo.InvariantCulture, out var value) && value >= 1
             ? value : throw new FormatException($"A Build location requires {what}.");
 
         string Check(string expected, int index, string what) =>
@@ -48,6 +56,16 @@ internal sealed record BuildBrowseAppContentAddress(
         var workspaceRevision = RequireLong(segments[7], "workspace revision");
         Check("prv", 8, "the project-revision marker");
         var projectRevision = RequireLong(segments[9], "project revision");
+        var projectId = RequireGuid(segments[1], "project identity");
+        if (segments[10] == "manual")
+        {
+            var manualReference = new DeveloperProjectReference(workspaceId, workspaceRevision,
+                projectId, projectRevision, rootId, ReadRepository(segments, 11));
+            return new(manualReference, Guid.Empty, Guid.Empty, Guid.Empty);
+        }
+
+        if (segments.Count < 16)
+            throw new FormatException("An agent Build location requires its exact Task/Run/context.");
         Check("task", 10, "the Task marker");
         var taskId = RequireGuid(segments[11], "Task identity");
         Check("run", 12, "the run marker");
@@ -55,13 +73,63 @@ internal sealed record BuildBrowseAppContentAddress(
         Check("ctx", 14, "the context marker");
         var contextId = RequireGuid(segments[15], "context identity");
 
-        var projectId = RequireGuid(segments[1], "project identity");
-        var reference = new DeveloperProjectReference(workspaceId, workspaceRevision, projectId, projectRevision, rootId);
+        var reference = new DeveloperProjectReference(workspaceId, workspaceRevision, projectId, projectRevision,
+            rootId, ReadRepository(segments, 16));
         return new(reference, taskId, executionId, contextId);
     }
 
+    internal static AppContentAddress ForManual(DeveloperProjectReference reference) =>
+        CreateAddress(ProjectAddress(reference) + "/manual" + RepositorySuffix(reference.RepositoryBindingId));
+
     internal static AppContentAddress For(DeveloperProjectReference reference, Guid taskId, Guid executionId, Guid contextId) =>
-        AppContentAddress.Parse(
-            $"9to1://{Authority}/projects/{reference.ProjectId:D}/workspace/{reference.WorkspaceId:D}/roots/{reference.RootId:D}" +
-            $"/wsrv/{reference.WorkspaceRevision}/prv/{reference.ProjectRevision}/task/{taskId:D}/run/{executionId:D}/ctx/{contextId:D}");
+        CreateAddress(ProjectAddress(reference) + $"/task/{taskId:D}/run/{executionId:D}/ctx/{contextId:D}" +
+            RepositorySuffix(reference.RepositoryBindingId));
+
+    private static string ProjectAddress(DeveloperProjectReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        return FormattableString.Invariant($"9to1://{Authority}/projects/{reference.ProjectId:D}/workspace/{reference.WorkspaceId:D}/roots/{reference.RootId:D}/wsrv/{reference.WorkspaceRevision}/prv/{reference.ProjectRevision}");
+    }
+
+    private static AppContentAddress CreateAddress(string value)
+    {
+        var address = AppContentAddress.Parse(value);
+        _ = Parse(address); // Refuse an invalid identity before a caller can start opening it.
+        return address;
+    }
+
+    private static string RepositorySuffix(string? bindingId)
+    {
+        if (bindingId is null) return string.Empty;
+        if (string.IsNullOrWhiteSpace(bindingId))
+            throw new FormatException("A Build repository binding must be a non-empty canonical identity.");
+        var encoded = EncodeRepository(bindingId);
+        // AppContentAddress resource segments are opaque ASCII IDs of at most 512 characters.
+        // Encoding preserves punctuation, Unicode and case; it is not a filesystem path or grant.
+        return "/repo/" + string.Join('/', Enumerable.Range(0, (encoded.Length + 511) / 512)
+            .Select(index => encoded.Substring(index * 512, Math.Min(512, encoded.Length - index * 512))));
+    }
+
+    private static string EncodeRepository(string bindingId) =>
+        Convert.ToBase64String(RepositoryEncoding.GetBytes(bindingId)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static string? ReadRepository(IReadOnlyList<string> segments, int offset)
+    {
+        if (segments.Count == offset) return null;
+        if (segments.Count <= offset + 1 || segments[offset] != "repo" ||
+            segments.Skip(offset + 1).SkipLast(1).Any(segment => segment.Length != 512))
+            throw new FormatException("A Build location has an invalid repository binding suffix.");
+        var encoded = string.Concat(segments.Skip(offset + 1));
+        try
+        {
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '=');
+            var bindingId = RepositoryEncoding.GetString(Convert.FromBase64String(base64));
+            if (string.IsNullOrWhiteSpace(bindingId) || !string.Equals(encoded, EncodeRepository(bindingId), StringComparison.Ordinal))
+                throw new FormatException("The Build repository binding is not canonically encoded.");
+            return bindingId;
+        }
+        catch (DecoderFallbackException error)
+        { throw new FormatException("The Build repository binding is not valid UTF-8.", error); }
+    }
 }

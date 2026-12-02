@@ -4,6 +4,8 @@ from dataclasses import KW_ONLY, asdict, dataclass
 import json
 from pathlib import Path
 import sys
+import time
+from .training_performance import verified_checkpoint_performance
 
 from custody import ArtifactRef, ArtifactStore, AttemptRef, CustodyError
 from custody.artifacts import _encode_record, _read_record
@@ -71,6 +73,15 @@ class CheckpointPublisher:
         if _record_bytes(snapshot["identity"]) != _record_bytes(record["identity"]):
             raise CustodyError("The checkpoint identity differs from its evidence.")
         _record_bytes(record)
+        # Validate optional observational evidence before writing any artifact.
+        # Historic checkpoints and unprofiled publications keep their schema.
+        if "performance" in record:
+            try:
+                if record.get("status") != "completed":
+                    raise ValueError("Only a completed update carries performance evidence")
+                verified_checkpoint_performance(record["performance"], 0)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise CustodyError("Invalid training performance evidence") from error
 
         for name, value in snapshot["adapters"].items():
             if (type(name) is not str or not name
@@ -99,6 +110,7 @@ class CheckpointPublisher:
 
     def publish(self, snapshot: dict, record: dict) -> CheckpointPublication:
         """Seal a recoverable checkpoint, then evidence binding its exact bytes."""
+        seal_started = time.monotonic_ns()
         status, updates = self._validate(snapshot, record)
         frozen_record = json.loads(_record_bytes(record))
         checkpoint = publish_snapshot(
@@ -106,10 +118,14 @@ class CheckpointPublisher:
             max_bytes=self.max_bytes, kind="segment_checkpoint",
         )
         self._verify(checkpoint)
+        seal_timing = {}
+        if status == "completed" and "performance" in frozen_record:
+            seal_timing["training_performance"] = verified_checkpoint_performance(
+                frozen_record["performance"], (time.monotonic_ns() - seal_started) / 1_000_000_000)
         payload = _record_bytes({
             "schema": 1, "kind": "alora-checkpoint-evidence", "purpose": self.purpose,
             "status": status, "updates": updates, "attempt": asdict(self.attempt),
-            "checkpoint": asdict(checkpoint), "record": frozen_record,
+            "checkpoint": asdict(checkpoint), "record": frozen_record, **seal_timing,
         })
         evidence = self.store.publish_bytes(
             self.attempt, f"alora-{status}-update-{updates}-evidence.json",
@@ -142,6 +158,17 @@ class CheckpointPublisher:
         if (evidence.get("status") != status or not _count(evidence.get("updates"))
                 or evidence["updates"] != updates):
             raise CustodyError("The checkpoint evidence outcome is inconsistent.")
+        record = evidence["record"]
+        timing = evidence.get("training_performance")
+        if status == "completed" and "performance" in record:
+            try:
+                if (type(timing) is not dict or timing != verified_checkpoint_performance(
+                        record["performance"], timing.get("checkpoint_seal_seconds"))):
+                    raise ValueError("Measured seal fields differ")
+            except (TypeError, ValueError, OverflowError) as error:
+                raise CustodyError("Invalid bound training performance evidence") from error
+        elif "training_performance" in evidence:
+            raise CustodyError("Training performance lacks a completed profiled update")
         self._verify(publication.checkpoint)
         self._verify(publication.evidence)
         return snapshot, checkpoint_path

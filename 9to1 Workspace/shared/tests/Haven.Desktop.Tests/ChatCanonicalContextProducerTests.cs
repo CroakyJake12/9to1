@@ -309,7 +309,7 @@ public sealed partial class ChatCanonicalContextProducerTests : IDisposable
         var original = h.RunAsync("actual canceled capture");
         var observed = await Record.ExceptionAsync(() => original);
         Assert.True(actualCapture.IsCanceled);
-        Assert.True(original.IsCanceled);
+        Assert.True(original.IsCanceled, $"Original status: {original.Status}; capture status: {actualCapture.Status}; observed: {observed?.ToString() ?? "<none>"}");
         Assert.IsAssignableFrom<OperationCanceledException>(observed);
         Assert.Equal(TaskExecutionLifecycle.Suspended, h.Service.CurrentCanonicalTask!.State);
         Assert.Equal(0, h.Provider.Frames);

@@ -18,22 +18,35 @@ public sealed class BoardsDatabaseIntegrationTests
     public async Task Board_database_tabs_share_records_and_saved_reference_and_delete_undo_keeps_the_Data_artifact()
     {
         using var paths = new Paths();
+        var token = TestContext.Current.CancellationToken;
         var factory = new DataLocalRecordSessionFactory(new DataWorkbookRepository(paths), new Actors());
         var source = new Source(factory);
-        using var store = new JsonFileHavenBoardStore(Path.Combine(paths.DataDirectory, "Boards"));
-        var boardPath = Path.Combine(paths.DataDirectory, "board.9to1board");
-        await using (var seed = await RichBoardSession.CreateNewAsync(store, "Board")) await seed.SaveAsAsync(boardPath);
-        await using var board = await ContractSessionAdapter.OpenAsync(store, boardPath);
-        var vm = new BoardsViewModel(board, source);
-        await vm.InsertKindAsync("database");
-        Assert.Equal(1, source.CreateCount);
-        var block = Assert.Single(vm.PageBlocks);
-        var reference = Assert.IsType<HavenBoardDatabaseReference>(block.Database);
-        var data = Assert.IsType<DataRecordSession>(source.Created);
+        // Arrange the legacy reference as saved content. New Boards authoring must
+        // not create the original Data document as a side effect of insertion.
+        await using var data = await factory.CreateAsync("profile", "Retained Data original", token);
+        var definition = data.Snapshot.RecordViews.Single(view => view.Kind == DataRecordViewKind.Table);
+        var reference = new HavenBoardDatabaseReference(data.Reference.StoreID, data.Reference.WorkbookID,
+            definition.TableID, definition.ViewID);
         var table = data.Snapshot.Tables.Single();
         var field = table.RelationalSchema!.Fields.Single(item => item.Name == "Name").FieldID;
         await data.CreateRecordAsync(table.Id, new Dictionary<Guid, DataScalarRecordValue>
-        { [field] = new(DataCellKind.Text, JsonSerializer.SerializeToElement("Only in canonical Data")) });
+        { [field] = new(DataCellKind.Text, JsonSerializer.SerializeToElement("Only in canonical Data")) }, token);
+        using var store = new JsonFileHavenBoardStore(Path.Combine(paths.DataDirectory, "Boards"));
+        var boardPath = Path.Combine(paths.DataDirectory, "board.9to1board");
+        await using (var seed = await RichBoardSession.CreateNewAsync(store, "Board", token))
+        {
+            await seed.MutateAsync(rich => rich.Sections[0].Pages[0].Blocks =
+                [new HavenRichBlock { Kind = HavenRichBlockKind.Database, Database = reference }], token);
+            await seed.SaveAsAsync(boardPath, token);
+        }
+        await using var board = await ContractSessionAdapter.OpenAsync(store, boardPath, token);
+        var vm = new BoardsViewModel(board, source);
+        var beforeRetiredAction = board.Snapshot;
+        await vm.InsertKindAsync("database");
+        Assert.Equal(beforeRetiredAction, board.Snapshot);
+        Assert.Equal(0, source.CreateCount);
+        var block = Assert.Single(vm.PageBlocks);
+        Assert.Equal(reference, block.Database);
         var rowID = data.Snapshot.Tables.Single().Records.Single().RecordID;
         var definitions = JsonSerializer.Serialize(data.Snapshot.RecordViews);
         var host = new StackPanel();
@@ -43,42 +56,44 @@ public sealed class BoardsDatabaseIntegrationTests
         {
             window.Show(); window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             await vm.DatabaseBlocks.WhenIdleAsync();
+            var mountedData = Assert.IsType<DataRecordSession>(source.Opened);
             var view = Assert.Single(window.GetVisualDescendants().OfType<DataRecordViewControl>());
-            foreach (var definition in data.Snapshot.RecordViews)
+            foreach (var viewDefinition in data.Snapshot.RecordViews)
             {
                 var tab = view.GetVisualDescendants().OfType<Button>()
-                    .Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == definition.Name);
+                    .Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == viewDefinition.Name);
                 tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await view.WhenIdleAsync();
-                Assert.Equal(definition.ViewID, view.SelectedViewID);
-                Assert.Equal(definition.ViewID, Assert.Single(vm.PageBlocks).Database!.ViewID);
-                Assert.Equal(rowID, Assert.Single(data.Project(definition.ViewID).Rows).RecordID);
+                Assert.Equal(viewDefinition.ViewID, view.SelectedViewID);
+                Assert.Equal(viewDefinition.ViewID, Assert.Single(vm.PageBlocks).Database!.ViewID);
+                Assert.Equal(rowID, Assert.Single(mountedData.Project(viewDefinition.ViewID).Rows).RecordID);
             }
-            Assert.Equal(definitions, JsonSerializer.Serialize(data.Snapshot.RecordViews));
-            await board.SaveAsync();
+            Assert.Equal(definitions, JsonSerializer.Serialize(mountedData.Snapshot.RecordViews));
+            await board.SaveAsync(token);
             var savedReference = Assert.Single(vm.PageBlocks).Database!;
-            await using (var cold = await ContractSessionAdapter.OpenAsync(store, boardPath))
+            await using (var cold = await ContractSessionAdapter.OpenAsync(store, boardPath, token))
                 Assert.Equal(savedReference, Assert.Single(cold.Document.Sections[0].Pages[0].Blocks).Database);
-            Assert.DoesNotContain("Only in canonical Data", await File.ReadAllTextAsync(boardPath));
+            Assert.DoesNotContain("Only in canonical Data", await File.ReadAllTextAsync(boardPath, token));
             vm.FocusBlock(block.Id);
             await vm.ConvertSelectedKindAsync("paragraph");
             Assert.Equal("database", Assert.Single(vm.PageBlocks).Kind);
             await vm.DeleteBlockAsync(block.Id);
             Assert.Empty(vm.PageBlocks);
-            Assert.True(await board.UndoAsync());
+            Assert.True(await board.UndoAsync(token));
             Assert.Equal(savedReference, Assert.Single(board.Document.Sections[0].Pages[0].Blocks).Database);
-            Assert.Equal(rowID, Assert.Single(data.Snapshot.Tables.Single().Records).RecordID);
+            Assert.Equal(rowID, Assert.Single(mountedData.Snapshot.Tables.Single().Records).RecordID);
         }
-        finally { await vm.DatabaseBlocks.DisposeAsync(); window.Close(); }
+        finally { await vm.DatabaseBlocks.DisposeAsync(); vm.Dispose(); window.Close(); }
     }
 
     private sealed class Source(DataLocalRecordSessionFactory factory) : IBoardsEmbeddedArtifactHost, IBoardsDatabaseSource
     {
         internal int CreateCount;
-        internal DataRecordSession? Created;
-        public async Task<DataRecordSession> CreateDatabaseAsync(string title, CancellationToken token = default)
-        { CreateCount++; return Created = await factory.CreateAsync("profile", title, token); }
-        public Task<DataRecordSession> OpenDatabaseAsync(Guid workbookID, CancellationToken token = default) => factory.OpenAsync("profile", workbookID, token);
+        internal DataRecordSession? Opened;
+        public Task<DataRecordSession> CreateDatabaseAsync(string title, CancellationToken token = default)
+        { CreateCount++; return Task.FromException<DataRecordSession>(new InvalidOperationException("Retired Boards creation reached the Data provider.")); }
+        public async Task<DataRecordSession> OpenDatabaseAsync(Guid workbookID, CancellationToken token = default) =>
+            Opened = await factory.OpenAsync("profile", workbookID, token);
         public void BindOwningControl(Control control) { }
         public Task<IBoardsEmbeddedArtifactSession> OpenAsync(BoardEmbeddedArtifactReference reference, BoardEmbeddedArtifactMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<BoardEmbeddedArtifactReference?> SelectAsync(string applicationID, CancellationToken ct = default) => throw new NotSupportedException();

@@ -14,7 +14,7 @@ namespace HavenOS.Home.Tests;
 /// exercise the publication fence and structured refusals on the real controller seams; the
 /// typed dispatcher/row argument validation is covered by the browse-side shared-control tests
 /// and the host composition tests.</summary>
-public sealed class HomeModelPickerCuiControllerTests
+public sealed partial class HomeModelPickerCuiControllerTests
 {
     private sealed class StubProvider(HomeModelPickerSnapshot snapshot) : IHomeModelPickerOriginalActorFeatureProvider
     {
@@ -281,7 +281,11 @@ public sealed class HomeModelPickerCuiControllerTests
             new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>")));
         await controller.OpenAsync("User", "chat");
 
-        var entry = Assert.Single(Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue"));
+        var rows = Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue");
+        Assert.Equal(2, rows.Length);
+        var saved = Assert.Single(rows, row => !Value<bool>(row, "CanChoose"));
+        Assert.Equal("current", Value<string>(saved, "DisplayName"));
+        var entry = Assert.Single(rows, row => Value<bool>(row, "CanChoose"));
         var choice = Value<HomeModelPickerCatalogueSelection>(entry, "Selection");
         Assert.Equal("chat", choice.CompactRole);
         var ineligible = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
@@ -357,7 +361,9 @@ public sealed class HomeModelPickerCuiControllerTests
         Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "voice"))).Succeeded);
         Assert.False(Value<bool>(surface, "CompactContextOpen"));
         Assert.Equal("voice-pref", Value<string>(surface, "CompactModelName"));
-        Assert.Empty(Value<HomeModelPickerCatalogueRow[]>(surface, "CompactCatalogue"));
+        var savedVoice = Assert.Single(Value<HomeModelPickerCatalogueRow[]>(surface, "CompactCatalogue"));
+        Assert.Equal("voice-pref", Value<string>(savedVoice, "DisplayName"));
+        Assert.False(Value<bool>(savedVoice, "CanChoose"));
         await controller.ExecuteAsync(new(HomeModelPickerAction.ToggleCompactSection, FamilyKey: "model"));
 
         Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "vision"))).Succeeded);
@@ -377,6 +383,41 @@ public sealed class HomeModelPickerCuiControllerTests
         Assert.Equal("Friendly main", Value<string>(surface, "CompactModelName"));
         Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "voice"))).Succeeded);
         Assert.True(Value<bool>(surface, "CompactModelOpen"));
+        Assert.Null(provider.LastEdit);
+    }
+
+    [Fact]
+    public async Task Expanded_settings_allow_role_switching_without_mutating_an_unsaved_route()
+    {
+        var chat = Route("chat.active", new HomeModelRouteCandidate("p", "main", null, true, 0));
+        var voice = Route("voice.active", new HomeModelRouteCandidate("p", "voice-pref", null, true, 0)) with { Category = "voice" };
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [chat]))
+        {
+            VoiceSnapshot = new(4, "User", "voice", [voice]),
+        };
+        var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface);
+        await controller.OpenAsync("User", "chat");
+        surface.SetSettingsOpen(true);
+
+        Assert.Equal("chat.active", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("Active route: chat.active", Value<string>(surface, "SettingsRouteState"));
+        var switched = await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "voice"));
+        Assert.True(switched.Succeeded);
+        Assert.Equal("voice", surface.Category);
+        Assert.Equal("voice", surface.CompactRole);
+        Assert.Equal("voice.active", Value<string>(surface, "SettingsRouteId"));
+        Assert.Null(provider.LastEdit);
+
+        // An unsaved route draft still gates a role switch; settings never silently
+        // discards the owner's edits.
+        Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SetCandidateEnabled,
+            ProviderId: "p", ModelId: "voice-pref", ArtifactRevision: null, Enabled: false))).Succeeded);
+        Assert.True(Value<bool>(surface, "HasSettingsDraft"));
+        var refused = await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "chat"));
+        Assert.False(refused.Succeeded);
+        Assert.Equal("UnsavedChanges", refused.Code);
+        Assert.Equal("voice", surface.Category);
         Assert.Null(provider.LastEdit);
     }
 

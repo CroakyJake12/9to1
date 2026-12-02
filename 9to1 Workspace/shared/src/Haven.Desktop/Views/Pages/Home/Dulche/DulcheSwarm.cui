@@ -54,6 +54,36 @@
             <Text Text="Specification references" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Input id="sw-references" Type="Text" AccessibleName="Specification references" Width="480" PlaceholderText="Comma-separated relative files or references" HorizontalAlignment="Left" />
           </Container>
+          <Text Text="Reference retrieval (optional)" TextWrapping="Wrap" FontWeight="700" />
+          <Container Type="Wrap" CellGap="8">
+            <Button id="sw-rag-refresh" Content="Find indexed corpora" />
+            <Input id="sw-rag-catalog" Type="Select" AccessibleName="Indexed retrieval corpora" Width="260" />
+            <Button id="sw-rag-use" Content="Use selected corpus" />
+          </Container>
+          <Text id="sw-rag-catalog-status" AccessibleName="Retrieval catalog status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Use an existing local indexed corpus. Leave corpus, query and pin blank to disable retrieval. Applies to new runs only; existing runs retain their admitted corpus." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="8">
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Corpus ID" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="sw-rag-corpus" Type="Text" AccessibleName="Retrieval corpus ID" Width="220" PlaceholderText="e.g. product-spec" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Query" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="sw-rag-query" Type="Text" AccessibleName="Retrieval query" Width="250" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Expected corpus pin (optional)" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="sw-rag-pin" Type="Text" AccessibleName="Expected retrieval pin" Width="250" PlaceholderText="SHA-256 from index receipt" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Character budget" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="sw-rag-chars" Type="Text" AccessibleName="Retrieval character budget" Width="150" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Result limit" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="sw-rag-top" Type="Text" AccessibleName="Retrieval result limit" Width="120" />
+            </Container>
+          </Container>
           <Button id="sw-find-presets" Content="Find RAM-backed presets" HorizontalAlignment="Left" />
           <Text Text="Mentor" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
           <Container Type="Wrap" CellGap="8">
@@ -192,7 +222,7 @@
               <Input id="sw-task-limit" Type="Text" AccessibleName="Task limit" Width="120" HorizontalAlignment="Left" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="Time limit (seconds)" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Time limit (seconds; blank means no total limit)" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="sw-time-limit" Type="Text" AccessibleName="Time limit (seconds)" Width="150" HorizontalAlignment="Left" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6">
@@ -200,7 +230,7 @@
               <Input id="sw-output" Type="Text" AccessibleName="Output per request (tokens)" Width="170" HorizontalAlignment="Left" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="Check-in limit" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Check-in limit (blank means no cumulative limit)" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="sw-review-limit" Type="Text" AccessibleName="Check-in limit" Width="130" HorizontalAlignment="Left" />
             </Container>
           </Container>

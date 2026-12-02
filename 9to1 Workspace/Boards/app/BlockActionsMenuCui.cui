@@ -22,54 +22,54 @@
     <Action name="TurnIntoDivider" command="TurnInto:divider" />
   </Actions>
   <Page>
-    <Container Type="Vertical Stack" ID="BlockActionMenu" CellGap="2" Width="232" Padding="8"
-               CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
+    <Container Type="Vertical Stack" ID="BlockActionMenu" CellGap="2" Width="230" Padding="7"
+               CornerRadius="13" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
                Background="{Resource CuiFloatingSurfaceMaterial}" AccessibleName="Block actions">
-      <Button Type="Menu Item" ID="BlockDelete" Content="Delete" IconSource="icon:delete" Action="Delete"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockDelete" Content="Delete" IconSource="icon:delete" Action="Delete"
               IsEnabled="{Binding CanManage}" AccessibleName="Delete block" Height="34" MinHeight="34" />
-      <Button Type="Menu Item" ID="BlockDuplicate" Content="Duplicate" IconSource="icon:duplicate" Action="Duplicate"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockDuplicate" Content="Duplicate" IconSource="icon:duplicate" Action="Duplicate"
               IsEnabled="{Binding CanManage}" AccessibleName="Duplicate block" Height="34" MinHeight="34" />
-      <Button Type="Menu Item" ID="BlockMoveMenuToggle" Content="Move Block" IconSource="icon:move"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveMenuToggle" Content="Move Block" IconSource="icon:move"
               Action="ToggleMoveMenu" IsEnabled="{Binding CanManage}" AccessibleName="Move block menu"
               Height="34" MinHeight="34" AccessibleDescription="{Binding MoveMenuDescription}" />
       <Container Type="Vertical Stack" ID="BlockMoveMenu" CellGap="2" Active="{Binding IsMoveExpanded}"
                  AccessibleName="Move block submenu" Padding="26 0 0 0">
-        <Button Type="Menu Item" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-down" Action="MoveUp"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-down" Action="MoveUp"
                 IsEnabled="{Binding CanMoveUp}" AccessibleName="Move block up" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockMoveDown" Content="Move down" IconSource="icon:chevron-down" Action="MoveDown"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveDown" Content="Move down" IconSource="icon:chevron-down" Action="MoveDown"
                 IsEnabled="{Binding CanMoveDown}" AccessibleName="Move block down" Height="30" MinHeight="30" />
       </Container>
       <Container Type="Vertical Stack" ID="BlockActionDivider" Height="1" BorderWidth="0" Active="{Binding CanTurnInto}"
                  Background="{Resource CuiLineBrush}" Margin="4 6" />
-      <Button Type="Menu Item" ID="BlockDesignMenuToggle" Content="Block Type" IconSource="icon:layers" Active="{Binding CanTurnInto}"
+      <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockDesignMenuToggle" Content="Block Type" IconSource="icon:layers" Active="{Binding CanTurnInto}"
               Action="ToggleDesignMenu" IsEnabled="{Binding CanTurnInto}" AccessibleName="Block Type menu"
               Height="34" MinHeight="34" AccessibleDescription="{Binding DesignMenuDescription}" />
       <Container Type="Vertical Stack" ID="BlockDesignMenu" CellGap="2" Active="{Binding IsDesignExpanded}"
                  AccessibleName="Block Type submenu" Padding="26 0 0 0">
         <Text Text="TURN INTO" FontSize="11" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}"
               Margin="0 2" />
-        <Button Type="Menu Item" ID="BlockTurnIntoText" Content="Text" IconSource="icon:bold" Action="TurnIntoText"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoText" Content="Text" IconSource="icon:bold" Action="TurnIntoText"
                 IsEnabled="{Binding CanConvertText}" AccessibleDescription="{Binding ConvertTextDescription}"
                 AccessibleName="Turn block into text" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoHeading" Content="Heading" IconSource="icon:edit" Action="TurnIntoHeading"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoHeading" Content="Heading" IconSource="icon:edit" Action="TurnIntoHeading"
                 IsEnabled="{Binding CanConvertHeading}" AccessibleDescription="{Binding ConvertHeadingDescription}"
                 AccessibleName="Turn block into heading" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoChecklist" Content="Checklist" IconSource="icon:check" Action="TurnIntoChecklist"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoChecklist" Content="Checklist" IconSource="icon:check" Action="TurnIntoChecklist"
                 IsEnabled="{Binding CanConvertChecklist}" AccessibleDescription="{Binding ConvertChecklistDescription}"
                 AccessibleName="Turn block into checklist" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoBulleted" Content="Bulleted list" IconSource="icon:bulleted-list" Action="TurnIntoBulleted"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoBulleted" Content="Bulleted list" IconSource="icon:bulleted-list" Action="TurnIntoBulleted"
                 IsEnabled="{Binding CanConvertBulleted}" AccessibleDescription="{Binding ConvertBulletedDescription}"
                 AccessibleName="Turn block into bulleted list" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoNumbered" Content="Numbered list" IconSource="icon:numbered-list" Action="TurnIntoNumbered"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoNumbered" Content="Numbered list" IconSource="icon:numbered-list" Action="TurnIntoNumbered"
                 IsEnabled="{Binding CanConvertNumbered}" AccessibleDescription="{Binding ConvertNumberedDescription}"
                 AccessibleName="Turn block into numbered list" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoTable" Content="Table" IconSource="icon:table" Action="TurnIntoTable"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoTable" Content="Table" IconSource="icon:table" Action="TurnIntoTable"
                 IsEnabled="{Binding CanConvertTable}" AccessibleDescription="{Binding ConvertTableDescription}"
                 AccessibleName="Turn block into table" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoImage" Content="Image" IconSource="icon:image" Action="TurnIntoImage"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoImage" Content="Image" IconSource="icon:image" Action="TurnIntoImage"
                 IsEnabled="{Binding CanConvertImage}" AccessibleDescription="{Binding ConvertImageDescription}"
                 AccessibleName="Turn block into image" Height="30" MinHeight="30" />
-        <Button Type="Menu Item" ID="BlockTurnIntoDivider" Content="Divider" IconSource="icon:align-left" Action="TurnIntoDivider"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockTurnIntoDivider" Content="Divider" IconSource="icon:align-left" Action="TurnIntoDivider"
                 IsEnabled="{Binding CanConvertDivider}" AccessibleDescription="{Binding ConvertDividerDescription}"
                 AccessibleName="Turn block into divider" Height="30" MinHeight="30" />
       </Container>

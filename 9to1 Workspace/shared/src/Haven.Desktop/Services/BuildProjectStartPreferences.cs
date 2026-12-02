@@ -116,7 +116,11 @@ internal sealed class BuildProjectStartPreferences
         if (!identity.IsValid) throw new ArgumentException("Retain the exact canonical project/root identity.", nameof(identity));
         var current = await ReadAsync(token).ConfigureAwait(false);
         var openedAt = DateTimeOffset.UtcNow;
-        for (var attempt = 0; attempt < 3; attempt++)
+        // Conflicts are ordinary concurrent metadata changes, not an objective failure.
+        // Rebase only this visit; yield under sustained contention to avoid hot disk/UI
+        // admission loops. The capped delay controls load, never the number of attempts.
+        var retryDelayMs = 25;
+        while (true)
         {
             token.ThrowIfCancellationRequested();
             var prior = current.List.Projects.SingleOrDefault(project => project.Identity == identity);
@@ -133,9 +137,20 @@ internal sealed class BuildProjectStartPreferences
             }
             var result = await SaveAsync(current, current.List with { Projects = entries.ToArray() }, token).ConfigureAwait(false);
             if (result.Saved) return result.Current;
+            token.ThrowIfCancellationRequested();
+            // With no extra guards, the original CAS can reject without an admission
+            // failure only when the exact serialized value changed. Refuse a broken
+            // provider rather than spin on a snapshot that cannot advance.
+            if (StringComparer.Ordinal.Equals(current.Serialized, result.Current.Serialized))
+                throw new InvalidOperationException("The project opened, but the Recent store rejected an unchanged preference snapshot. The open was not repeated.");
+            // A contended CAS may return before checking profile admission. Recheck
+            // explicitly on every retry so a revoked route cannot retry indefinitely.
+            await _admit(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             current = result.Current; // Retry metadata CAS only; never repeat the project open.
+            await Task.Delay(retryDelayMs, token).ConfigureAwait(false);
+            retryDelayMs = Math.Min(retryDelayMs * 2, 1000);
         }
-        throw new InvalidOperationException("The project opened, but concurrent preference changes prevented saving its Recent entry. The open was not repeated.");
     }
 
     private static Snapshot Read(string? raw)

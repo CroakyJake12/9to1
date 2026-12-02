@@ -311,8 +311,8 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
     private HomeAppsViewState? _hubsPresentationState;
     private HomeHubsPresentation? _hubsPresentation;
     private CornerRadius _cardRadius = new(16);
-    private CornerRadius _rowRadius = new(11);
-    private CornerRadius _buttonRadius = new(24);
+    private CornerRadius _rowRadius = new(25);
+    private CornerRadius _buttonRadius = new(14);
 
     public HomeAppsCuiBindings(
         Func<HomeAppsViewState> state,
@@ -381,12 +381,12 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
         };
         var row = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(11),
+            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(25),
             _ => controlRadius ?? new CornerRadius(Math.Round(CuiThemeExpression.BaseControlRadius * fallback.ControlRadiusScale))
         };
         var button = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(40), CuiTheme.Professional => new CornerRadius(24), _ => row
+            CuiTheme.Glow => new CornerRadius(40), CuiTheme.Professional => new CornerRadius(14), _ => row
         };
         if (_cardRadius == card && _rowRadius == row && _buttonRadius == button) return;
         _cardRadius = card; _rowRadius = row; _buttonRadius = button;
@@ -508,7 +508,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.manageRow" => _contentWidth > 500 ? 0 : 1,
             "apps.manageColumn" => _contentWidth > 500 ? 2 : 1,
             "apps.headingSize" => _contentWidth > 500 ? 36d : 30d,
-            "apps.pagePadding" => _hostWidth > 750 ? "30 28 30 52" : "16 20 16 40",
+            "apps.pagePadding" => _hostWidth > 750 ? "30 32 30 52" : "16 24 16 40",
             "apps.cardRadius" => _cardRadius,
             "apps.rowRadius" => _rowRadius,
             "apps.buttonRadius" => _buttonRadius,

@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -24,6 +25,13 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
         Assert.DoesNotContain(rig.Snapshot.TaskId.ToString("D"), initial, StringComparison.Ordinal);
         Assert.DoesNotContain("original owner", initial, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("custody", initial, StringComparison.OrdinalIgnoreCase);
+        var originalRow = Assert.Single(rig.Page.OriginalObservations);
+        Assert.True(rig.Page.OriginalScene.TryGetItemValue(originalRow, "waiting", out var waiting));
+        Assert.Equal("", waiting);
+        Assert.True(rig.Page.OriginalScene.TryGetItemValue(originalRow, "accessibleName", out var originalName));
+        Assert.Contains("Activity unconfirmed", Assert.IsType<string>(originalName), StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Page.OriginalScene.RecentRows.GetVisualDescendants(), control =>
+            AutomationProperties.GetAutomationId(control) == "tasks-tile-waiting");
 
         rig.Tasks.Current = rig.Snapshot with { State = TaskExecutionLifecycle.Completed, PersistenceRevision = rig.Snapshot.PersistenceRevision + 1 };
         await rig.Page.RefreshOriginalAsync(TestContext.Current.CancellationToken);
@@ -31,6 +39,13 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
         var completed = string.Join("\n", rig.Page.OriginalScene.RecentRows.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
         Assert.Contains("Completed · not verified", completed, StringComparison.Ordinal);
         Assert.DoesNotContain("Verified", completed, StringComparison.Ordinal);
+        var completedState = Assert.Single(rig.Page.OriginalScene.RecentRows.GetVisualDescendants().OfType<TextBlock>(), text =>
+            AutomationProperties.GetAutomationId(text) == "tasks-tile-completed");
+        Assert.Equal("Completed · not verified", completedState.Text);
+        Assert.Contains(completedState.GetVisualAncestors().OfType<Control>(), control =>
+            AutomationProperties.GetAutomationId(control) == "tasks-tile-state");
+        Assert.True(rig.Page.OriginalScene.TryGetItemValue(Assert.Single(rig.Page.OriginalObservations), "accessibleName", out var completedName));
+        Assert.Contains("Completed · not verified", Assert.IsType<string>(completedName), StringComparison.Ordinal);
         Assert.Equal(rig.Snapshot.TaskId, Assert.Single(rig.Page.OriginalObservations).Snapshot!.TaskId);
         Assert.Equal(0, rig.Tasks.Writes);
     }
@@ -74,17 +89,18 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
     [InlineData(true)]
     public async Task Authored_delegate_clears_only_the_exact_instruction_revision_after_its_actual_callback(bool newerTyping)
     {
+        var token = TestContext.Current.CancellationToken;
         await using var rig = await Rig.CreateAsync();
         var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Mount(_ => Task.CompletedTask, instruction => { entered.TrySetResult(instruction); return accepted.Task; });
-        await rig.Page!.ActivateAsync(TestContext.Current.CancellationToken);
+        await rig.Page!.ActivateAsync(token);
         rig.Page.OriginalScene.Instruction.Text = "Original explicit instruction";
         Click(rig, rig.Page.OriginalScene.DelegateTask);
         Task? actual = null;
         try
         {
-            Assert.Equal("Original explicit instruction", await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.Equal("Original explicit instruction", await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token));
             actual = Assert.IsAssignableFrom<Task>(rig.Page.ActualNewWork);
             Assert.False(actual.IsCompleted);
             Assert.Equal("Original explicit instruction", rig.Page.OriginalScene.Instruction.Text);
@@ -98,7 +114,7 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
             }
 
             accepted.SetResult();
-            await actual.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await actual.WaitAsync(TimeSpan.FromSeconds(5), token);
 
             Assert.Equal(newerTyping ? "Newer retained instruction" : "", rig.Page.OriginalScene.Instruction.Text);
             Assert.Equal(0, rig.Tasks.Writes);
@@ -110,7 +126,7 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
             // before Rig.Dispose retires its UI. Otherwise retirement masks the actual
             // earlier failure with a canceled optional ACK projection.
             actual ??= rig.Page.ActualNewWork;
-            if (actual is not null) await actual.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            if (actual is not null) await actual.WaitAsync(TimeSpan.FromSeconds(5), token);
             await rig.Page.OriginalScene.WhenActionsIdleAsync();
         }
     }

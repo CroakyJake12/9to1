@@ -34,9 +34,10 @@ public sealed class DataSpreadsheetSurfaceTests
     public void Spreadsheet_headers_select_whole_columns_rows_and_sheet_without_jumping_the_viewport()
     {
         var surface = Layout(DataSheet.Create(0));
+        Assert.Equal(35d, surface.RowHeight);
         Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(328, 12), new HavenPoint(328, 12), HavenPointerKind.Mouse)));
         Assert.Equal(2, surface.Selection.StartColumn); Assert.Equal(2, surface.Selection.EndColumn); Assert.Equal(0, surface.Selection.StartRow); Assert.Equal(DataSpreadsheetSurface.MaximumRows - 1, surface.Selection.EndRow); Assert.Equal(0, surface.FirstVisibleRow);
-        Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, 168), new HavenPoint(12, 168), HavenPointerKind.Mouse)));
+        Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, 192), new HavenPoint(12, 192), HavenPointerKind.Mouse)));
         Assert.Equal(4, surface.Selection.StartRow); Assert.Equal(4, surface.Selection.EndRow); Assert.Equal(0, surface.Selection.StartColumn); Assert.Equal(DataSpreadsheetSurface.MaximumColumns - 1, surface.Selection.EndColumn);
         Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, 12), new HavenPoint(12, 12), HavenPointerKind.Mouse)));
         Assert.Equal(DataSpreadsheetSurface.MaximumRows, surface.Selection.RowCount); Assert.Equal(DataSpreadsheetSurface.MaximumColumns, surface.Selection.ColumnCount);
@@ -66,7 +67,7 @@ public sealed class DataSpreadsheetSurfaceTests
         surface.SetFrozenPanes(2, 1); surface.SetColumnWidth(0, 200); surface.SetRowHeight(0, 50); surface.ScrollByPixels(600, 900); new HavenSceneRenderer().Render(surface);
         Assert.Equal(2, surface.FrozenRows); Assert.Equal(1, surface.FrozenColumns); Assert.Equal(200, surface.ColumnWidthAt(0), 3); Assert.Equal(50, surface.RowHeightAt(0), 3); Assert.True(surface.OffsetX > 0); Assert.True(surface.OffsetY > 0); Assert.InRange(surface.RealizedCellCount, 1, 600);
         Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(70, 45), new HavenPoint(70, 45), HavenPointerKind.Mouse))); Assert.Equal(0, surface.ActiveRow); Assert.Equal(0, surface.ActiveColumn);
-        var boundary = 54 + surface.ColumnWidthAt(0); Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(boundary - 1, 12), new HavenPoint(boundary - 1, 12), HavenPointerKind.Mouse))); Assert.True(surface.PointerMoved(new HavenPointerInput(new HavenPoint(boundary + 39, 12), new HavenPoint(boundary + 39, 12), HavenPointerKind.Mouse))); Assert.True(surface.PointerReleased(new HavenPointerInput(new HavenPoint(boundary + 39, 12), new HavenPoint(boundary + 39, 12), HavenPointerKind.Mouse))); Assert.True(surface.ColumnWidthAt(0) > 230); Assert.NotEmpty(changes);
+        var boundary = 42 + surface.ColumnWidthAt(0); Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(boundary - 1, 12), new HavenPoint(boundary - 1, 12), HavenPointerKind.Mouse))); Assert.True(surface.PointerMoved(new HavenPointerInput(new HavenPoint(boundary + 39, 12), new HavenPoint(boundary + 39, 12), HavenPointerKind.Mouse))); Assert.True(surface.PointerReleased(new HavenPointerInput(new HavenPoint(boundary + 39, 12), new HavenPoint(boundary + 39, 12), HavenPointerKind.Mouse))); Assert.True(surface.ColumnWidthAt(0) > 230); Assert.NotEmpty(changes);
     }
 
     [Fact]

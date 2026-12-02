@@ -14,16 +14,29 @@ namespace Haven.Desktop.Tests;
 
 public sealed partial class CanonicalCompatibleTaskContextCompositionTests
 {
-    [AvaloniaFact]
-    public async Task Build_session_records_Recent_only_after_the_same_real_manual_workbench_opens()
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task Build_session_records_Recent_only_after_the_same_real_manual_workbench_opens(int conflicts)
     {
         await Run(async rig =>
         {
             var token = TestContext.Current.CancellationToken;
             var landing = BuildLanding(rig);
             var settings = rig.Provider.GetRequiredService<IVersionedSettingsStore>();
+            var controlled = new StartSessionSettings(settings);
             using var lifetime = new CancellationTokenSource();
-            var session = CreateStartSession(rig, landing, lifetime, settings);
+            var session = CreateStartSession(rig, landing, lifetime, controlled);
+            DeveloperProjectWorkbenchPage? firstPublished = null;
+            controlled.BeforeCommit = async (key, cancellation) =>
+            {
+                var published = await Dispatcher.UIThread.InvokeAsync(() =>
+                    Assert.IsType<DeveloperProjectWorkbenchPage>(Assert.IsType<Border>(session.OriginalNativeView).Child));
+                firstPublished ??= published;
+                Assert.Same(firstPublished, published);
+                if (controlled.CommitCalls <= conflicts)
+                    await settings.SetAsync(key, new BuildProjectStartState(controlled.CommitCalls, [], []), cancellation);
+            };
             try
             {
                 await session.InitializeAsync(token);
@@ -35,6 +48,8 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 var reference = JsonSerializer.Deserialize<DeveloperProjectReference>(rig.ProjectReference)!;
                 await page.DispatchAsync("dev.references.open-task", StartManualSelection(page), token);
                 var workbench = Assert.IsType<DeveloperProjectWorkbenchPage>(view.Child);
+                Assert.Same(firstPublished, workbench);
+                Assert.Equal(conflicts + 1, controlled.CommitCalls);
                 Assert.True(session.IsPublicationCurrent);
                 Assert.NotSame(page, workbench);
                 Assert.True(workbench.TryGetValue("Status", out var openedStatus));
@@ -81,6 +96,8 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 {
                     close = session.CloseAndDrainAsync();
                     Assert.False(close.IsCompleted);
+                    Assert.False(session.IsPublicationCurrent);
+                    Assert.False(workbench.TryGetValue("Status", out _)); // Withdrawal precedes the held original's settlement.
                     settings.CommitRelease.TrySetResult();
                 }
                 var failure = await Record.ExceptionAsync(() => opening);
@@ -200,6 +217,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     {
         internal bool FailCommit, HoldRead, HoldCommit;
         internal int CommitCalls;
+        internal Func<string, CancellationToken, Task>? BeforeCommit;
         internal IOException Failure { get; } = new("Original Build preferences storage failed.");
         internal TaskCompletionSource ReadEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource ReadRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -230,6 +248,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             CommitEntered.TrySetResult();
             if (HoldCommit) await CommitRelease.Task; // Same ownership check when the original write ignores cancellation.
             if (FailCommit) throw Failure;
+            if (BeforeCommit is { } before) await before(key, token);
             return await Guarded.CompareExchangeGuardedAsync(key, expected, replacement, guards, admission, token);
         }
     }

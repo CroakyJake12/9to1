@@ -4,6 +4,7 @@ using System.Text.Json;
 using Dulche.Runtime;
 using Haven.Application;
 using Haven.Core;
+using Haven.Infrastructure;
 using Haven.Desktop.Services;
 using Xunit;
 
@@ -11,6 +12,55 @@ namespace Haven.Desktop.Tests;
 
 public sealed class DulcheSocketModelProviderTests
 {
+    [Fact]
+    public async Task CompatibilityCataloguePreservesHumanLabelsWithoutChangingDulcheDispatch()
+    {
+        using var handler = new ProtocolHandler();
+        var provider = CreateProvider(handler);
+        var registry = new ModelProviderRegistry([provider]);
+        // Dulche must never consult the absent legacy Ollama client.
+        var client = new ProviderRoutingModelClient(null!, registry, new PrivacyPreferencesStore());
+        var token = TestContext.Current.CancellationToken;
+        var models = await client.GetModelsAsync(token);
+        var worker = Assert.Single(models, model => model.Name == "dulche-local:worker:cpu");
+        Assert.Equal("CPU worker", worker.DisplayName);
+        Assert.Equal("CPU worker", worker.Label);
+        Assert.Equal(new ModelProviderIdentity(DulcheSocketModelProvider.ProviderId, "worker:cpu", true), worker.ProviderIdentity);
+        Assert.Equal("reviewer", Assert.Single(models, model => model.Name == "dulche-local:reviewer").Label);
+
+        var content = await client.CompleteAsync(
+            new(worker.Name, [new("user", "Retain the real routing identity")], EffortLevel.Medium), token);
+        Assert.Equal("Hello, friend.", content);
+        Assert.Equal("worker:cpu", handler.LastCompletion.GetProperty("model").GetString());
+        Assert.Equal(new[] { "/v1/status", "/v1/chat/completions" }, handler.Paths);
+    }
+
+    [Fact]
+    public void MissingCatalogueLabelRetainsTheOriginalIdentityWithoutInventingMetadata()
+    {
+        var model = new ModelDescriptor("actual-model", 0, "", "", "",
+            new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UnixEpoch);
+        Assert.Equal("actual-model", model.Label);
+        Assert.Equal("actual-model", (model with { DisplayName = " " }).Label);
+        var labelled = model with { DisplayName = "Original catalogue label" };
+        Assert.Equal("Original catalogue label", new ProviderModelDescriptor("provider", true, labelled).Label);
+        Assert.Equal("actual-model", labelled.Name);
+    }
+
+    [Fact]
+    public void CompatibilityLocalityComesFromProviderIdentityRatherThanTheVisibleLabel()
+    {
+        var native = new ModelDescriptor("model:cpu", 0, "", "", "",
+            new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UnixEpoch);
+        var client = new ProviderRoutingModelClient(null!, null!, null!);
+        var remote = client.ToCompatibilityDescriptor(new("remote-provider", false, native,
+            DisplayName: "Local CPU worker"));
+        Assert.Equal("remote-provider:model:cpu", remote.Name);
+        Assert.Equal("Local CPU worker", remote.Label);
+        Assert.Equal(new ModelProviderIdentity("remote-provider", "model:cpu", false), remote.ProviderIdentity);
+        Assert.Null(native.ProviderIdentity);
+    }
+
     [Fact]
     public async Task NativeCatalogueResolvesTheAuthorizedLocalIdAndStreamsItUnchanged()
     {
@@ -267,6 +317,17 @@ public sealed class DulcheSocketModelProviderTests
     private static DulcheLocalClient CreateClient(HttpMessageHandler handler) =>
         new(new UserPreferencesService(new Paths(
             Path.Combine(Path.GetTempPath(), "dulche-provider-" + Guid.NewGuid().ToString("N")))), handler);
+
+    private sealed class PrivacyPreferencesStore : IPrivacyPreferenceStore
+    {
+        public PrivacyPreferences Current { get; private set; } = PrivacyPreferences.Default;
+        public Task UpdateAsync(PrivacyPreferences preferences, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Current = preferences;
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class ProtocolHandler : HttpMessageHandler
     {

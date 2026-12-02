@@ -18,6 +18,7 @@ from unittest.mock import patch
 from model_catalog import GiB, ModelCatalog
 from model_formats import MAX_PARAMETERS, inspect_model
 from model_hub import Hub
+from test_moe_architecture import hf_model, gguf_bytes
 
 
 def gguf(
@@ -125,7 +126,10 @@ class CatalogueTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.cat = ModelCatalog(self.root / "state")
+        # Explicit admission fixture: these are tiny synthetic containers. The
+        # storage-pressure test below still exercises the unchanged 60 GiB floor.
+        self.capacity = lambda _: SimpleNamespace(free=100 * GiB)
+        self.cat = ModelCatalog(self.root / "state", disk_usage=self.capacity)
 
     def tearDown(self):
         self.cat.close()
@@ -153,7 +157,7 @@ class CatalogueTests(unittest.TestCase):
         job = self.import_path(model)
         self.assertEqual("completed", job["state"])
         self.cat.close()
-        self.cat = ModelCatalog(self.root / "state")
+        self.cat = ModelCatalog(self.root / "state", disk_usage=self.capacity)
         record = self.cat.get(job["installed_id"])
         self.assertEqual(
             ("llama", "external", 8, "Q4_K_M"),
@@ -316,7 +320,7 @@ class CatalogueTests(unittest.TestCase):
         self.cat.action(job["id"], "pause")
         block[1].set()
         self.cat.close()
-        self.cat = ModelCatalog(self.root / "state", hub=hub)
+        self.cat = ModelCatalog(self.root / "state", hub=hub, disk_usage=self.capacity)
         self.assertEqual("paused", self.cat.jobs(job["id"])["state"])
         self.cat.action(job["id"], "resume")
         done = self.wait(job)
@@ -365,3 +369,80 @@ class CatalogueTests(unittest.TestCase):
         j = self.import_path(p)
         self.assertEqual("failed", j["state"])
         self.assertEqual([], self.cat.installed())
+
+    def test_moe_import_retains_unqualified_descriptor_without_changing_backend(self):
+        p = self.root / "qwen.gguf"
+        p.write_bytes(gguf_bytes()[0])
+        original = inspect_model(p)
+        job = self.import_path(p)
+        self.assertEqual("completed", job["state"])
+        record = self.cat.get(job["installed_id"])
+        self.assertEqual(original["backend"], record["backend"])
+        self.assertEqual(original["compatibility"], record["compatibility"])
+        self.assertEqual("qwen3_moe", record["moe_discovery"]["family"])
+        self.assertEqual("unqualified", record["moe_discovery"]["state"])
+        self.assertFalse(record["moe_discovery"]["ready"])
+        self.assertFalse(record["moe_discovery"]["runtime_qualified"])
+        self.assertNotIn("serving_supported", record)
+        self.assertNotIn("ready", record)
+        self.assertNotIn("tensors", record["moe_discovery"])
+        self.cat.close()
+        self.cat = ModelCatalog(self.root / "state", disk_usage=self.capacity)
+        self.assertEqual(record["moe_discovery"], self.cat.get(job["installed_id"])["moe_discovery"])
+
+    def test_unknown_moe_operator_remains_importable_without_readiness(self):
+        path = self.root / "future"
+        config, _ = hf_model(path, architecture="future_moe")
+        job = self.import_path(path)
+        self.assertEqual("completed", job["state"])
+        record = self.cat.get(job["installed_id"])
+        self.assertIsNone(record["backend"])
+        self.assertEqual("unsupported", record["moe_discovery"]["state"])
+        self.assertIn("architecture.future_moe", record["moe_discovery"]["unknown_operators"])
+        self.assertFalse(record["moe_discovery"]["ready"])
+
+    def test_discovery_limitation_does_not_change_structural_import_contract(self):
+        path = self.root / "new-layout"
+        config, _ = hf_model(path)
+        config["num_experts"] = 4  # Existing format admission does not interpret expert geometry.
+        (path / "config.json").write_text(json.dumps(config))
+        original = inspect_model(path)
+        job = self.import_path(path)
+        self.assertEqual("completed", job["state"])
+        record = self.cat.get(job["installed_id"])
+        self.assertEqual(original["compatibility"], record["compatibility"])
+        self.assertEqual("unavailable", record["moe_discovery"]["state"])
+        self.assertIn("shape contradicts", record["moe_discovery"]["reason"])
+        self.assertFalse(record["moe_discovery"]["runtime_qualified"])
+
+    def test_reimport_refreshes_metadata_identity_without_starting_a_model(self):
+        path = self.root / "changing"
+        config, _ = hf_model(path)
+        first = self.cat.get(self.import_path(path)["installed_id"])
+        config["max_position_embeddings"] = 2048
+        (path / "config.json").write_text(json.dumps(config))
+        second = self.cat.get(self.import_path(path)["installed_id"])
+        self.assertEqual(first["id"], second["id"])
+        self.assertNotEqual(first["moe_discovery"]["metadata_fingerprint"], second["moe_discovery"]["metadata_fingerprint"])
+        self.assertEqual(2048, second["moe_discovery"]["geometry"]["context_length"])
+        self.assertFalse(second["moe_discovery"]["ready"])
+
+    def test_cancel_during_discovery_prevents_catalogue_commit(self):
+        path = self.root / "cancel.gguf"
+        path.write_bytes(gguf())
+        entered, release = threading.Event(), threading.Event()
+
+        def describing(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return {"state": "unqualified", "ready": False, "runtime_qualified": False}
+
+        with patch("model_catalog.discover_moe", side_effect=describing):
+            job = self.cat.submit("import", {"path": str(path)})
+            self.assertTrue(entered.wait(5))
+            self.cat.action(job["id"], "cancel")
+            release.set()
+            self.cat.close()
+        self.assertEqual("cancelled", self.cat.jobs(job["id"])["state"])
+        self.assertEqual([], self.cat.installed())
+        self.assertTrue(path.is_file())

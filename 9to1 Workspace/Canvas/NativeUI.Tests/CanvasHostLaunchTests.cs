@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -12,13 +13,12 @@ using HavenOS.Files;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using HavenOS.Home.PermissionsTrustNotifications;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace HavenOS.Apps.Canvas.NativeUI.Tests;
 
-/// <summary>Actual CUI host/catalogue controls. These checks intentionally do not
-/// require or claim drawing-engine, installed-app or target-ARM acceptance.</summary>
+/// <summary>Actual native CUI host/catalogue controls with the registered Home and Files owners.
+/// These checks do not claim drawing interoperability, installed-app or target-ARM acceptance.</summary>
 [Collection("Canvas native UI")]
 public sealed class CanvasHostLaunchTests
 {
@@ -57,6 +57,12 @@ public sealed class CanvasHostLaunchTests
             var before = await fixture.Bridge.OpenAsync(maths);
             var window = await fixture.ShowAsync();
             Assert.Equal(2, Cards(window).Length);
+            var retainedActions = CardActions(window);
+            Assert.Equal(4, retainedActions.Length);
+            Assert.Equal(retainedActions.Length, retainedActions.Distinct<Button>(ReferenceEqualityComparer.Instance).Count());
+            var hiddenChoices = retainedActions.Where(button => Equals(button.Content, "Select this Canvas")).ToArray();
+            Assert.Equal(2, hiddenChoices.Length);
+            Assert.All(hiddenChoices, button => Assert.False(button.IsEffectivelyVisible));
             var search = Assert.IsType<TextBox>(Find(window, "canvas-search-query"));
             search.Text = "Maths";
             Click(Assert.IsType<Button>(Find(window, "canvas-search")));
@@ -134,6 +140,12 @@ public sealed class CanvasHostLaunchTests
                 await UntilAsync(() => Find(shownWindow, "canvas-launch").IsEffectivelyVisible);
                 Assert.False(Find(shownWindow, "canvas-create").IsEffectivelyVisible);
                 var choose = Assert.Single(Cards(shownWindow), button => button.Content is string text && text == "Select this Canvas");
+                var retainedActions = CardActions(shownWindow);
+                Assert.Equal(2, retainedActions.Length);
+                Assert.NotSame(retainedActions[0], retainedActions[1]);
+                var hiddenOpen = Assert.Single(retainedActions, button => !Equals(button.Content, "Select this Canvas"));
+                Assert.False(hiddenOpen.IsEffectivelyVisible);
+                Assert.True(choose.IsEffectivelyVisible);
                 Click(choose);
                 var target = await selection.Choice;
                 var selectedTarget = Assert.IsType<CanvasEmbeddedArtifactTarget>(target);
@@ -149,6 +161,9 @@ public sealed class CanvasHostLaunchTests
                 window?.Close();
             }
 
+            // Genuine prior permission activity reproduces the long Home review history.
+            for (var i = 0; i < 6; i++)
+                await fixture.SeedCatalogueArtifactAsync("Prior permission " + i);
             var createOwner = fixture.CreateSurface(process.Token);
             Window? createWindow = null;
             try
@@ -282,7 +297,11 @@ public sealed class CanvasHostLaunchTests
         foreach (var child in children)
             foreach (var descendant in AuthoredTree(child)) yield return descendant;
     }
-    internal static Button[] Cards(Control root) => Find(root, "canvas-launch-cards")
+    // Repeat retains separate Open and Select actions in each row's native Panel.
+    // Active=false hides the counterpart but does not remove it from visual traversal.
+    internal static Button[] Cards(Control root) => CardActions(root)
+        .Where(button => button.IsEffectivelyVisible).ToArray();
+    private static Button[] CardActions(Control root) => Find(root, "canvas-launch-cards")
         .GetVisualDescendants().OfType<Button>().ToArray();
     internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Click(Control root, string content) => Click(Assert.Single(root.GetVisualDescendants().OfType<Button>(),
@@ -305,7 +324,7 @@ public sealed class CanvasHostLaunchTests
         }
         Assert.True(await predicate());
     }
-    private static async Task AcceptAndFinishAsync(Control root, HomePermissionTrustService permissions, CancellationToken token)
+    private static async Task AcceptAndFinishAsync(Window root, HomePermissionTrustService permissions, CancellationToken token)
     {
         await UntilAsync(() => root.GetVisualDescendants().OfType<Button>().Any(button =>
             Equals(button.Content, "Accept once") && button.IsEnabled));
@@ -317,14 +336,37 @@ public sealed class CanvasHostLaunchTests
         }
         await UntilAsync(() => root.GetVisualDescendants().OfType<Button>().Any(button =>
             Equals(button.Content, "Finish approved request") && button.IsEnabled));
-        Click(root, "Finish approved request");
+        var finish = Assert.IsAssignableFrom<Button>(Find(root, "canvas-finish-request"));
+        var review = Find(root, "canvas-home-approvals");
+        foreach (var height in new[] { 875d, 550d })
+        {
+            root.Height = height;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            root.UpdateLayout();
+            Assert.True(finish.IsEffectivelyVisible);
+            var top = finish.TranslatePoint(default, root)!.Value;
+            var bottom = finish.TranslatePoint(new(finish.Bounds.Width, finish.Bounds.Height), root)!.Value;
+            Assert.True(top.Y >= 0 && bottom.Y <= root.Bounds.Height + 1);
+            Assert.True(top.X >= 0 && bottom.X <= root.Bounds.Width + 1);
+            Assert.True(finish.Bounds.Height >= 44);
+            var reviewBottom = review.TranslatePoint(new(0, review.Bounds.Height), root)!.Value;
+            Assert.True(reviewBottom.Y <= top.Y + 1);
+        }
+        Assert.Contains(review.GetVisualDescendants().OfType<ScrollViewer>(),
+            scroll => scroll.Viewport.Height > 0 && scroll.Extent.Height > scroll.Viewport.Height);
+        Assert.True(finish.Focus());
+        root.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        root.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
     }
 
     internal sealed class Fixture : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "canvas-launch-" + Guid.NewGuid().ToString("N"));
-        private ServiceProvider _services = null!;
-        internal IServiceProvider Services => _services;
+        private readonly CancellationTokenSource _process = new();
+        private HomeNativeWindowsComposition _home = null!;
+        private NativeFilesWorkspaceService _files = null!;
+        private CanvasHomeWindowFactory _factory = null!;
+        internal IServiceProvider Services => _home.Services;
         private CanvasHostWindow? _window;
         private readonly List<Exception> _expectedFailures = [];
         private bool _expectedCloseRefusal;
@@ -341,52 +383,87 @@ public sealed class CanvasHostLaunchTests
         internal void ExpectExactFailure(Exception cause) => _expectedFailures.Add(cause);
         internal NativeFilesWorkspace Workspace = null!;
         internal CanvasFilesArtifactBridge Bridge = null!;
-        internal HomePermissionTrustService Permissions = null!;
-        internal HomeResourceOperationBroker Broker = null!;
+        internal HomePermissionTrustService Permissions => _home.Permissions;
+        internal HomeResourceOperationBroker Broker => _home.Broker;
         internal NativeFilesWorkspaceAuthority Authority = null!;
         internal HostedItemId Folder => Workspace.Configuration.AppFolders["canvas"];
-        internal CanvasHostSurface CreateSurface(CancellationToken lifetime) => new(_services, lifetime,
-            (workspace, capability, alive, token) => Authority.CaptureOriginalCanvasCommitFenceAsync(
-                workspace, Broker, capability, alive, token));
+        internal CanvasHostSurface CreateSurface(CancellationToken lifetime)
+            => _factory.CreateOriginalSurface(lifetime, source => source());
         internal static async Task<Fixture> CreateAsync()
         {
             var fixture = new Fixture();
             Directory.CreateDirectory(fixture._root);
             try
             {
-                var state = new FileHomeCoreStateStore(Path.Combine(fixture._root, "home.json"));
-                var profiles = new HomeLocalProfileIdentity(state, new OperatingSystemPrincipalSource());
-                var files = new NativeFilesWorkspaceService(state, profiles);
-                fixture.Permissions = new(state, new CanvasNativeActionPolicies().TryGet);
-                var ownership = new HomeLocalStoreOwnership(state, profiles, new HomeLocalStoreEvidenceRegistry([files]), fixture.Permissions);
-                fixture.Authority = new(files, profiles, new HomeResourceStoreOwnershipAuthority(ownership, profiles));
+                fixture._home = new(new FileHomeCoreStateStore(fixture.HomeStatePath),
+                    new OperatingSystemPrincipalSource(), new Paths(fixture._root),
+                    new("canvas.native.launch." + Guid.NewGuid().ToString("N")), originalActionPolicies: [new CanvasNativeActionPolicies()],
+                    configureOriginalStores: identity =>
+                    {
+                        fixture._files = new(identity.StateStore, identity.Profiles);
+                        return new([fixture._files], new Dictionary<Type, object>
+                        { [typeof(NativeFilesWorkspaceService)] = fixture._files });
+                    },
+                    configureOriginalResolvers: ownership =>
+                    {
+                        fixture.Authority = new(fixture._files, ownership.Identity.Profiles, ownership.Ownership);
+                        return new([new FilesArtifactResourceResolver(fixture.Authority)], new Dictionary<Type, object>
+                        { [typeof(NativeFilesWorkspaceAuthority)] = fixture.Authority });
+                    });
+                await fixture._home.StartOriginalAsync();
                 var selected = Path.Combine(fixture._root, "selected-empty-workspace"); Directory.CreateDirectory(selected);
-                await files.ConfigureNewAsync(selected, ownership, default);
-                fixture.Workspace = (await fixture.Authority.GetCurrentAsync(default))!;
-                var resources = new ResourceAuthorizationService(profiles, [new FilesArtifactResourceResolver(async (actor, token) =>
-                { var current = await fixture.Authority.GetCurrentAsync(token); return current?.Actor == actor ? current.Provider : null; },
-                async (actor, app, token) =>
-                { var current = await fixture.Authority.GetCurrentAsync(token); return current?.Actor == actor && current.Configuration.AppFolders.TryGetValue(app, out var folder) ? folder : null; })]);
-                fixture.Broker = new(resources, fixture.Permissions);
-                var runtime = new HomeCoreRuntime([new HomeCoreStateService(state), new HomePermissionsCoreService(fixture.Permissions, profiles)]);
-                var registrations = new ServiceCollection();
-                registrations.AddSingleton(runtime); registrations.AddSingleton(profiles);
-                registrations.AddSingleton<IAuthenticatedResourceActorSource>(profiles);
-                registrations.AddSingleton(files); registrations.AddSingleton(fixture.Authority); registrations.AddSingleton(resources);
-                registrations.AddSingleton(fixture.Broker); registrations.AddSingleton(fixture.Permissions); registrations.AddSingleton(ownership);
-                fixture._services = registrations.BuildServiceProvider();
-                fixture.Bridge = new(profiles, actor => actor == fixture.Workspace.Actor ? fixture.Workspace.Provider : null,
-                    fixture.Workspace.Directories, resources, () => true,
-                    (actor, provider, token) => fixture.Authority.CaptureCommitAuthorityAsync(actor, provider, () => true, token));
+                await fixture._files.ConfigureNewAsync(selected, fixture._home.LocalStoreOwnership, fixture._process.Token);
+                fixture.Workspace = await fixture.Authority.GetCurrentAsync(fixture._process.Token)
+                    ?? throw new InvalidOperationException("The original Files workspace was not bound.");
+                fixture.Bridge = new(fixture._home.Profiles, actor => actor == fixture.Workspace.Actor ? fixture.Workspace.Provider : null,
+                    fixture.Workspace.Directories, fixture._home.Resources, () => !fixture._process.IsCancellationRequested,
+                    captureOriginalHomeFence: (actor, provider, capability, token) =>
+                    {
+                        if (actor != fixture.Workspace.Actor || !ReferenceEquals(provider, fixture.Workspace.Provider))
+                            throw new UnauthorizedAccessException("The original Canvas catalogue fixture owner changed.");
+                        return fixture.Authority.CaptureOriginalCanvasCommitFenceAsync(fixture.Workspace, fixture.Broker, capability,
+                            () => !fixture._process.IsCancellationRequested, token);
+                    }, originalFilesRoot: fixture.Workspace.Configuration.RootDirectory);
+                fixture._factory = new(fixture._home, fixture._files, fixture.Authority, fixture._process.Token);
                 return fixture;
             }
-            catch { await fixture.DisposeAsync(); throw; }
+            catch (Exception original)
+            {
+                try { await fixture.DisposeAsync(); }
+                catch (Exception cleanup)
+                { throw new AggregateException("The original Canvas launch fixture and its cleanup both failed.", original, cleanup); }
+                throw;
+            }
         }
         internal async Task<HostedItemId> SeedCatalogueArtifactAsync(string name)
-            => (await Bridge.CreateAsync(CanvasArtifact.Create(name))).FileId;
+        {
+            var token = _process.Token;
+            var folder = await Workspace.Provider.GetForOriginalStoreAsync(Workspace.Configuration.StoreId, Folder, token);
+            Assert.True(folder.IsSuccess);
+            var intent = CanvasCreateIntent.Capture(CanvasArtifact.Create(name),
+                new(Folder, folder.Value!.CurrentRevisionId) { ExpectedStoreId = Workspace.Configuration.StoreId });
+            var request = await Broker.AuthorizeAsync(CanvasCreateIntent.TargetAppId, CanvasCreateIntent.ActionId,
+                intent.Scopes, intent.Arguments, "Create disposable Canvas catalogue fixture", null,
+                "canvas-native-launch-fixture", token);
+            Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
+            Assert.True((await Permissions.DecideAsync(request.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+            var capability = Assert.IsType<HomeResourceExecutionCapability>(
+                await Broker.BeginExecutionCapabilityAsync(request.RequestId, intent.Arguments, token));
+            var committed = await new CanvasHomeCreateOperation(Bridge, Broker, _home.Profiles).ExecuteAsync(intent, capability, token);
+            Assert.True(Bridge.TryGetOriginalCommit(capability, out var acknowledged));
+            Assert.Equal(committed.FileId, acknowledged!.FileId);
+            Assert.Equal(committed.FilesRevision.Id, acknowledged.Revision.Id);
+            Assert.True((await Broker.CompleteExecutionAsync(capability, new(HomePermissionRequestState.Succeeded,
+                "CANVAS_CATALOGUE_FIXTURE_CREATED", "Disposable Canvas catalogue fixture committed.",
+                [new("files.item", committed.FileId.ToString())]), token)).Succeeded);
+            var reopened = await Bridge.OpenAsync(committed.FileId, Workspace.Configuration.StoreId, token);
+            Assert.Equal(committed.FilesRevision.Id, reopened.CasRevisionId);
+            Assert.Equal(CanvasArtifactCodec.Serialize(committed.Artifact), CanvasArtifactCodec.Serialize(reopened.Artifact));
+            return committed.FileId;
+        }
         internal async Task<CanvasHostWindow> ShowAsync()
         {
-            _window = new CanvasHostWindow(_services);
+            _window = _factory.CreateOriginalWindow();
             _window.Show(); await _window.Initialization;
             _window.UpdateLayout();
             return _window;
@@ -442,7 +519,7 @@ public sealed class CanvasHostLaunchTests
                 catch (Exception error)
                 {
                     if (!ContainsOnlyAttestedCauses(actual, _expectedFailures, _window.ObserveOwnedFailureCauses))
-                        failures.Add(error);
+                        failures.Add((Exception?)actual.Exception ?? error);
                 }
                 try
                 {
@@ -459,12 +536,24 @@ public sealed class CanvasHostLaunchTests
                     catch (Exception error) { failures.Add(error); }
                 }
             }
-            try { if (_services is not null) await _services.DisposeAsync(); }
+            try { _process.Cancel(); }
+            catch (Exception error) { failures.Add(error); }
+            Task? homeClose = null;
+            try { if (_home is not null) { homeClose = _home.CloseAndDrainAsync(); await homeClose; } }
+            catch (Exception error) { failures.Add((Exception?)homeClose?.Exception ?? error); }
+            try { _process.Dispose(); }
             catch (Exception error) { failures.Add(error); }
             try { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
             catch (Exception error) { failures.Add(error); }
             if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
             if (failures.Count > 1) throw new AggregateException("Canvas test and independent teardown failures.", failures);
         }
+    }
+
+    private sealed class Paths(string root) : IAppPaths
+    {
+        public string DataDirectory => root; public string DatabasePath => Path.Combine(root, "database");
+        public string BrowserProfileDirectory => Path.Combine(root, "browser"); public string AttachmentsDirectory => Path.Combine(root, "attachments");
+        public string LogsDirectory => Path.Combine(root, "logs"); public string LegacyStatePath => Path.Combine(root, "legacy");
     }
 }

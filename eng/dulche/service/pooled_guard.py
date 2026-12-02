@@ -10,34 +10,17 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import threading
 import time
 
 from engine_profiles import EngineError, INKLING_POOL
+from pooled_health import bounded_callbacks
 
 
 def parallel(actions, timeout=13):
-    done, errors = {}, {}
-    lock = threading.Lock()
-    def invoke(name, callback):
-        try:
-            callback()
-        except Exception as exc:
-            with lock:
-                errors[name] = type(exc).__name__ + ": " + str(exc)[:300]
-        finally:
-            with lock:
-                done[name] = True
-    for name, callback in actions.items():
-        threading.Thread(target=invoke, args=(name, callback), daemon=True).start()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        with lock:
-            if len(done) == len(actions):
-                break
-        time.sleep(0.02)
-    with lock:
-        failures = {**errors, **{name: "deadline exceeded" for name in actions if name not in done}}
+    _, errors = bounded_callbacks({name: (lambda remaining, callback=callback: callback())
+                                   for name, callback in actions.items()}, timeout)
+    failures = {name: type(error).__name__ + ": " + str(error)[:300]
+                for name, error in errors.items()}
     if failures:
         raise EngineError("Independent thermal stops were not all verified: " + str(failures))
 

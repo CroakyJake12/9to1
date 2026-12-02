@@ -48,6 +48,7 @@ public sealed record CuiAccessibilitySettings
 public static class CuiTypography
 {
     public const string InterfaceFontFamily = "Montserrat, Segoe UI, Arial, sans-serif";
+    public const string RetroInterfaceFontFamily = "Cascadia Code, SFMono-Regular, Consolas, Liberation Mono, monospace";
     public const string CodeFontFamily = "Cascadia Mono, Consolas, monospace";
     public const FontWeight BodyWeight = FontWeight.Medium;
     public const double BodySize = 14d;
@@ -57,6 +58,12 @@ public static class CuiTypography
 
     public static string ResolveInterfaceFontFamily(string? preferredFamily = null) =>
         ResolveFamily(preferredFamily, InterfaceFontFamily);
+
+    /// <summary>Preset chrome typography. An explicit accessibility choice retains
+    /// its existing fallback chain; authored control/document fonts remain separate.</summary>
+    public static string ResolveThemeInterfaceFontFamily(CuiTheme theme, string? preferredFamily = null) =>
+        theme == CuiTheme.Retro && string.IsNullOrWhiteSpace(preferredFamily)
+            ? RetroInterfaceFontFamily : ResolveInterfaceFontFamily(preferredFamily);
 
     public static string ResolveCodeFontFamily(string? preferredFamily = null) =>
         ResolveFamily(preferredFamily, CodeFontFamily);
@@ -289,7 +296,11 @@ public static class CuiAccessibilityPalette
     {
         var profile = (settings ?? CuiAccessibilitySettings.Default).Validate();
         if (!profile.HighContrast)
+        {
+            if (palette.GlowOrigin is { } glow && (profile.Brightness != 50 || profile.ColourContrast != 50))
+                return CuiAtlasGlowMaterial.Resolve(palette, glow.Appearance, glow.Accent, profile.Brightness, profile.ColourContrast);
             return AdjustDisplay(palette, profile.Brightness, profile.ColourContrast);
+        }
 
         var backgroundLuminance = (0.2126d * palette.TideBase.R) + (0.7152d * palette.TideBase.G) + (0.0722d * palette.TideBase.B);
         var isDark = backgroundLuminance < 127.5d;

@@ -26,7 +26,7 @@ namespace Haven.Desktop.Tests;
 
 /// <summary>Compiled product HUI, actual CUI composer and Avalonia popup component evidence.
 /// Headless fallback captures do not establish installed native PopupRoot qualification.</summary>
-public sealed class ChatAddMenuAtlasTests
+public sealed partial class ChatAddMenuAtlasTests
 {
     // Capture once before pumping callbacks from other retained UI owners.
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
@@ -61,7 +61,7 @@ public sealed class ChatAddMenuAtlasTests
             var catalogue = Catalogue.Create();
             scene.SetCatalogue(catalogue.Agents, catalogue.Capabilities, catalogue.Skills, catalogue.Apps);
             var selected = new List<AddMenuSelection>();
-            scene.CatalogItemSelected += (_, selection) => selected.Add(selection);
+            scene.CatalogItemSelected += (_, selection) => { selected.Add(selection); scene.AcknowledgeAttachQuerySelection(selection); };
             var message = rig.Message;
             message.Text = "Keep my current draft.";
             message.CaretIndex = message.Text.Length;
@@ -78,7 +78,8 @@ public sealed class ChatAddMenuAtlasTests
             Assert.Same(rig.Add, scene.AddMenuPopup!.PlacementTarget);
             Assert.Same(scene.ComposerView, scene.AddMenuPopup.Parent);
             Assert.InRange(rig.PopupHost.Bounds.Width, 300, Math.Min(820, width - 24) + .5);
-            Assert.InRange(rig.PopupHost.Bounds.Height, 1, Math.Min(470, height - (width <= 600 ? 190 : 200)) + .5);
+            var composerTop = scene.ComposerView.TranslatePoint(default, rig.Window)!.Value.Y;
+            Assert.InRange(rig.PopupHost.Bounds.Height, 1, Math.Min(470, composerTop - 18) + .5);
             AssertInViewport(rig.PopupHost, scene.AddMenuPrefab.GetComponent<HavenButton>("Dismiss"));
             Assert.Empty(selected);
             await rig.CaptureAsync($"attach-collapsed-{theme}-{width}x{height}{captureSuffix}");
@@ -87,7 +88,7 @@ public sealed class ChatAddMenuAtlasTests
             await rig.SettleAsync();
             Assert.Single(headers, item => item.State.HasFlag(HavenElementState.Expanded));
             Assert.Same(scene.AddMenuPrefab.GetComponent<Container>("AttachAppsSection"), scene.CatalogPanel.Parent);
-            Assert.Equal(HavenVisibility.Visible, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
+            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
             Assert.Equal("Search Plugins & Apps", scene.CatalogSearch.Placeholder);
             Assert.Contains(Results(scene), item => item.Content == "Document reader");
             Assert.Contains(Results(scene), item => item.Content == "Boards");
@@ -106,10 +107,10 @@ public sealed class ChatAddMenuAtlasTests
             }
             await rig.CaptureAsync($"attach-expanded-{theme}-{width}x{height}{captureSuffix}");
 
-            rig.PopupHost.FocusElement(scene.CatalogSearch);
-            rig.PopupHost.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "Boards" });
+            Assert.True(message.IsFocused);
+            rig.Window.KeyTextInput("Boards");
             await rig.SettleAsync();
-            Assert.Equal("Boards", scene.CatalogSearch.Text);
+            Assert.Equal("Keep my current draft.Boards", message.Text);
             Assert.Equal("Boards", Assert.Single(Results(scene)).Content);
             Assert.Empty(selected);
             rig.Click(Assert.Single(Results(scene)));
@@ -194,28 +195,28 @@ public sealed class ChatAddMenuAtlasTests
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
             var headers = CategoryHeaders(rig.Scene.AddMenuPrefab);
-            Assert.True(headers[0].State.HasFlag(HavenElementState.Focused));
+            Assert.True(rig.Message.IsFocused);
             rig.Key(Key.Down);
-            Assert.True(headers[1].State.HasFlag(HavenElementState.Focused));
-            rig.Key(Key.End);
-            Assert.True(headers[^1].State.HasFlag(HavenElementState.Focused));
-            rig.Key(Key.Home);
-            Assert.True(headers[0].State.HasFlag(HavenElementState.Focused));
+            Assert.True(headers[0].State.HasFlag(HavenElementState.Selected));
+            rig.Key(Key.Down);
+            Assert.True(headers[1].State.HasFlag(HavenElementState.Selected));
+            rig.Key(Key.Up);
+            Assert.True(headers[0].State.HasFlag(HavenElementState.Selected));
             rig.Key(Key.Enter, release: true);
             await rig.SettleAsync();
             Assert.True(headers[0].State.HasFlag(HavenElementState.Expanded));
             Assert.Empty(actions);
             Assert.Equal("Choose files…", Assert.Single(Results(rig.Scene)).Content);
-            rig.PopupHost.FocusElement(rig.Scene.CatalogSearch);
-            rig.PopupHost.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "device" });
+            rig.Window.KeyTextInput("device");
             rig.Key(Key.Down);
-            Assert.True(rig.Scene.CatalogSearch.State.HasFlag(HavenElementState.Focused));
-            Assert.Equal("device", rig.Scene.CatalogSearch.Text);
+            Assert.True(rig.Message.IsFocused);
+            Assert.Equal("device", rig.Message.Text);
             await rig.SettleAsync();
             rig.Click(Assert.Single(Results(rig.Scene)));
             Assert.Equal([AddMenu.AddMenuAction.File], actions);
             Assert.False(rig.Scene.AddMenuPopup!.IsOpen);
             Assert.Null(rig.Scene.AddMenuPopup.Parent);
+            Assert.Equal("device", rig.Message.Text); // Opening a chooser is not file acceptance.
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
@@ -233,19 +234,21 @@ public sealed class ChatAddMenuAtlasTests
             rig.Scene.CatalogItemSelected += (_, selection) => selected.Add(selection);
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
-            var originalSearch = rig.Scene.CatalogSearch;
+            var originalSearch = rig.Message;
             rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Instructions"));
             await rig.SettleAsync();
-            originalSearch.Text = "no such skill";
+            rig.Window.KeyTextInput("no such skill");
             await rig.SettleAsync();
             Assert.Empty(Results(rig.Scene));
             Assert.Contains(rig.Scene.CatalogRows.Children.OfType<HavenText>(), item => item.Content == "No matching items.");
             rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
             await rig.SettleAsync();
-            Assert.Same(originalSearch, rig.Scene.AddMenuPrefab.GetComponent<Input>("CatalogSearch"));
-            Assert.Equal(string.Empty, originalSearch.Text);
+            Assert.Same(originalSearch, rig.Message);
+            Assert.Equal("no such skill", originalSearch.Text);
+            Assert.Empty(Results(rig.Scene));
+            rig.Scene.Input.SetSelection(0, originalSearch.Text!.Length);
+            rig.Window.KeyTextInput("Document");
             Assert.Equal(2, Results(rig.Scene).Count);
-            originalSearch.Text = "Document";
             rig.Scene.SetCatalogue([], [duplicate], [], []);
             await rig.SettleAsync();
             Assert.Equal("Document", originalSearch.Text);
@@ -313,8 +316,8 @@ public sealed class ChatAddMenuAtlasTests
             Assert.True(rig.Scene.AddMenuPopup!.IsOpen);
             Assert.False(firstToolbar.IsEffectivelyVisible);
             Assert.Null(VisibleToolbar());
-            Assert.True(CategoryHeaders(rig.Scene.AddMenuPrefab)[0].State.HasFlag(HavenElementState.Focused),
-                "Attach must receive final focus after the old formatting portal retires.");
+            Assert.True(input.IsFocused,
+                "Attach searches in the retained composer after the old formatting portal retires.");
             AssertUnchanged();
 
             // A formatting action admitted while Attach is open closes that exact popup.
@@ -359,6 +362,86 @@ public sealed class ChatAddMenuAtlasTests
                 Assert.Equal(5, view.Input.SelectionStart); Assert.Equal(4, view.Input.SelectionLength);
                 Assert.Equal(permission, source.ActionMode);
             }
+        }
+        catch (Exception error) { rig.PrimaryFailure = error; throw; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(400, 520)]
+    [InlineData(1000, 760)]
+    public async Task Attach_card_clears_the_expanded_draft_and_outside_pointer_reaches_its_input(int width, int height)
+    {
+        await using var rig = await Rig.CreateAsync(width, height, "Professional", _token);
+        try
+        {
+            const string draft = "Keep this paragraph.\nAnd this next line.\nThe editor stays accessible.";
+            var input = rig.Message;
+            input.Text = draft;
+            rig.Scene.Input.SetSelection(5, 9);
+            var sends = 0;
+            rig.Scene.SendRequested += (_, _) => sends++;
+            await rig.SettleAsync();
+            rig.Add.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            await rig.Scene.ComposerView.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10), _token);
+            await rig.SettleAsync();
+
+            var popup = Assert.IsType<Avalonia.Controls.Primitives.Popup>(rig.Scene.AddMenuPopup);
+            Assert.True(popup.IsOpen);
+            var composerOrigin = rig.Scene.ComposerView.TranslatePoint(default, rig.Window)!.Value;
+            var first = rig.Window.PointToClient(rig.PopupHost.PointToScreen(default));
+            var last = rig.Window.PointToClient(rig.PopupHost.PointToScreen(
+                new Point(rig.PopupHost.Bounds.Width, rig.PopupHost.Bounds.Height)));
+            var card = new Rect(first, last);
+            Assert.InRange(card.Left, 0, width);
+            Assert.True(card.Right <= width + 1);
+            Assert.True(card.Top >= 0);
+            Assert.True(card.Bottom <= composerOrigin.Y - 5,
+                $"Attach {card} must stay above the whole expanded composer at {composerOrigin.Y}.");
+            Assert.Equal(draft, rig.Scene.Input.Text);
+            Assert.Equal("this", rig.Scene.Input.SelectedText);
+            Assert.True(popup.OverlayDismissEventPassThrough);
+            await rig.CaptureAsync($"attach-expanded-clear-{width}x{height}");
+
+            var point = input.TranslatePoint(new Point(input.Bounds.Width / 2, input.Bounds.Height / 2), rig.Window)!.Value;
+            Assert.False(card.Contains(point));
+            rig.Window.MouseMove(point);
+            rig.Window.MouseDown(point, MouseButton.Left);
+            rig.Window.MouseUp(point, MouseButton.Left);
+            await rig.SettleAsync();
+            Assert.False(popup.IsOpen);
+            Assert.Null(popup.Parent);
+            Assert.True(input.IsFocused, "Closing Attach must preserve focus on the input clicked outside it.");
+            Assert.Same(input, rig.Message);
+            Assert.Equal(draft, rig.Scene.Input.Text);
+            Assert.Equal(0, sends);
+        }
+        catch (Exception error) { rig.PrimaryFailure = error; throw; }
+    }
+
+    [AvaloniaFact]
+    public async Task Formatting_and_emoji_replace_the_exact_backwards_native_selection()
+    {
+        await using var rig = await Rig.CreateAsync(900, 700, "Professional", _token);
+        try
+        {
+            var box = rig.Message;
+            box.Text = "Keep this draft.";
+            box.SelectionStart = 9;
+            box.SelectionEnd = 5;
+            Assert.Equal("this", box.SelectedText);
+            Assert.Equal(5, rig.Scene.Input.SelectionStart);
+            Assert.Equal(4, rig.Scene.Input.SelectionLength);
+            await rig.Scene.ComposerView.Bindings.DispatchAsync("composer.format", "Bold", _token);
+            Assert.Equal("Keep **this** draft.", box.Text);
+            Assert.Equal("**this**", rig.Scene.Input.SelectedText);
+
+            box.Text = "Keep this draft.";
+            box.SelectionStart = 9;
+            box.SelectionEnd = 5;
+            await rig.Scene.ComposerView.Bindings.DispatchAsync("composer.emoji-insert", "🙂", _token);
+            Assert.Equal("Keep 🙂 draft.", box.Text);
+            Assert.Equal(0, rig.Scene.Input.SelectionLength);
+            Assert.Equal(7, rig.Scene.Input.CaretIndex);
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
@@ -541,7 +624,7 @@ public sealed class ChatAddMenuAtlasTests
                 CapabilityPlatform.All, CapabilityRiskClass.ReadOnly, CapabilityAvailability.Available, "[]", "fixture-provider", true, true, true, true, now);
             return new(
                 [new(Guid.NewGuid(), "Research Specialist", "Research supplied context", "Use the provided sources", "agents", "local-model", null, "[]", "{}", true, true, now)],
-                [capability, capability with { Id = Guid.NewGuid(), Key = "unsupported.fixture", Name = "Unavailable integration", Availability = CapabilityAvailability.Unsupported },
+                [capability, capability with { Id = Guid.NewGuid(), Key = "unsupported.fixture", Name = "Unavailable integration", Description = "An unavailable integration for this fixture", Availability = CapabilityAvailability.Unsupported },
                     capability with { Id = Guid.NewGuid(), Key = "disabled.fixture", Name = "Disabled capability", IsEnabled = false }],
                 [new(Guid.NewGuid(), "Study skill", "Explain provided material", "skills", "Use examples", false, true, true, now)],
                 [new(Guid.NewGuid(), "boards", "Boards", "Organise supplied work", "apps", HavenMode.Chat, "[]", "[]", "[]", "[]", "", ModeSource.BuiltIn, ModeInstallState.BuiltIn, "9to1", "1", "[]", now, now)]);

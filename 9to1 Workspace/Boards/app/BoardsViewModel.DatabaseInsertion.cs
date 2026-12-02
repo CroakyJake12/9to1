@@ -1,6 +1,5 @@
 using System.Text.Json;
 using CakeOS.Apps.Boards.Contract;
-using Haven.Core;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -24,9 +23,11 @@ public sealed partial class BoardsViewModel
 
     private async Task InsertDatabaseRelativeAsync(string command, string blockId, BlockInsertionPlacement placement)
     {
+        // Only a previously created artifact may pass this compatibility path.
+        // New Data-linked insertion waits for the authorised source picker.
+        if (DatabaseInsertionCommand(command) != "database-retry")
+        { Set("StatusText", HavenRichNotesOps.DataLinkedInsertionUnavailableReason); return; }
         if (!RequireEditMode() || _creatingDatabase || _session is not ContractSessionAdapter adapter) return;
-        if (command != "database-retry" && HasPendingDatabaseLink)
-        { Set("StatusText", "Link the previously created database before creating another."); return; }
         if (placement == BlockInsertionPlacement.Replace && HasDatabaseDrafts)
         { Set("StatusText", "Save or discard edited database fields before replacing content."); return; }
         var row = PageBlocks.FirstOrDefault(block => block.Id == blockId);
@@ -44,12 +45,9 @@ public sealed partial class BoardsViewModel
         _creatingDatabase = true;
         try
         {
-            if (command != "database-retry")
-                _pendingDatabase = await DatabaseBlocks.CreateAsync(command == "database-timeline"
-                    ? DataRecordViewKind.Timeline : DataRecordViewKind.Table);
             if (_pendingDatabase is null) return;
-            // Retain the artifact even if its original editor/page retired during creation.
-            // Only a later explicit recovery action may choose another destination.
+            // Retain the original artifact even if its editor/page retired.
+            // Only an explicit recovery action may choose another destination.
             _pendingDatabaseDestination = destination;
             _pendingDatabasePage = destination.PageId;
             if (!Current()) { DatabaseLinkRecovery("The insertion origin changed while creating the database."); return; }

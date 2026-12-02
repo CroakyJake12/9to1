@@ -9,7 +9,7 @@ public sealed partial class MeshCoordinator
     public const string RemoteModelCapability = "mesh-model-use";
     public const string RemoteAgentCapability = "mesh-agent-use";
     private static readonly TimeSpan RuntimeRpcTimeout = TimeSpan.FromMinutes(5);
-    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<MeshRuntimeRpcResponse>> _pendingRuntimeRpcs = new();
+    private readonly ConcurrentDictionary<Guid, PendingRuntimeRpc> _pendingRuntimeRpcs = new();
     private IMeshInboundRuntimeExecutor? _inboundRuntime;
 
     public MeshCoordinator(
@@ -109,7 +109,7 @@ public sealed partial class MeshCoordinator
     private async Task<MeshRuntimeRpcResponse> SendRuntimeRpcAsync(Guid deviceId, string kind, object request, Guid requestId, CancellationToken cancellationToken)
     {
         var completion = new TaskCompletionSource<MeshRuntimeRpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_pendingRuntimeRpcs.TryAdd(requestId, completion)) throw new InvalidOperationException("Duplicate Mesh runtime RPC identifier.");
+        if (!_pendingRuntimeRpcs.TryAdd(requestId, new PendingRuntimeRpc(deviceId, completion))) throw new InvalidOperationException("Duplicate Mesh runtime RPC identifier.");
         try
         {
             await _transport.SendAsync(deviceId, kind, JsonSerializer.Serialize(request), cancellationToken).ConfigureAwait(false);
@@ -132,7 +132,10 @@ public sealed partial class MeshCoordinator
             try
             {
                 var response = JsonSerializer.Deserialize<MeshRuntimeRpcResponse>(message.Payload);
-                if (response is not null && _pendingRuntimeRpcs.TryGetValue(response.RequestId, out var pending)) pending.TrySetResult(response);
+                // The transport authenticates the sender, not its authority to answer another peer's RPC.
+                if (response is not null && _pendingRuntimeRpcs.TryGetValue(response.RequestId, out var pending)
+                    && pending.DeviceId == message.SourceDeviceId)
+                    pending.Completion.TrySetResult(response);
             }
             catch (JsonException) { }
             return true;
@@ -234,6 +237,7 @@ public sealed partial class MeshCoordinator
     private sealed record MeshModelCompleteRequest(Guid RequestId, string ProviderId, OllamaChatRequest Request);
     private sealed record MeshModelToolsRequest(Guid RequestId, string ProviderId, OllamaToolRequest Request);
     private sealed record MeshAgentExecuteRequest(Guid RequestId, Guid AgentId, string Prompt);
+    private sealed record PendingRuntimeRpc(Guid DeviceId, TaskCompletionSource<MeshRuntimeRpcResponse> Completion);
     private sealed record MeshRuntimeRpcResponse(Guid RequestId, bool Success, string Payload, string? Error);
     private sealed record MeshModelInventoryItem(string ProviderId, string Name, long SizeBytes, string Family, string ParameterSize, string Quantization, ToolCapability[] Capabilities, DateTimeOffset ModifiedAt, int? ContextWindow, string? DisplayName);
     private sealed record MeshAgentInventoryItem(Guid Id, string Name, string Description, string IconKey, string PreferredModel);

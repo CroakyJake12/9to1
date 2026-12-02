@@ -1,0 +1,313 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using Haven.Application.Games;
+using Microsoft.Win32.SafeHandles;
+
+namespace Haven.Infrastructure.Games;
+
+/// <summary>Explicit engine invocation without a shell; authoring stays in native Games views.
+/// A Run/Check process remains owned until its exit is observed and its output capture settles.</summary>
+public sealed class GodotProcessRunner
+{
+    private const string ExternalEditorUnavailable = "External Godot editor launches are disabled; author scenes in the native Games views.";
+    private const int MaximumOutputCharacters = 131072;
+    private static readonly TimeSpan OutputDrainGrace = TimeSpan.FromSeconds(2);
+    private sealed class RunState(Process process, GodotLaunchMode mode, bool readyToPause)
+    {
+        internal Process Process { get; } = process;
+        internal CancellationTokenSource DrainCancellation { get; } = new();
+        internal bool Stopped { get; set; }
+        internal GodotLaunchMode Mode { get; } = mode;
+        internal bool ReadyToPause { get; set; } = readyToPause;
+        internal bool Paused { get; set; }
+        internal SafeFileHandle? PauseHandle { get; set; }
+    }
+    private readonly object _gate = new();
+    private RunState? _run;
+    private bool _pauseAvailable = OperatingSystem.IsLinux();
+    /// <summary>Best-effort notification after state publication. Observers read current state and dispatch their own UI work.</summary>
+    public event EventHandler? StateChanged;
+    public bool IsRunning { get { lock (_gate) return _run is not null; } }
+    public bool CanPause { get { lock (_gate) return _run is { } run && CanPauseCore(run); } }
+    public bool IsPaused { get { lock (_gate) return _run is { Paused: true } run && CanPauseCore(run); } }
+
+    /// <summary>Signals only the exact owned Linux process through a pidfd; never a recycled PID.</summary>
+    public bool SetPaused(bool paused)
+    {
+        var changed = false;
+        try
+        {
+            lock (_gate)
+            {
+                if (_run is not { } run || !CanPauseCore(run)) return false;
+                if (run.Paused == paused) return true;
+                try
+                {
+                    if (run.PauseHandle is null)
+                    {
+                        var descriptor = pidfd_open(run.Process.Id, 0);
+                        if (descriptor < 0)
+                        {
+                            if (Marshal.GetLastPInvokeError() is 1 or 22 or 38) { _pauseAvailable = false; changed = true; }
+                            return false;
+                        }
+                        var handle = new SafeFileHandle((nint)descriptor, ownsHandle: true);
+                        // The original child object must still be live after opening the
+                        // pidfd. A process that exited/recycled in between is never signalled.
+                        if (run.Process.HasExited) { handle.Dispose(); return false; }
+                        run.PauseHandle = handle;
+                    }
+                    if (pidfd_send_signal(run.PauseHandle.DangerousGetHandle().ToInt32(), paused ? 19 /* SIGSTOP */ : 18 /* SIGCONT */, 0, 0) != 0)
+                        return false;
+                    run.Paused = paused;
+                    changed = true;
+                    return true;
+                }
+                catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
+                { _pauseAvailable = false; changed = true; return false; }
+                catch (InvalidOperationException) { return false; }
+            }
+        }
+        finally { if (changed) NotifyStateChanged(); }
+    }
+
+    private bool CanPauseCore(RunState run) => _pauseAvailable && run.Mode == GodotLaunchMode.Run
+        && run.ReadyToPause && !run.Stopped && !run.Process.HasExited;
+
+    public static string? FindExecutable()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "engines", "godot",
+            OperatingSystem.IsWindows() ? "godot.exe" : "godot");
+        if (File.Exists(bundled)) return bundled;
+        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            if (!Path.IsPathFullyQualified(directory)) continue;
+            foreach (var name in OperatingSystem.IsWindows() ? new[] { "godot.exe", "godot4.exe" } : new[] { "godot", "godot4" })
+            {
+                var candidate = Path.Combine(directory, name);
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        return null;
+    }
+
+    public static ProcessStartInfo Prepare(string executable, string projectRoot, GodotLaunchMode mode,
+        GodotEmbeddedWindow? embeddedWindow = null, string? sceneRelativePath = null)
+    {
+        if (mode == GodotLaunchMode.Editor) throw new NotSupportedException(ExternalEditorUnavailable);
+        if (!Enum.IsDefined(mode) || !Path.IsPathFullyQualified(executable) || !File.Exists(executable))
+            throw new InvalidDataException("Select the installed Godot executable before running this project.");
+        if (embeddedWindow is not null)
+        {
+            if (mode != GodotLaunchMode.Run)
+                throw new ArgumentException("A native game window is valid only for play execution.", nameof(embeddedWindow));
+            if (embeddedWindow.Handle.ToInt64() <= 0 || embeddedWindow.Width is < 1 or > 8192
+                || embeddedWindow.Height is < 1 or > 8192 || (long)embeddedWindow.Width * embeddedWindow.Height > 16777216)
+                throw new InvalidDataException("The embedded game window is unavailable or its pixel dimensions are invalid.");
+            if (!(OperatingSystem.IsLinux() && embeddedWindow.HandleDescriptor == "XID")
+                && !(OperatingSystem.IsWindows() && embeddedWindow.HandleDescriptor == "HWND"))
+                throw new PlatformNotSupportedException("Embedded Godot play requires a real X11 or Windows child window. No external-window fallback is permitted.");
+        }
+        _ = LocalGodotProjectWorkspace.Resolve(projectRoot, "project.godot");
+        if (sceneRelativePath is not null)
+        {
+            if (mode != GodotLaunchMode.Run)
+                throw new ArgumentException("An explicit scene target is valid only for play execution.", nameof(sceneRelativePath));
+            if (GodotDiagnostics.SafeProjectRelativePath(sceneRelativePath) != sceneRelativePath
+                || !sceneRelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Choose a project-contained .tscn scene for play.");
+            var scene = LocalGodotProjectWorkspace.Resolve(projectRoot, sceneRelativePath);
+            if (!File.Exists(scene)) throw new FileNotFoundException("The selected scene is not an existing project source file.", scene);
+        }
+        var result = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = projectRoot, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        if (mode == GodotLaunchMode.Check) result.ArgumentList.Add("--headless");
+        if (mode == GodotLaunchMode.Check) result.ArgumentList.Add("--import");
+        if (embeddedWindow is not null)
+        {
+            result.ArgumentList.Add("--wid");
+            result.ArgumentList.Add(embeddedWindow.Handle.ToInt64().ToString(CultureInfo.InvariantCulture));
+            result.ArgumentList.Add("--windowed");
+            result.ArgumentList.Add("--single-window");
+            result.ArgumentList.Add("--resolution");
+            result.ArgumentList.Add(embeddedWindow.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                embeddedWindow.Height.ToString(CultureInfo.InvariantCulture));
+            // Godot's X11 --wid is only a request; the host verifies and explicitly
+            // adopts the exact owned game window before it may become visible.
+            result.ArgumentList.Add("--position"); result.ArgumentList.Add("-32000,-32000");
+            if (embeddedWindow.HandleDescriptor == "XID")
+            { result.ArgumentList.Add("--display-driver"); result.ArgumentList.Add("x11"); }
+        }
+        result.ArgumentList.Add("--path"); result.ArgumentList.Add(projectRoot);
+        if (sceneRelativePath is not null) result.ArgumentList.Add("res://" + sceneRelativePath);
+        return result;
+    }
+
+    /// <summary>Retained for caller compatibility. External editor launches are never admitted.</summary>
+    public int OpenEditor(string executable, string root) => throw new NotSupportedException(ExternalEditorUnavailable);
+
+    public async Task<GodotRunResult> RunAsync(string executable, string root, GodotLaunchMode mode,
+        IProgress<string>? progress = null, CancellationToken token = default, GodotEmbeddedWindow? embeddedWindow = null,
+        Func<GodotOwnedProcess, CancellationToken, Task>? ensureEmbeddedAsync = null, string? sceneRelativePath = null)
+    {
+        if (mode == GodotLaunchMode.Editor) throw new NotSupportedException(ExternalEditorUnavailable);
+        if (embeddedWindow is not null && ensureEmbeddedAsync is null)
+            throw new InvalidOperationException("Embedded play requires an owned native-window attachment handshake.");
+        if (embeddedWindow is null && ensureEmbeddedAsync is not null)
+            throw new ArgumentException("An attachment handshake requires the owned embedded viewport.", nameof(ensureEmbeddedAsync));
+        token.ThrowIfCancellationRequested();
+        var process = new Process { StartInfo = Prepare(executable, root, mode, embeddedWindow, sceneRelativePath) };
+        var run = new RunState(process, mode, embeddedWindow is null);
+        lock (_gate)
+        {
+            if (_run is not null)
+            { run.DrainCancellation.Dispose(); process.Dispose(); throw new InvalidOperationException("Stop the current Godot run before starting another."); }
+            _run = run;
+            try { if (!process.Start()) throw new IOException("Godot did not start."); }
+            catch { _run = null; run.DrainCancellation.Dispose(); process.Dispose(); throw; }
+        }
+        var pid = process.Id;
+        var output = new StringBuilder();
+        var outputGate = new object();
+        var outputTruncated = false;
+        var captureInterrupted = false;
+        async Task Drain(StreamReader reader, string prefix)
+        {
+            var buffer = new char[2048];
+            try
+            {
+                int count;
+                while ((count = await reader.ReadAsync(buffer.AsMemory(), run.DrainCancellation.Token).ConfigureAwait(false)) > 0)
+                {
+                    string snapshot;
+                    lock (outputGate)
+                    {
+                        output.Append(prefix).Append(buffer, 0, count);
+                        if (output.Length > MaximumOutputCharacters)
+                        { output.Remove(0, output.Length - MaximumOutputCharacters); outputTruncated = true; }
+                        snapshot = output.ToString();
+                    }
+                    progress?.Report(snapshot);
+                }
+            }
+            catch (OperationCanceledException) when (run.DrainCancellation.IsCancellationRequested)
+            { lock (outputGate) captureInterrupted = true; }
+        }
+        // A delayed callback from this run must never stop a subsequently started run.
+        using var cancellation = token.Register(() => Stop(run));
+        try
+        {
+            var stdout = Drain(process.StandardOutput, "");
+            var stderr = Drain(process.StandardError, "[stderr] ");
+            var drains = Task.WhenAll(stdout, stderr);
+            NotifyStateChanged();
+            Exception? attachmentFailure = null;
+            if (ensureEmbeddedAsync is not null)
+            {
+                using var attachmentDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                attachmentDeadline.CancelAfter(TimeSpan.FromSeconds(8));
+                try
+                {
+                    var identity = new GodotOwnedProcess(pid, process.StartTime.ToUniversalTime().Ticks);
+                    await ensureEmbeddedAsync(identity, attachmentDeadline.Token)
+                        .WaitAsync(attachmentDeadline.Token).ConfigureAwait(false);
+                    lock (_gate) { if (ReferenceEquals(_run, run)) run.ReadyToPause = true; }
+                    NotifyStateChanged();
+                }
+                catch (Exception error)
+                {
+                    attachmentFailure = error;
+                    Stop(run);
+                }
+            }
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            NotifyStateChanged();
+            try { await drains.WaitAsync(OutputDrainGrace).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                // A descendant can retain an inherited pipe after the launched parent exits.
+                // End only our capture: its process identity is no longer ours to terminate.
+                lock (outputGate) captureInterrupted = true;
+                run.DrainCancellation.Cancel();
+                await drains.ConfigureAwait(false);
+            }
+            if (captureInterrupted)
+            {
+                output.Append("\n[9to1] Output capture incomplete: redirected streams did not finish closing. " +
+                    "A descendant may still hold an output pipe; Games has not confirmed that it stopped.\n");
+                if (output.Length > MaximumOutputCharacters)
+                    output.Remove(0, output.Length - MaximumOutputCharacters);
+                outputTruncated = true;
+            }
+            if (attachmentFailure is not null)
+                throw new InvalidOperationException("The game could not attach to the native Games viewport. The owned process was stopped: "
+                    + attachmentFailure.Message, attachmentFailure);
+            lock (_gate) return new(mode, pid, process.ExitCode, output.ToString(), run.Stopped, outputTruncated);
+        }
+        finally
+        {
+            lock (_gate) { if (ReferenceEquals(_run, run)) _run = null; }
+            run.PauseHandle?.Dispose();
+            run.DrainCancellation.Dispose();
+            process.Dispose();
+            NotifyStateChanged();
+        }
+    }
+
+    public void Stop()
+    {
+        var changed = false;
+        try
+        {
+            lock (_gate)
+            { if (_run is { } run) { changed = !run.Stopped || run.Paused; StopCore(run); } }
+        }
+        finally { if (changed) NotifyStateChanged(); }
+    }
+
+    private void Stop(RunState expected)
+    {
+        var changed = false;
+        try
+        {
+            lock (_gate)
+            { if (ReferenceEquals(_run, expected)) { changed = !expected.Stopped || expected.Paused; StopCore(expected); } }
+        }
+        finally { if (changed) NotifyStateChanged(); }
+    }
+
+    private static void StopCore(RunState run)
+    {
+        run.Stopped = true;
+        run.Paused = false;
+        try
+        {
+            if (!run.Process.HasExited) run.Process.Kill(entireProcessTree: true);
+            else run.DrainCancellation.Cancel();
+        }
+        catch (InvalidOperationException) { run.DrainCancellation.Cancel(); }
+    }
+
+    private void NotifyStateChanged()
+    {
+        // Never call observers under the process gate, and isolate each observer:
+        // an incorrect UI callback must neither strand the owned process nor
+        // prevent the remaining observers from seeing readiness or retirement.
+        var observers = StateChanged;
+        if (observers is null) return;
+        foreach (EventHandler observer in observers.GetInvocationList())
+        {
+            try { observer(this, EventArgs.Empty); }
+            catch (Exception) { }
+        }
+    }
+
+    [DllImport("libc", SetLastError = true)] private static extern int pidfd_open(int pid, uint flags);
+    [DllImport("libc", SetLastError = true)] private static extern int pidfd_send_signal(int pidfd, int signal, nint info, uint flags);
+}

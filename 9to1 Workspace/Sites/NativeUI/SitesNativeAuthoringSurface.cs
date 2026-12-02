@@ -14,7 +14,7 @@ namespace HavenOS.Apps.Sites.NativeUI;
 
 /// <summary>Thin native CUI owner of the actual original Sites page and staged Home review.
 /// Root supplies its same authenticated composition; this surface creates no Home/Files store.</summary>
-public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable, IDisposable,
+public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable, IDisposable,
     ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SiteNativeAuthoringSession _session;
@@ -55,31 +55,33 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
         _stop = CancellationTokenSource.CreateLinkedTokenSource(hostLifetime);
         _projects.ItemTemplate = new FuncDataTemplate<SiteProject>((item, _) => new TextBlock { Text = item?.Name ?? "" });
         _pages.ItemTemplate = new FuncDataTemplate<SitePage>((item, _) => new TextBlock { Text = item?.Name ?? "" });
-        _components.ItemTemplate = new FuncDataTemplate<SiteComponent>((item, _) => new TextBlock
-        { Text = item is null ? "" : item.ComponentType + ": " + Text(item) });
+        _components.ItemTemplate = new FuncDataTemplate<SitesComponentOutlineRow>((item, _) => new TextBlock
+        {
+            Text = item?.Label ?? "", TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Margin = new Avalonia.Thickness(Math.Min(item?.Depth ?? 0, 24) * 16, 4, 4, 4)
+        });
         _projects.SelectionChanged += (_, _) =>
         {
             PublishNativeChange(() =>
             {
+                if (_restoringSelection) return;
                 _pages.ItemsSource = Project?.Pages; _pages.SelectedItem = null;
-                _components.ItemsSource = null; _components.SelectedItem = null; ClearPreview(); Changed();
+                RebuildOutline(); ClearPreview(); Changed();
             });
         };
         _pages.SelectionChanged += (_, _) =>
         {
             PublishNativeChange(() =>
             {
-                _components.ItemsSource = Project is { } project && SelectedPage is { } page
-                    ? project.Components.Where(item => page.RootComponentIds.Contains(item.ComponentId)
-                        && (item.ComponentType is "heading" or "text")).ToArray() : null;
-                _components.SelectedItem = null; ClearPreview(); Changed();
+                if (_restoringSelection) return;
+                RebuildOutline(); ClearPreview(); Changed();
             });
         };
         _components.SelectionChanged += (_, _) =>
-        { PublishNativeChange(() => { if (Component is { } component && _pending is null) _text.Text = Text(component); ClearResponsive(); Changed(); }); };
+        { PublishNativeChange(() => { if (_restoringSelection) return; SyncComponentText(); ClearResponsive(); Changed(); }); };
         _name.TextChanged += (_, _) => { PublishNativeChange(Changed); };
         _path.TextChanged += (_, _) => { PublishNativeChange(Changed); };
-        _text.TextChanged += (_, _) => { PublishNativeChange(Changed); };
+        _text.TextChanged += (_, _) => { PublishNativeChange(() => { CaptureTextDraft(); Changed(); }); };
         _maximumWidth.TextChanged += (_, _) => { PublishNativeChange(Changed); };
     }
 
@@ -126,7 +128,7 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
 
     private SiteProject? Project => _projects.SelectedItem as SiteProject;
     private SitePage? SelectedPage => _pages.SelectedItem as SitePage;
-    private SiteComponent? Component => _components.SelectedItem as SiteComponent;
+    private SiteComponent? Component => (_components.SelectedItem as SitesComponentOutlineRow)?.Component;
     private bool Available => Alive() && !_busy && _scene is not null;
     private bool Editing => Available && _pending is null && _page is not null;
     public bool? IsActionAvailable(string action) => action switch
@@ -135,7 +137,7 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
         "9to1.Sites.CreateProject" => Editing && !string.IsNullOrWhiteSpace(_name.Text) && !string.IsNullOrWhiteSpace(_path.Text),
         "9to1.Sites.CreatePage" => Editing && Project is not null && !string.IsNullOrWhiteSpace(_name.Text) && !string.IsNullOrWhiteSpace(_path.Text),
         "9to1.Sites.AddHeading" or "9to1.Sites.AddText" => Editing && Project is not null && SelectedPage is not null,
-        "9to1.Sites.SaveText" => Editing && Project is not null && Component is not null,
+        "9to1.Sites.SaveText" => Editing && Project is not null && (Component?.ComponentType is "heading" or "text"),
         "9to1.Sites.Preview" => Editing && Project is not null && SelectedPage is not null,
         "9to1.Sites.InspectDesktop" => Editing && Project is not null && SelectedPage is not null && Component is not null,
         "9to1.Sites.InspectTablet" => CanInspectBreakpoint("tablet"),
@@ -144,7 +146,7 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
         "9to1.Sites.ResetMaximumWidth" => CanEditResponsiveWidth &&
             Component!.Layout.BreakpointOverrides.TryGetValue(_responsiveBreakpoint!, out var rule) &&
             rule.ChangedProperties.ContainsKey("max-width"),
-        "9to1.Sites.Apply" => Available && _pending is { HasAuditRecovery: false } pending
+        "9to1.Sites.Apply" => Available && PendingSelectionIsCurrent && _pending is { HasAuditRecovery: false } pending
             && (pending.Approval.IsAllowed || pending.Approval.State == HomePermissionRequestState.PendingApproval),
         "9to1.Sites.CancelReview" => Available && _pending is { HasAuditRecovery: false, ObservedResult: null },
         "9to1.Sites.RetryAudit" => Available && _pending is { HasAuditRecovery: true },
@@ -160,8 +162,12 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
     {
         value = path switch
         {
-            "Selection" => Project is { } project ? $"{project.Name} · saved revision {project.Revision}" : "Select a project",
-            "PendingChange" => _pending?.Description ?? "", "Status" => _status,
+            "Selection" => Project is { } project ? $"{project.Name} · {SelectedPage?.Name ?? "Select a page"} · saved revision {project.Revision}" : "Select a project",
+            "SelectedComponent" => DescribeSelectedComponent(), "ComponentSource" => DescribeComponentSource(),
+            "TextDraftStatus" => DescribeTextDraft(), "SavedTextForReview" => SavedTextForReview(),
+            "OutlineStatus" => _outlineStatus,
+            "PendingChange" => _pending is null ? "" : $"{_pendingTarget?.Description} · {_pending.Description}", "Status" => _status,
+            "CanEdit" => Editing, "CanEditResponsiveWidth" => CanEditResponsiveWidth,
             "CanRefresh" => IsActionAvailable("9to1.Sites.Refresh"), "CanCreateProject" => IsActionAvailable("9to1.Sites.CreateProject"),
             "CanCreatePage" => IsActionAvailable("9to1.Sites.CreatePage"), "CanAdd" => IsActionAvailable("9to1.Sites.AddText"),
             "CanSaveText" => IsActionAvailable("9to1.Sites.SaveText"), "CanPreview" => IsActionAvailable("9to1.Sites.Preview"),
@@ -174,7 +180,7 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
             "CanApply" => IsActionAvailable("9to1.Sites.Apply"), "CanCancel" => IsActionAvailable("9to1.Sites.CancelReview"),
             "CanRetryAudit" => IsActionAvailable("9to1.Sites.RetryAudit"), _ => null
         };
-        return path is "Selection" or "PendingChange" or "Status" or "CanRefresh" or "CanCreateProject" or "CanCreatePage"
+        return path is "Selection" or "SelectedComponent" or "ComponentSource" or "TextDraftStatus" or "SavedTextForReview" or "OutlineStatus" or "PendingChange" or "Status" or "CanEdit" or "CanEditResponsiveWidth" or "CanRefresh" or "CanCreateProject" or "CanCreatePage"
             or "CanAdd" or "CanSaveText" or "CanPreview" or "CanApply" or "CanCancel" or "CanRetryAudit"
             or "ResponsiveLayout" or "CanInspectDesktop" or "CanInspectTablet" or "CanInspectMobile"
             or "CanSetMaximumWidth" or "CanResetMaximumWidth";
@@ -190,6 +196,9 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
         var originalPage = _page; var project = Project; var selectedPage = SelectedPage; var component = Component;
         var name = _name.Text ?? ""; var path = _path.Text ?? ""; var text = _text.Text ?? "";
         var responsiveBreakpoint = _responsiveBreakpoint;
+        var retainResponsive = _responsiveEvidence is not null;
+        var selection = CaptureSelection();
+        var originalPending = _pending;
         var maximumWidth = _maximumWidth.Text ?? "";
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         await _operations.WaitAsync(linked.Token);
@@ -217,15 +226,11 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
             if (IsActionAvailable(action) != true) return;
             _busy = true; Changed(); await RequireReadyAsync(linked.Token); Retained();
             if (action is "9to1.Sites.CancelReview")
-            { _session.RetireReview(_pending!); _pending = null; _status = "Change cancelled before execution."; return; }
+            { _session.RetireReview(_pending!); _pending = null; _pendingTarget = null; SyncComponentText(); _status = "Change cancelled before execution."; return; }
             if (action == "9to1.Sites.Preview")
             {
                 var rendered = await _session.PreviewAsync(originalPage!, project!, selectedPage!, _actor, linked.Token);
-                Retained(); ClearPreview(); _html.Text = rendered.Document;
-                foreach (var item in project!.Components.Where(item => selectedPage!.RootComponentIds.Contains(item.ComponentId)
-                    && (item.ComponentType is "heading" or "text")))
-                    _preview.Children.Add(new TextBlock { Text = (item.ComponentType == "heading" ? "Heading: " : "") + Text(item),
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+                Retained(); ClearRenderedPreview(); _html.Text = rendered.Document; ShowContentSummary();
                 _status = rendered.Diagnostics.Any(item => item.IsError)
                     ? string.Join("; ", rendered.Diagnostics.Select(item => item.Message))
                     : "Saved page preview ready."; return;
@@ -237,16 +242,7 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
                 var observed = await _session.InspectResponsiveAsync(originalPage!, project!, selectedPage!, component!,
                     breakpoint, _actor, linked.Token);
                 Retained();
-                var viewport = breakpoint is null ? "Desktop / base" : $"{breakpoint} · max {observed.MaximumWidth} px";
-                var values = observed.Properties.Values.OrderBy(property => property.Name, StringComparer.Ordinal)
-                    .Select(property => property.Name + ": " + property.Value + (property.IsExplicitOverride
-                        ? " (override)" : property.InheritedFromBreakpoint is { } inherited
-                            ? " (inherited from " + inherited + ")" : " (base)"));
-                _responsiveBreakpoint = breakpoint;
-                _maximumWidth.Text = observed.Properties.TryGetValue("max-width", out var width) && width.IsExplicitOverride
-                    ? width.Value.ToString() : "";
-                _responsiveEvidence = $"Saved revision {observed.ProjectRevision} · {viewport} • " +
-                    (observed.Properties.Count == 0 ? "No authored layout properties." : string.Join(" • ", values));
+                ShowResponsiveObservation(observed);
                 return;
             }
             var operation = action switch { "9to1.Sites.CreateProject" => "create", "9to1.Sites.CreatePage" => "page",
@@ -260,33 +256,58 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
                 _pending = await _session.PrepareAsync(originalPage!, project, selectedPage, component, _actor,
                     operation, isResponsive ? responsiveBreakpoint! : name, path,
                     isResponsive ? maximumWidth : text, Alive, _reviewSession, linked.Token);
+                _pendingTarget = selection;
                 Retained(); _status = _pending.Approval.IsAllowed ? "Ready to apply this edit."
                     : _pending.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this edit in Home, then choose Apply." : _pending.Approval.Message;
                 return;
             }
             Guid? retain = project?.SiteId;
-            Guid? retainPage = selectedPage?.PageId;
             if (action == "9to1.Sites.Apply")
             {
-                var outcome = await _session.ApplyAsync(_pending!, linked.Token); Retained(); _status = outcome.Message;
+                var outcome = await _session.ApplyAsync(originalPending!, linked.Token);
+                // Settle the SAME completed receipt before any presentation-currentness check.
+                // A late selection callback cannot keep an already executed edit available to replay.
+                _status = outcome.Message;
                 if (outcome.AwaitingHomeReview) return;
-                if (outcome.AuditRecorded) _pending = null;
+                if (outcome.AuditRecorded && ReferenceEquals(_pending, originalPending)) { _pending = null; _pendingTarget = null; }
                 if (outcome.Result?.Value is { } saved) retain = saved.SiteId;
             }
             if (action == "9to1.Sites.RetryAudit")
             {
-                var result = await _session.RetryAuditAsync(_pending!, linked.Token); Retained();
+                var result = await _session.RetryAuditAsync(originalPending!, linked.Token);
                 if (result?.Value is { } saved) retain = saved.SiteId;
-                _pending = null; _status = "Home audit recorded.";
+                if (ReferenceEquals(_pending, originalPending)) { _pending = null; _pendingTarget = null; }
+                _status = "Home audit recorded.";
             }
             var fresh = await _session.ReadAsync(_actor, linked.Token);
-            await _session.RevalidateAsync(fresh, _actor, linked.Token); await RequireReadyAsync(linked.Token); Retained();
-            _page = fresh; _projects.ItemsSource = fresh.Projects;
-            _projects.SelectedItem = fresh.Projects.SingleOrDefault(item => item.SiteId == retain);
-            if (Project is { } current) _pages.SelectedItem = current.Pages.SingleOrDefault(item => item.PageId == retainPage);
-            RequireAlive(linked.Token); ClearPreview();
-            if (action == "9to1.Sites.Refresh") _status = $"{fresh.Projects.Count} projects";
+            await _session.RevalidateAsync(fresh, _actor, linked.Token); await RequireReadyAsync(linked.Token);
+            // This is a read-only refresh after the receipt was settled. Preserve the latest
+            // visible selection by resolving its IDs back to fresh privately issued originals.
+            var latestSelection = CaptureSelection();
+            if (!SameSelection(selection, latestSelection))
+            {
+                selection = latestSelection; retain = selection.Project?.SiteId;
+                retainResponsive = _responsiveEvidence is not null; responsiveBreakpoint = _responsiveBreakpoint;
+            }
+            RestoreSelection(fresh, selection, retain);
+            RequireAlive(linked.Token);
+            if (retainResponsive && Project is { } current && SelectedPage is { } currentPage && Component is { } currentComponent)
+            {
+                if (responsiveBreakpoint is null || current.DesignSystem.Breakpoints.ContainsKey(responsiveBreakpoint))
+                {
+                    var observed = await _session.InspectResponsiveAsync(fresh, current, currentPage, currentComponent,
+                        responsiveBreakpoint, _actor, linked.Token);
+                    RequireAlive(linked.Token);
+                    if (!ReferenceEquals(_page, fresh) || !ReferenceEquals(Project, current) || !ReferenceEquals(SelectedPage, currentPage)
+                        || !ReferenceEquals(Component, currentComponent))
+                        throw new InvalidOperationException("The selected Sites component changed before responsive inspection completed.");
+                    ShowResponsiveObservation(observed);
+                }
+            }
+            if (selection.Component is not null && Component is null)
+                _status = "The previously selected component is no longer on this page. Select a component from the current outline.";
+            else if (action == "9to1.Sites.Refresh") _status = $"{fresh.Projects.Count} projects · selected source retained";
         }
         void Retained()
         {
@@ -316,10 +337,13 @@ public sealed class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable,
             original.SetException(error); throw;
         }
     }
-    private void ClearPreview() { _preview.Children.Clear(); _html.Text = ""; ClearResponsive(); }
+    private void ClearRenderedPreview() { _preview.Children.Clear(); _html.Text = ""; }
+    private void ClearPreview() { ClearRenderedPreview(); ClearResponsive(); }
     private void ClearResponsive() { _responsiveEvidence = null; _responsiveBreakpoint = null; _maximumWidth.Text = ""; }
     private void Changed()
     {
+        // The authored CUI inputs bind these same states: the scene's PropertyChanged
+        // refresh must retain the lock already applied to the original native controls.
         var editing = Editing;
         _projects.IsEnabled = editing; _pages.IsEnabled = editing; _components.IsEnabled = editing;
         _name.IsEnabled = editing; _path.IsEnabled = editing; _text.IsEnabled = editing;

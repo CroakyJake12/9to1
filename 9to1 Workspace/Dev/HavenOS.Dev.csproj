@@ -13,7 +13,7 @@
   <PropertyGroup>
     <AssemblyName>HavenOS.Apps.Dev</AssemblyName>
     <RootNamespace>HavenOS.Apps.Dev</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Source\**\*;Tests\**\*</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Source\**\*;Tests\**\*;Host\**\*</DefaultItemExcludes>
   </PropertyGroup>
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
 

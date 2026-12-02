@@ -46,6 +46,7 @@ internal sealed partial class PresentHavenScene
     public event Action<string?>? ShapeStrokeRequested;
     public event Action<double>? ShapeStrokeWidthRequested;
 
+    public Container EditorChrome { get; private set; } = null!;
     public Container MenuBar { get; private set; } = null!;
     public Container LibraryHost { get; private set; } = null!;
     public Input LibrarySearch { get; private set; } = null!;
@@ -86,24 +87,44 @@ internal sealed partial class PresentHavenScene
         Workspace.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         StatusText.SetValue(HavenProperties.Row, 2);
 
-        Header.Remove(DeckTitleInput);
+        // Atlas: document header, menu, ribbon, then the independently shrinking stage.
+        // All controls remain the same real instances wired to the existing page.
+        Root.Remove(Header);
         Header.Remove(PositionText);
+        Header.Columns = "Auto 1fr Auto Auto Auto";
+        SaveStatePill.SetValue(HavenProperties.Column, 2);
+        DeckToolbar.Remove(PresentButton);
+        PresentButton.SetValue(HavenProperties.Column, 4);
+        DeckToolbar.Remove(SaveButton);
+        SaveButton.SetValue(HavenProperties.Column, 3);
+        SaveButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        Header.Add(SaveButton);
+        PresentButton.Variant = ButtonVariant.Primary;
+        Header.Add(PresentButton);
+        EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px 44px" };
+        EditorChrome.SetValue(HavenProperties.Row, 0);
+        EditorChrome.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        EditorChrome.SetValue(HavenProperties.Height, HavenLength.Px(188));
+        EditorChrome.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        EditorChrome.Add(Header);
+        Root.Add(EditorChrome);
         EditorHost.Remove(SlideCanvas);
         EditorHost.Remove(SlideTitleInput);
         NotesHost.Remove(NotesInput);
 
         MenuBar = new Container { Name = "Present.MenuBar", Layout = HavenLayout.Horizontal };
-        MenuBar.SetValue(HavenProperties.Row, 0);
+        MenuBar.SetValue(HavenProperties.Row, 1);
         MenuBar.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         MenuBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         MenuBar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         AddMenuButton("File", ShowFileMenu);
         AddMenuButton("Edit", ShowEditMenu);
-        AddMenuButton("View", ShowViewMenu);
+        AddMenuButton("Insert", ShowInsertMenu);
         AddMenuButton("Slide", ShowSlideMenu);
         AddMenuButton("Arrange", ShowArrangeMenu);
+        AddMenuButton("View", ShowViewMenu);
         AddMenuButton("Present", ShowPresentMenu);
-        Root.Add(MenuBar);
+        EditorChrome.Add(MenuBar);
 
         LibraryHost = new Container { Name = "Present.Library", Layout = HavenLayout.Vertical };
         LibraryHost.SetValue(HavenProperties.Row, 1);
@@ -161,7 +182,7 @@ internal sealed partial class PresentHavenScene
         WorkspaceHost.SetValue(HavenProperties.Gap, HavenLength.Px(12));
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
 
-        SlideRail = new Container { Name = "Present.SlideRail", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto Auto" };
+        SlideRail = new Container { Name = "Present.SlideRail", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr Auto Auto" };
         SlideRail.SetValue(HavenProperties.Column, 0);
         SlideRail.SetValue(HavenProperties.Background, "SurfaceRaised");
         SlideRail.SetValue(HavenProperties.BorderColor, "Border");
@@ -172,26 +193,36 @@ internal sealed partial class PresentHavenScene
         SlideRail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         SlideRail.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         SlidePane.Remove(SlideNavigator);
-        SlideNavigator.SetValue(HavenProperties.Row, 0);
+        var slidesHeading = SectionHeading("Slides");
+        slidesHeading.SetValue(HavenProperties.FontSize, 13d);
+        slidesHeading.SetValue(HavenProperties.FontWeight, 650);
+        SlideRail.Add(slidesHeading);
+        SlideNavigator.SetValue(HavenProperties.Row, 1);
+        SlideNavigator.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        SlideNavigator.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
         SlideRail.Add(SlideNavigator);
         SlideToolbar.Remove(AddSlideButton);
-        AddSlideButton.SetValue(HavenProperties.Row, 1);
+        AddSlideButton.SetValue(HavenProperties.Row, 2);
         AddSlideButton.Content = "+ Add slide";
         AddSlideButton.Variant = ButtonVariant.Tertiary;
         SlideRail.Add(AddSlideButton);
         SlideToolbar.Remove(DeleteSlideButton);
-        DeleteSlideButton.SetValue(HavenProperties.Row, 2);
+        DeleteSlideButton.SetValue(HavenProperties.Row, 3);
         DeleteSlideButton.Variant = ButtonVariant.Ghost;
         SlideRail.Add(DeleteSlideButton);
         PolishSlideRail();
         WorkspaceHost.Add(SlideRail);
 
-        StageHost = new Container { Name = "Present.Stage", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto Auto" };
+        StageHost = new Container { Name = "Present.Stage", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto" };
         StageHost.SetValue(HavenProperties.Column, 1);
         StageHost.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         CanvasOverlay = new Container { Name = "Present.Stage.CanvasOverlay", Layout = HavenLayout.Overlay };
         CanvasOverlay.SetValue(HavenProperties.Row, 0);
-        CanvasOverlay.SetValue(HavenProperties.MinHeight, HavenLength.Px(500));
+        // A fixed 500px stage plus 430px canvas minimum forced the bottom row outside
+        // the available app viewport. Like Atlas minmax(0,1fr), the paper now fits the actual row.
+        CanvasOverlay.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        CanvasOverlay.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
+        SlideCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         CanvasOverlay.Add(SlideCanvas);
         // Typed CUI input slot follows measured paper bounds; the existing slide scene still paints ink.
         FreehandInputHost = new global::Haven.UI.Components.NativeHost { Name = "Present.Freehand.Input" };
@@ -217,35 +248,28 @@ internal sealed partial class PresentHavenScene
         CanvasOverlay.Add(InlineTextInput);
 
         WorkspacePill = Pill("Present.WorkspacePill");
-        WorkspacePill.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        WorkspacePill.SetValue(HavenProperties.Row, 2);
         WorkspacePill.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         WorkspacePill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
         WorkspacePill.SetValue(HavenProperties.Height, HavenLength.Px(48));
         WorkspacePill.SetValue(HavenProperties.Margin, HavenThickness.Parse("8px 0px 0px 0px"));
         WorkspacePill.SetValue(HavenProperties.ZIndex, 60);
-        DeckTitleInput.SetValue(HavenProperties.Width, HavenLength.Px(260));
-        DeckTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-        DeckTitleInput.SetValue(HavenProperties.FontSize, 15d);
-        WorkspacePill.Add(DeckTitleInput);
+        WorkspacePill.Add(ActionButton("Present.Workspace.Undo", "Undo", ButtonVariant.Ghost, () => UndoRequested?.Invoke(this, EventArgs.Empty)));
+        WorkspacePill.Add(ActionButton("Present.Workspace.Redo", "Redo", ButtonVariant.Ghost, () => RedoRequested?.Invoke(this, EventArgs.Empty)));
         HavenButton insert = null!;
-        insert = ActionButton("Present.Insert", "+", ButtonVariant.Primary, () => ShowInsertMenu(insert));
+        insert = ActionButton("Present.Insert", "Insert", ButtonVariant.Secondary, () => ShowInsertMenu(insert));
         insert.Accessibility.AccessibleName = "Insert";
         WorkspacePill.Add(insert);
         // One compact CUI drawing command slot inside the existing unified toolbar.
         FreehandToolsHost = new global::Haven.UI.Components.NativeHost { Name = "Present.Freehand.Tools" };
         FreehandToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(150));
-        FreehandToolsHost.SetValue(HavenProperties.Height, HavenLength.Px(40));
+        FreehandToolsHost.SetValue(HavenProperties.Height, HavenLength.Px(34));
         WorkspacePill.Add(FreehandToolsHost);
-        WorkspacePill.Add(ActionButton("Present.Workspace.Undo", "Undo", ButtonVariant.Ghost, () => UndoRequested?.Invoke(this, EventArgs.Empty)));
-        WorkspacePill.Add(ActionButton("Present.Workspace.Redo", "Redo", ButtonVariant.Ghost, () => RedoRequested?.Invoke(this, EventArgs.Empty)));
         WorkspacePill.Add(ActionButton("Present.Workspace.AI", "AI edit", ButtonVariant.Tertiary, () => AiEditRequested?.Invoke(this, EventArgs.Empty)));
         AdvancedButton = ActionButton("Present.Workspace.Design", "Design", ButtonVariant.Ghost, ToggleAdvancedPanel);
         AdvancedButton.Accessibility.AccessibleName = "Design, transitions and animations";
         WorkspacePill.Add(AdvancedButton);
-        DeckToolbar.Remove(PresentButton);
-        PresentButton.Variant = ButtonVariant.Secondary;
-        WorkspacePill.Add(PresentButton);
-        CanvasOverlay.Add(WorkspacePill);
+        EditorChrome.Add(WorkspacePill);
 
         InspectorPane.Remove(DesignPlaybackControls);
         AdvancedPanel = new Container { Name = "Present.AdvancedPanel", Layout = HavenLayout.Vertical };
@@ -311,6 +335,7 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         StructuredEditor.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
         StructuredEditor.SetValue(HavenProperties.Shadow, "Card");
+        StructuredEditor.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         StructuredEditor.SetValue(HavenProperties.ZIndex, 61);
         StructuredEditor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         StructuredEditor.Add(SectionHeading("Structured object"));
@@ -346,10 +371,11 @@ internal sealed partial class PresentHavenScene
         CanvasOverlay.Add(StructuredEditor);
 
         StageHost.Add(CanvasOverlay);
-        var notesBar = new Container { Name = "Present.NotesBar", Layout = HavenLayout.Grid, Columns = "120px 1fr 220px", Rows = "Auto" };
+        var notesBar = new Container { Name = "Present.NotesBar", Layout = HavenLayout.Grid, Columns = "120px 1fr 180px", Rows = "Auto" };
         notesBar.SetValue(HavenProperties.Row, 1);
         notesBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         SlideTitleInput.SetValue(HavenProperties.Column, 0);
+        SlideTitleInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         SlideTitleInput.SetValue(HavenProperties.FontSize, 13d);
         SlideTitleInput.Placeholder = "Slide name";
@@ -363,8 +389,8 @@ internal sealed partial class PresentHavenScene
         notesBar.Add(PositionText);
         StageHost.Add(notesBar);
         InspectorPane.Remove(ObjectToolbar);
-        ObjectToolbar.SetValue(HavenProperties.Row, 2);
-        StageHost.Add(ObjectToolbar);
+        ObjectToolbar.SetValue(HavenProperties.Row, 3);
+        EditorChrome.Add(ObjectToolbar);
         WorkspaceHost.Add(StageHost);
         Root.Add(WorkspaceHost);
 
@@ -379,11 +405,13 @@ internal sealed partial class PresentHavenScene
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         PlaybackCanvas = new PresentSlideCanvas { ShowEditorFrame = false };
         PlaybackCanvas.SetValue(HavenProperties.Row, 0);
-        PlaybackCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(620));
+        PlaybackCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         PlaybackOverlay.Add(PlaybackCanvas);
         var playbackBar = new Container { Name = "Present.Playback.Controls", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto", Rows = "Auto" };
         playbackBar.SetValue(HavenProperties.Row, 1);
         playbackBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        playbackBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 12px"));
+        playbackBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
         PlaybackPreviousButton = ActionButton("Present.Playback.Previous", "Previous", ButtonVariant.Ghost, () => PlaybackPreviousRequested?.Invoke(this, EventArgs.Empty));
         PlaybackAdvanceButton = ActionButton("Present.Playback.Next", "Next", ButtonVariant.Primary, () => PlaybackAdvanceRequested?.Invoke(this, EventArgs.Empty));
         PlaybackNotes = new HavenText { Name = "Present.Playback.Notes", Level = TextLevel.Caption };
@@ -404,7 +432,7 @@ internal sealed partial class PresentHavenScene
         var libraryHost = LibraryHost ?? throw new InvalidOperationException("Presentation library controls are unavailable.");
         libraryHost.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        MenuBar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        SetEditorChromeVisible(false);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _libraryDocuments = documents.ToArray();
         RenderFilteredLibrary();
@@ -430,7 +458,7 @@ internal sealed partial class PresentHavenScene
         ArgumentNullException.ThrowIfNull(document);
         LibraryHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        MenuBar.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+        SetEditorChromeVisible(true);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         SlideNavigator.SetDocument(document, slideIndex);
         StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
@@ -468,20 +496,20 @@ internal sealed partial class PresentHavenScene
                 var selectedBounds = SlideCanvas.GetElementEditorBounds(single);
                 var availableWidth = Math.Max(1d, SlideCanvas.Bounds.Width);
                 var pillLeft = Math.Clamp(selectedBounds.X + selectedBounds.Width / 2d - 150d, 8d, Math.Max(8d, availableWidth - 320d));
-                var pillTop = selectedBounds.Y >= 110d
+                var pillTop = selectedBounds.Y >= 50d
                     ? selectedBounds.Y - 50d
-                    : Math.Min(selectedBounds.Bottom + 8d, Math.Max(58d, SlideCanvas.Bounds.Height - 50d));
+                    : Math.Min(selectedBounds.Bottom + 8d, Math.Max(8d, SlideCanvas.Bounds.Height - 50d));
                 ContextPill.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
                 ContextPill.SetValue(HavenProperties.Margin, new HavenThickness(
                     HavenLength.Px(pillLeft),
-                    HavenLength.Px(Math.Max(58d, pillTop)),
+                    HavenLength.Px(Math.Clamp(pillTop, 8d, Math.Max(8d, SlideCanvas.Bounds.Height - 50d))),
                     HavenLength.Px(0),
                     HavenLength.Px(0)));
             }
             else
             {
                 ContextPill.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-                ContextPill.SetValue(HavenProperties.Margin, HavenThickness.Parse("58px 0px 0px 0px"));
+                ContextPill.SetValue(HavenProperties.Margin, HavenThickness.Parse("8px 0px 0px 0px"));
             }
         }
         ContextPill.SetValue(HavenProperties.Visibility, elements.Length == 0 ? HavenVisibility.Collapsed : HavenVisibility.Visible);
@@ -533,6 +561,8 @@ internal sealed partial class PresentHavenScene
     public void SetPlayback(PresentDocument document, PresentPlaybackFrame frame)
     {
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        SetEditorChromeVisible(false);
+        StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         PlaybackCanvas.SetSlide(document, BuildPlaybackSlide(frame), Array.Empty<Guid>());
         PlaybackNotes.Content = $"Slide {frame.SlideNumber} of {frame.SlideCount} · reveal {frame.ActiveAnimations.Count}/{frame.Slide.Animations.Count} · {frame.Elapsed.ToString(@"mm\:ss")} · {frame.SpeakerNotes}";
@@ -542,6 +572,16 @@ internal sealed partial class PresentHavenScene
     {
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+        SetEditorChromeVisible(true);
+        StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+    }
+
+    private void SetEditorChromeVisible(bool visible)
+    {
+        var visibility = visible ? HavenVisibility.Visible : HavenVisibility.Collapsed;
+        EditorChrome.SetValue(HavenProperties.Visibility, visibility);
+        Header.SetValue(HavenProperties.Visibility, visibility);
+        MenuBar.SetValue(HavenProperties.Visibility, visibility);
     }
 
     private void FillDeckGallery(Container gallery, IEnumerable<PresentDocumentSummary> documents)

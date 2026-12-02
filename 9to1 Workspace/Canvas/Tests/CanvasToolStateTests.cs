@@ -56,8 +56,15 @@ public sealed class CanvasToolStateTests
     [Fact]
     public void Canonical_scene_has_exact_seven_tool_order_and_one_options_host_above_toolbar()
     {
-        var shell = Assert.Single(CanvasCuiWorkspace.LoadDocument().Components);
+        var page = Assert.Single(CanvasCuiWorkspace.LoadDocument().Components);
+        Assert.Equal("Page", page.Type);
+        var shell = Assert.Single(page.Children);
+        Assert.Equal("canvas-shell", shell.AuthoredId);
         var overlay = shell.Children.Single(component => component.AuthoredId == "canvas-floating-tools");
+        Assert.Equal("2", Assert.IsType<CakeOS.Cui.CuiLiteralValue>(overlay.Properties["Row"]).Value);
+        var spatial = shell.Children.Single(component => component.AuthoredId == "canvas-surface");
+        Assert.Equal("1", Assert.IsType<CakeOS.Cui.CuiLiteralValue>(spatial.Properties["Row"]).Value);
+        Assert.Equal("Auto 1fr Auto Auto", Assert.IsType<CakeOS.Cui.CuiLiteralValue>(shell.Properties["RowSizes"]).Value);
         Assert.Equal("canvas-tool-options", overlay.Children[0].AuthoredId);
         Assert.Equal("canvas-primary-toolbar", overlay.Children[1].AuthoredId);
         var buttons = Assert.Single(overlay.Children[1].Children).Children;

@@ -5,11 +5,13 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Core;
+using Haven.Application;
 using Haven.Desktop.Views.Pages.Chat;
 using Xunit;
 
@@ -17,7 +19,7 @@ namespace Haven.Desktop.Tests;
 
 /// <summary>Actual compiled shared composer and native popup, with controlled source operations.
 /// These frames qualify this component at the stated owner viewport, not installed app activation.</summary>
-public sealed class ChatComposerOptionsAtlasTests
+public sealed partial class ChatComposerOptionsAtlasTests
 {
     // Capture once before pumping callbacks from other retained UI owners.
     private readonly CancellationToken _token = TestContext.Current.CancellationToken;
@@ -73,6 +75,7 @@ public sealed class ChatComposerOptionsAtlasTests
             Assert.Equal(GenerativeUiResponseMode.PreferVisual, source.ResponseMode);
             Assert.Equal(1, source.ResponseModeWrites);
             Assert.False(presentation.IsSubMenuOpen);
+            Assert.Same(presentation, TopLevel.GetTopLevel(panel)!.FocusManager?.GetFocusedElement());
             Assert.True(rig.View.OptionsPopup!.IsOpen);
             Assert.Same(panel, rig.Panel);
             Assert.Equal("Response presentation: Prefer visual", AutomationProperties.GetName(presentation));
@@ -116,6 +119,149 @@ public sealed class ChatComposerOptionsAtlasTests
             Assert.Equal(0, source.Owner!.CompactionCalls);
         }
         catch (Exception error) { rig.TestFailure = error; throw; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)] // The admitted source deliberately focuses another field.
+    [InlineData(1)] // A native close observer focuses another field before the queued return.
+    [InlineData(2)] // The user moves focus while the original write is still held.
+    public async Task Atlas_Presentation_selection_keeps_a_deliberate_focus_target_while_the_original_write_is_held(int focusStage)
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await OptionsRig.CreateAsync("Glow", 720, 760, _token);
+        rig.Release = () => held.TrySetResult();
+        rig.AdditionalOriginals.Add(held.Task);
+        try
+        {
+            await rig.ClickAsync(Find<Button>(rig.View, "settings-button"));
+            var panel = rig.Panel;
+            var presentation = Find<MenuItem>(panel, "options-presentation");
+            var menu = Assert.Single(presentation.GetLogicalAncestors().OfType<Menu>());
+            var otherField = Find<Button>(panel, "options-close");
+            var draft = rig.Source.Draft;
+            rig.Source.ResponseWrite = async _ =>
+            {
+                if (focusStage == 0) Assert.True(otherField.Focus());
+                await held.Task;
+            };
+            void FocusAfterNativeClose(object? sender, RoutedEventArgs args)
+            {
+                if (focusStage == 1) Assert.True(otherField.Focus());
+            }
+            menu.Closed += FocusAfterNativeClose;
+            try { await rig.PressPresentationAsync("options-response-prefer-text"); }
+            finally { menu.Closed -= FocusAfterNativeClose; }
+            var original = rig.View.CaptureOriginalActionSettlement();
+            Assert.False(original.IsCompleted);
+            Assert.False(presentation.IsSubMenuOpen);
+            Assert.Same(focusStage < 2 ? (Control)otherField : presentation,
+                TopLevel.GetTopLevel(panel)!.FocusManager?.GetFocusedElement());
+            Assert.Equal(GenerativeUiResponseMode.Auto, rig.Source.ResponseMode);
+            Assert.Equal(1, rig.Source.ResponseModeWrites);
+            Assert.True(otherField.Focus());
+            held.SetResult();
+            await original.WaitAsync(TimeSpan.FromSeconds(10), _token);
+            await rig.SettleAsync();
+            Assert.Same(panel, rig.Panel);
+            Assert.Same(otherField, TopLevel.GetTopLevel(panel)!.FocusManager?.GetFocusedElement());
+            Assert.Equal(GenerativeUiResponseMode.PreferText, rig.Source.ResponseMode);
+            Assert.Equal(1, rig.Source.ResponseModeWrites);
+            Assert.Equal(draft, rig.Source.Draft);
+        }
+        catch (Exception error) { rig.TestFailure = error; throw; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Glow", 400)]
+    [InlineData("Glow", 720)]
+    [InlineData("Glow", 1440)]
+    [InlineData("Professional", 400)]
+    [InlineData("Professional", 720)]
+    [InlineData("Professional", 1440)]
+    public async Task Atlas_inline_action_scope_uses_current_semantics_and_the_original_options_owner(string theme, int width)
+    {
+        await using var rig = await OptionsRig.CreateAsync(theme, width, 760, _token);
+        try
+        {
+            rig.View.Bindings.SetFloatingOptionsEntryPoint(true);
+            await rig.SettleAsync();
+            var input = Find<TextBox>(rig.View, "composer-input");
+            var draft = rig.Source.Draft;
+            var chip = Assert.Single(rig.Source.Chips);
+            var permissions = Find<Button>(rig.View, "permissions-button");
+            Assert.Equal("Allowed actions: Basic actions", AutomationProperties.GetName(permissions));
+            Assert.False(Find<Button>(rig.View, "settings-button").IsEffectivelyVisible);
+            Assert.Equal(width >= 720, Find<TextBlock>(rig.View, "composer-permission-summary").IsEffectivelyVisible);
+            AssertReachable(rig.View, permissions);
+            AssertReachable(rig.View, Find<Button>(rig.View, "add-button"));
+            AssertReachable(rig.View, Find<Button>(rig.View, "send-button"));
+
+            var surface = Find<CuiContainerControl>(rig.View, "composer-surface");
+            Assert.True(surface.TryFindResource("CuiPanel2Brush", out var panelBrush));
+            Assert.Equal(Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(panelBrush).Color,
+                Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(surface.Background).Color);
+            var add = Find<Button>(rig.View, "add-button");
+            Assert.True(add.TryFindResource("CuiTextBrush", out var textBrush));
+            Assert.Equal(Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(textBrush).Color,
+                Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Background).Color);
+            AssertAttachInk(add);
+
+            await rig.ClickAsync(permissions);
+            Assert.Same(permissions, rig.View.OptionsPopup!.PlacementTarget);
+            Assert.True(Find<Control>(rig.Panel, "options-permission-fields").IsEffectivelyVisible);
+            Assert.Equal(0, rig.Source.ActionModeWrites);
+            await rig.ClickAsync(Choice(rig.Panel, "All actions"));
+            Assert.Equal(ChatActionMode.AllowBasicActions, rig.Source.ActionMode);
+            await rig.ClickAsync(Find<Button>(rig.Panel, "options-save"));
+            Assert.Equal(ChatActionMode.AllowAllActions, rig.Source.ActionMode);
+            Assert.Equal(1, rig.Source.ActionModeWrites);
+            Assert.Equal("Allowed actions: All supported actions", AutomationProperties.GetName(permissions));
+            Assert.DoesNotContain("Approve for me", AutomationProperties.GetName(permissions));
+            Assert.Same(input, Find<TextBox>(rig.View, "composer-input"));
+            Assert.Equal(draft, rig.View.Input.Text);
+            Assert.Same(chip, Assert.Single(rig.Source.Chips));
+            Assert.Equal(0, rig.Source.Owner!.TemporaryCalls);
+            Assert.Equal(0, rig.Source.Owner.CompactionCalls);
+        }
+        catch (Exception error) { rig.TestFailure = error; throw; }
+    }
+
+    [AvaloniaFact]
+    public async Task Atlas_attach_ink_tracks_its_original_button_when_the_theme_changes()
+    {
+        await using var rig = await OptionsRig.CreateAsync("Glow", 720, 760, _token);
+        try
+        {
+            var input = Find<TextBox>(rig.View, "composer-input");
+            var add = Find<Button>(rig.View, "add-button");
+            AssertAttachInk(add);
+            var before = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Foreground).Color;
+            rig.ChangeTheme("Professional", CuiAppearance.Bright);
+            await rig.SettleAsync();
+            Assert.Same(add, Find<Button>(rig.View, "add-button"));
+            Assert.NotEqual(before, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Foreground).Color);
+            AssertAttachInk(add);
+            Assert.Same(input, Find<TextBox>(rig.View, "composer-input"));
+            Assert.Equal(rig.Source.Draft, rig.View.Input.Text);
+        }
+        catch (Exception error) { rig.TestFailure = error; throw; }
+    }
+
+    private static void AssertAttachInk(Button add)
+    {
+        var image = Assert.Single(add.GetVisualDescendants().OfType<Image>());
+        var vector = Assert.IsType<Avalonia.Media.DrawingImage>(image.Source);
+        var group = Assert.IsType<Avalonia.Media.DrawingGroup>(vector.Drawing);
+        Assert.Equal(new Rect(0, 0, 32, 32), vector.Viewbox); // The original rounded artwork.
+        Assert.Equal(2, group.Children.Count);
+        var ink = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Foreground).Color;
+        var fill = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Background).Color;
+        Assert.NotEqual(fill, ink);
+        Assert.All(group.Children, child =>
+        {
+            var drawing = Assert.IsType<Avalonia.Media.GeometryDrawing>(child);
+            Assert.Equal(ink, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(drawing.Brush).Color);
+        });
     }
 
     [AvaloniaFact]
@@ -344,8 +490,16 @@ public sealed class ChatComposerOptionsAtlasTests
         internal ChatComposerConversationOptions State = new(false, true, "This unsent chat keeps its draft.", true,
             "Older turns can be summarised while retaining full history.", "Messages stay local. Saving does not grant tools.");
         public ChatComposerConversationOptions Current => State;
-        internal int TemporaryCalls, CompactionCalls;
+        internal int TemporaryCalls, CompactionCalls, ApprovalCalls;
         internal Func<bool, ValueTask>? Temporary;
+        internal Func<ConversationApprovalSnapshot, ConversationApprovalLevel, ValueTask>? ApprovalWrite;
+        public async ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level)
+        {
+            if (State.ApprovalPolicy != expected) throw new InvalidOperationException("Stale fixture policy.");
+            ApprovalCalls++;
+            if (ApprovalWrite is not null) await ApprovalWrite(expected, level);
+            State = State with { ApprovalPolicy = expected with { Level = level, Revision = expected.Revision + 1 } };
+        }
         public ValueTask SetTemporary(bool temporary)
         {
             TemporaryCalls++;
@@ -393,9 +547,15 @@ public sealed class ChatComposerOptionsAtlasTests
 
     private sealed class OptionsTheme(string name) : ICuiThemePreferenceSource
     {
-        public CuiThemePreferenceSnapshot Current { get; } = new(name, 1, "options-component", true,
+        public CuiThemePreferenceSnapshot Current { get; private set; } = new(name, 1, "options-component", true,
             CuiAccessibilitySettings.Default, CuiAppearance.Dark);
-        public event EventHandler? Changed { add { } remove { } }
+        public event EventHandler? Changed;
+        internal void Change(string name, CuiAppearance appearance)
+        {
+            Current = new(name, Current.Revision + 1, "options-component", true,
+                CuiAccessibilitySettings.Default, appearance);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private sealed class OptionsRig : IAsyncDisposable
@@ -404,6 +564,7 @@ public sealed class ChatComposerOptionsAtlasTests
         internal readonly ChatComposerCuiView View;
         internal readonly Window Window;
         private readonly CuiThemePreferenceContext _theme;
+        private readonly OptionsTheme _themeSource;
         private readonly CancellationToken _token;
         private Task? _close;
         internal Exception? TestFailure;
@@ -414,7 +575,7 @@ public sealed class ChatComposerOptionsAtlasTests
         private OptionsRig(string theme, int width, int height, OptionsSource source, CancellationToken token)
         {
             _token = token;
-            Source = source; _theme = new(new OptionsTheme(theme));
+            Source = source; _themeSource = new(theme); _theme = new(_themeSource);
             View = new(source, owningAppId: "spaces", themePreference: _theme);
             var content = new Grid { RowDefinitions = new("*,Auto") };
             content.Children.Add(new ScrollViewer { Content = new Border { Height = 1800 } });
@@ -432,6 +593,7 @@ public sealed class ChatComposerOptionsAtlasTests
             }
             catch (Exception error) { rig.TestFailure = error; await rig.DisposeAsync(); throw; }
         }
+        internal void ChangeTheme(string name, CuiAppearance appearance) => _themeSource.Change(name, appearance);
         internal async Task ClickAsync(Button button)
         {
             button.BringIntoView(); await SettleAsync();

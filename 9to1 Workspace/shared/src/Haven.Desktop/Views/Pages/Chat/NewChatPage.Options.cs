@@ -11,6 +11,53 @@ public sealed partial class NewChatPage
             Conversation Conversation, ChatMessage[] History, int IncludedMessages);
         private CompactionObservation? _compactionObservation;
         private long _observationEpoch;
+        private sealed record ApprovalObservation(OriginalConversationTarget Target, Guid ConversationId,
+            bool Temporary, ConversationApprovalSnapshot Snapshot);
+        private ApprovalObservation? _approvalObservation;
+        private long _approvalEpoch;
+
+        internal async Task ObserveApprovalOriginalAsync()
+        {
+            var epoch = Interlocked.Increment(ref _approvalEpoch);
+            var policy = page._sessions.ConversationApprovalPolicies;
+            var conversation = page._conversation;
+            var target = page.CaptureOriginalConversationTarget();
+            if (policy is null || conversation.Mode != HavenMode.Chat ||
+                conversation.Kind != ConversationKind.Chat || conversation.IsArchived)
+            {
+                _approvalObservation = null;
+                return;
+            }
+            var value = await page.AwaitChatOriginalAsync(policy.ReadAsync(conversation, page.RequireChatOriginal().Token));
+            if (epoch != Volatile.Read(ref _approvalEpoch) || target != page.CaptureOriginalConversationTarget() ||
+                page._conversation.Id != conversation.Id || page._conversation.IsTemporary != conversation.IsTemporary)
+                return;
+            _approvalObservation = new(target, conversation.Id, conversation.IsTemporary, value);
+            page.RefreshResponseControls();
+        }
+
+        private ConversationApprovalSnapshot? ObservedApproval =>
+            _approvalObservation is { } observation && observation.Target == page.CaptureOriginalConversationTarget() &&
+            observation.ConversationId == page._conversation.Id && observation.Temporary == page._conversation.IsTemporary
+                ? observation.Snapshot : null;
+
+        public ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
+            new(page.RunChatOriginalAsync(async () =>
+            {
+                if (Current is not { CanChangeApprovalPolicy: true } || ObservedApproval != expected ||
+                    page._sessions.ConversationApprovalPolicies is not { } policies)
+                    throw new InvalidOperationException("The original conversation approval observation is no longer current.");
+                var conversation = page._conversation;
+                var target = page.CaptureOriginalConversationTarget();
+                var epoch = Interlocked.Increment(ref _approvalEpoch);
+                var saved = await page.AwaitChatOriginalAsync(policies.SetAsync(
+                    conversation, expected, level, page.RequireChatOriginal().Token));
+                if (epoch != Volatile.Read(ref _approvalEpoch) || target != page.CaptureOriginalConversationTarget() ||
+                    page._conversation.Id != conversation.Id || page._conversation.IsTemporary != conversation.IsTemporary)
+                    return;
+                _approvalObservation = new(target, conversation.Id, conversation.IsTemporary, saved);
+                page.RefreshResponseControls();
+            }));
 
         private bool IsBusy => page.IsSending || page.HasAdmittedOriginalSend() ||
             Volatile.Read(ref page._temporarySaveInProgress) != 0 ||
@@ -42,6 +89,7 @@ public sealed partial class NewChatPage
             var epoch = InvalidateObservation();
             return new(page.RunChatOriginalAsync(async () =>
             {
+                await ObserveApprovalOriginalAsync();
                 var conversation = page._conversation;
                 var target = page.CaptureOriginalConversationTarget();
                 var history = page._messages.ToArray();
@@ -98,7 +146,10 @@ public sealed partial class NewChatPage
                     "Summarise older turns while retaining the full message history.",
                     temporary ? "Messages and summaries stay in this session until you explicitly save locally. Saving does not grant tools or transfer the chat." :
                     fresh ? "This unsent draft has not been saved as conversation history. The first accepted message starts local history." :
-                    "This conversation is saved locally. Compaction keeps the original messages available in history.");
+                    "This conversation is saved locally. Compaction keeps the original messages available in history.",
+                    SupportsApprovalPolicy: page._sessions.ConversationApprovalPolicies is not null,
+                    ApprovalPolicy: ObservedApproval,
+                    CanChangeApprovalPolicy: available && page._sessions.ConversationApprovalPolicies is not null);
             }
         }
 

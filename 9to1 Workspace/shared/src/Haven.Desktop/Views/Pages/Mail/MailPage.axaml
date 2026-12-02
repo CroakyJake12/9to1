@@ -7,7 +7,7 @@
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="18,14,18,10">
       <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
         <TextBlock Text="Mail" FontSize="28" FontWeight="SemiBold" />
-        <ComboBox Width="230" ItemsSource="{Binding Accounts}" SelectedItem="{Binding SelectedAccount, Mode=TwoWay}">
+        <ComboBox Width="230" ItemsSource="{Binding Accounts}" SelectedItem="{Binding SelectedAccount, Mode=TwoWay}" IsEnabled="{Binding CanEditCompose}">
           <ComboBox.ItemTemplate>
             <DataTemplate>
               <StackPanel>
@@ -214,7 +214,7 @@
         </Border>
       </Grid>
 
-      <Border x:Name="ComposePanel" Width="720" MaxWidth="720" HorizontalAlignment="Right" VerticalAlignment="Stretch" Margin="22" Padding="18" CornerRadius="20" Background="{DynamicResource HavenPanelBrush}" BoxShadow="0 10 36 0 #55000000" IsVisible="{Binding IsComposeOpen}">
+      <Border x:Name="ComposePanel" Width="720" MaxWidth="720" HorizontalAlignment="Right" VerticalAlignment="Stretch" Margin="22" Padding="18" CornerRadius="20" Background="{DynamicResource HavenPanelBrush}" BoxShadow="0 10 36 0 #55000000" IsVisible="{Binding IsComposeOpen}" IsEnabled="{Binding CanEditCompose}">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
             <StackPanel>

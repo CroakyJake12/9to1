@@ -174,6 +174,30 @@ public sealed partial class HomeDulcheIntegrationTests
         finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
     }
 
+    [AvaloniaTheory]
+    [InlineData("{}")]
+    [InlineData("not-json")]
+    public async Task Gpu_settings_unavailable_response_does_not_disconnect_model_controls(string response)
+    {
+        var root = Directory.CreateTempSubdirectory("dulche-gpu-legacy-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var handler = new GpuSettingsHandler { GpuReadOverride = response };
+        var page = GpuSettingsPage(root.FullName, handler);
+        var window = new Window { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(timeout.Token); await OpenFirstModelAsync(page, timeout.Token);
+            Assert.True(ModelUiControl<Button>(page, "dulche-toggle").IsEffectivelyEnabled);
+            await SelectModelSectionAsync(page, "dulche-view-performance", timeout.Token);
+            Assert.Contains("GPU settings unavailable", ModelUiNamed<TextBlock>(page, "GPU connection settings status").Text);
+            Assert.False(ModelUiControl<Button>(page, "dulche-gpu-save").IsEnabled);
+            Assert.True(ModelUiControl<Button>(page, "dulche-gpu-refresh").IsEnabled);
+            Assert.Empty(handler.RuntimeWrites);
+            Assert.Empty(handler.Saves);
+        }
+        finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
+    }
+
     private static DiscoverView GpuSettingsPage(string root, GpuSettingsHandler handler, CuiThemePreferenceContext? theme = null) =>
         new(new HomeDiscoverCatalog([]), null, null, new DulcheLocalClient(new UserPreferencesService(new Paths(root)), handler), theme: theme);
 
@@ -187,6 +211,7 @@ public sealed partial class HomeDulcheIntegrationTests
 
     private sealed class GpuSettingsHandler : HttpMessageHandler
     {
+        public string? GpuReadOverride { get; init; }
         public bool RejectSave { get; init; }
         public bool ChangeRevisionOnReject { get; init; }
         public int GpuReads { get; private set; }
@@ -212,7 +237,11 @@ public sealed partial class HomeDulcheIntegrationTests
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/v1/inference/gpus")
             {
-                if (request.Method == HttpMethod.Get) GpuReads++;
+                if (request.Method == HttpMethod.Get)
+                {
+                    GpuReads++;
+                    if (GpuReadOverride is { } response) return Reply(response);
+                }
                 else
                 {
                     var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(token))!;

@@ -12,6 +12,7 @@ public sealed partial class BrowseNativeUiTests
         var chrome = await BrowseChrome.CreateAsync(new Paths());
         var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         ExecutionContext? captured = null;
         var activeRefusals = 0;
         try

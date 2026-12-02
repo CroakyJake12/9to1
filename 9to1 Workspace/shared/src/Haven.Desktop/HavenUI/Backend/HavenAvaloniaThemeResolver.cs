@@ -35,6 +35,21 @@ internal static class HavenAvaloniaThemeResolver
             var stops = gradient.GradientStops.OrderBy(stop => Math.Abs(stop.Offset - .5d)).ToArray();
             if (stops.Length > 0) return stops[0].Color;
         }
-        throw new InvalidOperationException($"{description} must resolve to a solid or gradient colour brush for this effect.");
+        if (brush is DrawingBrush { Drawing: DrawingGroup drawing })
+        {
+            // CUI custom patterns are a vector group of solid-colour geometry.
+            // Only hover contrast and shadow/glow need a representative colour;
+            // the original patterned brush remains the actual surface fill.
+            var colours = drawing.Children.OfType<GeometryDrawing>()
+                .Select(item => item.Brush).OfType<ISolidColorBrush>()
+                .Take(32).Select(item => item.Color).ToArray();
+            if (colours.Length > 0)
+                return Color.FromArgb(
+                    (byte)Math.Round(colours.Average(value => (double)value.A)),
+                    (byte)Math.Round(colours.Average(value => (double)value.R)),
+                    (byte)Math.Round(colours.Average(value => (double)value.G)),
+                    (byte)Math.Round(colours.Average(value => (double)value.B)));
+        }
+        throw new InvalidOperationException($"{description} must resolve to a solid, gradient or solid-colour vector-pattern brush for this effect.");
     }
 }

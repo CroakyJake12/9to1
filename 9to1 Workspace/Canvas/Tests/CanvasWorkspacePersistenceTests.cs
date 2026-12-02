@@ -62,7 +62,7 @@ public sealed class CanvasWorkspacePersistenceTests
         var error = await Assert.ThrowsAsync<InvalidDataException>(
             () => CanvasAppSurface.OpenAsync(repository, ordinaryNotes.Id));
 
-        Assert.Contains("not a Haven Canvas document", error.Message);
+        Assert.Contains("not a 9to1 Canvas document", error.Message);
     }
 
     private sealed class JsonRoundTripNotesRepository : INotesRepository

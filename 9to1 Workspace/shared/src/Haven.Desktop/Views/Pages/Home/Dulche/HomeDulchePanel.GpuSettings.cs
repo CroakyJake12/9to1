@@ -158,7 +158,9 @@ internal sealed partial class HomeDulchePanel
             if (!_active || _operating || sequence != _gpuReadSequence) return;
             ObserveGpuSettings(observed, discardDraft: false);
         }
-        catch (Exception error) when (error is IOException or HttpRequestException ||
+        // This optional endpoint may be missing or return an older schema.
+        // Never turn an otherwise healthy model/status connection into a disconnection.
+        catch (Exception error) when (error is IOException or HttpRequestException or InvalidDataException or System.Text.Json.JsonException ||
             error is OperationCanceledException && !token.IsCancellationRequested)
         {
             if (!_active || sequence != _gpuReadSequence) return;

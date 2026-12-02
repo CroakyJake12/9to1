@@ -40,6 +40,7 @@ internal sealed class ChatComposerQueue : IDisposable
     }
 
     public bool HasQueuedComposerMessages => _queuedComposerMessages.Count > 0;
+    internal int QueuedComposerMessageCount => _queuedComposerMessages.Count;
 
     public IReadOnlyList<string> QueuedComposerMessages => _queuedComposerMessages.ToArray();
 

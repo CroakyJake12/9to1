@@ -17,6 +17,7 @@ namespace CakeOS.Apps.Boards.App.Tests;
 /// Every call in this class funnels through <see cref="TestUiThread"/> because the shared UI objects the
 /// picker builds are thread-affine in this assembly.
 /// </summary>
+[Collection(BoardSessionTestCollection.Name)]
 public sealed class IconPickerPortTests
 {
     [Fact]

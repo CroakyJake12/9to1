@@ -72,6 +72,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         public DeveloperCuiSourceObservation? CuiAnalysis;
         public string? CuiAnalysisText;
         public long CuiAnalysisRevision;
+        public int CuiProblemOffset;
     }
     private sealed record ManualTabState(string Draft, string Baseline, string Before, string After,
         string BeforeSha256, string AfterSha256, long DraftRevision, long ReviewRevision, bool Reviewed);
@@ -383,7 +384,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             original.ThrowRetained();
         });
     }
-    public void Deactivate() { lock (_gate) { _active = false; _generation++; } }
+    // Withdraw the published bindings synchronously when the enclosing route closes, even if
+    // its original picker action is still awaiting metadata settlement. This is only a state
+    // fence; the normal owning close still stops timers and drains every original.
+    internal void WithdrawPublication() { lock (_gate) { _active = false; _generation++; } }
+    public void Deactivate() { WithdrawPublication(); StopCuiLiveReload(); }
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -404,7 +409,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetGitInspectionValue(path, out value)) return true;
             if (TryGetCuiAnalysisValue(path, out value)) return true;
             if (TryGetCuiPreviewValue(path, out value)) return true;
+            if (TryGetCuiLiveReloadValue(path, out value)) return true;
             if (TryGetFileNavigationValue(path, out value)) return true;
+            if (TryGetProjectSourceValue(path, out value)) return true;
             if (TryGetBuildProblemsValue(path, out value)) return true;
             if (TryGetSavedTestReportValue(path, out value)) return true;
             if (TryGetAutonomousValue(path, out value)) return true;
@@ -416,6 +423,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     : $"Workspace {_project.Reference.WorkspaceId:D} / revision {_project.Reference.WorkspaceRevision}\nProject {_project.Reference.ProjectId:D} / revision {_project.Reference.ProjectRevision}\nRoot {_project.Reference.RootId:D}; {_project.Root.EnvironmentId}\nRepository {_project.Repository?.CanonicalRepositoryId ?? "not configured"}\nTask {_taskId:D}; run {_runId:D}",
                 "Files" => _files, "SourcePath" => _sourcePath, "SearchQuery" => _searchQuery, "SearchResults" => _searchResults,
                 "CanStructuredSearch" => !_pending && _manualReader is not null,
+                "CanSearchNextPage" => IsActionAvailable("dev.search-next-page"),
                 "SearchUseRegex" => _searchUseRegex, "SearchMatchCase" => _searchMatchCase,
                 "ProjectSearchMatches" => (_structuredSearch?.Project == _project.Reference ? _searchMatches : new Dictionary<string, DeveloperProjectSearchMatch>()).Select(pair => new SearchResultItem(pair.Key,
                     $"{pair.Value.RelativePath}:{pair.Value.LineNumber}:{pair.Value.ColumnNumber} — {pair.Value.Preview}",
@@ -474,7 +482,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "CanSaveReviewed" => IsActionAvailable("dev.save-reviewed"), "SaveReviewedStatus" => _saveReviewedStatus, _ => null
             };
         }
-        return path is "CanStructuredSearch" or "SearchUseRegex" or "SearchMatchCase" or "ProjectSearchMatches" or
+        return path is "CanSearchNextPage" or "CanStructuredSearch" or "SearchUseRegex" or "SearchMatchCase" or "ProjectSearchMatches" or
             "ProjectTitle" or "ProjectSummary" or "Files" or "SourcePath" or "SearchQuery" or "SearchResults" or
             "EditorTitle" or "DraftText" or "SourceLocation" or "EditorTextSelection" or "CanGoToSourceLocation" or "CanUndoSourceEdit" or "CanRedoSourceEdit" or "SavedBuildStages" or "SavedBuildStagesStatus" or "SelectedBuildStageSummary" or "CanRunSavedStage" or "SourceFindQuery" or "SourceReplaceText" or "SourceFindMatchCase" or "SourceFindStatus" or "CanFindSourceText" or "CanReplaceSourceMatch" or "ReviewSummary" or "BeforeText" or "AfterText" or "Command" or "TestCommand" or
             "StageTaskId" or "StageId" or "BranchName" or "ProcessStatus" or "ProcessOutput" or "Status" or "CanOpenSource" or "CanPreview" or "CanApply" or "CanRevert" or
@@ -561,6 +569,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         lock (_gate)
         {
             if (!_active || _work.IsRetiring) return false;
+            if (IsCuiLiveReloadCommand(command)) return true;
             if (IsWorkbenchLayoutCommand(command)) return true;
             if (IsAutonomousCommand(command)) return IsAutonomousActionAvailable(command);
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
@@ -594,8 +603,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.add-cui-text-child") return CanConfigureCuiTextChild() && !string.IsNullOrWhiteSpace(_cuiNewTextId) && _cuiNewTextId.Length <= 128 && _cuiNewTextValue.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
             if (command == "dev.select-cui-property") return CurrentCuiPropertyInspection()?.Properties.Take(100).Any(property => property.CanEdit) == true;
             if (command == "dev.change-cui-property") return SelectedCuiProperty() is { CanEdit: true } property && property.Value != _cuiPropertyDraftValue;
-            if (command == "dev.preview-cui-draft") return _cuiPreviewSlot is not null && CurrentSourceTab() is { } preview && DeveloperCuiDraftPreviewCompiler.Supports(preview.Path, CurrentEditorText());
+            if (command == "dev.preview-cui-draft") return _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && _cuiPreviewSlot is not null && CurrentSourceTab() is { } preview && DeveloperCuiDraftPreviewCompiler.Supports(preview.Path, CurrentEditorText());
             if (command == "dev.analyze-cui-draft") return CurrentSourceTab() is { } source && DeveloperCuiSourceAnalysis.Supports(source.Path, CurrentEditorText());
+            if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return CanMoveCuiProblemPage(command);
             if (command == "dev.go-to-cui-problem") return CurrentCuiAnalysis() is { Problems.Count: > 0 };
             if (command == "dev.go-to-cui-element") return CurrentCuiAnalysis() is { Outline.Count: > 0 };
             if (command == "dev.undo-source-edit") return CurrentDraftHistory()?.CanUndo(CurrentEditorText()) == true;
@@ -611,6 +621,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command is "dev.select-source-tab" or "dev.close-source-tab") return _sourceTabs.Count > 0;
             if (command is "dev.toggle-source-tab-pin" or "dev.go-to-source-location") return CurrentSourceTab() is not null;
             if (command == "dev.open-project-entry") return _manualReader is not null && _projectEntries is not null;
+            if (command == "dev.search-next-page") return _manualReader is not null &&
+                _structuredSearch is { HasMore: true, SourceRevisionSha256: not null } page && page.Project == _project.Reference;
             if (command == "dev.open-search-result") return _manualReader is not null && _structuredSearch?.Project == _project.Reference && _searchMatches.Count > 0;
             if (command == "dev.project-folder-up") return _projectEntries is not null && !string.IsNullOrEmpty(_projectFolder);
             if (command == "dev.project-entries-previous") return _projectEntries is not null && _projectEntryPage > 0;
@@ -651,6 +663,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (IsWorkbenchLayoutCommand(command)) return DispatchWorkbenchLayout(command, cancellationToken);
+        if (IsCuiLiveReloadCommand(command)) return DispatchCuiLiveReloadMode(command, cancellationToken);
         RevealWorkbenchCommand(command, cancellationToken);
         if (IsAutonomousCommand(command)) return DispatchAutonomousAsync(command, parameter, cancellationToken);
         if (command is "dev.new-compile-stage" or "dev.new-test-stage" or "dev.edit-build-stage" or "dev.review-build-stage") return ConfigureBuildStage(command);
@@ -667,6 +680,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.add-cui-text-child") return DispatchCuiTextChildAsync(cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);
         if (command == "dev.change-cui-property") return DispatchCuiPropertyChangeAsync(cancellationToken);
+        if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return DispatchCuiProblemPage(command, parameter, cancellationToken);
         if (command == "dev.analyze-cui-draft") return DispatchCuiAnalysisAsync(cancellationToken);
         if (command == "dev.preview-cui-draft") return DispatchCuiPreviewAsync(cancellationToken);
         if (command == "dev.inspect-saved-test-report") return DispatchSavedTestReportAsync(cancellationToken);
@@ -686,6 +700,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         string? projectFolder = null, entryPath = null;
         IReadOnlyList<DeveloperManualSaveRequest>? saveReviewed = null;
         SearchSelection? searchSelection = null;
+        DeveloperProjectSearchResult? searchContinuation = null;
         FileNavigationSelection? fileNavigationSelection = null;
         BuildProblemSelection? buildProblemSelection = null;
         DeveloperProjectSearchOptions searchOptions; long searchGeneration;
@@ -724,6 +739,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 searchSelection = new(observation, match, _searchGeneration);
                 entryPath = match.RelativePath; command = "dev.open-source";
             }
+            if (command == "dev.search-next-page")
+            {
+                searchContinuation = _structuredSearch;
+                command = "dev.search";
+            }
             searchOptions = new(_searchUseRegex, _searchMatchCase); searchGeneration = _searchGeneration;
             if (command == "dev.project-folder-up")
             {
@@ -755,7 +775,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (_manual)
                 return DispatchManualAsync(command, path, query, manualBeforeText, manualDraftText, manualBeforeSha256,
                     manualAfterSha256, manualReviewed, manualReviewRevision, saveReviewed, generation,
-                    searchOptions, searchGeneration, searchSelection, fileNavigationSelection, buildProblemSelection, cancellationToken);
+                    searchOptions, searchGeneration, searchSelection, fileNavigationSelection, buildProblemSelection, searchContinuation, cancellationToken);
             return new(_work.RunAsync(async original =>
             {
                 original.BindPublicationGuard(() => IsCurrent(generation));
@@ -767,12 +787,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     { await PublishAsync(original, () => { _project = project; _status = "Existing project descriptors refreshed."; }).ConfigureAwait(false); return; }
                     if (command == "dev.tree" && _manualReader is not null)
                     {
-                        var entries = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader.ListEntriesAsync(project, cancellationToken))).ConfigureAwait(false);
-                        await PublishAsync(original, () => { _project = project; PublishProjectTree(entries); }).ConfigureAwait(false); return;
+                        var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader.CaptureProjectViewsAsync(project, cancellationToken))).ConfigureAwait(false);
+                        await PublishAsync(original, () => PublishProjectSource(project, read)).ConfigureAwait(false); return;
                     }
                     if (command == "dev.search" && _manualReader is not null)
                     {
-                        var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader.SearchMatchesAsync(project, query, searchOptions, cancellationToken))).ConfigureAwait(false);
+                        var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader.SearchMatchesAsync(project, query, searchOptions, cancellationToken, searchContinuation))).ConfigureAwait(false);
                         await PublishAsync(original, () => PublishProjectSearch(project, results, searchGeneration)).ConfigureAwait(false); return;
                     }
                     if (command == "dev.revert-pass")
@@ -917,8 +937,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _project = project; _structuredSearch = result; _searchMatches.Clear();
         for (var i = 0; i < result.Matches.Count; i++)
             _searchMatches.Add(result.ObservationId.ToString("D") + ":" + i, result.Matches[i]);
-        _searchResults = (result.HasMore ? "Showing the first 200 matching lines; narrow the query." : $"{result.Matches.Count} matching saved-source lines.") +
-            $" Read {result.ReadableFiles} text files; {result.SkippedFiles} non-text/unavailable captured files skipped. " +
+        _searchResults = (result.Matches.Count == 0 ? "No matching saved-source lines." :
+            $"Matching lines {result.FirstMatchIndex + 1}–{result.FirstMatchIndex + result.Matches.Count}" +
+            (result.HasMore ? "; more results available." : "; end of results.")) +
+            $" Read {result.ReadableFiles} text files on this page; {result.SkippedFiles} non-text/unavailable captured files skipped. " +
             (result.Options.UseRegex ? "Per-line regular expression. " : "Literal text. ") + "Open a match to read its current saved source.";
         _status = "Searched saved project files. Your unsaved drafts are preserved.";
     }
@@ -945,7 +967,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         string manualBeforeText, string manualDraftText, string manualBeforeSha256, string manualAfterSha256,
         bool manualReviewed, long manualReviewRevision, IReadOnlyList<DeveloperManualSaveRequest>? saveReviewed,
         long generation, DeveloperProjectSearchOptions searchOptions, long searchGeneration,
-        SearchSelection? searchSelection, FileNavigationSelection? fileNavigationSelection, BuildProblemSelection? buildProblemSelection, CancellationToken cancellationToken)
+        SearchSelection? searchSelection, FileNavigationSelection? fileNavigationSelection, BuildProblemSelection? buildProblemSelection,
+        DeveloperProjectSearchResult? searchContinuation, CancellationToken cancellationToken)
     {
         return new(_work.RunAsync(async original =>
         {
@@ -958,12 +981,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 { await PublishAsync(original, () => { _project = project; _status = "Existing project descriptors refreshed."; }).ConfigureAwait(false); return; }
                 if (command == "dev.tree")
                 {
-                    var entries = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ListEntriesAsync(project, cancellationToken))).ConfigureAwait(false);
-                    await PublishAsync(original, () => { _project = project; PublishProjectTree(entries); }).ConfigureAwait(false); return;
+                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, cancellationToken))).ConfigureAwait(false);
+                    await PublishAsync(original, () => PublishProjectSource(project, read)).ConfigureAwait(false); return;
                 }
                 if (command == "dev.search")
                 {
-                    var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SearchMatchesAsync(project, query, searchOptions, cancellationToken))).ConfigureAwait(false);
+                    var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SearchMatchesAsync(project, query, searchOptions, cancellationToken, searchContinuation))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSearch(project, results, searchGeneration)).ConfigureAwait(false); return;
                 }
                 if (command is "dev.open-source" or "dev.select-source-tab")
@@ -1096,6 +1119,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             .OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
     private void PublishProjectTree(IReadOnlyList<DeveloperProjectTreeEntry> entries)
     {
+        _projectSource = null;
         _fileNavigationObservation = null;
         _fileNavigationStatus = "The file list changed. Find files again.";
         _projectEntries = entries;
@@ -1449,6 +1473,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     private void NotifyOriginal(DesktopOriginalWorkLifetime.Original original)
     {
+        if (original.IsPublicationCurrent) RefreshCuiLiveReload();
         foreach (var callback in PropertyChanged?.GetInvocationList() ?? [])
         {
             if (!original.IsPublicationCurrent) break;
@@ -1480,6 +1505,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private Task StopOriginalPresentationAsync()
     {
         lock (_gate) { _active = false; _generation++; }
+        StopCuiLiveReload();
         // These are presentation owners only; no global Dev/canonical retirement or token cancellation.
         var errors = new List<Exception>();
         if (_review is not null) try { _review.RequestRetirement(); } catch (Exception error) { errors.Add(error); }

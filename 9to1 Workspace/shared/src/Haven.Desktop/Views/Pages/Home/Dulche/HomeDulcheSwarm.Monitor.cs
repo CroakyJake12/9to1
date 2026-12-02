@@ -22,6 +22,17 @@ internal sealed partial class HomeDulcheSwarm
             $"{Str(run, "active_workers")} active workers · {Str(run, "queued_workers")} queued · {Str(run, "completed_tasks")} tasks complete · {Str(run, "pending_tasks")} pending · {Str(run, "verified_tasks")} verified\n" +
             $"Check-ins {Str(run, "check_ins")} · next timer {remaining}, task threshold {Str(next, "tasks")}, token threshold {Str(next, "tokens")}" + (reason.Length > 0 ? "\n" + reason : ""));
         var config = run["config"];
+        var limits = config?["limits"] as JsonObject;
+        var elapsedPolicy = limits is not null && limits.ContainsKey("max_seconds")
+            ? limits["max_seconds"] is { } secondsLimit
+                ? $"Total elapsed limit · {secondsLimit} s (configured)"
+                : "Total elapsed limit · none"
+            : "Total elapsed limit · not reported";
+        var checkInPolicy = limits is not null && limits.ContainsKey("max_check_ins")
+            ? limits["max_check_ins"] is { } countLimit
+                ? $"Cumulative check-in limit · {countLimit} (configured)"
+                : "Cumulative check-in limit · none"
+            : "Cumulative check-in limit · not reported";
         var output = config?["limits"]?["max_output_tokens"]?.GetValue<int>() ?? 0;
         var mentor = config?["mentor"];
         var mentorSummary = "Mentor · " + (mentor?["model"]?.ToString() ?? Str(run, "mentor_model")) +
@@ -39,7 +50,7 @@ internal sealed partial class HomeDulcheSwarm
             $"{entry.Key} peak {Str(entry.Value, "peak_used_mib")} MiB, {Str(entry.Value, "peak_temp_c")} °C · idle {Rate(entry.Value?["sampled_idle_seconds"])} of {Rate(entry.Value?["sampled_seconds"])} sampled s") : [];
         var placements = Rows(run["participant_placements"]).Select(row =>
             $"{Str(row,"participant")} · {PlacementText(row)}");
-        Label("resources", string.Join("\n", new[] { mentorSummary }.Concat(capacity).Concat(placements).Append(ram).Concat(devices).Concat(sampled)));
+        Label("resources", string.Join("\n", new[] { mentorSummary, elapsedPolicy, checkInPolicy }.Concat(capacity).Concat(placements).Append(ram).Concat(devices).Concat(sampled)));
         Label("rates", ThroughputText(run));
         var tasks = Rows(run["tasks"]).Select(t => new Choice(Str(t, "id"), $"{Str(t, "id")} · {Str(t, "role")} · {Pretty(t, "state")}", t)).ToArray();
         Choices("tasks", tasks);

@@ -272,13 +272,30 @@ public static class CuiThemeResourceApplier
     private static void ApplyComponentResources(IResourceDictionary resources, CuiPalette palette, CuiThemeExpression expression, CuiAccessibilitySettings settings)
     {
         var professional = palette.Theme == CuiTheme.Professional;
-        resources["CuiInterfaceFontFamily"] = new FontFamily(CuiTypography.ResolveInterfaceFontFamily(settings.InterfaceFontFamilyOverride));
+        resources["CuiInterfaceFontFamily"] = new FontFamily(CuiTypography.ResolveThemeInterfaceFontFamily(
+            settings.HighContrast ? CuiTheme.Professional : palette.Theme, settings.InterfaceFontFamilyOverride));
         var spacing = expression.SpacingScale * settings.DisplayScale;
         resources["CuiControlPadding"] = new Avalonia.Thickness((professional ? 12 : 14) * spacing, (professional ? 7 : 10) * spacing);
         resources["CuiControlMinHeight"] = (professional ? 34d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
+        // Atlas V6 final rendered Professional .btn (Home, Games, Build and
+        // onboarding): 40px minimum, 9px 16px padding, 14px radius, 13px/750.
+        // Keep field/menu metrics independent, and preserve every other preset
+        // and custom-theme override. High contrast keeps its existing metrics.
+        var atlasButton = professional && !settings.HighContrast;
+        resources["CuiButtonPadding"] = atlasButton
+            ? new Thickness(16 * spacing, 9 * spacing) : resources["CuiControlPadding"];
+        resources["CuiButtonMinHeight"] = atlasButton
+            ? 40d * settings.DisplayScale : resources["CuiControlMinHeight"];
+        resources["CuiButtonRadius"] = atlasButton
+            ? new CornerRadius(14 * settings.DisplayScale) : resources["CuiControlRadius"];
+        resources["CuiButtonFontSize"] = (atlasButton ? 13d : CuiTypography.BodySize)
+            * expression.TypographyScale * settings.DisplayScale;
+        resources["CuiButtonFontWeight"] = atlasButton ? (FontWeight)750 : CuiTypography.BodyWeight;
         resources["CuiButtonVerticalContentAlignment"] = Avalonia.Layout.VerticalAlignment.Center;
         resources["CuiButtonHorizontalContentAlignment"] = Avalonia.Layout.HorizontalAlignment.Center;
         resources["CuiControlBorderWidth"] = new Thickness((settings.HighContrast ? 2 : 1) * settings.DisplayScale);
+        resources["CuiButtonBorderWidth"] = new Thickness((settings.HighContrast ? 2 :
+            palette.Theme is CuiTheme.Retro or CuiTheme.Cinematic ? 1 : 0) * settings.DisplayScale);
         resources["CuiControlBorderBrush"] = (professional || palette.Theme == CuiTheme.Glow) && !settings.HighContrast
             ? Brushes.Transparent : resources["CuiLineBrush"];
         resources["CuiChoiceBorderBrush"] = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.LineStrong, palette.Panel, 3));
@@ -399,6 +416,18 @@ public static class CuiThemeResourceApplier
         var secondary = palette.SurfaceAccent is { } tint ? Blend(tint, Colors.White, .22) : palette.AccentSecondary;
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
         var panel = WithAlpha(palette.Panel, 255);
+        if (palette.GlowField is { } referenceField)
+        {
+            resources["CuiWorkspaceBrush"] = referenceField;
+            resources["CuiShellMaterial"] = referenceField;
+            resources["CuiWorkspaceMaterial"] = referenceField;
+            resources["CuiChromeMaterial"] = dark ? Brushes.Transparent : new CuiMaterialBrush(palette.TideBase, .42, 18);
+            resources["CuiSurfaceMaterial"] = new SolidColorBrush(WithAlpha(panel, 0xE0));
+            resources["CuiFloatingSurfaceMaterial"] = new SolidColorBrush(panel);
+            resources["CuiPopupSurfaceBrush"] = new SolidColorBrush(panel);
+            resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(panel);
+            return;
+        }
         if (dark)
         {
             // Atlas v5 uses one quiet field behind transparent host/sidebar chrome.
@@ -517,6 +546,13 @@ public static class CuiThemeResourceApplier
             resources[$"CuiAccent{role}PressedBrush"] = CreateGradientBrush(glow
                 ? ReadableActionGradient(Shift(gradient, Colors.White, .12))
                 : Shift(gradient, palette.AccentStrong, .18));
+            // Playful's generated action tiers can cross the contrast boundary
+            // independently of the base accent (including hover and pressed).
+            // Resolve the ink against the actual state fill, not AccentInk alone.
+            // Custom authored materials are applied after this preset stage.
+            if (palette.Theme == CuiTheme.Playful && !settings.HighContrast)
+                foreach (var state in new[] { "", "Hover", "Pressed" })
+                    ApplyPlayfulActionInk(resources, role, state, palette.AccentInk);
             if (settings.HighContrast)
                 foreach (var state in new[] { "", "Hover", "Pressed" })
                 {
@@ -584,7 +620,56 @@ public static class CuiThemeResourceApplier
         resources["CuiAccentNegativeHoverEffect"] = glow && !settings.ReduceMotion
             ? new DropShadowEffect { Color = negative.Middle, BlurRadius = 14, Opacity = .3, OffsetX = 0, OffsetY = 0 }
             : null;
-        resources["CuiButtonMotionDuration"] = TimeSpan.FromMilliseconds(180 * settings.EffectiveMotionScale(CuiThemeCatalog.Resolve(palette.Theme).MotionDurationScale));
+        // Professional's Atlas CSS uses a 100ms button feedback transition.
+        // Keep its explicit reduced-motion setting and other presets' timing.
+        resources["CuiButtonMotionDuration"] = TimeSpan.FromMilliseconds(
+            palette.Theme == CuiTheme.Professional
+                ? 100 * settings.EffectiveMotionScale(1)
+                : 180 * settings.EffectiveMotionScale(CuiThemeCatalog.Resolve(palette.Theme).MotionDurationScale));
+    }
+
+    private static void ApplyPlayfulActionInk(IResourceDictionary resources, string role, string state, Color preferred)
+    {
+        var key = $"CuiAccent{role}{state}Brush";
+        // Playful preset fills are opaque, generated linear gradients. Do not
+        // rewrite translucent/custom materials or authored content.
+        if (resources[key] is not LinearGradientBrush gradient || gradient.GradientStops.Count == 0
+            || gradient.Opacity != 1 || gradient.GradientStops.Any(stop => stop.Color.A != 255)) return;
+        var stops = gradient.GradientStops.OrderBy(stop => stop.Offset).Select(stop => stop.Color).ToArray();
+        const double minimum = 4.5;
+        // Channel-wise extrema bound every RGB-interpolated segment. A stop-only
+        // black-ink check can miss an interior luminance minimum.
+        var samples = new List<Color>(stops);
+        for (var i = 1; i < stops.Length; i++)
+        {
+            var a = stops[i - 1]; var b = stops[i];
+            samples.Add(Color.FromRgb(Math.Min(a.R, b.R), Math.Min(a.G, b.G), Math.Min(a.B, b.B)));
+            samples.Add(Color.FromRgb(Math.Max(a.R, b.R), Math.Max(a.G, b.G), Math.Max(a.B, b.B)));
+        }
+        double Worst(Color ink) => samples.Min(fill => CuiContrast.Ratio(ink, fill));
+        // White needs only the stops: relative luminance is convex under RGB
+        // interpolation and cannot exceed both endpoints. For black/other inks
+        // use the conservative segment bounds above.
+        double WhiteWorst() => stops.Min(fill => CuiContrast.Ratio(Colors.White, fill));
+        var ink = preferred == Colors.White ? WhiteWorst() : Worst(preferred);
+        Color selected;
+        if (preferred.A == 255 && ink >= minimum) selected = preferred;
+        else if (WhiteWorst() >= minimum) selected = Colors.White;
+        else if (Worst(Colors.Black) >= minimum) selected = Colors.Black;
+        else
+        {
+            // Neither uniform ink can be guaranteed over this generated ramp.
+            // Keep its geometry and hue direction; darken only stops which fail
+            // white ink, with modest headroom for raster rounding. This does
+            // not change the saved accent or non-action material roles.
+            selected = Colors.White;
+            var corrected = new LinearGradientBrush { StartPoint = gradient.StartPoint, EndPoint = gradient.EndPoint };
+            foreach (var stop in gradient.GradientStops)
+                corrected.GradientStops.Add(new GradientStop(
+                    CuiContrast.EnsureForegroundContrast(stop.Color, selected, 4.6), stop.Offset));
+            resources[key] = corrected;
+        }
+        resources[$"CuiAccent{role}{state}ForegroundBrush"] = new SolidColorBrush(selected);
     }
 
     private static CuiAccentGradient ReadableActionGradient(CuiAccentGradient gradient, double minimumRatio = 4.5) => gradient with
@@ -656,6 +741,27 @@ public static class CuiThemeResourceApplier
             ("HavenPopupRadius", "CuiPopupRadius"), ("HavenMotionDurationScale", "CuiMotionDurationScale")
         })
             resources[legacy] = resources[semantic];
+        ApplyModelReasoningResources(resources);
+    }
+
+    /// <summary>
+    /// Compatibility keys consumed by the retained shared model chip. Effort
+    /// keeps its existing labels and thresholds; its fill and ink use the
+    /// active theme's accent emphasis, including custom and high-contrast roles.
+    /// </summary>
+    internal static void ApplyModelReasoningResources(IResourceDictionary resources)
+    {
+        foreach (var (level, role) in new (string, string)[]
+        {
+            ("Low", "Tertiary"),
+            ("Balanced", "Secondary"),
+            ("High", "Primary"),
+            ("Max", "PrimaryPressed")
+        })
+        {
+            resources[$"HavenModelReasoning{level}Brush"] = resources[$"CuiAccent{role}Brush"];
+            resources[$"HavenModelReasoning{level}ForegroundBrush"] = resources[$"CuiAccent{role}ForegroundBrush"];
+        }
     }
 
     private static void ApplyAccessibilityResources(
@@ -664,7 +770,8 @@ public static class CuiThemeResourceApplier
         CuiAccessibilitySettings settings,
         CuiLocalizationContext? localization)
     {
-        resources["CuiFontFamilyInterface"] = CuiTypography.ResolveInterfaceFontFamily(settings.InterfaceFontFamilyOverride);
+        resources["CuiFontFamilyInterface"] = CuiTypography.ResolveThemeInterfaceFontFamily(
+            settings.HighContrast ? CuiTheme.Professional : expression.Theme, settings.InterfaceFontFamilyOverride);
         resources["CuiFontFamilyCode"] = CuiTypography.ResolveCodeFontFamily(settings.CodeFontFamilyOverride);
         resources["CuiFontWeightBody"] = CuiTypography.BodyWeight;
         resources["CuiFontSizeBody"] = CuiTypography.BodySize * expression.TypographyScale * settings.DisplayScale;

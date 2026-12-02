@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Haven.Application;
 using Haven.Infrastructure;
 using HavenOS.Apps.Dev;
@@ -18,7 +19,11 @@ public static class WindowsCurrentProjectExecutionServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services); ArgumentNullException.ThrowIfNull(sameHome);
         ArgumentNullException.ThrowIfNull(originalResolver); ArgumentNullException.ThrowIfNull(originalPolicy);
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The actual current project/native execution source requires Windows.");
+        // Borrow the SAME native Home and private Files/consent owners on either
+        // supported desktop kernel. A Linux registration is not a process grant.
+        if (!OperatingSystem.IsWindows() && !(OperatingSystem.IsLinux()
+            && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64))
+            throw new PlatformNotSupportedException("The actual current project/native execution source requires Windows or Linux x64/arm64.");
         Type[] owners = [typeof(FilesDeveloperOriginalCurrentProjectExecutionBridge), typeof(FilesDeveloperOriginalCurrentProjectExecutionResolver),
             typeof(IDeveloperWorkspaceTrustService), typeof(IDeveloperWorkspaceOriginalProjectExecutionTrustService),
             typeof(IDeveloperWorkspaceOriginalProjectExecutionBindingSource), typeof(IDeveloperWorkspaceOriginalExecutionBindingSource),

@@ -26,7 +26,7 @@ public sealed class ChatHavenSceneTests
             Assert.True(scene.ComposerView.IsAttachedToVisualTree());
             var input = ComposerControl<TextBox>(scene, "composer-input");
             Assert.True(input.AcceptsReturn);
-            Assert.Equal("Ask Haven anything", input.PlaceholderText);
+            Assert.Equal("Ask anything", input.PlaceholderText);
             Assert.Equal("Message", AutomationProperties.GetName(input));
             Assert.Equal("Add files or actions", AutomationProperties.GetName(ComposerControl<NativeButton>(scene, "add-button")));
             scene.Input.Text = "A real unsent draft";
@@ -36,7 +36,7 @@ public sealed class ChatHavenSceneTests
         });
 
     [AvaloniaFact]
-    public Task Sending_state_turns_primary_action_into_stop_and_restores_send() =>
+    public Task Sending_state_browses_from_empty_queue_to_stop_and_restores_send() =>
         InComposerSceneAsync(async (scene, _, window) =>
         {
             var sends = 0;
@@ -47,10 +47,23 @@ public sealed class ChatHavenSceneTests
             await PumpComposerAsync(window);
 
             Assert.True(ComposerControl<TextBox>(scene, "composer-input").IsEffectivelyEnabled);
+            // V6 4.B.a.i.19 retains the active-work action cycle. An empty Queue is
+            // disabled; the separate browse control reaches Stop without activating it.
+            var queue = ComposerControl<NativeButton>(scene, "send-button");
+            Assert.False(queue.IsEffectivelyEnabled);
+            Assert.False(scene.ComposerSource.CanQueue);
+            Assert.Equal("Queue, 1 of 2", AutomationProperties.GetName(queue));
+            var next = ComposerControl<NativeButton>(scene, "action-shelf-next");
+            Assert.True(next.IsEffectivelyEnabled);
+            next.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            await scene.ComposerView.CaptureOriginalActionSettlement();
+            await PumpComposerAsync(window);
+            Assert.Equal(0, sends);
+            Assert.Equal(0, stops);
             var stop = ComposerControl<NativeButton>(scene, "send-button");
             Assert.True(stop.IsEffectivelyEnabled);
             Assert.True(scene.ComposerSource.CanStop);
-            Assert.Equal("Cancel response, 1 of 1", AutomationProperties.GetName(stop));
+            Assert.Equal("Stop, 2 of 2", AutomationProperties.GetName(stop));
             stop.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
             await scene.ComposerView.CaptureOriginalActionSettlement();
             Assert.Equal(0, sends);
@@ -68,6 +81,29 @@ public sealed class ChatHavenSceneTests
             await scene.ComposerView.CaptureOriginalActionSettlement();
             Assert.Equal(1, sends);
             Assert.Equal(1, stops);
+        });
+
+    [AvaloniaFact]
+    public Task Queue_pill_projects_actual_queued_messages_and_clears_when_dispatched() =>
+        InComposerSceneAsync(async (scene, _, window) =>
+        {
+            Assert.Equal(HavenVisibility.Collapsed, scene.QueuedMessagesPill.GetValue(HavenProperties.Visibility));
+            scene.SetSending(true, modelAvailable: true);
+            scene.Input.Text = "Queued follow-up";
+            await scene.ComposerSource.Queue();
+            Assert.Equal("1 message queued", scene.QueuedMessagesLabel.Content);
+            Assert.Equal(HavenVisibility.Visible, scene.QueuedMessagesPill.GetValue(HavenProperties.Visibility));
+            var sent = new List<string>();
+            scene.SendRequested += (_, _) => sent.Add(scene.Input.Text);
+            scene.SetSending(false, modelAvailable: true);
+            for (var i = 0; i < 30 && sent.Count == 0; i++)
+            {
+                await Task.Delay(100);
+                await PumpComposerAsync(window);
+            }
+            Assert.Equal(new[] { "Queued follow-up" }, sent);
+            Assert.Equal(HavenVisibility.Collapsed, scene.QueuedMessagesPill.GetValue(HavenProperties.Visibility));
+            Assert.Empty(scene.QueuedMessagesLabel.Content);
         });
 
     [AvaloniaFact]
@@ -202,29 +238,167 @@ public sealed class ChatHavenSceneTests
         });
 
     [AvaloniaFact]
-    public Task Chat_message_action_controls_are_compact_more_icons_with_accessible_names() =>
+    public Task V6_message_rows_expose_ordered_semantic_icon_actions_without_changing_the_draft() =>
         InComposerSceneAsync((scene, _, window) =>
         {
-            var userId = Guid.NewGuid();
-            var assistantId = Guid.NewGuid();
-            scene.SyncMessages([
-                new ChatSceneMessage(userId, MessageRole.User, "Hello", "", false, ""),
-                new ChatSceneMessage(assistantId, MessageRole.Assistant, "Hi", "Haven", false, "")
-            ]);
+            var user = new ChatSceneMessage(Guid.NewGuid(), MessageRole.User, "Question", "", false, "");
+            var assistant = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, "Selected answer", "Haven", false, "");
+            scene.Input.Text = "Unsent follow-up";
+            scene.SetSending(false, modelAvailable: true);
+            scene.SyncMessages([user, assistant]);
             window.UpdateLayout();
-
-            var userMenu = scene.Messages.GetItem(userId.ToString("N")).GetComponent<Haven.UI.Components.Button>("MessageMenu");
-            var assistantMenu = scene.Messages.GetItem(assistantId.ToString("N")).GetComponent<Haven.UI.Components.Button>("MessageMenu");
-            Assert.Equal(string.Empty, userMenu.Content);
-            Assert.Equal(string.Empty, assistantMenu.Content);
-            Assert.Equal("more", userMenu.IconKey);
-            Assert.Equal("more", assistantMenu.IconKey);
-            Assert.Equal("Message actions", userMenu.Accessibility.AccessibleName);
-            Assert.Equal("Response actions", assistantMenu.Accessibility.AccessibleName);
-            Assert.InRange(userMenu.Bounds.Width, 31.5, 32.5);
-            Assert.InRange(assistantMenu.Bounds.Width, 31.5, 32.5);
-            Assert.True(new HavenSceneRenderer().Render(scene.Root).OfType<HavenIconCommand>().Count(command => command.Key == "more") >= 2);
+            var userRow = scene.Messages.GetItem(user.Id.ToString("N")).GetComponent<Container>("MessageActions");
+            var row = scene.Messages.GetItem(assistant.Id.ToString("N")).GetComponent<Container>("MessageActions");
+            var actions = row.Children.OfType<Haven.UI.Components.Button>().ToArray();
+            Assert.Equal(new[] { "copy", "volume", "retry", "more" }, actions.Select(button => button.IconKey));
+            Assert.Equal(new[] { "Copy message", "Read aloud", "Retry response", "More message actions" }, actions.Select(button => button.Accessibility.AccessibleName));
+            Assert.Equal(new[] { "copy", "pen", "more" }, userRow.Children.OfType<Haven.UI.Components.Button>().Select(button => button.IconKey));
+            Assert.Equal(1d, row.GetValue(HavenProperties.Opacity));
+            Assert.All(actions, button => { Assert.Empty(button.Content); Assert.InRange(button.Bounds.Width, 33.5, 34.5); });
+            var requested = new List<ChatMessageActionRequest>();
+            scene.MessageActionRequested += (_, request) => requested.Add(request);
+            Assert.False(actions[1].GetValue(HavenProperties.Enabled));
+            Assert.Equal("Read aloud is not available in this chat yet.", actions[1].Accessibility.Description);
+            foreach (var button in new[] { actions[0], actions[2] }) PressMessageAction(button);
+            Assert.Equal(new[] { ChatMessageAction.Copy, ChatMessageAction.Regenerate }, requested.Select(request => request.Action));
+            Assert.All(requested, request => Assert.Equal(assistant.Id, request.MessageId));
+            Assert.Equal("Unsent follow-up", scene.Input.Text);
+            var renderedIcons = new HavenSceneRenderer().Render(scene.Root).OfType<HavenIconCommand>().Select(command => command.Key).ToArray();
+            Assert.All(new[] { "copy", "volume", "retry", "more" }, icon => Assert.Contains(icon, renderedIcons));
         });
+
+    [AvaloniaFact]
+    public Task User_message_actions_reveal_on_real_pointer_hover_and_keyboard_focus_and_stay_visible_on_compact_layout() =>
+        InComposerSceneAsync(async (scene, _, window) =>
+        {
+            var user = new ChatSceneMessage(Guid.NewGuid(), MessageRole.User, "Hover over this message", "", false, "");
+            scene.SyncMessages([user]);
+            await PumpComposerAsync(window);
+            var item = scene.Messages.GetItem(user.Id.ToString("N"));
+            var row = item.GetComponent<Container>("MessageActions");
+            var body = item.GetComponent<Container>("MessageBody");
+            var copy = item.GetComponent<Haven.UI.Components.Button>("MessageCopy");
+            var router = new HavenInputRouter(scene.Root);
+            Assert.Equal(0d, row.GetValue(HavenProperties.Opacity));
+            router.PointerMoved(new HavenPoint(body.Bounds.X + body.Bounds.Width / 2, body.Bounds.Y + body.Bounds.Height / 2));
+            Assert.Equal(1d, row.GetValue(HavenProperties.Opacity));
+            router.PointerExited();
+            Assert.Equal(0d, row.GetValue(HavenProperties.Opacity));
+            router.Focus(copy);
+            Assert.Same(copy, router.Focused);
+            Assert.Equal(1d, row.GetValue(HavenProperties.Opacity));
+            router.Focus(null);
+            Assert.Equal(0d, row.GetValue(HavenProperties.Opacity));
+            window.Width = 500;
+            await PumpComposerAsync(window);
+            Assert.Equal(1d, row.GetValue(HavenProperties.Opacity));
+            Assert.InRange(copy.Bounds.Width, 43.5, 44.5);
+            Assert.InRange(copy.Bounds.Height, 43.5, 44.5);
+        });
+
+    [AvaloniaFact]
+    public Task Message_actions_recheck_streaming_safety_and_removed_message_state_at_invocation() =>
+        InComposerSceneAsync((scene, _, window) =>
+        {
+            var message = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, "Streaming answer", "Haven", true, "");
+            scene.SetSending(false, modelAvailable: true);
+            scene.SyncMessages([message]);
+            var item = scene.Messages.GetItem(message.Id.ToString("N"));
+            var retry = item.GetComponent<Haven.UI.Components.Button>("MessageRetry");
+            Assert.False(retry.GetValue(HavenProperties.Enabled));
+            var requested = new List<ChatMessageActionRequest>();
+            scene.MessageActionRequested += (_, request) => requested.Add(request);
+            scene.UpdateMessage(message with { IsStreaming = false });
+            Assert.Same(retry, scene.Messages.GetItem(message.Id.ToString("N")).GetComponent<Haven.UI.Components.Button>("MessageRetry"));
+            Assert.True(retry.GetValue(HavenProperties.Enabled));
+            PressMessageAction(item.GetComponent<Haven.UI.Components.Button>("MessageMenu"));
+            window.UpdateLayout();
+            var popup = Assert.Single(scene.Root.Children.OfType<PopupMenu>());
+            var menuRetry = popup.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>().Single(button => button.Content == "Retry");
+            scene.SetSafetyLocked(true);
+            Assert.False(retry.GetValue(HavenProperties.Enabled));
+            PressMessageAction(menuRetry);
+            Assert.Empty(requested);
+            scene.SetSafetyLocked(false);
+            Assert.False(item.GetComponent<Haven.UI.Components.Button>("MessageRead").GetValue(HavenProperties.Enabled));
+            Assert.Equal("Read aloud is not available in this chat yet.", item.GetComponent<Haven.UI.Components.Button>("MessageRead").Accessibility.Description);
+            var retainedCopy = item.GetComponent<Haven.UI.Components.Button>("MessageCopy");
+            scene.SyncMessages([]);
+            PressMessageAction(retainedCopy);
+            Assert.Empty(requested);
+            scene.SyncMessages([message with { IsStreaming = false }]);
+            PressMessageAction(retainedCopy);
+            Assert.Empty(requested); // A new row with the same id cannot revive the old button.
+        });
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Retained_more_menu_cannot_act_on_a_replacement_row_with_the_same_message_id(bool assistant) =>
+        InComposerSceneAsync((scene, _, window) =>
+        {
+            var role = assistant ? MessageRole.Assistant : MessageRole.User;
+            var action = assistant ? ChatMessageAction.Regenerate : ChatMessageAction.Delete;
+            var label = assistant ? "Retry" : "Delete message";
+            var message = new ChatSceneMessage(Guid.NewGuid(), role, "Original message", "", false, "");
+            scene.SetSending(false, modelAvailable: true);
+            scene.SyncMessages([message]);
+            window.UpdateLayout();
+            var issuedRow = scene.Messages.GetItem(message.Id.ToString("N"));
+            var requested = new List<ChatMessageActionRequest>();
+            scene.MessageActionRequested += (_, request) => requested.Add(request);
+            PressMessageAction(issuedRow.GetComponent<Haven.UI.Components.Button>("MessageMenu"));
+            window.UpdateLayout();
+            var issuedMenu = Assert.Single(scene.Root.Children.OfType<PopupMenu>());
+            var retainedAction = issuedMenu.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>()
+                .Single(button => button.Content == label);
+
+            // A transcript/branch replacement may recreate a row using a stable message ID.
+            // The still-open menu belongs to the retired row, not its replacement.
+            scene.SyncMessages([]);
+            scene.SyncMessages([message with { Content = "Replacement message" }]);
+            window.UpdateLayout();
+            var replacementRow = scene.Messages.GetItem(message.Id.ToString("N"));
+            Assert.NotSame(issuedRow, replacementRow);
+            PressMessageAction(retainedAction);
+            Assert.Empty(requested);
+
+            // The current row's newly issued menu still performs the requested action.
+            PressMessageAction(replacementRow.GetComponent<Haven.UI.Components.Button>("MessageMenu"));
+            window.UpdateLayout();
+            var currentMenu = Assert.Single(scene.Root.Children.OfType<PopupMenu>());
+            PressMessageAction(currentMenu.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>()
+                .Single(button => button.Content == label));
+            var accepted = Assert.Single(requested);
+            Assert.Equal(message.Id, accepted.MessageId);
+            Assert.Equal(action, accepted.Action);
+        });
+
+    [AvaloniaFact]
+    public Task Message_more_menu_is_bounded_above_the_composer_on_compact_layout() =>
+        InComposerSceneAsync(async (scene, _, window) =>
+        {
+            window.Width = 500;
+            window.Height = 600;
+            var message = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, "Answer with actions", "Haven", false, "");
+            scene.SyncMessages([message]);
+            await PumpComposerAsync(window);
+            PressMessageAction(scene.Messages.GetItem(message.Id.ToString("N")).GetComponent<Haven.UI.Components.Button>("MessageMenu"));
+            await PumpComposerAsync(window);
+            var popup = Assert.Single(scene.Root.Children.OfType<PopupMenu>());
+            Assert.True(popup.Card.Bounds.Y >= scene.ConversationViewport.Bounds.Y);
+            Assert.True(popup.Card.Bounds.Bottom <= scene.ComposerHost.Bounds.Y + .5);
+            Assert.True(popup.Card.Bounds.X >= scene.Root.Bounds.X);
+            Assert.True(popup.Card.Bounds.Right <= scene.Root.Bounds.Right + .5);
+            Assert.Contains(popup.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>(), button => button.Content == "Sources");
+        });
+
+    private static void PressMessageAction(Haven.UI.Components.Button button)
+    {
+        var keyboard = Assert.IsAssignableFrom<IHavenKeyboardInputTarget>(button);
+        Assert.True(keyboard.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
+        Assert.True(keyboard.KeyUp(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
+    }
 
     [AvaloniaFact]
     public Task Choice_prompt_uses_bounded_raised_card_over_overlay_scrim() =>

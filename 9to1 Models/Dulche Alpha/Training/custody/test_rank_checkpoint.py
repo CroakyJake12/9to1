@@ -154,3 +154,34 @@ class TwoRankCheckpointTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = tuple(pool.map(lambda _: publish(), range(2)))
         self.assertEqual([r for r in outcomes if r is not None], [self.coordinator().committed()])
+
+
+    def test_settled_joint_recovery_uses_only_committed_prefix(self):
+        from custody.rank_checkpoint import observe_settled_joint_attempt
+        first = self.coordinator().commit(self.receipts)
+        second = self.coordinator(2, first)
+        def lose_pointer(path, record):
+            if path == second.commit_record:
+                raise OSError("simulated interrupted commit")
+            write_record(path, record)
+        with patch("custody.rank_checkpoint.write_record", side_effect=lose_pointer):
+            with self.assertRaisesRegex(CustodyError, "outcome is uncertain"):
+                second.commit(self.stage(2, first))
+        result = observe_settled_joint_attempt(self.store, self.attempt, self.base, self.owners,
+                                               max_steps=4, verify_settled=lambda *_: True)
+        self.assertEqual((result.last_checkpoint, result.committed_steps,
+                          result.first_uncommitted_claimed), (first, 1, True))
+        self.assertIsNone(second.committed())
+
+    def test_settled_joint_recovery_refuses_gap_and_unsettled_owners(self):
+        from custody.rank_checkpoint import observe_settled_joint_attempt
+        def observe(check):
+            return observe_settled_joint_attempt(self.store, self.attempt, self.base, self.owners,
+                                                  max_steps=4, verify_settled=check)
+        with self.assertRaisesRegex(CustodyError, "settled"):
+            observe(lambda *_: False)
+        with self.assertRaisesRegex(CustodyError, "changed"):
+            observe(unittest.mock.Mock(side_effect=[True, False]))
+        write_record(self.coordinator(3).claim, {"invalid": True})
+        with self.assertRaisesRegex(CustodyError, "after an uncommitted"):
+            observe(lambda *_: True)

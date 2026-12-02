@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Haven.Application;
 using HavenOS.Apps.Dev;
@@ -107,29 +106,47 @@ public sealed partial class DeveloperManualSourceReadOwner(
     /// Match coordinates/hashes are comparisons, never Files identity or permission grants.
     /// A failed/denied/timed-out source never returns truncated or fabricated successful results.</summary>
     public async Task<DeveloperProjectSearchResult> SearchMatchesAsync(DeveloperResolvedProject project,
-        string query, DeveloperProjectSearchOptions options, CancellationToken token)
+        string query, DeveloperProjectSearchOptions options, CancellationToken token,
+        DeveloperProjectSearchResult? previousPage = null)
     {
+        if (previousPage is not null && (previousPage.Project != project.Reference ||
+            previousPage.Query != query || previousPage.Options != options || !previousPage.HasMore ||
+            previousPage.Matches.Count != MaximumSearchResults || previousPage.SourceRevisionSha256 is null))
+            throw new InvalidOperationException("The previous search page is not a continuation of this project and query.");
         var matcher = new DeveloperProjectSearchMatcher(query, options); // validate before acquiring permission
         var lease = await AcquireAsync(project, token).ConfigureAwait(false);
         Exception? originalFailure = null;
         try
         {
+            var source = DeveloperProjectViewSourceObservation.Create(project.Reference,
+                lease.Capture.OriginalCaptureReference, lease.Capture.OriginalCaptureDigest,
+                lease.Capture.OriginalFolderPaths, lease.Capture.OriginalFiles, token: token);
+            if (previousPage is not null && previousPage.SourceRevisionSha256 != source.ContentRevisionSha256)
+                throw new InvalidOperationException("Saved project source changed between search pages. Search again; open drafts are preserved.");
+            var after = previousPage?.Matches.Last();
             var matches = new List<DeveloperProjectSearchMatch>(); var readable = 0; var skipped = 0;
-            foreach (var file in lease.Capture.OriginalFiles.OrderBy(value => value.RelativePath, StringComparer.Ordinal))
+            foreach (var file in source.Files)
             {
                 token.ThrowIfCancellationRequested();
+                if (after is not null && StringComparer.Ordinal.Compare(file.RelativePath, after.RelativePath) < 0) continue;
                 DemandSafeProjectRelativePath(file.RelativePath);
                 var text = await capture.ReadOriginalCapturedFileTextAsync(lease.Capture, lease.Admission,
                     file.RelativePath, token).ConfigureAwait(false);
                 if (text is null) { skipped++; continue; }
                 readable++;
-                matches.AddRange(matcher.MatchText(file.RelativePath, text, MaximumSearchResults + 1 - matches.Count, token));
+                matches.AddRange(matcher.MatchText(file.RelativePath, text, MaximumSearchResults + 1 - matches.Count, token,
+                    after is not null && after.RelativePath == file.RelativePath ? after.LineNumber : 0));
                 if (matches.Count > MaximumSearchResults) break; // sentinel proves actual truncation
             }
+            await capture.RevalidateOriginalCaptureAsync(lease.Capture, token).ConfigureAwait(false);
             await lease.Admission.RevalidateOriginalAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return new(Guid.NewGuid(), project.Reference, query, options,
-                Array.AsReadOnly(matches.Take(MaximumSearchResults).ToArray()), matches.Count > MaximumSearchResults, readable, skipped);
+                Array.AsReadOnly(matches.Take(MaximumSearchResults).ToArray()), matches.Count > MaximumSearchResults, readable, skipped)
+            {
+                SourceRevisionSha256 = source.ContentRevisionSha256,
+                FirstMatchIndex = checked((previousPage?.FirstMatchIndex ?? 0) + (previousPage?.Matches.Count ?? 0))
+            };
         }
         catch (Exception error) { originalFailure = error; throw; }
         finally
@@ -324,7 +341,12 @@ public sealed record DeveloperProjectSearchMatch(string RelativePath, int LineNu
     int CharacterOffset, int Length, string LineText, string Preview, string ContentSha256);
 public sealed record DeveloperProjectSearchResult(Guid ObservationId, DeveloperProjectReference Project,
     string Query, DeveloperProjectSearchOptions Options, IReadOnlyList<DeveloperProjectSearchMatch> Matches,
-    bool HasMore, int ReadableFiles, int SkippedFiles);
+    bool HasMore, int ReadableFiles, int SkippedFiles)
+{
+    // Presentation provenance only. Continuation still requires fresh original Home/Files READ.
+    public string? SourceRevisionSha256 { get; init; }
+    public int FirstMatchIndex { get; init; }
+}
 
 /// <summary>Pure bounded search used by the genuine source owner, independently testable without
 /// pretending a fixture issued Home admission. One hit per matching line matches existing search.</summary>
@@ -333,7 +355,6 @@ public sealed class DeveloperProjectSearchMatcher
     private readonly string _query;
     private readonly DeveloperProjectSearchOptions _options;
     private readonly Regex? _regex;
-    private TimeSpan _matchingElapsed;
     public DeveloperProjectSearchMatcher(string query, DeveloperProjectSearchOptions options)
     {
         if (string.IsNullOrWhiteSpace(query) || query.Length > 4000)
@@ -348,45 +369,45 @@ public sealed class DeveloperProjectSearchMatcher
         }
     }
     public IReadOnlyList<DeveloperProjectSearchMatch> MatchText(string relativePath, string text, int maximumResults,
-        CancellationToken token = default)
+        CancellationToken token = default, int afterLine = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (maximumResults is < 1 or > 201) throw new ArgumentOutOfRangeException(nameof(maximumResults));
-        var started = Stopwatch.GetTimestamp();
-        try
+        if (afterLine < 0) throw new ArgumentOutOfRangeException(nameof(afterLine));
+        var results = new List<DeveloperProjectSearchMatch>();
+        var hash = DeveloperManualSourceEditOwner.Sha256(text); var begin = 0; var lineNumber = 1;
+        while (begin < text.Length)
         {
-            var results = new List<DeveloperProjectSearchMatch>();
-            var hash = DeveloperManualSourceEditOwner.Sha256(text); var begin = 0; var lineNumber = 1;
-            while (begin < text.Length)
+            token.ThrowIfCancellationRequested();
+            var end = begin;
+            while (end < text.Length && text[end] is not '\r' and not '\n') end++;
+            if (lineNumber <= afterLine)
             {
-                token.ThrowIfCancellationRequested();
-                if (_regex is not null && _matchingElapsed + Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(5))
-                    throw new TimeoutException("Project regular-expression search exceeded its five-second matching budget.");
-                var end = begin;
-                while (end < text.Length && text[end] is not '\r' and not '\n') end++;
-                var line = text[begin..end];
-                int offset, length;
-                if (_regex is { } regex)
-                {
-                    var match = regex.Match(line); offset = match.Success ? match.Index : -1; length = match.Length;
-                    if (match.Success && length == 0) throw new ArgumentException("Zero-width regular-expression matches are not supported by project search.");
-                }
-                else { offset = line.IndexOf(_query, _options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase); length = _query.Length; }
-                token.ThrowIfCancellationRequested();
-                if (offset >= 0)
-                {
-                    var start = Math.Max(0, offset - 60); var available = Math.Min(240, line.Length - start);
-                    var preview = (start > 0 ? "…" : "") + line.Substring(start, available) + (start + available < line.Length ? "…" : "");
-                    results.Add(new(relativePath, lineNumber, offset + 1, begin + offset, length,
-                        line.Length > 4096 ? line[..4096] : line, preview, hash));
-                    if (results.Count == maximumResults) break;
-                }
                 if (end < text.Length && text[end] == '\r') end++;
                 if (end < text.Length && text[end] == '\n') end++;
-                begin = end; lineNumber++;
+                begin = end; lineNumber++; continue;
             }
-            return results.AsReadOnly();
+            var line = text[begin..end];
+            int offset, length;
+            if (_regex is { } regex)
+            {
+                var match = regex.Match(line); offset = match.Success ? match.Index : -1; length = match.Length;
+                if (match.Success && length == 0) throw new ArgumentException("Zero-width regular-expression matches are not supported by project search.");
+            }
+            else { offset = line.IndexOf(_query, _options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase); length = _query.Length; }
+            token.ThrowIfCancellationRequested();
+            if (offset >= 0)
+            {
+                var start = Math.Max(0, offset - 60); var available = Math.Min(240, line.Length - start);
+                var preview = (start > 0 ? "…" : "") + line.Substring(start, available) + (start + available < line.Length ? "…" : "");
+                results.Add(new(relativePath, lineNumber, offset + 1, begin + offset, length,
+                    line.Length > 4096 ? line[..4096] : line, preview, hash));
+                if (results.Count == maximumResults) break;
+            }
+            if (end < text.Length && text[end] == '\r') end++;
+            if (end < text.Length && text[end] == '\n') end++;
+            begin = end; lineNumber++;
         }
-        finally { _matchingElapsed += Stopwatch.GetElapsedTime(started); }
+        return results.AsReadOnly();
     }
 }

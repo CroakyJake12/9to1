@@ -57,12 +57,7 @@ public sealed class CanvasRnoteDocument : IDisposable
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(format);
         var normalized = format.TrimStart('.').ToLowerInvariant();
-        var engine = normalized switch
-        {
-            "rnote" => RnoteCanvasEngine.Open(source),
-            "xopp" => RnoteCanvasEngine.ImportXopp(source, xoppDpi),
-            _ => throw new NotSupportedException($"Rnote import does not support '{format}'.")
-        };
+        var engine = RnoteCanvasEngine.ImportDrawingSource(source, normalized, xoppDpi);
         var artifact = CanvasArtifact.Create(name);
         // Imported donor entities remain fully editable by Rnote. Per-entity
         // mapping into shared Canvas IDs is an explicit integration gate.

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
@@ -25,12 +26,14 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     private readonly CuiSceneHost _host;
     private readonly Panel _panelSlot = new();
     private readonly Dictionary<string, Button> _bubbles = [];
+    private readonly List<IDisposable> _graphResourceSubscriptions = [];
     private readonly object _gate = new();
     private Task<CuiSceneAvailability>? _rawShow;
     private Task? _initialization, _close;
     private Popup? _popup;
     private Control? _panel;
     private Button? _closeButton;
+    private Image? _graphImage;
     private bool _closing, _reclaiming;
     private double _workspaceWidth, _workspaceHeight, _lastScale;
     private Rect? _lastWorkspace;
@@ -58,6 +61,12 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
             });
         }
         registry.BindAuthoredControl("chat-tools-close", _ => _closeButton = new Button());
+        registry.BindAuthoredControl("chat-action-graph-image", _ =>
+        {
+            _graphImage = new Image();
+            _graphImage.SizeChanged += OnGraphSizeChanged;
+            return _graphImage;
+        });
         _host = new CuiSceneHost(registry);
         Content = _host;
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -96,8 +105,37 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
             if (_closing) return;
             _panel = _panelSlot.Children.SingleOrDefault()
                 ?? throw new InvalidDataException("The authored conversation card was not created.");
+            foreach (var key in new[] { "CuiPanelBrush", "CuiLineBrush", "CuiTextBrush", "CuiTextSoftBrush",
+                         "CuiAccentBrush", CuiInterfaceScale.ResourceKey })
+                _graphResourceSubscriptions.Add(_host.GetResourceObservable(key)
+                    .Subscribe(new GraphResourceObserver(this)));
+            RefreshGraphRenderingContext();
             SynchronizePanel();
         }).GetTask().ConfigureAwait(false);
+    }
+
+    private sealed class GraphResourceObserver(ChatConversationToolsCuiView owner) : IObserver<object?>
+    {
+        public void OnNext(object? value) => owner.RefreshGraphRenderingContext();
+        public void OnCompleted() { }
+        public void OnError(Exception error) => throw error;
+    }
+
+    private void OnGraphSizeChanged(object? sender, SizeChangedEventArgs args) => RefreshGraphRenderingContext();
+
+    private void RefreshGraphRenderingContext()
+    {
+        if (_closing) return;
+        var scale = InterfaceScale;
+        // Draw at the retained image's arranged width. A compact card reflows the
+        // drawing rather than shrinking its labels; full text also remains below it.
+        var width = _graphImage is { Bounds.Width: > 0 } image ? image.Bounds.Width / scale : 300;
+        var palette = Brush("CuiPanelBrush") is { } surface && Brush("CuiLineBrush") is { } border &&
+            Brush("CuiTextBrush") is { } text && Brush("CuiTextSoftBrush") is { } subtle &&
+            Brush("CuiAccentBrush") is { } link ? new ChatActionGraphPalette(surface, border, text, subtle, link) : null;
+        _bindings.SetGraphRenderingContext(palette, width, scale);
+
+        IBrush? Brush(string key) => _host.TryFindResource(key, out var value) ? value as IBrush : null;
     }
 
     internal void SetWorkspaceSize(double width, double height)
@@ -332,6 +370,10 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
                 LayoutUpdated -= OnLayoutObserved;
                 AttachedToVisualTree -= OnAttached;
                 DetachedFromVisualTree -= OnDetached;
+                if (_graphImage is { } image) image.SizeChanged -= OnGraphSizeChanged;
+                foreach (var subscription in _graphResourceSubscriptions)
+                    try { subscription.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+                _graphResourceSubscriptions.Clear();
                 try { _composer.Bindings.DismissOptions(); } catch (Exception failure) { failures.Add(failure); }
                 try { ClosePopup(); } catch (Exception failure) { failures.Add(failure); }
             }).GetTask().ConfigureAwait(false);

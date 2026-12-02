@@ -36,9 +36,19 @@ internal sealed partial class ChatHavenScene
             value => Input.Text = value,
             () => _isSending,
             () => _safetyLocked,
-            SetStatus,
+            SetQueuedComposerStatus,
             () => RaiseSendRequestedAsync(),
             () => StopRequested?.Invoke(this, EventArgs.Empty));
+    }
+
+    // Project the real queue after enqueue/dequeue; the pill never owns or edits its messages.
+    private void SetQueuedComposerStatus(string status)
+    {
+        var count = _composerQueue?.QueuedComposerMessageCount ?? 0;
+        QueuedMessagesLabel.Content = count == 0 ? string.Empty : count == 1 ? "1 message queued" : $"{count} messages queued";
+        QueuedMessagesPill.SetValue(Haven.UI.HavenProperties.Visibility,
+            count > 0 ? Haven.UI.HavenVisibility.Visible : Haven.UI.HavenVisibility.Collapsed);
+        SetStatus(status);
     }
 
     /// <summary>

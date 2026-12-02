@@ -292,10 +292,21 @@ public static class CardSetOperations
         ArgumentNullException.ThrowIfNull(searchText);
         string query = searchText.Trim();
         return set.Cards.Where(card => !card.IsDeleted
-            && (query.Length == 0
-                || card.Front.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || card.Back.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            && MatchesSearch(card, query))
             .ToArray();
+    }
+
+    // One predicate for list, paged and navigation search. Search only the
+    // caller-authorised set's known side hints and visible grouping values;
+    // never traverse opaque documents, extension data or review history.
+    internal static bool MatchesSearch(CardEntry card, string query)
+    {
+        if (card.IsDeleted) return false;
+        if (query.Length == 0) return true;
+        bool Contains(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+        return Contains(card.Front.SearchText) || Contains(card.Back.SearchText)
+            || Contains(card.SubjectId) || Contains(card.TopicId)
+            || (card.CustomGroups?.Values.Any(Contains) ?? false);
     }
 
     /// <summary>
@@ -317,9 +328,7 @@ public static class CardSetOperations
         IEnumerable<CardEntry> filtered = set.Cards.Where(card => !card.IsDeleted
             && (subjectId is null || string.Equals(card.SubjectId, subjectId, StringComparison.Ordinal))
             && (topicId is null || string.Equals(card.TopicId, topicId, StringComparison.Ordinal))
-            && (search.Length == 0
-                || card.Front.SearchText.Contains(search, StringComparison.OrdinalIgnoreCase)
-                || card.Back.SearchText.Contains(search, StringComparison.OrdinalIgnoreCase)));
+            && MatchesSearch(card, search));
         CardEntry[] window = filtered.Skip(offset).Take(pageSize + 1).ToArray();
         bool hasMore = window.Length > pageSize;
         return new CardPage(set.SetId, set.Revision, offset,
@@ -359,13 +368,27 @@ public static class CardSetOperations
             throw Fail(CardFailureCode.InvalidState, "Unknown review rating.");
         CardEntry card = set.Cards[ActiveCardIndex(set.Cards, cardId)];
         return new CardReviewRecord(principalId, cardId, set.SetId, card.TopicId, rating,
-            "CardsReview", reviewedAt);
+            "CardsReview", reviewedAt) { ReviewedCardRevision = card.Revision };
     }
 
     public static string ExportJson(CardSet set)
     {
         Validate(set);
-        return JsonSerializer.Serialize(set);
+        string json = JsonSerializer.Serialize(set);
+        try
+        {
+            // Extension metadata and opaque rich documents can themselves emit
+            // duplicate names. Never return an export that our importer cannot
+            // interpret without silently choosing one of those values.
+            using JsonDocument document = JsonDocument.Parse(json,
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return json;
+        }
+        catch (JsonException exception)
+        {
+            throw new CardOperationException(CardFailureCode.InvalidContent,
+                $"Invalid Cards JSON export: {exception.Message}");
+        }
     }
 
     public static CardSet ImportJson(string json)
@@ -373,7 +396,10 @@ public static class CardSetOperations
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(json);
+            // Reject ambiguous members at every depth, including decoded names
+            // inside opaque rich content and extension metadata, before admission.
+            using JsonDocument document = JsonDocument.Parse(json,
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
             if (document.RootElement.ValueKind != JsonValueKind.Object
                 || !document.RootElement.TryGetProperty(nameof(CardSet.SchemaVersion), out JsonElement version)
                 || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out _))

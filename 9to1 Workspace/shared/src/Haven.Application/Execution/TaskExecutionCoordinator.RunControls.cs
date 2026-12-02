@@ -40,8 +40,9 @@ public sealed partial class TaskExecutionCoordinator
             await ValidateOriginalProcessCommandAsync(current, "task:observe-original-controls", token).ConfigureAwait(false);
             var live = TryGetOriginalRunControlSource(current);
             var canWithdraw = live is not null && !IsOriginalPassEnding(live) && current.State is not (TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled);
+            var canStopQueue = HasPendingOriginalQueuedWork(current);
             var canResumeCold = live is null && await HasOriginalColdRunResumeBoundaryAsync(stage, current, token).ConfigureAwait(false);
-            return new TaskRunOriginalRunControlAvailability(OriginalRunControlContext(current), canWithdraw, canWithdraw,
+            return new TaskRunOriginalRunControlAvailability(OriginalRunControlContext(current), canWithdraw, canWithdraw || canStopQueue,
                 live is not null && HasOriginalUnstartedRunResume(live, current))
             {
                 CanEndPass = live is not null && HasOriginalEndPassBoundary(live, current, out _),
@@ -64,7 +65,7 @@ public sealed partial class TaskExecutionCoordinator
         // Pure synchronous preflight before an awaitable command can reenter its own source.
         CanonicalChatProcessProducer.DemandExternalOwnerJoin(this);
         TaskRunProcessProducerContext.DemandExternalJoin(this);
-        return StartOriginalProcessStage(kind == TaskRunOriginalRunControlKind.Pause ? "pause-original-run" : "stop-original-run",
+        return StartOriginalTerminalRunControlStage(kind == TaskRunOriginalRunControlKind.Pause ? "pause-original-run" : "stop-original-run",
             cancellationToken, token => ControlOriginalRunBodyAsync(taskId, expectedExecutionId, kind, token));
     }
 
@@ -75,6 +76,12 @@ public sealed partial class TaskExecutionCoordinator
         var current = await RequireOriginalProcessSnapshotAsync(taskId, token).ConfigureAwait(false);
         RequireRun(current, expectedExecutionId);
         await ValidateOriginalProcessCommandAsync(current, kind == TaskRunOriginalRunControlKind.Pause ? "task:pause-original" : "task:stop-original", token).ConfigureAwait(false);
+        if (kind == TaskRunOriginalRunControlKind.Stop && OriginalQueueOwner(current) is not null && current.Queue.Count != 0)
+        {
+            current = await FenceOriginalQueuedStopAsync(current, token).ConfigureAwait(false);
+            if (current.State == TaskExecutionLifecycle.Completed)
+                return await StopCompletedOriginalQueueAsync(current, token).ConfigureAwait(false);
+        }
         var original = TryGetOriginalRunControlSource(current)
             ?? throw new InvalidOperationException("The SAME live original task input/producer is unavailable; durable IDs cannot create a stop or recovery witness.");
         DemandOriginalPassMayResume(original); // Terminal End Pass excludes all further run controls.
@@ -145,11 +152,13 @@ public sealed partial class TaskExecutionCoordinator
             throw new InvalidOperationException("The SAME original run has not acknowledged suspension after its actual cleanup.");
         if (kind == TaskRunOriginalRunControlKind.Stop)
         {
-            // Keep the existing exact never-started boundary. Invoked work additionally
-            // needs the SAME private settled response/tool evidence used by End Pass;
-            // a public ReadOnly label, completed status or copied receipt is insufficient.
+            // A guarded provider wrapper may have run only to publish its genuine Ask.
+            // The private same-source refusal includes exact publication and full cleanup;
+            // it cannot excuse an invoked attempt, unknown failure or copied permission DTO.
+            // Other invoked work needs the SAME settled response/tool evidence as End Pass.
             var neverStarted = HasOriginalNeverStartedBinding(original, current) && !original.AttemptAdmissionInvoked
-                && !original.OriginalProviderInvocationInvoked && current.Attempts.Count == 0 && current.Plan.Count == 0
+                && (!original.OriginalProviderInvocationInvoked || original.CanReturnPublishedPermissionRefusal(current))
+                && current.Attempts.Count == 0 && current.Plan.Count == 0
                 && current.CheckpointId is null && current.LastCheckpointActionId is null;
             HashSet<Guid> cancelledNodes = [];
             if (!neverStarted && !HasOriginalSettledPassBoundary(original, current, out cancelledNodes))
@@ -194,6 +203,7 @@ public sealed partial class TaskExecutionCoordinator
             current = await stage.Await(() => request.OriginalCancellationWrite
                 ?? throw new InvalidOperationException("No actual cancellation write was published."), owningCleanup: true).ConfigureAwait(false);
             original.OriginalTerminalObservation = current;
+            RetireOriginalWorkspaceWriteNoEffects(refreshed, current);
             return new(kind, TaskRunOriginalRunControlDisposition.CancelledAfterOriginalClose,
                 OriginalRunControlContext(current), current.State, false, false);
         }

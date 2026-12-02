@@ -47,6 +47,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private readonly string? _autonomousMissionStoreDirectory;
     private DulcheUnixSocketGateway? _ownedAutonomousGateway;
     private DeveloperAutonomousMissionEngine? _autonomousEngine;
+    private DeveloperAutonomousMissionEngine? _autonomousObservationOwner;
     private DeveloperAutonomousMission? _autonomousMission;
     private DeveloperDulcheStatus? _autonomousDulcheStatus;
     private DeveloperProgrammeCatalog? _autonomousProgramme;
@@ -65,6 +66,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool _missionEnableReasoning = true;
     private bool _missionBusy;
     private long _lastStreamPublishTick;
+    private AutonomousUiPublication? _pendingAutonomousPublication;
+
+    [Flags]
+    private enum AutonomousUiChange { All = 1, Stream = 2, Terminal = 4, Events = 8 }
+
+    private sealed class AutonomousUiPublication(long generation)
+    {
+        public long Generation { get; } = generation;
+        public AutonomousUiChange Changes;
+        public string? StatusOverride;
+    }
 
     private bool IsAutonomousMissionActive
     {
@@ -538,49 +550,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
         };
 
         var engine = new DeveloperAutonomousMissionEngine(options, gateway);
-        long gen; lock (_gate) gen = _generation;
+        // Engine identity owns its observations across presentation withdrawal and
+        // reactivation. A queued callback from a replaced engine cannot overwrite
+        // the current source merely because the page has a new active generation.
+        lock (_gate) _autonomousObservationOwner = engine;
 
-        engine.MissionChanged += mission =>
+        engine.MissionChanged += mission => ObserveAutonomousEngine(engine, generation =>
         {
-            lock (_gate)
-            {
-                _autonomousMission = mission;
-                if (!string.IsNullOrWhiteSpace(mission.WorkerModelId)) _missionWorkerModel = mission.WorkerModelId;
-                if (!string.IsNullOrWhiteSpace(mission.SupervisorModelId)) _missionSupervisorModel = mission.SupervisorModelId;
-                if (mission.ActiveTask is not null) _selectedMissionTaskId = mission.ActiveTask.TaskId;
-            }
-            ScheduleAutonomousUiRefresh(gen);
-        };
-        engine.StreamUpdated += stream =>
-        {
-            lock (_gate) _autonomousStream = stream;
-            var now = Environment.TickCount64;
-            if (!stream.IsStreaming || now - Interlocked.Read(ref _lastStreamPublishTick) >= 75)
-            {
-                Interlocked.Exchange(ref _lastStreamPublishTick, now);
-                ScheduleAutonomousUiRefresh(gen);
-            }
-        };
-        engine.TerminalOutputAppended += line =>
-        {
-            lock (_gate)
-            {
-                if (_autonomousTerminalLog.Length > 48_000)
-                    _autonomousTerminalLog.Remove(0, _autonomousTerminalLog.Length - 32_000);
-                _autonomousTerminalLog.AppendLine(line);
-            }
-            ScheduleAutonomousUiRefresh(gen);
-        };
-        engine.EventRecorded += ev =>
-        {
-            lock (_gate)
-            {
-                _autonomousEvents.Add(ev);
-                if (_autonomousEvents.Count > 120)
-                    _autonomousEvents.RemoveRange(0, _autonomousEvents.Count - 100);
-            }
-            ScheduleAutonomousUiRefresh(gen);
-        };
+            _autonomousMission = mission;
+            if (!string.IsNullOrWhiteSpace(mission.WorkerModelId)) _missionWorkerModel = mission.WorkerModelId;
+            if (!string.IsNullOrWhiteSpace(mission.SupervisorModelId)) _missionSupervisorModel = mission.SupervisorModelId;
+            if (mission.ActiveTask is not null) _selectedMissionTaskId = mission.ActiveTask.TaskId;
+            ScheduleAutonomousUiRefresh(generation);
+        });
+        engine.StreamUpdated += stream => ObserveAutonomousEngine(engine, generation => ObserveAutonomousStream(generation, stream));
+        engine.TerminalOutputAppended += line => ObserveAutonomousEngine(engine, generation => ObserveAutonomousTerminalLine(generation, line));
+        engine.EventRecorded += ev => ObserveAutonomousEngine(engine, generation => ObserveAutonomousEvent(generation, ev));
 
         var mission = await original.AwaitAsync(engine.InitializeOrResumeAsync(
             existingMissionId: existingMissionId,
@@ -631,18 +616,115 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return null;
     }
 
-    private void ScheduleAutonomousUiRefresh(long generation, string? statusOverride = null)
+    private void ObserveAutonomousEngine(DeveloperAutonomousMissionEngine engine, Action<long> observe)
     {
-        Dispatcher.UIThread.Post(() =>
+        lock (_gate)
+        {
+            if (_work.IsRetiring || !ReferenceEquals(_autonomousObservationOwner, engine)) return;
+            observe(_generation);
+        }
+    }
+
+    // These callbacks only retain observations from the existing engine. They neither
+    // dispatch work nor grant readiness. The exact current engine may retain data while
+    // inactive; mismatched observations cannot overwrite a newer generation's snapshot.
+    internal void ObserveAutonomousStream(long generation, DeveloperLiveStreamSnapshot stream)
+    {
+        bool publish;
+        lock (_gate)
+        {
+            if (_work.IsRetiring || generation != _generation) return;
+            _autonomousStream = stream;
+            var now = Environment.TickCount64;
+            publish = !stream.IsStreaming || now - _lastStreamPublishTick >= 75;
+            if (publish) _lastStreamPublishTick = now;
+        }
+        if (publish) ScheduleAutonomousUiRefresh(generation, changes: AutonomousUiChange.Stream);
+    }
+
+    internal void ObserveAutonomousTerminalLine(long generation, string line)
+    {
+        lock (_gate)
+        {
+            if (_work.IsRetiring || generation != _generation) return;
+            if (_autonomousTerminalLog.Length > 48_000)
+                _autonomousTerminalLog.Remove(0, _autonomousTerminalLog.Length - 32_000);
+            _autonomousTerminalLog.AppendLine(line);
+        }
+        ScheduleAutonomousUiRefresh(generation, changes: AutonomousUiChange.Terminal);
+    }
+
+    internal void ObserveAutonomousEvent(long generation, DeveloperMissionEvent ev)
+    {
+        lock (_gate)
+        {
+            if (_work.IsRetiring || generation != _generation) return;
+            _autonomousEvents.Add(ev);
+            if (_autonomousEvents.Count > 120)
+                _autonomousEvents.RemoveRange(0, _autonomousEvents.Count - 100);
+        }
+        ScheduleAutonomousUiRefresh(generation, changes: AutonomousUiChange.Events);
+    }
+
+    private void ScheduleAutonomousUiRefresh(long generation, string? statusOverride = null,
+        AutonomousUiChange changes = AutonomousUiChange.All)
+    {
+        AutonomousUiPublication publication;
+        lock (_gate)
         {
             if (!IsCurrent(generation)) return;
-            lock (_gate)
+            if (_pendingAutonomousPublication is { } pending && pending.Generation == generation)
             {
-                if (statusOverride is not null)
-                    _status = statusOverride;
+                pending.Changes |= changes;
+                if (statusOverride is not null) pending.StatusOverride = statusOverride;
+                return;
             }
-            PropertyChanged?.Invoke(this, new(null));
-        });
+            publication = new(generation) { Changes = changes, StatusOverride = statusOverride };
+            _pendingAutonomousPublication = publication;
+        }
+        // Retain one queued callback per generation, even when the producer emits many
+        // terminal lines while the UI thread is busy. The callback reads current data;
+        // no model text, event evidence or terminal output is dropped by coalescing.
+        try { Dispatcher.UIThread.Post(() => PublishAutonomousUi(publication)); }
+        catch
+        {
+            lock (_gate)
+                if (ReferenceEquals(_pendingAutonomousPublication, publication)) _pendingAutonomousPublication = null;
+            throw;
+        }
+    }
+
+    private void PublishAutonomousUi(AutonomousUiPublication publication)
+    {
+        AutonomousUiChange changes;
+        lock (_gate)
+        {
+            // An obsolete callback must not clear a newer generation's queued work.
+            if (!ReferenceEquals(_pendingAutonomousPublication, publication)) return;
+            _pendingAutonomousPublication = null;
+            if (!IsCurrent(publication.Generation)) return;
+            changes = publication.Changes;
+            if (publication.StatusOverride is not null) _status = publication.StatusOverride;
+        }
+
+        void Notify(string? property)
+        {
+            if (IsCurrent(publication.Generation)) PropertyChanged?.Invoke(this, new(property));
+        }
+
+        // Mission transitions and explicit cross-panel actions still invalidate the
+        // complete view. High-frequency observations only touch their actual fields:
+        // a token or log line must not rebuild project/search/source-tab Repeats or
+        // rehash every saved Run and Build declaration.
+        if ((changes & AutonomousUiChange.All) != 0) { Notify(null); return; }
+        if ((changes & AutonomousUiChange.Stream) != 0)
+        {
+            Notify("MissionLiveReasoning");
+            Notify("MissionLiveOutput");
+            Notify("MissionStatusSummary");
+        }
+        if ((changes & AutonomousUiChange.Terminal) != 0) Notify("MissionBuildOutput");
+        if ((changes & AutonomousUiChange.Events) != 0) Notify("MissionEventLog");
     }
 
     private DeveloperMissionTask? SelectedOrActiveMissionTask()
@@ -767,6 +849,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             engine = _autonomousEngine;
             _autonomousEngine = null;
+            _autonomousObservationOwner = null;
             owned = _ownedAutonomousGateway;
             _ownedAutonomousGateway = null;
         }

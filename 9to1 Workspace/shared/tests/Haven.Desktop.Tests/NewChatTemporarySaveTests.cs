@@ -28,6 +28,47 @@ namespace Haven.Desktop.Tests;
 
 public sealed partial class ChatCloudPermissionCallerTests
 {
+    [Fact]
+    public void Existing_chat_branch_destinations_preserve_the_exact_scope()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var source = new Conversation(Guid.NewGuid(), HavenMode.Chat, ConversationKind.Chat,
+            "Source", Guid.NewGuid(), null, false, false, now, now, SpaceId: Guid.NewGuid());
+        var target = source with { Id = Guid.NewGuid(), Title = "Destination" };
+        Assert.True(NewChatPage.IsEligibleBranchDestination(source, target));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, source));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, target with { SpaceId = null }));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, target with { ContainerId = Guid.NewGuid() }));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, target with { LessonId = Guid.NewGuid() }));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, target with { IsArchived = true }));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source, target with { IsTemporary = true }));
+        Assert.False(NewChatPage.IsEligibleBranchDestination(source with { IsTemporary = true }, target));
+    }
+
+    [Theory]
+    [InlineData(null, 0, false, true)]
+    [InlineData("", 0, false, true)]
+    [InlineData(" ", 0, false, false)]
+    [InlineData("Unsent draft", 0, false, false)]
+    [InlineData("", 1, false, false)]
+    [InlineData("", 0, true, false)]
+    public void Existing_chat_branch_never_replaces_unsent_work(string? draft, int attachments, bool queued, bool expected)
+    {
+        Assert.Equal(expected, NewChatPage.CanFillBranchDestinationDraft(draft, attachments, queued));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("[]", true)]
+    [InlineData("null", false)]
+    [InlineData("invalid", false)]
+    [InlineData("[\"00000000-0000-0000-0000-000000000001\"]", false)]
+    public void Existing_chat_branch_refuses_uncertain_or_nonempty_saved_attachment_lists(string? json, bool expected)
+    {
+        Assert.Equal(expected, NewChatPage.HasNoSavedBranchDraftAttachments(json));
+    }
+
     [AvaloniaFact]
     public async Task Spaces_production_New_Chat_does_not_publish_history_or_a_restore_address_before_storage()
     {
@@ -137,6 +178,118 @@ public sealed partial class ChatCloudPermissionCallerTests
             window.Content = null;
             window.Close();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Spaces_queued_open_failure_only_detaches_its_current_selection(bool superseded)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        await using var rig = new Rig(temporary: false);
+        using var paths = new ObservationPaths();
+        Directory.CreateDirectory(paths.DataDirectory);
+        if (OperatingSystem.IsLinux())
+            File.SetUnixFileMode(paths.DataDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var principal = new OperatingSystemPrincipalSource();
+        await using var home = new HomeNativeWindowsComposition(
+            new FileHomeCoreStateStore(Path.Combine(paths.DataDirectory, "home.json")), principal, paths,
+            new("9to1.home.spaces.fresh." + Guid.NewGuid().ToString("N")));
+        var registry = new SpaceRegistry(new ObservationSettings());
+        var space = await registry.CreateAsync("Scoped fresh Chat", cancellationToken: token);
+        var other = await registry.CreateAsync("Held queued target", cancellationToken: token);
+        var settings = new UserPreferencesService(paths);
+        var services = new ServiceCollection();
+        services.AddHavenInfrastructure();
+        services.AddHavenOwnedWindowsHomeDomain(home, paths, principal);
+        services.AddSingleton(registry);
+        services.AddSingleton<HavenEventBus>();
+        services.AddSingleton(rig.Service);
+        services.AddSingleton<IConversationSafetyService>(new Safety());
+        services.AddSingleton<IConversationRepository>(rig.Conversations);
+        var drafts = new NativeComposerDraftStore();
+        services.AddSingleton(drafts.Source);
+        services.AddSingleton(settings);
+        services.AddSingleton(NativeComposerProxy<IProviderModelClient>((name, _) => name switch
+        {
+            "GetModelsAsync" => Task.FromResult<IReadOnlyList<ModelDescriptor>>([]),
+            "IsAvailableAsync" => Task.FromResult(true),
+            _ => throw new InvalidOperationException("Unexpected controlled model call: " + name)
+        }));
+        await using var provider = services.BuildServiceProvider();
+        using var app = new CancellationTokenSource();
+        using var host = new CancellationTokenSource();
+        await provider.GetRequiredService<IAppDatabase>().InitializeAsync(token);
+        await home.StartOriginalAsync().WaitAsync(timeout, token);
+        var actor = (await home.Profiles.GetCurrentAsync(token))!;
+        var expectedLocation = AppContentAddress.Parse($"9to1://spaces/selected/{space.Id:D}");
+        var factory = SpacesBrowseAppContentFactory.BindOriginalSameProcess(provider, home, app.Token, host.Token);
+        var session = Assert.IsType<SpacesBrowseAppContentSession>(factory.CreateSession(
+            new(Guid.NewGuid(), expectedLocation, actor.ProfileId, BrowserTabPrivacy.Standard)));
+        var window = new Window { Width = 1200, Height = 900 };
+        Exception? close = null;
+        try
+        {
+            await session.InitializeAsync(token).WaitAsync(timeout, token);
+            var root = session.OriginalNativeView;
+            window.Content = root;
+            window.Show();
+            window.UpdateLayout();
+            var spaces = Assert.Single(root.GetVisualDescendants().OfType<SpacesHomePage>());
+            var mounted = Assert.IsType<NewChatPage>(spaces.SpaceWorkspaceContent);
+            var originalAddress = session.Address;
+            var writes = rig.Conversations.Writes;
+            Assert.True(await spaces.Controller.SelectSpaceAsync(other.Id, token));
+            var action = await new SpacesModel(registry).CreateOpenActionAsync(SpaceScope.ForCustom(other.Id), token);
+            var settlement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failure = new IOException("Held original Space action failed.");
+            // Inject a controlled original settlement at the real session's queue
+            // admission boundary; navigation and failure publication are production code.
+            var queue = typeof(SpacesBrowseAppContentSession).GetMethod("QueueSpaceAction",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.True(Assert.IsType<bool>(queue.Invoke(session, [action, settlement.Task])));
+            var original = session.OriginalQueuedNavigation!;
+            try
+            {
+                if (superseded)
+                {
+                    Assert.True(await spaces.Controller.SelectSpaceAsync(space.Id, token));
+                    mounted.ComposerInput.Text = "Retain the current draft";
+                }
+                Assert.False(original.IsCompleted);
+            }
+            finally { settlement.TrySetException(failure); }
+
+            Assert.Same(failure, await Record.ExceptionAsync(() => original.WaitAsync(timeout, token)));
+            if (superseded)
+            {
+                Assert.Same(mounted, spaces.SpaceWorkspaceContent);
+                Assert.Equal(originalAddress, session.Address);
+                Assert.Equal(space.Id, spaces.Controller.State.Selection!.Id);
+                Assert.DoesNotContain(failure.Message, spaces.Controller.State.StatusMessage);
+                Assert.Equal("Retain the current draft", mounted.ComposerInput.Text);
+                mounted.ComposerInput.Text = "";
+            }
+            else
+            {
+                Assert.Null(spaces.SpaceWorkspaceContent);
+                Assert.Equal(other.Id, spaces.Controller.State.Selection!.Id);
+                Assert.Contains(failure.Message, spaces.Controller.State.StatusMessage);
+                Assert.Equal(AppContentAddress.Parse($"9to1://spaces/selected/{other.Id:D}"), session.Address);
+            }
+            Assert.Equal(writes, rig.Conversations.Writes);
+            Assert.Equal(0, rig.Client.Dispatches);
+        }
+        finally
+        {
+            close = await Record.ExceptionAsync(() => session.CloseAndDrainAsync().WaitAsync(timeout, token));
+            window.Content = null;
+            window.Close();
+        }
+        var retained = Assert.IsType<AggregateException>(close);
+        Assert.Contains(retained.Flatten().InnerExceptions, cause => cause is IOException && cause.Message == "Held original Space action failed.");
+        Assert.False(session.CanRetireOriginalView);
     }
 
     [AvaloniaFact]

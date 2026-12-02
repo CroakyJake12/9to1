@@ -3,7 +3,7 @@ using Haven.Core;
 namespace Haven.Application;
 
 public enum TaskRunOriginalRunControlKind { Pause = 0, Stop = 1, EndPass = 2 }
-public enum TaskRunOriginalRunControlDisposition { Suspended = 0, CancelledAfterOriginalClose = 1, AlreadyCompletedByOriginal = 2, EndedAfterOriginalPause = 3 }
+public enum TaskRunOriginalRunControlDisposition { Suspended = 0, CancelledAfterOriginalClose = 1, AlreadyCompletedByOriginal = 2, EndedAfterOriginalPause = 3, QueuedFollowUpsStopped = 4 }
 
 /// <summary>Detached command availability only. Every operation freshly validates the original owner.</summary>
 public sealed record TaskRunOriginalRunControlAvailability(

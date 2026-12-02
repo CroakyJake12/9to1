@@ -24,15 +24,34 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         "spaces.edit-extensions", "spaces.edit-graph", "spaces.edit-details",
         "spaces.new-chat", "spaces.open-conversation", "spaces.open-sidebar-item", "spaces.open-groups", "spaces.open-specialists",
         "spaces.toggle-sidebar", "spaces.toggle-space-switcher", "spaces.toggle-space-overflow",
-        "spaces.manage", "spaces.set-conversation-query", "spaces.search-conversations", "spaces.clear-conversation-search"
+        "spaces.close-space-switcher", "spaces.close-space-overflow",
+        "spaces.manage", "spaces.open-manager", "spaces.set-conversation-query", "spaces.search-conversations", "spaces.clear-conversation-search"
     };
 
-    private readonly CuiViewModel _values = new();
     private readonly Func<SpacesHomeViewState> _state;
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
     private readonly Func<SpacesHomeViewState, SpacesHomeViewState, bool>? _isCurrent;
     private SpacesHomeViewState _snapshot = SpacesHomeViewState.Empty;
-    private long _revision;
+
+    // Presentation order is independent of the persisted registry and its stable IDs.
+    // The complete catalogue remains in the heading switcher; the core rail follows
+    // the owner's Atlas layout, with Translate in the utility area.
+    private static readonly Guid[] CatalogueOrder =
+    [
+        Haven.Application.SpaceRegistry.ChatSpaceId,
+        Haven.Application.SpaceRegistry.TasksSpaceId,
+        Haven.Application.SpaceRegistry.AgentSpaceId,
+        Haven.Application.SpaceRegistry.StudySpaceId,
+        Haven.Application.SpaceRegistry.ResearchSpaceId,
+        Haven.Application.SpaceRegistry.ShoppingSpaceId,
+        Haven.Application.SpaceRegistry.TranslateSpaceId,
+        Haven.Application.SpaceRegistry.ExperiencesSpaceId
+    ];
+    private IReadOnlyList<SpacesHomeItem> _orderedBuiltIns = [];
+    private IReadOnlyList<SpacesHomeItem> _primaryRail = [];
+    private IReadOnlyList<SpacesHomeItem> _utilityRail = [];
+    private IReadOnlyList<SpacesHomeItem> _catalogueItems = [];
+    private Guid? _railSelection;
 
     public SpacesHomeCuiBindings(
         Func<SpacesHomeViewState> state,
@@ -42,7 +61,6 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _isCurrent = isCurrent;
-        _values.PropertyChanged += (_, args) => PropertyChanged?.Invoke(this, args);
         Refresh();
     }
 
@@ -55,8 +73,47 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
     public void Refresh()
     {
         _snapshot = _state();
-        _values.Set("Revision", _revision++);
+        var navigation = _snapshot.NavigationBuiltIns ?? _snapshot.BuiltIns;
+        var catalogueChanged = !HasSameCatalogueItems(navigation);
+        if (catalogueChanged)
+        {
+            // Retain a separate identity snapshot: IReadOnlyList can wrap a
+            // mutable list, and equal replacement records still belong to the
+            // latest controller projection. Unchanged status/task updates need
+            // neither a new sort nor new repeat-source arrays for the rail.
+            _catalogueItems = navigation.ToArray();
+            _orderedBuiltIns = _catalogueItems.OrderBy(item =>
+            {
+                var index = Array.IndexOf(CatalogueOrder, item.Id);
+                return index < 0 ? int.MaxValue : index;
+            }).ToArray();
+            _utilityRail = _orderedBuiltIns.Where(item =>
+                item.Id == Haven.Application.SpaceRegistry.TranslateSpaceId).ToArray();
+        }
+        if (catalogueChanged || _railSelection != _snapshot.Selection?.Id)
+        {
+            _railSelection = _snapshot.Selection?.Id;
+            _primaryRail = _orderedBuiltIns.Where(item =>
+            {
+                var index = Array.IndexOf(CatalogueOrder, item.Id);
+                // Keep the Atlas's additional active built-in entry without
+                // duplicating Translate from its utility area.
+                return index is >= 0 and < 6 ||
+                    item.Id == _railSelection && item.Id != Haven.Application.SpaceRegistry.TranslateSpaceId;
+            }).ToArray();
+        }
+        // Hosts also publish their own conversation/task values through this
+        // refresh, so always invalidate once even when controller state is the
+        // same. The former unbound Revision event duplicated that notification.
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private bool HasSameCatalogueItems(IReadOnlyList<SpacesHomeItem> items)
+    {
+        if (_catalogueItems.Count != items.Count) return false;
+        for (var index = 0; index < items.Count; index++)
+            if (!ReferenceEquals(_catalogueItems[index], items[index])) return false;
+        return true;
     }
 
     public bool TryGetValue(string path, out object? value)
@@ -116,12 +173,26 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.showWorkspace" => false,
             "spaces.showSummary" => true,
             "spaces.layoutColumns" => snapshot.SidebarCollapsed ? "60 0 1fr" : "60 232 1fr",
+            "spaces.railPadding" => "7 15",
+            "spaces.railGap" => 13,
+            "spaces.railButtonSize" => 43,
+            "spaces.railCornerRadius" => 14,
+            "spaces.navRowHeight" => 40,
+            "spaces.catalogueCardWidth" => 300,
+            "spaces.sidebarModelPolicy" => snapshot.Selection is { } selected
+                ? $"Space default: {selected.EffectiveModelLabel}" : string.Empty,
             "spaces.query" => snapshot.Query,
-            "spaces.builtIns" => snapshot.BuiltIns,
-            "spaces.customSpaces" => snapshot.CustomSpaces,
+            "spaces.builtIns" => _orderedBuiltIns,
+            "spaces.primaryRail" => _primaryRail,
+            "spaces.utilityRail" => _utilityRail,
+            "spaces.customSpaces" => snapshot.NavigationCustomSpaces ?? snapshot.CustomSpaces,
+            "spaces.catalogueBuiltIns" => snapshot.BuiltIns,
+            "spaces.catalogueCustomSpaces" => snapshot.CustomSpaces,
+            "spaces.catalogueEmpty" => snapshot.BuiltIns.Count == 0 && snapshot.CustomSpaces.Count == 0,
+            "spaces.hasCustomCatalogue" => snapshot.CustomSpaces.Count > 0,
             "spaces.archivedSpaces" => snapshot.ArchivedSpaces,
             "spaces.hasArchivedSpaces" => snapshot.ArchivedSpaces.Count > 0,
-            "spaces.hasCustomSpaces" => snapshot.CustomSpaces.Count > 0,
+            "spaces.hasCustomSpaces" => (snapshot.NavigationCustomSpaces ?? snapshot.CustomSpaces).Count > 0,
             "spaces.moveParentOptions" => snapshot.MoveParentOptions,
             "spaces.pendingRenameSpaceId" => snapshot.PendingRenameSpaceId,
             "spaces.renameDraft" => snapshot.RenameDraft,
@@ -216,7 +287,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
                 : path.Equals("restoreLabel", StringComparison.OrdinalIgnoreCase) ? $"Restore {homeItem.Name}"
                 : path.Equals("name", StringComparison.OrdinalIgnoreCase) ? homeItem.Name
                 : path.Equals("iconSource", StringComparison.OrdinalIgnoreCase) ? IconSource(homeItem.IconKey)
-                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (snapshot.Selection?.Id == homeItem.Id ? 800 : 700)
+                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (snapshot.Selection?.Id == homeItem.Id ? 850 : 750)
                 : path.Equals("isSelected", StringComparison.OrdinalIgnoreCase) ? snapshot.Selection?.Id == homeItem.Id
                 : path.Equals("tooltip", StringComparison.OrdinalIgnoreCase) ?
                     string.IsNullOrWhiteSpace(homeItem.Summary) ? homeItem.Name : $"{homeItem.Name}\n{homeItem.Summary}"
@@ -243,7 +314,8 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             value = path.Equals("id", StringComparison.OrdinalIgnoreCase) ? conversation.Id
                 : path.Equals("title", StringComparison.OrdinalIgnoreCase) ? conversation.Title
                 : path.Equals("updatedLabel", StringComparison.OrdinalIgnoreCase) ? conversation.UpdatedLabel
-                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (conversation.IsCurrent ? 800 : 700)
+                : path.Equals("tooltip", StringComparison.OrdinalIgnoreCase) ? $"{conversation.Title}\n{conversation.UpdatedLabel}"
+                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (conversation.IsCurrent ? 850 : 750)
                 : path.Equals("isCurrent", StringComparison.OrdinalIgnoreCase) ? conversation.IsCurrent
                 : path.Equals("openLabel", StringComparison.OrdinalIgnoreCase) ? $"Open conversation {conversation.Title}"
                 : null;
@@ -302,7 +374,9 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         return false;
 
         bool OwnsHomeItem(SpacesHomeItem candidate) =>
-            snapshot.BuiltIns.Contains(candidate) || snapshot.CustomSpaces.Contains(candidate) || snapshot.ArchivedSpaces.Contains(candidate);
+            (snapshot.NavigationBuiltIns ?? snapshot.BuiltIns).Contains(candidate) ||
+            (snapshot.NavigationCustomSpaces ?? snapshot.CustomSpaces).Contains(candidate) ||
+            snapshot.ArchivedSpaces.Contains(candidate);
 
         bool OwnsContextReference(SpacesHomeContextReference candidate) =>
             snapshot.Selection?.ContextReferences.Contains(candidate) == true;

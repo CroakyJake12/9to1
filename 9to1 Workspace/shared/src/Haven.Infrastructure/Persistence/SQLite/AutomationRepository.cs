@@ -16,7 +16,8 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents automation repository and keeps its related state and behavior together.
 /// </summary>
-public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAutomationRepository, IAutomationRunContinuationStore, IAutomationDueRunOwner
+public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAutomationRepository, IAutomationRunContinuationStore,
+    IAutomationDueRunOwner, IAutomationRunSettlementReader, IAutomationObservedRunSettlementOwner
 {
     /// <summary>Exact maintained factory observation only; no READ, WRITE or scheduler authority.</summary>
     public bool HasOriginalSqliteFactory(ISqliteConnectionFactory sameActual) => ReferenceEquals(factory, sameActual);
@@ -165,13 +166,46 @@ public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAu
     public Task CompleteRunAsync(AutomationRun run, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
         => CompleteRunCoreAsync(run, nextRunAt, null, cancellationToken);
 
+    public Task CompleteObservedRunAsync(AutomationDefinition observed, AutomationRun run, DateTimeOffset? nextRunAt,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(run);
+        if (observed.Id != run.AutomationId || string.IsNullOrWhiteSpace(run.LeaseToken))
+            throw new InvalidOperationException("The result does not belong to the captured definition and execution lease.");
+        // Manual ScheduledFor is the request time, not the stored next occurrence.
+        // Retain the real observed definition for the same preservation guard.
+        return CompleteRunCoreAsync(run, nextRunAt, observed, cancellationToken);
+    }
+
     private async Task CompleteRunCoreAsync(AutomationRun run, DateTimeOffset? nextRunAt, AutomationDefinition? observed,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(run);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (Microsoft.Data.Sqlite.SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await using (var insert = connection.CreateCommand())
+        var alreadyStored = false;
+        await using (var receipt = connection.CreateCommand())
         {
+            receipt.Transaction = transaction;
+            receipt.CommandText = """
+                SELECT * FROM automation_runs WHERE id=$id
+                  OR ($leaseToken IS NOT NULL AND $leaseToken<>'' AND automation_id=$automationId AND lease_token=$leaseToken);
+                """;
+            receipt.Parameters.AddWithValue("$id", run.Id.ToString());
+            receipt.Parameters.AddWithValue("$automationId", run.AutomationId.ToString());
+            receipt.Parameters.AddWithValue("$leaseToken", (object?)run.LeaseToken ?? DBNull.Value);
+            await using var reader = await receipt.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (ReadRun(reader) != run)
+                    throw new InvalidOperationException("This Run identity or execution lease already has different persisted evidence.");
+                alreadyStored = true;
+            }
+        }
+        if (!alreadyStored)
+        {
+            await using var insert = connection.CreateCommand();
             insert.Transaction = transaction;
             insert.CommandText = """
                 INSERT INTO automation_runs(id,automation_id,status,scheduled_for,started_at,completed_at,result,error,lease_token,
@@ -193,6 +227,9 @@ public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAu
         }
         await using (var update = connection.CreateCommand())
         {
+            // A matching history row can also come from the continuation store.
+            // Finish its original lease if still held; otherwise this WHERE guard
+            // leaves a newer lease and any newer schedule completely untouched.
             update.Transaction = transaction;
             if (observed is null)
                 update.CommandText = "UPDATE automations SET next_run_at=$nextRunAt, lease_token=NULL, lease_until=NULL, updated_at=$updatedAt WHERE id=$id AND lease_token=$leaseToken;";
@@ -202,12 +239,13 @@ public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAu
                 // schedule edited or disabled while that already-admitted work was running.
                 update.CommandText = $"""
                     UPDATE automations SET
-                      next_run_at=CASE WHEN {DueFingerprint} THEN $nextRunAt ELSE next_run_at END,
-                      updated_at=CASE WHEN {DueFingerprint} THEN $updatedAt ELSE updated_at END,
+                      next_run_at=CASE WHEN $observedEnabled=1 AND {DueFingerprint} THEN $nextRunAt ELSE next_run_at END,
+                      updated_at=CASE WHEN $observedEnabled=1 AND {DueFingerprint} THEN $updatedAt ELSE updated_at END,
                       lease_token=NULL, lease_until=NULL
                     WHERE id=$id AND lease_token=$leaseToken;
                     """;
                 BindDueFingerprint(update, observed);
+                update.Parameters.AddWithValue("$observedEnabled", observed.IsEnabled ? 1 : 0);
             }
             update.Parameters.AddWithValue("$nextRunAt", (object?)nextRunAt?.ToUniversalTime().ToString("O") ?? DBNull.Value);
             update.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
@@ -216,6 +254,29 @@ public sealed class AutomationRepository(ISqliteConnectionFactory factory) : IAu
             await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<AutomationRunSettlementObservation?> ReadRunSettlementAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT run.*, definition.lease_token AS settlement_current_lease,
+              EXISTS(SELECT 1 FROM automation_runs AS other
+                WHERE run.lease_token IS NOT NULL AND run.lease_token<>''
+                  AND other.automation_id=run.automation_id AND other.lease_token=run.lease_token
+                  AND other.id<>run.id) AS settlement_conflicting_lease
+            FROM automation_runs AS run LEFT JOIN automations AS definition ON definition.id=run.automation_id
+            WHERE run.id=$id;
+            """;
+        command.Parameters.AddWithValue("$id", runId.ToString());
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
+        if (reader.GetInt64(reader.GetOrdinal("settlement_conflicting_lease")) != 0)
+            throw new InvalidOperationException("This execution lease has conflicting persisted Run identities.");
+        var run = ReadRun(reader);
+        var leaseHeld = !string.IsNullOrEmpty(run.LeaseToken) && reader.NullableString("settlement_current_lease") == run.LeaseToken;
+        return new AutomationRunSettlementObservation(run, leaseHeld);
     }
 
     /// <summary>

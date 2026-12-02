@@ -119,6 +119,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     private double _primaryPaneRatio = 0.5;
     private IReadOnlyList<BrowserDownloadRecord> _downloads = [];
     private Guid _selectedTabId;
+    private long _selectionRequestVersion;
     private string _popupStatus = "No popup request.";
     private string _status = "Browse is starting.";
     private bool _disposed;
@@ -170,7 +171,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         IBrowseAppContentFactory? appContentFactory = null,
         IBrowseInternalContentFactory? internalContentFactory = null,
         string homeProfileId = "",
-        IBrowseTabSessionPersistence? tabSessionPersistence = null)
+        IBrowseTabSessionPersistence? tabSessionPersistence = null,
+        bool deferBackgroundRestoration = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var preferenceStore = new BrowseEnginePreferencesStore(paths);
@@ -198,7 +200,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 if (!TryStoredAddress(tab.Address, out var address)) continue;
                 if (chrome._tabs.Any(existing => existing.Id == tab.Id || IsHomeAddress(address!) && existing.IsHome)) continue;
                 await chrome.AddRuntimeAsync(tab.Id, tab.Title, address!, tab.Privacy, tab.Group, cancellationToken,
-                    string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true, isPinned: tab.IsPinned == true).ConfigureAwait(false);
+                    string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true,
+                    isPinned: tab.IsPinned == true, titleOverride: tab.TitleOverride,
+                    deferInitialization: deferBackgroundRestoration).ConfigureAwait(false);
             }
 
             if (internalContentFactory is not null && !chrome._tabs.Any(tab => tab.IsHome))
@@ -233,9 +237,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             {
                 chrome.RestoreSplitViews(projected);
             }
-            chrome._status = chrome._tabs[0].EngineState == BrowseEngineState.Ready
+            foreach (var id in chrome._paneTabIds.Count == 2 ? chrome._paneTabIds.ToArray() : [chrome._selectedTabId])
+                await chrome.EnsureRestoredTabInitializedAsync(chrome.RequireTab(id), cancellationToken).ConfigureAwait(false);
+            chrome._status = chrome.SelectedRuntime().EngineState == BrowseEngineState.Ready
                 ? "Browse is ready."
-                : chrome._tabs[0].Status;
+                : chrome.SelectedRuntime().Status;
             await chrome._privateProfiles.CleanupOrphansAsync(
                 chrome._tabs.Where(tab => tab.Privacy == BrowserTabPrivacy.Private).Select(tab => tab.Id).ToHashSet(),
                 cancellationToken).ConfigureAwait(false);
@@ -399,13 +405,47 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
+        var request = Interlocked.Increment(ref _selectionRequestVersion);
         var tab = RequireTab(tabId);
+        var restoredSplit = _splitViews.SingleOrDefault(split => split.PaneTabIds.Contains(tabId));
+        foreach (var id in restoredSplit?.PaneTabIds ?? [tabId])
+            await EnsureRestoredTabInitializedAsync(RequireTab(id), cancellationToken).ConfigureAwait(false);
+        // Loading a previously dormant editor must not select it after a later user click.
+        // Its actual initialization remains retained and completes normally.
+        if (request != Volatile.Read(ref _selectionRequestVersion)) return State;
+        var selectionChanged = _selectedTabId != tab.Id;
+        // Clicking the active tab is a no-op, including its durable split object.
+        // Do not write the whole workspace or invalidate every editor for it.
+        if (!selectionChanged) return State;
         SelectTabPresentation(tab.Id);
         if (tab.EngineState == BrowseEngineState.Crashed)
             _status = "This tab's web renderer crashed. Recovery is available.";
         else
             _status = tab.Status;
-        if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+        if (_tabSessionPersistence is not null)
+        {
+            // The selected runtime already exists. If its session write must
+            // await a prior page commit or storage, acknowledge the actual
+            // in-memory selection without waiting for that write to settle.
+            // Do not acknowledge durability: the original command still joins
+            // the exact save, and its failure remains observable.
+            var save = SaveTabsAsync(cancellationToken);
+            Exception? publicationFailure = null;
+            if (selectionChanged && !save.IsCompleted)
+            {
+                try { Publish(); }
+                catch (Exception failure) { publicationFailure = failure; }
+            }
+            try { await save.ConfigureAwait(false); }
+            catch (Exception failure) when (publicationFailure is not null)
+            {
+                throw new AggregateException("Browse retained selection notification and session save failures.",
+                    publicationFailure, failure);
+            }
+            if (publicationFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(publicationFailure).Throw();
+        }
+        // Re-read current state rather than replaying an earlier snapshot.
         return Publish();
     }
 
@@ -538,6 +578,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             !IsOwnedCanvas(address) && !BrowserNativePages.TryResolve(address.Value, out _))
             throw new NotSupportedException("The content route is not registered in this host.");
         var source = RequireTab(sourceTabId ?? _selectedTabId);
+        await EnsureRestoredTabInitializedAsync(source, cancellationToken).ConfigureAwait(false);
         var activate = source.Id == _selectedTabId;
         if (IsHomeAddress(address) && _tabs.FirstOrDefault(tab => tab.IsHome) is { } home)
         {
@@ -830,46 +871,27 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         CancellationToken cancellationToken,
         string? profileId = null,
         bool restoring = false,
-        bool isPinned = false)
+        bool isPinned = false,
+        string? titleOverride = null,
+        bool deferInitialization = false)
     {
         using var transition = AdmitContentTransition();
         address = AppContentRouteMigration.Canonicalize(address);
         var session = new BrowserSessionService(new TabPaths(StandardProfileDirectory));
         var tab = new TabRuntime(id, title, address, privacy, group, session,
             address.WebUri is { } web ? _enginePolicy.Resolve(web, id) : _enginePolicy.DefaultEngine, profileId ?? _homeProfileId)
-            { IsPinned = isPinned };
+            { IsPinned = isPinned, TitleOverride = NormalizeTabTitleOverride(titleOverride) };
         _tabs.Add(tab);
         if (!_tabs.Any(item => item.Id == _selectedTabId)) _selectedTabId = tab.Id;
         try
         {
-            if (BrowserNativePages.TryResolve(address.Value, out var nativePage))
-                ApplyNativePage(tab, nativePage);
-            else if (!address.IsWeb)
+            if (deferInitialization && !tab.IsHome && !BrowserNativePages.TryResolve(address.Value, out _))
             {
-                try { await AttachAppContentAsync(tab, address, cancellationToken).ConfigureAwait(false); }
-                catch (Exception failure) when (restoring && !cancellationToken.IsCancellationRequested)
-                {
-                    // A saved route remains recoverable, but a completed failed start is
-                    // not a reason to keep an empty tab's resources alive. Release only
-                    // through the actual owner; any cleanup failure stays retained.
-                    tab.EngineState = BrowseEngineState.Unsupported;
-                    tab.Status = "The saved native app could not start: " + FirstLine(failure)
-                        + ". Its route is retained; reopen it from Home.";
-                    try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
-                    catch (Exception cleanup)
-                    {
-                        tab.Status += " Resource cleanup also failed: " + FirstLine(cleanup);
-                    }
-                    RetainAppSource(SaveTabsAsync(CancellationToken.None));
-                }
-            }
-            else if (IsEngineAvailable(tab.Engine))
-                await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
-            else
-            {
+                tab.IsDeferredRestore = true;
                 tab.EngineState = BrowseEngineState.Unsupported;
-                tab.Status = EngineUnavailableReason(tab.Engine);
+                tab.Status = "This saved tab opens when selected.";
             }
+            else await InitializeRuntimeContentAsync(tab, restoring, cancellationToken).ConfigureAwait(false);
             return tab;
         }
         catch
@@ -883,6 +905,62 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.Status = tab.Address.IsWeb ? "The tab engine could not finish starting." : "The original native app could not finish starting. Its owner is retained.";
             }
             throw;
+        }
+    }
+
+    private async Task InitializeRuntimeContentAsync(TabRuntime tab, bool restoring, CancellationToken cancellationToken)
+    {
+        var address = tab.Address;
+        if (BrowserNativePages.TryResolve(address.Value, out var nativePage))
+            ApplyNativePage(tab, nativePage);
+        else if (!address.IsWeb)
+        {
+            try { await AttachAppContentAsync(tab, address, cancellationToken).ConfigureAwait(false); }
+            catch (Exception failure) when (restoring && !cancellationToken.IsCancellationRequested)
+            {
+                // A saved route remains recoverable, but a completed failed start is
+                // not a reason to keep an empty tab's resources alive. Release only
+                // through the actual owner; any cleanup failure stays retained.
+                tab.EngineState = BrowseEngineState.Unsupported;
+                tab.Status = "The saved native app could not start: " + FirstLine(failure)
+                    + ". Its route is retained; reopen it from Home.";
+                try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
+                catch (Exception cleanup)
+                {
+                    tab.Status += " Resource cleanup also failed: " + FirstLine(cleanup);
+                }
+                RetainAppSource(SaveTabsAsync(CancellationToken.None));
+            }
+        }
+        else if (IsEngineAvailable(tab.Engine))
+            await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
+        else
+        {
+            tab.EngineState = BrowseEngineState.Unsupported;
+            tab.Status = EngineUnavailableReason(tab.Engine);
+        }
+    }
+
+    private Task EnsureRestoredTabInitializedAsync(TabRuntime tab, CancellationToken token)
+    {
+        if (!tab.IsDeferredRestore) return Task.CompletedTask;
+        lock (_nativeSourceGate)
+        {
+            if (tab.OriginalDeferredInitialization is { } existing) return existing;
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Reserve the exact original task before a factory or initialization callback
+            // can re-enter selection. Every caller joins this same retained initialization.
+            var original = RetainContentTransition(async () =>
+            {
+                await start.Task.ConfigureAwait(false);
+                await InitializeRuntimeContentAsync(tab, restoring: true, token).ConfigureAwait(false);
+                tab.IsDeferredRestore = false;
+                await SaveTabsAsync(token).ConfigureAwait(false);
+                return Publish();
+            }, token, blocksRetirement: true);
+            tab.OriginalDeferredInitialization = original;
+            start.SetResult();
+            return original;
         }
     }
 
@@ -998,7 +1076,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var capturedAt = DateTimeOffset.UtcNow;
         return _tabs.Where(tab => tab.Privacy == BrowserTabPrivacy.Standard)
             .Select(tab => new BrowserTabState(tab.Id, tab.Title, tab.Address.Value, tab.Privacy, tab.Group, capturedAt)
-                { ProfileId = tab.ProfileId, IsPinned = tab.IsPinned }).ToArray();
+                { ProfileId = tab.ProfileId, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride }).ToArray();
     }
 
     private async Task SaveTabsAsync(CancellationToken cancellationToken)
@@ -1265,11 +1343,15 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         string profileId)
     {
         public Guid Id { get; } = id;
-        public string Title { get; set; } = title;
+        private string _pageTitle = title;
+        public string? TitleOverride { get; set; }
+        public string Title { get => TitleOverride ?? _pageTitle; set => _pageTitle = value; }
         public AppContentAddress Address { get; set; } = address;
         public string ProfileId { get; } = profileId;
         public bool IsHome => IsHomeAddress(Address);
         public bool IsPinned { get; set; }
+        public bool IsDeferredRestore { get; set; }
+        public Task? OriginalDeferredInitialization { get; set; }
         public string IconKey { get; set; } = "web";
         public AppContentOwner? AppOwner { get; set; }
         public List<AppContentOwner> AppOwners { get; } = [];

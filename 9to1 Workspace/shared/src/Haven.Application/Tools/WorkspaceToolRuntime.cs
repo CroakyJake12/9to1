@@ -40,6 +40,10 @@ public sealed class WorkspaceToolRuntime(
     IWorkspaceStateRepository? history = null,
     TerminalCommandActivityHub? commandActivity = null)
 {
+    // Composition identity only; callers still need the actual issued preparation,
+    // native review, original action fence and runtime admission before any write.
+    internal IWorkspaceToolService OriginalWorkspaceService => tools;
+
     /// <summary>
     /// Stores max file characters locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -81,9 +85,9 @@ public sealed class WorkspaceToolRuntime(
             new() { ["path"] = StringProperty("Workspace-relative file path."), ["content"] = StringProperty("Complete new file contents.") }, "path", "content"),
         Definition("replace_in_file", "Replace exact text in a workspace file. Prefer this for focused edits.",
             new() { ["path"] = StringProperty("Workspace-relative file path."), ["old_text"] = StringProperty("Exact text to replace."), ["new_text"] = StringProperty("Replacement text."), ["replace_all"] = BooleanProperty("Replace every match when true.") }, "path", "old_text", "new_text"),
-        Definition("preview_change_set", "Preflight a transactional multi-file change set without writing files. Returns hashes and line impact for review.",
+        Definition("preview_change_set", "Preflight a multi-file change set without writing files. Returns hashes and line impact for review.",
             new() { ["changes_json"] = StringProperty("JSON array of objects with path, content, and optional expectedSha256.") }, "changes_json"),
-        Definition("apply_change_set", "Apply a preflightable multi-file change set transactionally. If any write fails, earlier writes are rolled back.",
+        Definition("apply_change_set", "Apply a preflightable multi-file change set using sequential atomic file writes. A later failure may leave earlier changes applied; inspect the actual outcome before retrying.",
             new() { ["changes_json"] = StringProperty("JSON array of objects with path, content, and optional expectedSha256.") }, "changes_json"),
         Definition("run_command", "Run a command in the selected workspace using PowerShell on Windows or /bin/sh on POSIX, returning its exit code, output, and errors.",
             new() { ["command"] = StringProperty("Original command in the host shell: PowerShell on Windows, /bin/sh on POSIX."), ["timeout_seconds"] = IntegerProperty("Timeout from 1 to 900 seconds.") }, "command"),

@@ -16,6 +16,25 @@ public sealed class WriteWordProcessorTests
     }
 
     [Fact]
+    public void History_does_not_restore_stale_repository_recovery_evidence()
+    {
+        var document = NotesDocument.Create("Original");
+        document.Recovery.HasUnsavedRecovery = true;
+        var editor = new WriteDocumentEditor(document);
+        editor.SetTitle("Edited");
+        var acknowledged = new NotesRecoveryState { HasUnsavedRecovery = false, LastValidSha256 = "acknowledged" };
+        document.Version = 2;
+        document.Recovery = acknowledged;
+        Assert.True(editor.Undo());
+        Assert.Equal("Original", document.Title);
+        Assert.Equal(2, document.Version);
+        Assert.Same(acknowledged, document.Recovery);
+        Assert.True(editor.Redo());
+        Assert.Equal("Edited", document.Title);
+        Assert.Same(acknowledged, document.Recovery);
+    }
+
+    [Fact]
     public void Text_editing_preserves_existing_run_formatting()
     {
         var document = NotesDocument.Create(); var block = document.Sections[0].Pages[0].Blocks[0]; block.Runs = [new NotesTextRun { Text = "Bold ", Bold = true }, new NotesTextRun { Text = "italic", Italic = true }]; block.PlainText = "Bold italic"; var editor = new WriteDocumentEditor(document); editor.SelectBlock(block.Id, 5); editor.ReplaceSelectedText("Bold stronger italic", 12); Assert.Equal("Bold stronger ", block.Runs[0].Text); Assert.True(block.Runs[0].Bold); Assert.Equal("italic", block.Runs[1].Text); Assert.True(block.Runs[1].Italic); Assert.Equal("Bold stronger italic", block.PlainText);

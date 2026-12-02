@@ -373,10 +373,15 @@ internal sealed class CanonicalChatProcessProducer : IAsyncEnumerable<ChatStream
             }
             actual = _dispose;
         }
+        _disposePublication.TrySetResult(actual);
         InvalidateActualActivity();
         start?.SetResult();
         return new(actual);
     }
+
+    private readonly TaskCompletionSource<Task> _disposePublication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task<Task> WaitForOriginalDisposePublicationAsync(CancellationToken token) =>
+        _disposePublication.Task.WaitAsync(token);
 
     private async Task DisposeOriginalAsync(Task start)
     {

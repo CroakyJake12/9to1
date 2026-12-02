@@ -8,6 +8,7 @@ using Avalonia.Media.TextFormatting;
 using Avalonia.Utilities;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CakeOS.Cui.Themes;
 using Haven.Desktop.HavenUI.Tokens;
 using Haven.UI;
 using Haven.UI.Components;
@@ -37,6 +38,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private HavenSceneAutomationPeer? _automationPeer;
     private bool _processingMotion;
     private TopLevel? _topLevel;
+    private FontFamily? _interfaceFontFamily;
 
     public HavenSceneControl() : this(new HavenDesktopImageResolver(), new HavenAvaloniaNativeControlResolver()) { }
 
@@ -54,9 +56,24 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         _timeProvider = timeProvider ?? TimeProvider.System;
         _drawingSurface = new HavenDrawingSurface(this);
         Children.Add(_drawingSurface);
-        ResourcesChanged += (_, _) => InvalidateScene();
+        ResourcesChanged += (_, _) =>
+        {
+            var family = HavenUiFont.Resolve(HavenUiFont.DefaultFamily, this);
+            if (!Equals(_interfaceFontFamily, family))
+            {
+                _interfaceFontFamily = family;
+                _lastLayoutViewport = new Size(double.NaN, double.NaN);
+                InvalidateMeasure();
+            }
+            InvalidateScene();
+        };
         Focusable = true;
         ClipToBounds = true;
+        // The router retains semantic focus while another native control owns
+        // the keyboard, including an admitted child of this host. Only focus on
+        // the host itself paints the retained ring; returning restores its target.
+        GotFocus += (_, _) => InvalidateScene();
+        LostFocus += (_, _) => InvalidateScene();
         _animationTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => AdvanceAnimationFrame());
         _animationTimer.Stop();
         AttachedToVisualTree += (_, _) => AttachTopLevelPointerObserver();
@@ -143,6 +160,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     {
         DiagMeasurePasses++;
         if (_root is null) return default;
+        _interfaceFontFamily = HavenUiFont.Resolve(HavenUiFont.DefaultFamily, this);
 
         // Avalonia uses +Infinity on an Auto/unconstrained axis. Preserve that
         // for Haven's intrinsic measure pass instead of substituting the
@@ -470,7 +488,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         var contentWidth = Math.Max(1d, input.Bounds.Width - left - right);
         var contentHeight = Math.Max(1d, input.Bounds.Height - top - bottom);
         var layoutInfo = InputTextLayout(input, contentWidth);
-        using var layout = CreateEditableTextLayout(layoutInfo);
+        using var layout = CreateEditableTextLayout(layoutInfo, this);
 
         var verticalOffset = input.Multiline ? 0d : Math.Max(0d, (contentHeight - layout.Height) / 2d);
         var point = new Point(
@@ -489,7 +507,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         var right = ResolveInputPixels(padding.Right);
         var contentWidth = Math.Max(1d, input.Bounds.Width - left - right);
         var layoutInfo = InputTextLayout(input, contentWidth);
-        using var layout = CreateEditableTextLayout(layoutInfo);
+        using var layout = CreateEditableTextLayout(layoutInfo, this);
         if (layout.TextLines.Count == 0) return input.CaretIndex;
 
         var caret = Math.Clamp(input.CaretIndex, 0, input.Text.Length);
@@ -523,13 +541,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         return Math.Clamp(hit.FirstCharacterIndex + hit.TrailingLength, targetStart, targetEnd);
     }
 
-    private static HavenTextLayout InputTextLayout(Input input, double contentWidth) => new(
-        input.DisplayText,
-        input.GetValue(HavenProperties.FontFamily),
-        input.GetValue(HavenProperties.FontSize),
-        input.GetValue(HavenProperties.FontWeight),
-        contentWidth,
-        CenterVertically: !input.Multiline);
+    private static HavenTextLayout InputTextLayout(Input input, double contentWidth) =>
+        HavenTextLayout.FromElement(input.DisplayText, input, contentWidth, centerVertically: !input.Multiline);
 
     internal static HavenInputModifiers ToHavenModifiers(KeyModifiers modifiers) => new(
         Shift: modifiers.HasFlag(KeyModifiers.Shift),
@@ -565,7 +578,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private static double ResolveInputPixels(HavenLength length) =>
         length.Unit == HavenLengthUnit.Pixel ? Math.Max(0d, length.Value) : 0d;
 
-    internal static IReadOnlyList<Avalonia.Rect> ResolveSelectionRects(HavenTextSelectionCommand selection)
+    internal static IReadOnlyList<Avalonia.Rect> ResolveSelectionRects(HavenTextSelectionCommand selection, Control? scope = null)
     {
         if (selection.SelectionLength <= 0 || string.IsNullOrEmpty(selection.Layout.Text) || selection.Rect.Width <= 0 || selection.Rect.Height <= 0)
             return [];
@@ -575,7 +588,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 .Select(range => new Avalonia.Rect(selection.Layout.ParagraphOrigin.X + range.X,
                     selection.Layout.ParagraphOrigin.Y + range.Y, range.Width, range.Height)).ToArray();
 
-        using var layout = CreateEditableTextLayout(selection.Layout);
+        using var layout = CreateEditableTextLayout(selection.Layout, scope);
         var start = Math.Clamp(selection.SelectionStart, 0, selection.Layout.Text.Length);
         var length = Math.Clamp(selection.SelectionLength, 0, selection.Layout.Text.Length - start);
         if (length == 0) return [];
@@ -593,7 +606,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         return result;
     }
 
-    internal static Avalonia.Rect ResolveCaretRect(HavenCaretCommand caret)
+    internal static Avalonia.Rect ResolveCaretRect(HavenCaretCommand caret, Control? scope = null)
     {
         if (caret.Rect.Width <= 0 || caret.Rect.Height <= 0) return default;
         var layoutInfo = caret.FullLayout ?? caret.PrefixLayout;
@@ -603,7 +616,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             return new Avalonia.Rect(layoutInfo.ParagraphOrigin.X + paragraphPosition.X,
                 layoutInfo.ParagraphOrigin.Y + paragraphPosition.Y, 1.5d, paragraphPosition.Height);
         }
-        using var layout = CreateEditableTextLayout(layoutInfo);
+        using var layout = CreateEditableTextLayout(layoutInfo, scope);
         var caretIndex = caret.CaretIndex >= 0
             ? Math.Clamp(caret.CaretIndex, 0, layoutInfo.Text.Length)
             : layoutInfo.Text.Length;
@@ -619,10 +632,10 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         return new Avalonia.Rect(x, y, 1.5d, height);
     }
 
-    private static Avalonia.Media.TextFormatting.TextLayout CreateEditableTextLayout(HavenTextLayout layout)
+    private static Avalonia.Media.TextFormatting.TextLayout CreateEditableTextLayout(HavenTextLayout layout, Control? scope)
     {
         var family = layout.FontFamily;
-        var fontFamily = HavenUiFont.Resolve(family);
+        var fontFamily = HavenUiFont.Resolve(family, scope, layout.UseInterfaceFont);
         var typeface = new Typeface(fontFamily, layout.Italic ? FontStyle.Italic : FontStyle.Normal, Weight(layout.FontWeight), FontStretch.Normal);
         return new Avalonia.Media.TextFormatting.TextLayout(
             layout.Text,
@@ -695,7 +708,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                         text.Layout.ParagraphStart, text.Layout.ParagraphLength);
                     break;
                 }
-                var formatted = CreateText(text.Layout.Text, text.Layout.FontFamily, text.Layout.FontSize, text.Layout.FontWeight, text.Layout.MaxWidth, Resolve(text.Brush), text.Layout.Italic);
+                var formatted = CreateText(text.Layout, Resolve(text.Brush));
                 if (text.Layout.SingleLineEllipsis)
                 {
                     formatted.MaxLineCount = 1;
@@ -714,7 +727,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                     ? paragraph.SelectionRects(ParagraphFrame(paragraph), selection.SelectionStart, selection.SelectionLength)
                         .Select(range => new Avalonia.Rect(selection.Layout.ParagraphOrigin.X + range.X,
                             selection.Layout.ParagraphOrigin.Y + range.Y, range.Width, range.Height))
-                    : ResolveSelectionRects(selection);
+                    : ResolveSelectionRects(selection, this);
                 foreach (var range in ranges)
                     context.DrawRectangle(brush, null, range, 0, 0, default);
                 break;
@@ -730,7 +743,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                     rect = new Avalonia.Rect(descriptor.ParagraphOrigin.X + position.X,
                         descriptor.ParagraphOrigin.Y + position.Y, 1.5d, position.Height);
                 }
-                else rect = ResolveCaretRect(caret);
+                else rect = ResolveCaretRect(caret, this);
                 if (rect.Width <= 0 || rect.Height <= 0) break;
                 var brush = Resolve(caret.Brush);
                 context.DrawLine(new Pen(brush, rect.Width), new Point(rect.X, rect.Y), new Point(rect.X, rect.Bottom));
@@ -745,8 +758,159 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             case HavenGlowCommand glow:
                 DrawEffect(context, glow.Rect, glow.Radius, glow.Glow.Brush, 0, 0, glow.Glow.Blur, 0);
                 break;
+            case HavenFocusRingCommand focus:
+            {
+                if (!IsFocused || !IsEffectivelyEnabled) break;
+                var ring = ResolveFocusRingWithSupport(focus, this);
+                if (ring.Rect.Width > 0 && ring.Rect.Height > 0 && ring.Thickness > 0)
+                {
+                    if (ring.SupportBrush is not null)
+                        context.DrawRectangle(null, new Pen(ring.SupportBrush, ring.SupportThickness),
+                            ring.Rect, ring.Radius, ring.Radius, default);
+                    context.DrawRectangle(null, new Pen(ring.Brush, ring.Thickness), ring.Rect, ring.Radius, ring.Radius, default);
+                }
+                break;
+            }
         }
     }
+
+    internal static (Avalonia.Rect Rect, IBrush Brush, double Thickness, double Radius) ResolveFocusRing(
+        HavenFocusRingCommand command, Control? scope = null)
+    {
+        var ring = ResolveFocusRingWithSupport(command, scope);
+        return (ring.Rect, ring.Brush, ring.Thickness, ring.Radius);
+    }
+
+    internal static (Avalonia.Rect Rect, IBrush Brush, double Thickness, double Radius, IBrush? SupportBrush, double SupportThickness)
+        ResolveFocusRingWithSupport(HavenFocusRingCommand command, Control? scope = null)
+    {
+        object? value = null;
+        if (scope?.TryFindResource("CuiFocusIndicatorThickness", out value) != true)
+            Avalonia.Application.Current?.TryFindResource("CuiFocusIndicatorThickness", out value);
+        var requested = value is double thickness && double.IsFinite(thickness) && thickness > 0 ? thickness : 2d;
+        var ink = ResolveFocusInk(command, scope);
+        // Stroke widths are centred on their paths. Clear the authored border's
+        // inner half plus one logical pixel, then keep the complete focus stroke
+        // inside the button so a scroll viewport cannot cut its outer half off.
+        var clearance = Math.Max(0, command.BorderWidth) / 2d + 1d;
+        var available = Math.Max(0, Math.Min(command.Rect.Width, command.Rect.Height) - clearance * 2d);
+        // A multitone fill may need a contrasting supporting stroke. Leave one
+        // pixel on each side of the normal-width ink, moving both paths inward
+        // so even that wider stroke preserves the same border clearance.
+        var supportExtra = ink.Support is null ? 0d : Math.Min(2d, available);
+        var width = Math.Min(requested, Math.Max(0, available - supportExtra));
+        var supportWidth = ink.Support is null ? 0d : width + supportExtra;
+        var inset = clearance + Math.Max(width, supportWidth) / 2d;
+        var rect = new Avalonia.Rect(command.Rect.X + inset, command.Rect.Y + inset,
+            Math.Max(0, command.Rect.Width - inset * 2d), Math.Max(0, command.Rect.Height - inset * 2d));
+        return (rect, ink.Brush, width, Math.Max(0, command.Radius - inset), ink.Support, supportWidth);
+    }
+
+    private static (IBrush Brush, IBrush? Support) ResolveFocusInk(HavenFocusRingCommand command, Control? scope)
+    {
+        const double minimumContrast = 3d;
+        var focus = HavenAvaloniaThemeResolver.Resolve("CuiFocusBrush", scope);
+        if (command.Background is null) return (focus, null);
+        var foregrounds = FocusBrushSamples(focus);
+        var fills = FocusBrushSamples(ResolveBrush(command.Background, scope));
+        // CUI's canonical panel/backdrop roles are solid, including glass themes;
+        // their separate material resources continue to own the visual effects.
+        // Unknown image/drawing fills retain their authored focus resource here.
+        if (foregrounds.Length == 0 || fills.Length == 0
+            || HavenAvaloniaThemeResolver.Resolve("CuiPanelBrush", scope) is not ISolidColorBrush panel
+            || HavenAvaloniaThemeResolver.Resolve("CuiBackgroundBrush", scope) is not ISolidColorBrush backdrop)
+            return (focus, null);
+        var surface = CompositeFocusColour(panel.Color,
+            Color.FromRgb(backdrop.Color.R, backdrop.Color.G, backdrop.Color.B), panel.Opacity);
+        var backgrounds = fills.Select(fill => CompositeFocusColour(fill, surface, command.Opacity)).Distinct().ToArray();
+        if (command.HoverOpacity > 0d)
+        {
+            // Use the same contrast tint and actual overlay opacity as the fill
+            // renderer; checking only the base misses its darker/lighter hover.
+            var hover = (ISolidColorBrush)ResolveContrastHover(command.Background, scope);
+            backgrounds = backgrounds.Select(background =>
+                CompositeFocusColour(hover.Color, background, command.HoverOpacity * hover.Opacity)).Distinct().ToArray();
+        }
+        double Contrast(Color ink, Color background) =>
+            CuiContrast.Ratio(CompositeFocusColour(ink, background, command.Opacity), background);
+        if (foregrounds.All(ink => backgrounds.All(background => Contrast(ink, background) >= minimumContrast)))
+            return (focus, null); // Preserve the scoped brush instance and its hue when already readable.
+
+        var source = foregrounds[0];
+        // Correct against every sampled fill, then verify every candidate against
+        // the complete set. A midpoint colour alone misses gradient/pattern ends.
+        // Small headroom avoids losing the minimum through 8-bit raster rounding.
+        var candidates = backgrounds.Select(background => CuiContrast.EnsureForegroundContrast(source, background, 3.1d))
+            .Append(Color.FromRgb(source.R, source.G, source.B)).Append(Colors.Black).Append(Colors.White)
+            .Distinct().Where(ink => backgrounds.All(background => Contrast(ink, background) >= 3.1d))
+            .OrderBy(ink => ColourDistance(ink, source)).ToArray();
+        if (candidates.Length > 0) return (new SolidColorBrush(candidates[0]), null);
+
+        // A fill spanning dark and light can have no single readable ink (for
+        // example a continuous black-to-white gradient). Complementary strokes
+        // provide an independently visible edge without altering that fill.
+        var light = backgrounds.Min(background => Contrast(Colors.White, background));
+        var dark = backgrounds.Min(background => Contrast(Colors.Black, background));
+        return light >= dark ? (Brushes.White, Brushes.Black) : (Brushes.Black, Brushes.White);
+    }
+
+    private static Color[] FocusBrushSamples(IBrush brush)
+    {
+        static Color WithOpacity(Color colour, double opacity) => Color.FromArgb(
+            (byte)Math.Round(colour.A * Math.Clamp(opacity, 0d, 1d)), colour.R, colour.G, colour.B);
+        Color[] anchors;
+        switch (brush)
+        {
+            case ISolidColorBrush solid:
+                return [WithOpacity(solid.Color, brush.Opacity)];
+            case IGradientBrush gradient:
+                anchors = gradient.GradientStops.OrderBy(stop => stop.Offset)
+                    .Select(stop => WithOpacity(stop.Color, brush.Opacity)).ToArray();
+                break;
+            case DrawingBrush { Drawing: DrawingGroup group }:
+                // CUI vector patterns partition a tile into solid-colour geometry.
+                // Sample each colour rather than the effect/glow representative.
+                var geometry = group.Children.OfType<GeometryDrawing>().ToArray();
+                if (geometry.Length != group.Children.Count || geometry.Any(item => item.Brush is not ISolidColorBrush)) return [];
+                anchors = geometry.Select(item =>
+                {
+                    var fill = (ISolidColorBrush)item.Brush!;
+                    return WithOpacity(fill.Color, fill.Opacity * brush.Opacity);
+                }).Distinct().ToArray();
+                break;
+            default:
+                return [];
+        }
+        // Include every authored stop/geometry colour and bounded intermediate
+        // samples, also covering mixed pixels at vector edges. This is not image
+        // analysis or a universal guarantee for arbitrary interpolated shaders.
+        var samples = new List<Color>(anchors);
+        for (var index = 1; index < anchors.Length; index++)
+            for (var step = 1; step < 8; step++)
+            {
+                var from = anchors[index - 1];
+                var to = anchors[index];
+                var amount = step / 8d;
+                samples.Add(Color.FromArgb(
+                    (byte)Math.Round(from.A + (to.A - from.A) * amount),
+                    (byte)Math.Round(from.R + (to.R - from.R) * amount),
+                    (byte)Math.Round(from.G + (to.G - from.G) * amount),
+                    (byte)Math.Round(from.B + (to.B - from.B) * amount)));
+            }
+        return samples.Distinct().ToArray();
+    }
+
+    private static Color CompositeFocusColour(Color foreground, Color background, double opacity = 1d)
+    {
+        var alpha = foreground.A / 255d * Math.Clamp(opacity, 0d, 1d);
+        return Color.FromRgb(
+            (byte)Math.Round(foreground.R * alpha + background.R * (1d - alpha)),
+            (byte)Math.Round(foreground.G * alpha + background.G * (1d - alpha)),
+            (byte)Math.Round(foreground.B * alpha + background.B * (1d - alpha)));
+    }
+
+    private static double ColourDistance(Color first, Color second) =>
+        Math.Pow(first.R - second.R, 2) + Math.Pow(first.G - second.G, 2) + Math.Pow(first.B - second.B, 2);
 
     private void DrawImage(DrawingContext context, HavenImageCommand command)
     {
@@ -1026,11 +1190,14 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         }
     }
 
-    private FormattedText CreateText(string text, HavenElement element, double maxWidth) => CreateText(text, element.GetValue(HavenProperties.FontFamily), element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight), maxWidth, HavenAvaloniaThemeResolver.Resolve(element.GetValue(HavenProperties.Foreground), this));
-    private static FormattedText CreateText(string text, string family, double size, int weight, double maxWidth, IBrush foreground, bool italic = false)
+    private FormattedText CreateText(string text, HavenElement element, double maxWidth) =>
+        CreateText(HavenTextLayout.FromElement(text, element, maxWidth), HavenAvaloniaThemeResolver.Resolve(element.GetValue(HavenProperties.Foreground), this));
+    private FormattedText CreateText(HavenTextLayout layout, IBrush foreground)
     {
-        var fontFamily = HavenUiFont.Resolve(family);
-        return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(fontFamily, italic ? FontStyle.Italic : FontStyle.Normal, Weight(weight), FontStretch.Normal), size, foreground) { MaxTextWidth = Math.Max(1, maxWidth) };
+        var fontFamily = HavenUiFont.Resolve(layout.FontFamily, this, layout.UseInterfaceFont);
+        return new FormattedText(layout.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(fontFamily, layout.Italic ? FontStyle.Italic : FontStyle.Normal, Weight(layout.FontWeight), FontStretch.Normal),
+            layout.FontSize, foreground) { MaxTextWidth = Math.Max(1, layout.MaxWidth) };
     }
     // Avalonia and its font manager accept numeric weights, including the Atlas 550/750.
     // Preserve the authored value instead of rounding it to a different named face.

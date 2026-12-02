@@ -1,0 +1,9 @@
+# Verified model reload (opt-in)
+
+The default externally attested GGUF store remains unchanged. A supervised caller requiring full verification supplies reload_guard to GGUFWeightStore; the exact opened descriptor is fully hashed before parsing/mapping under the resource guard. All existing pin, slice fingerprint and post-map identity checks remain.
+
+For trusted local storage only, set trusted_local_reload=True and supply reload_receipts={filename: (raw_receipt_bytes, independently_pinned_sha256)} from a previously completed full verification. Read reload_reports for raw receipt bytes, digest, mode, actual bytes hashed, elapsed time and fresh-hash status. Seal the receipt using existing trusted custody and independently pin its digest. Never trust a self-authenticating receipt or allow receipt use to grant a resource lease.
+
+Reuse requires the exact regular unaliased absolute path, local ext4/xfs/btrfs mount, same Linux boot and mount namespace, and unchanged device/inode/size/ctime/mtime/mode/owner and expected digest. Changed/untrusted/missing proof forces a full guarded hash; bad bytes refuse admission. This optimization assumes trusted local filesystem and receipt issuer, not protection against privileged filesystem manipulation. Unsupported mounts and shared writable files always rehash. No model file writes.
+
+Historical source and checkpoint identity are unchanged. The supervised runner still needs explicit trusted receipt custody/configuration binding; not enabled by default. No full model timing or GPU parity qualified yet. W9 branch 31/31, combined W1 store 32/32 CPU fixtures; actual local mount reuse observed. Apply the four exact additive hunks from docs/sprint/evidence/training-20261129/reload-1954/reload.patch to canonical store preimage f23fac41fccf6a4206b59b684c41b772c5a74e5f; tested canonical postimage 4de7d53ab49966e03b9a7d53a49414362d11aa12. Do not replace W1's newer store with W9's older complete file.

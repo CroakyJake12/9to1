@@ -78,37 +78,109 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
     [AvaloniaFact]
     public async Task Whole_explicit_new_work_callback_and_direct_fault_siblings_survive_view_close()
     {
-        await using var rig = await Rig.CreateAsync();
+        var token = TestContext.Current.CancellationToken;
+        var externalOwner = ExecutionContext.Capture()!;
+        var rig = await Rig.CreateAsync();
         var body = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Mount(_ => Task.CompletedTask, _ => { entered.TrySetResult(); return body.Task; }, () => Task.CompletedTask);
-        await rig.Page!.ActivateAsync(CancellationToken.None);
-        rig.Page.OriginalScene.Instruction.Text = "Explicit new work in the actual owner";
-        Click(rig, rig.Page.OriginalScene.DelegateTask);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var root = rig.Page.Scene.Root;
-        rig.Page.RequestRetirement();
-        var close = rig.Page.CloseAndDrainAsync();
-        Assert.False(body.Task.IsCompleted);
-        Assert.False(close.IsCompleted);
-        Assert.Same(root, rig.Page.Scene.Root);
         var first = new IOException("controlled original body fault");
         var second = new OperationCanceledException("controlled faulted OCE, not synthetic cancellation");
-        body.SetException([first, second]);
-        rig.RecordClose(close);
-        Assert.NotNull(await ObserveAsync(close));
-        Assert.True(body.Task.IsFaulted);
-        Assert.Contains(body.Task.Exception!.InnerExceptions, x => ReferenceEquals(first, x));
-        Assert.Contains(body.Task.Exception.InnerExceptions, x => ReferenceEquals(second, x));
-        Assert.True(ContainsSameCause(close.Exception!, first));
-        Assert.True(ContainsSameCause(close.Exception!, second));
-        Assert.Null(rig.Page.Scene.Root);
-        Assert.Equal(0, rig.Tasks.Writes);
+        var failures = new List<Exception>();
+        Task? original = null, close = null;
+        var assertionsCompleted = false;
+        try
+        {
+            rig.Mount(_ => Task.CompletedTask, _ => { entered.TrySetResult(); return body.Task; }, () => Task.CompletedTask);
+            await rig.Page!.ActivateAsync(token);
+            rig.Page.OriginalScene.Instruction.Text = "Explicit new work in the actual owner";
+            Click(rig, rig.Page.OriginalScene.DelegateTask);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            // Source entry does not mean the enclosing native action has returned.
+            // Join its admission while the distinct business callback is still held.
+            await rig.Page.OriginalScene.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
+            original = Assert.IsAssignableFrom<Task>(rig.Page.ActualNewWork);
+            Assert.False(original.IsCompleted);
+            var root = rig.Page.Scene.Root;
+            close = CloseFromExternalOwner();
+            Assert.False(body.Task.IsCompleted);
+            Assert.False(close.IsCompleted);
+            Assert.Same(root, rig.Page.Scene.Root);
+            body.SetException([first, second]);
+            Assert.NotNull(await ObserveAsync(close));
+            Assert.True(close.IsCompleted);
+            Assert.True(body.Task.IsFaulted);
+            Assert.Contains(body.Task.Exception!.InnerExceptions, x => ReferenceEquals(first, x));
+            Assert.Contains(body.Task.Exception.InnerExceptions, x => ReferenceEquals(second, x));
+            AssertOnlyInjectedFaults(original);
+            AssertOnlyInjectedFaults(close);
+            Assert.True(ContainsSameCause(close.Exception!, first));
+            Assert.True(ContainsSameCause(close.Exception!, second));
+            rig.RecordClose(close);
+            Assert.Null(rig.Page.Scene.Root);
+            Assert.Equal(0, rig.Tasks.Writes);
+            assertionsCompleted = true;
+        }
+        catch (Exception error) { failures.Add(error); }
+        finally
+        {
+            // Keep an earlier assertion and any cleanup failures together. The
+            // fixture's own disposal must never replace the original test failure.
+            body.TrySetException([first, second]);
+            original ??= rig.Page?.ActualNewWork;
+            if (original is not null)
+            {
+                var fault = await Record.ExceptionAsync(() => original.WaitAsync(TimeSpan.FromSeconds(5), token));
+                if (fault is not null && (!original.IsCompleted || !assertionsCompleted))
+                    failures.Add(original.Exception ?? fault);
+            }
+            if (rig.Page is not null)
+                try
+                {
+                    var actualClose = CloseFromExternalOwner();
+                    if (close is not null && !ReferenceEquals(close, actualClose))
+                        failures.Add(new InvalidOperationException("External cleanup returned a different retirement owner."));
+                    var fault = await Record.ExceptionAsync(() => actualClose.WaitAsync(TimeSpan.FromSeconds(5), token));
+                    if (fault is not null && (!actualClose.IsCompleted || !assertionsCompleted))
+                        failures.Add(actualClose.Exception ?? fault);
+                    if (actualClose.IsCompleted) rig.RecordClose(actualClose);
+                }
+                catch (Exception error) { failures.Add(error); }
+            try
+            {
+                Task? disposal = null;
+                ExecutionContext.Run(externalOwner, _ => disposal = rig.DisposeAsync().AsTask(), null);
+                await Assert.IsAssignableFrom<Task>(disposal).WaitAsync(TimeSpan.FromSeconds(5), token);
+            }
+            catch (Exception error) { failures.Add(error); }
+        }
+        if (failures.Count > 0) throw new AggregateException("The original callback assertions and external retirement did not settle cleanly.", failures);
+
+        void AssertOnlyInjectedFaults(Task actual)
+        {
+            Assert.True(actual.IsFaulted);
+            var leaves = actual.Exception!.Flatten().InnerExceptions;
+            Assert.Contains(leaves, cause => ReferenceEquals(first, cause));
+            Assert.Contains(leaves, cause => ReferenceEquals(second, cause));
+            Assert.All(leaves, cause => Assert.True(ReferenceEquals(first, cause) || ReferenceEquals(second, cause),
+                $"Unexpected retained failure: {cause.GetType().Name}: {cause.Message}"));
+        }
+
+        Task CloseFromExternalOwner()
+        {
+            Task? actual = null;
+            ExecutionContext.Run(externalOwner, _ =>
+            {
+                rig.Page!.RequestRetirement();
+                actual = rig.Page.CloseAndDrainAsync();
+            }, null);
+            return Assert.IsAssignableFrom<Task>(actual);
+        }
     }
 
     [AvaloniaFact]
     public async Task Restored_pre_page_context_source_callback_cannot_join_its_actual_parent_close()
     {
+        var token = TestContext.Current.CancellationToken;
         var beforePage = ExecutionContext.Capture()!;
         await using var rig = await Rig.CreateAsync();
         Exception? refusal = null;
@@ -121,24 +193,29 @@ public sealed partial class SpaceTasksDashboardOriginalWorkTests
                 refusal = Record.Exception(() => rig.Page.CloseAndDrainAsync().GetAwaiter().GetResult());
             }, null);
             sourceEntered.TrySetResult();
-            return Task.CompletedTask;
+            // Return the actual refused source result to its owner. Catching it for
+            // inspection must not turn a fault-custody fixture into a successful source.
+            return refusal is null ? Task.CompletedTask : Task.FromException(refusal);
         }, () => Task.CompletedTask);
-        await rig.Page!.ActivateAsync(CancellationToken.None);
+        await rig.Page!.ActivateAsync(token);
         rig.Page.OriginalScene.Instruction.Text = "Actual source factory callback";
         Click(rig, rig.Page.OriginalScene.DelegateTask);
-        await sourceEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await sourceEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
         // Entry is deliberately signalled inside the source. The external test owner
         // must first join the real CUI action and its returned page work, rather than
         // race the still-active callback while asserting an external close.
-        await rig.Page.OriginalScene.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        _ = await ObserveAsync(Assert.IsAssignableFrom<Task>(rig.Page.ActualNewWork));
+        await rig.Page.OriginalScene.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
+        var original = Assert.IsAssignableFrom<Task>(rig.Page.ActualNewWork);
+        Assert.NotNull(await ObserveAsync(original));
         Assert.IsType<InvalidOperationException>(refusal);
         Assert.Contains("source callback", refusal!.Message);
+        Assert.True(ContainsSameCause(original.Exception!, refusal));
         Task? externalClose = null;
         ExecutionContext.Run(beforePage, _ => externalClose = rig.Page.CloseAndDrainAsync(), null);
         var close = externalClose!; rig.RecordClose(close);
         Assert.NotNull(await ObserveAsync(close));
         Assert.True(close.IsFaulted);
+        Assert.True(ContainsSameCause(close.Exception!, refusal));
         Assert.Null(rig.Page.Scene.Root);
         Assert.Equal(0, rig.Tasks.Writes);
     }

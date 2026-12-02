@@ -47,6 +47,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../Dev/HavenOS.Dev.csproj" />
+    <ProjectReference Include="../../../Flow/NativeUI/HavenOS.Flow.NativeUI.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
@@ -55,10 +56,12 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <Compile Include="AssemblyInfo.cs;TestAppBuilder.cs;AuthoredCuiControls.cs" />
+    <Compile Include="MailDraftRecoveryPolicyTests.cs;MailComposeSendCustodyTests.cs;FileMailDraftStoreTests.cs" />
     <Compile Include="OriginalNativeDevelopmentCompositionTests.cs;SpaceLayoutEditorAdapterTests.cs" />
     <Compile Include="SpaceTasksDashboardOriginalWorkTests.cs;SpaceTasksDashboardCuiTests.cs" />
     <Compile Include="SpaceGraphContextPickerTests.cs;SpaceGraphTextNormalizationTests.cs;BoardsSectionIconSuggestionServiceTests.cs" />
     <Compile Include="FilesNativeBoardDocumentCreateTests.cs" />
+    <Compile Include="FlowOriginalOwnerTests.cs" />
     <Compile Include="FilesNativeBrowserMutationTests.cs;FilesNativeBoardOpenTests.cs" />
     <Compile Include="BoardsCreateDestinationRoutingTests.cs" />
     <Compile Include="NativeHomeFilesBoardCreationIntegrationTests.cs" />
@@ -89,6 +92,15 @@
     <Compile Include="LinuxWorkspaceBoundaryAbiTests.cs" />
     <Compile Include="UnifiedHomeContentTests.cs;UnifiedHomeContentTests.AtlasApps.cs;UnifiedHomeContentTests.ExploreRoutes.cs;HomeDulcheIntegrationTests.cs;DulcheSocketModelProviderTests.cs;DulcheMigrationProviderTests.cs;UnifiedHomeContentTests.Accent.cs;UnifiedHomeContentTests.ThemeOptions.cs;DesktopOriginalShutdownSequenceTests.cs" />
     <Compile Include="HomeDulchePresentationTests.cs" />
+    <Compile Include="TrainWorkspaceTests.cs" />
+    <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs" />
+    <Compile Include="GamesNativeGameplayGraphProbe.cs" />
+    <Compile Include="GamesAuthoringLayoutTests.cs" />
+    <Compile Include="GamesAssetPickerAdmissionTests.cs" />
+    <Compile Include="GamesGraphAttachmentTests.cs" />
+    <Compile Include="GamesNativeGameplayAttachmentProbe.cs" />
+    <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesEmbeddedWindowEvidence.cs;GamesNativeAuthoringTests.cs;GamesNativeAuthoringSafetyTests.cs;GamesSceneViewportTests.cs;GamesHudEditorTests.cs;GamesNativeAssetAssignmentTests.cs;GamesCodeEditorTests.cs;GamesNativeUiDesignerTests.cs;GamesAuthoringProjectionTests.cs;GamesNativeAuthoringProbe.cs;GamesAuthoringCameraTests.cs;GamesAuthoringControlGeometryTests.cs;GamesUiPlacementSafetyTests.cs;GamesAuthoringViewStateTests.cs;GamesAuthoringCompatibilityTests.cs;GamesSceneCreationTests.cs;GamesNativeEmptyProjectProbe.cs" />
+    <Compile Include="SpacesUnavailableConversationTests.cs" />
     <Compile Include="HomeDulcheGpuSettingsTests.cs" />
     <Compile Include="HomeDulcheCommandCustodyTests.cs;HomeDulcheDraftTests.cs" />
     <Compile Include="HomeDulcheIntegrationTests.ModelTransitions.cs;HomeDulcheIntegrationTests.ManualFailure.cs" />
@@ -102,6 +114,8 @@
     <Compile Include="OverlayControllerOriginalLifetimeTests.cs" />
     <Compile Include="MeshHavenSceneTests.cs;ProfileBoundNotesRepositoryTests.cs" />
     <Compile Include="WritePageOriginalLifetimeTests.cs;PresentPageOriginalLifetimeTests.cs;NativeSpacesPageLifecycleTests.cs;SpaceGeneratedSurfaceRendererTests.cs;OriginalInitialDocumentProductTests.cs;OriginalDocumentClosePreflightTests.cs" />
+    <Compile Include="WritePageImportExportConcurrencyTests.cs" />
+    <Compile Include="SpaceSavedFilesReferenceTests.cs" />
     <Compile Include="HavenAppRoutePolicyTests.cs;NativeAssistantsSetupDesktopPageTests.cs" />
     <!-- Build native binding and same genuine Linux Home/Files rig; no alternative test host. -->
     <Compile Include="BuildBrowseAppContentIntegrationTests.cs;BuildBrowseAppContentAuthenticTests.cs;BuildAutonomousWorkbenchTests.cs" />
@@ -115,26 +129,44 @@
     <Compile Include="HomeDashboardCuiRenderTests.cs;HomeDiscoverCuiRenderTests.cs;DashboardWidgetCanvasTests.cs;DashboardEditPlannerTests.cs" />
     <Compile Include="HomeDashboardAttentionTests.cs;HomeNativeApprovalWindowOwnerTests.cs" />
     <Compile Include="HomeModelBookmarkTests.cs" />
-    <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs" />
+    <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs;NewChatModelPresentationTests.cs" />
+    <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />
     <Compile Include="ChatAddMenuNativePopupTests.cs;ChatThemeAdaptationTests.cs;GoPageResponsiveTests.cs" />
     <Compile Include="ChatAddMenuAtlasTests.cs;ChatAddMenuSearchTests.cs" />
+    <Compile Include="ChatAddMenuComposerQueryTests.cs;ChatBranchReviewTests.cs;ChatMessageActionThreadTests.cs" />
+    <Compile Include="ChatComposerLinkFormattingTests.cs" />
     <Compile Include="ChatConversationPresentationTests.cs;ChatHavenSceneTests.cs;ChatTranscriptScrollPolicyTests.cs" />
     <Compile Include="ChatConversationToolsTests.cs" />
     <Compile Include="ChatConversationTaskHeaderTests.cs;SpaceTaskWidgetHeaderTests.cs" />
     <Compile Include="ChatCanonicalContextProducerTests.cs;ChatCanonicalContextProducerTests.ResponseOriginalAction.cs;ChatCanonicalContextProducerTests.Steering.cs;ChatCanonicalContextProducerTests.Queue.cs" />
+    <Compile Include="ChatCanonicalContextProducerTests.CaptureCancellation.cs" />
     <Compile Include="HavenScenePointerInvalidationTests.cs" />
+    <Compile Include="TopRailDropdownRegressionTests.cs" />
+    <Compile Include="RailFinalSceneGeometryTests.cs" />
+    <Compile Include="TaskbarShelfLayoutTests.cs" />
+    <Compile Include="HavenSharedPanelPlacementTests.cs" />
+    <Compile Include="HavenSceneThemeFontTests.cs;HavenInputBackendRecoveryTests.cs;LegacyFontPreferencePublicationTests.cs" />
+    <Compile Include="HavenModelReasoningThemeTests.cs" />
+    <Compile Include="HavenButtonFocusIndicatorTests.cs" />
+    <Compile Include="TopRailRegressionCorrectionTests.cs" />
+    <!-- Native sidebar tests use the portable production scene and the existing headless host. -->
+    <Compile Include="ChatSidebarHavenSceneTests.cs;NativeChatSidebarNewChatTests.cs" />
     <Compile Include="HuggingFace/*.cs" />
     <!-- Actual Spaces native composer + initial task observation tests share the existing
          canonical permission-caller fixture and its real nested Rig; keep the complete partial. -->
     <Compile Include="ChatCloudPermissionCallerTests.cs;ChatCloudPermissionCallerTests.Steering.cs;ChatInitialTaskObservationTests.cs;NewChatInitialTaskObservationTests.cs;NewChatTaskFollowUpReadinessTests.cs;NewChatStreamPublicationTests.cs;NewChatTemporarySaveTests.cs" />
+    <Compile Include="ChatQueuedFollowUpExecutionTests.cs" />
+    <Compile Include="SpacesHomeTaskSidebarTests.cs" />
     <Compile Include="NewChatOrdinaryStopRecoveryTests.cs" />
     <Compile Include="NewChatRegenerationTests.cs" />
     <Compile Include="NewChatCompactionCustodyTests.cs" />
     <Compile Include="NewChatOptionsTests.cs;ChatComposerOptionsAtlasTests.cs" />
+    <Compile Include="ConversationApprovalPolicyTests.cs;ChatComposerApprovalTests.cs;NewChatApprovalPolicyTests.cs" />
     <Compile Include="../Haven.Infrastructure.Tests/ConversationCompactionRepositoryTests.cs" Link="ConversationCompactionRepositoryTests.cs" />
     <Compile Include="SpaceTaskWidgetPermissionReviewTests.cs" />
     <Compile Include="CanonicalHostedResumeObservationTests.cs" />
+    <Compile Include="ChatOriginalToolCheckpointTests.cs;ChatOriginalToolCheckpointContinuationTests.cs" />
     <!-- Canonical workspace-session projection and persistence coverage (same production types). -->
     <Compile Include="UnifiedWorkspaceSessionTests.cs;UnifiedWorkspaceSessionProjectionTests.cs" />
     <!-- Actual per-Space preference persistence coverage from the Spaces preference owner. -->
@@ -148,6 +180,19 @@
     <Compile Include="FilesOriginalRegisteredDownloadSelectionTests.cs" />
     <!-- Current Files-issued Data metadata selections; no content or worker consent. -->
     <Compile Include="FilesOriginalDataSelectionTests.cs" />
+    <Compile Include="NativeHomeLinuxCurrentProjectCompositionTests.cs" />
+    <Compile Include="GamesProjectTaskBindingTests.cs;GamesProjectTaskPageTests.cs;GamesProjectTaskPublicationTests.cs" />
+    <Compile Include="OriginalNativeColdProjectCompositionTests.GamesReviewPresentation.cs" />
+    <Compile Include="GamesNativeProjectTaskComposition.cs;GamesNativeProjectTaskInput.cs;GamesNativeProjectTaskProbe.cs" />
+    <Compile Include="GamesNativeProjectTaskEditProbe.cs" />
+    <Compile Include="GamesNativeProjectTaskEditValidation.cs" />
+    <Compile Include="GamesNativeProjectTaskCompositionTests.cs" />
+    <Compile Include="TaskRunWorkspaceWriteReviewTests.cs" />
+    <Compile Include="TaskRunWorkspaceWriteReviewTests.Rig.cs" />
+    <Compile Include="TaskRunWorkspaceWriteReviewTests.Ui.cs" />
+    <Compile Include="TaskRunWorkspaceWriteReviewTests.Availability.cs" />
+    <Compile Include="OriginalChatWorkspaceWriteStopTests.cs" />
+    <Compile Include="TaskRunWorkspaceWriteReviewTests.PartialWrite.cs" />
     <!-- Original Linux Home/Files/native controls use the SAME maintained graph and kernel boundaries. -->
     <Compile Include="OriginalNativeColdProjectCompositionTests.cs;OriginalNativeColdProjectCompositionTests.Execution.cs;OriginalNativeColdProjectCompositionTests.ClosedInput.cs;OriginalNativeColdProjectCompositionTests.PreparedInputValidation.cs" />
     <!-- The maintained LinuxDirectoryFact attribute is owned in this existing test source. -->
@@ -216,7 +261,10 @@
     <Compile Include="AppOriginalPreviewBootstrapBackgroundLifetimeTests.cs" />
     <Compile Include="AppStartupTransitionCloseReplannerTests.cs" />
     <Compile Include="SpacesBrowseAppContentSessionRetirementTests.cs" />
+    <Compile Include="SpacesHomePageTests.cs" />
     <Compile Include="StudyWorkspaceProjectionTests.cs" />
+    <Compile Include="StudyWorkspaceTopicEditingTests.cs" />
+    <Compile Include="../Haven.Infrastructure.Tests/StudyTopicRepositoryTests.cs" Link="StudyTopicRepositoryTests.cs" />
     <Compile Include="FilesNativeBrowserSurfaceTests.cs" />
     <Compile Include="SpacesRailSvgIconsTests.cs" />
     <!-- Lane4 shared header/Assistants rail read projections (source-only, NOT RUN). -->
@@ -227,6 +275,10 @@
     <Compile Include="../../../Dev/Tests/DeveloperSourceOpenPublicationTests.cs" Link="Dev/DeveloperSourceOpenPublicationTests.cs" />
     <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
     <Compile Include="DeveloperWorkbenchSearchPublicationTests.cs" />
+    <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs;DataChartInsertionTests.cs" />
+    <Compile Include="DeveloperProjectSourceObservationWorkbenchTests.cs" />
+    <Compile Include="BuildManualProjectAddressSessionTests.cs" />
+    <Compile Include="SitesNativeAuthoringSessionTests.cs;PowerShellTerminalSessionCancellationTests.cs" />
     <Compile Include="OriginalAutomationLibraryRunsTests.cs" />
     <Compile Include="ScheduledTaskRuntimeTests.cs" />
     <Compile Include="UnifiedBoardsInitialRouteTests.cs" />

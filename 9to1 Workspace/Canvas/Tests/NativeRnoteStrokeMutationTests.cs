@@ -1,6 +1,7 @@
 using Haven.Application;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace HavenOS.Apps.Canvas.Tests;
@@ -31,7 +32,7 @@ public sealed class NativeRnoteStrokeMutationTests
         Assert.True(SameNative(beforeFailure, reopened.Save()));
         reopened.DeleteStroke(first);
         Assert.Equal(second, Assert.Single(reopened.ReadStrokeKeys()));
-        Assert.True(SameNative(untouched, reopened.ExportSelectedStrokes([second])));
+        AssertSelectedNativeUnchangedAfterKeyedDeletion(untouched, reopened.ExportSelectedStrokes([second]));
     }
 
     [Fact]
@@ -67,8 +68,26 @@ public sealed class NativeRnoteStrokeMutationTests
         document.Redo(new(document.Snapshot.RevisionId, Guid.NewGuid(), actor));
         using var restarted = CanvasRnoteDocument.Open(document.Serialize());
         Assert.Equal(second, Assert.Single(restarted.Snapshot.Pages[0].Strokes).StrokeId);
-        Assert.True(SameNative(untouched, restarted.ExportCanonicalStrokeSelection([second], restarted.Snapshot.RevisionId)));
+        AssertSelectedNativeUnchangedAfterKeyedDeletion(untouched, restarted.ExportCanonicalStrokeSelection([second], restarted.Snapshot.RevisionId));
     }
+    private static void AssertSelectedNativeUnchangedAfterKeyedDeletion(byte[] left, byte[] right)
+    {
+        using var leftStream = new GZipStream(new MemoryStream(left), CompressionMode.Decompress);
+        using var rightStream = new GZipStream(new MemoryStream(right), CompressionMode.Decompress);
+        using var before = JsonDocument.Parse(leftStream);
+        using var after = JsonDocument.Parse(rightStream);
+        var beforeClock = before.RootElement.GetProperty("data").GetProperty("engine_snapshot").GetProperty("chrono_counter").GetUInt32();
+        var afterClock = after.RootElement.GetProperty("data").GetProperty("engine_snapshot").GetProperty("chrono_counter").GetUInt32();
+        // Keyed donor trash advances the global chronology by exactly three.
+        // The retained entity's own chronology, key, paths, pressure, style and
+        // every other exported field must remain identical, including after replay.
+        Assert.Equal(checked(beforeClock + 3U), afterClock);
+        var normalizedAfter = JsonNode.Parse(after.RootElement.GetRawText())!;
+        normalizedAfter["data"]!["engine_snapshot"]!["chrono_counter"] = beforeClock;
+        Assert.True(JsonElement.DeepEquals(before.RootElement, JsonSerializer.SerializeToElement(normalizedAfter)),
+            "Any selected native state difference beyond the exact keyed-deletion chronology advance must fail.");
+    }
+
     private static bool SameNative(byte[] left, byte[] right)
     {
         using var leftStream = new GZipStream(new MemoryStream(left), CompressionMode.Decompress);

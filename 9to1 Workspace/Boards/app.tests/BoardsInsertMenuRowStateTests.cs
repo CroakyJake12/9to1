@@ -33,6 +33,27 @@ namespace CakeOS.Apps.Boards.App.Tests;
 public sealed class BoardsInsertMenuRowStateTests
 {
     [Fact]
+    public Task DelayedInsertRowsUseTheAttachedOwnerPaletteRatherThanStandaloneFallback() => RunAsync(fixture =>
+    {
+        var ink = Color.Parse("#FFF1F5F9");
+        var card = Color.Parse("#FF283141");
+        // A deliberately distinct scoped palette detects a delayed callback losing its owner.
+        fixture.Insert.Resources["CuiTextBrush"] = new SolidColorBrush(ink);
+        fixture.Insert.Resources["CuiPanel2Brush"] = new SolidColorBrush(card);
+        fixture.OpenMenu();
+        var row = fixture.Row("Insert Paragraph");
+        Assert.Equal(ink, Assert.IsAssignableFrom<ISolidColorBrush>(row.Foreground).Color);
+        Assert.True(row.Focus());
+        fixture.Settle();
+        Assert.Equal(ink, Assert.IsAssignableFrom<ISolidColorBrush>(row.Foreground).Color);
+        Assert.Equal(card, Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
+        fixture.Search.Text = "Paragraph";
+        fixture.Settle();
+        row = fixture.Row("Insert Paragraph");
+        Assert.Equal(ink, Assert.IsAssignableFrom<ISolidColorBrush>(row.Foreground).Color);
+    });
+
+    [Fact]
     public Task InsertRowsAreLeftAlignedByTheSameCuiPrecedenceThatCentresOrdinaryButtons() => RunAsync(fixture =>
     {
         fixture.OpenMenu();

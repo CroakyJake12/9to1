@@ -11,7 +11,6 @@ internal sealed partial class PresentSlideCanvas
     private PresentTextEditTarget _textEditTarget;
     private Guid? _textEditElementId;
     private string _editingText = string.Empty;
-    private string _editingOriginal = string.Empty;
     private int _textCaret;
     private int? _textSelectionAnchor;
     private bool _textPointerSelecting;
@@ -50,7 +49,6 @@ internal sealed partial class PresentSlideCanvas
         _textEditTarget = target;
         _textEditElementId = elementId;
         _editingText = text ?? string.Empty;
-        _editingOriginal = _editingText;
         _textCaret = CaretFromPoint(rect, local);
         _textSelectionAnchor = modifiers.Shift ? 0 : null;
         _textPointerSelecting = true;
@@ -186,18 +184,18 @@ internal sealed partial class PresentSlideCanvas
     public void CommitTextEdit()
     {
         if (!IsTextEditing) return;
-        var changed = !string.Equals(_editingOriginal, _editingText, StringComparison.Ordinal);
         ClearTextEditState();
-        if (changed) TextEditCommitRequested?.Invoke(this, EventArgs.Empty);
+        // A user may type and then delete back to the original value. The
+        // editor still owns a live preview transaction and must settle it.
+        TextEditCommitRequested?.Invoke(this, EventArgs.Empty);
         InvalidateInteraction();
     }
 
     public void CancelTextEdit()
     {
         if (!IsTextEditing) return;
-        var changed = !string.Equals(_editingOriginal, _editingText, StringComparison.Ordinal);
         ClearTextEditState();
-        if (changed) TextEditCancelRequested?.Invoke(this, EventArgs.Empty);
+        TextEditCancelRequested?.Invoke(this, EventArgs.Empty);
         InvalidateInteraction();
     }
 
@@ -213,7 +211,6 @@ internal sealed partial class PresentSlideCanvas
         _textEditTarget = PresentTextEditTarget.None;
         _textEditElementId = null;
         _editingText = string.Empty;
-        _editingOriginal = string.Empty;
         _textCaret = 0;
         _textSelectionAnchor = null;
         _textPointerSelecting = false;

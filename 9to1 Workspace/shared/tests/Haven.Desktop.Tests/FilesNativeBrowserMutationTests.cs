@@ -90,6 +90,66 @@ public sealed partial class FilesNativeBrowserMutationTests
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task Long_folder_and_trash_search_retains_exact_query_and_allows_clear()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var item = await CreateReviewedFolder(h, h.Parent.Value, "Recoverable folder", token);
+        var query = new string('a', 512) + " suffix";
+        var before = await h.Workspace.Provider.GetStoreEvidenceAsync(h.Workspace.Configuration.StoreId, token);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, query, token: token)).Items);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, search: query, token: token, isTrash: true)).Items);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new OriginalPreviewFixtureReadiness(h), CancellationToken.None);
+        var window = new Window { Content = view, Width = 1440, Height = 900 }; window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(row => row.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var search = Assert.Single(view.GetVisualDescendants().OfType<TextBox>(),
+                input => input.PlaceholderText == "Search this folder");
+            Assert.True(search.MaxLength == 0 || search.MaxLength >= query.Length);
+            search.Text = query;
+            await view.DispatchAsync("9to1.Files.Search", null, token);
+            Assert.Equal(query, search.Text); Assert.Empty(list.Items);
+            Assert.True(view.IsActionAvailable("9to1.Files.Search"));
+            search.Text = "";
+            await view.DispatchAsync("9to1.Files.Search", null, token);
+            Assert.Equal(item, Assert.Single(list.Items.Cast<HostedItemMetadata>()).Id);
+            await view.DispatchAsync("9to1.Files.Trash", null, token);
+            search.Text = query;
+            await view.DispatchAsync("9to1.Files.Search", null, token);
+            Assert.Equal(query, search.Text); Assert.Empty(list.Items);
+            Assert.True(view.IsActionAvailable("9to1.Files.Search"));
+            Assert.Equal(before, await h.Workspace.Provider.GetStoreEvidenceAsync(h.Workspace.Configuration.StoreId, token));
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [Fact]
+    public async Task Original_Home_Library_folder_search_does_not_reject_long_queries()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var item = await CreateReviewedFolder(h, h.Parent.Value, "Library reference", token);
+        var store = h.Workspace.Configuration.StoreId;
+        var before = await h.Workspace.Provider.GetStoreEvidenceAsync(store, token);
+        var retained = new List<Task>();
+        Task<FilesNativeBrowserPage> Read(string query, bool alive = true) =>
+            h.Browser.ListOriginalHomeLibraryFolderPageWithinSourceAsync(h.Workspace.Actor, store,
+                h.Parent.Value, query, null, () => alive, action => action(), task => retained.Add(task), token);
+        var page = await Read(new string('z', 512) + " exact");
+        Assert.Equal(store, page.StoreID); Assert.Equal(h.Parent.Value, page.ParentID);
+        Assert.Empty(page.Items);
+        Assert.Equal(item, Assert.Single((await Read("Library reference")).Items).Id);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Read("", false));
+        Assert.NotEmpty(retained); Assert.All(retained, task => Assert.True(task.IsCompletedSuccessfully));
+        Assert.Equal(before, await h.Workspace.Provider.GetStoreEvidenceAsync(store, token));
+    }
+
     [AvaloniaTheory]
     [InlineData("Glow")]
     [InlineData("Professional")]

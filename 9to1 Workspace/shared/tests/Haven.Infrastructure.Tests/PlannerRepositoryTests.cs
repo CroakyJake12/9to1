@@ -112,6 +112,363 @@ public sealed class PlannerRepositoryTests : IDisposable
         Assert.Equal(due.ToUniversalTime(), history[0].OccurrenceDueAt?.ToUniversalTime());
     }
 
+    [Fact]
+    public async Task RepeatedCompletionDoesNotDuplicateHistoryOrReplaceCompletionTime()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var now = new DateTimeOffset(2026, 11, 29, 8, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "One-off review", now);
+        await repository.UpsertTaskAsync(task, token);
+        await repository.CompleteTaskAsync(task.Id, now.AddMinutes(1), token);
+        await repository.CompleteTaskAsync(task.Id, now.AddMinutes(2), token);
+        var saved = await repository.GetTaskAsync(task.Id, token);
+        Assert.NotNull(saved);
+        Assert.Equal(PlannerTaskStatus.Completed, saved.Status);
+        Assert.Equal(now.AddMinutes(1), saved.CompletedAt);
+        Assert.Equal(now.AddMinutes(1), Assert.Single(await repository.GetCompletionHistoryAsync(task.Id, token)).CompletedAt);
+
+        // An intentional reopen is a new completion, not a retry of the old one.
+        await repository.UpsertTaskAsync(saved with { Status = PlannerTaskStatus.Planned, CompletedAt = null, UpdatedAt = now.AddMinutes(3) }, token);
+        await repository.CompleteTaskAsync(task.Id, now.AddMinutes(4), token);
+        Assert.Equal(2, (await repository.GetCompletionHistoryAsync(task.Id, token)).Count);
+    }
+
+    [Fact]
+    public async Task RecurringCompletionReplayAfterRepositoryReopenDoesNotAdvanceTwice()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Daily review", due) with
+        {
+            DueAt = due, RecurrenceRule = "FREQ=DAILY;INTERVAL=1", TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+        var completedAt = due.AddMinutes(5);
+        await repository.CompleteTaskAsync(task.Id, completedAt, token);
+        var reopened = new PlannerRepository(database);
+        await reopened.CompleteTaskAsync(task.Id, completedAt.ToOffset(TimeSpan.FromHours(1)), token);
+        var saved = await reopened.GetTaskAsync(task.Id, token);
+        Assert.NotNull(saved);
+        Assert.Equal(due.AddDays(1), saved.DueAt);
+        Assert.Single(await reopened.GetCompletionHistoryAsync(task.Id, token));
+
+        await reopened.CompleteTaskAsync(task.Id, completedAt.AddDays(1), token);
+        Assert.Equal(due.AddDays(2), (await reopened.GetTaskAsync(task.Id, token))?.DueAt);
+        Assert.Equal(2, (await reopened.GetCompletionHistoryAsync(task.Id, token)).Count);
+    }
+
+    [Fact]
+    public async Task RecurringProposalCompletionRetryUsesRetainedChangeIdentity()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Daily proposal", due) with
+        {
+            DueAt = due,
+            RecurrenceRule = "FREQ=DAILY;INTERVAL=1",
+            TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+        var change = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            task.Id, "{}", "Complete reviewed occurrence");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Complete task", [change], due);
+        await new PlannerProposalService(repository).ApplyAsync(proposal, token);
+        var reopened = new PlannerRepository(database);
+        await new PlannerProposalService(reopened).ApplyAsync(proposal, token);
+        Assert.Equal(due.AddDays(1), (await reopened.GetTaskAsync(task.Id, token))?.DueAt);
+        Assert.Equal(change.Id, Assert.Single(await reopened.GetCompletionHistoryAsync(task.Id, token)).Id);
+
+        var next = change with { Id = Guid.NewGuid() };
+        await new PlannerProposalService(reopened).ApplyAsync(proposal with
+        {
+            Id = Guid.NewGuid(), Changes = [next]
+        }, token);
+        Assert.Equal(due.AddDays(2), (await reopened.GetTaskAsync(task.Id, token))?.DueAt);
+        Assert.Equal(2, (await reopened.GetCompletionHistoryAsync(task.Id, token)).Count);
+    }
+
+    [Fact]
+    public async Task NewProposalCannotClaimAnAlreadyCompletedTask()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Already completed", due);
+        await repository.UpsertTaskAsync(task, token);
+        await repository.CompleteTaskAsync(task.Id, due.AddMinutes(1), token);
+        var change = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            task.Id, "{}", "Complete task");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Complete task", [change], due);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.ApplyProposalAsync(proposal, token));
+        Assert.NotEqual(change.Id, Assert.Single(await repository.GetCompletionHistoryAsync(task.Id, token)).Id);
+    }
+
+    [Fact]
+    public async Task CompletionChangeIdentityCannotBeRetargetedAndRollsBackProposal()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var first = NewTask(PlannerDefaults.PersonalCollectionId, "First task", due);
+        var other = NewTask(PlannerDefaults.PersonalCollectionId, "Other task", due);
+        await repository.UpsertTaskAsync(first, token);
+        await repository.UpsertTaskAsync(other, token);
+        var change = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            first.Id, "{}", "Complete first");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Complete first", [change], due);
+        await repository.ApplyProposalAsync(proposal, token);
+        var create = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CreateTask, null,
+            JsonSerializer.Serialize(new { collectionId = PlannerDefaults.PersonalCollectionId, title = "Must roll back" }),
+            "Create task");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.ApplyProposalAsync(proposal with
+        {
+            Changes = [create, change with { EntityId = other.Id }]
+        }, token));
+        Assert.Null(await repository.GetTaskAsync(create.Id, token));
+        Assert.Empty(await repository.GetCompletionHistoryAsync(other.Id, token));
+        Assert.Equal(other.Status, (await repository.GetTaskAsync(other.Id, token))?.Status);
+        Assert.Equal(change.Id, Assert.Single(await repository.GetCompletionHistoryAsync(first.Id, token)).Id);
+    }
+
+    [Fact]
+    public async Task MixedProposalReplayCannotRewindARecordedRecurringCompletion()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Reviewed daily task", due) with
+        {
+            DueAt = due.AddDays(-1), RecurrenceRule = "FREQ=DAILY;INTERVAL=1", TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+        var update = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.UpdateTask, task.Id,
+            JsonSerializer.Serialize(new { dueAt = due }), "Move reviewed occurrence");
+        var completion = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            task.Id, "{}", "Complete reviewed occurrence");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Reschedule and complete", [update, completion], due);
+        await new PlannerProposalService(repository).ApplyAsync(proposal, token);
+        var committed = Assert.IsType<PlannerTask>(await repository.GetTaskAsync(task.Id, token));
+        Assert.Equal(due.AddDays(1), committed.DueAt);
+        await repository.UpsertTaskAsync(committed with { Notes = "Keep the later edit", UpdatedAt = due.AddHours(2) }, token);
+        var retained = await repository.GetTaskAsync(task.Id, token);
+        var history = await repository.GetCompletionHistoryAsync(task.Id, token);
+        Assert.Equal(completion.Id, Assert.Single(history).Id);
+
+        // A real SQLite trigger proves admission precedes UPDATE, rather than relying on rollback.
+        await RejectTaskUpdatesAsync(database, token);
+        var reopened = new PlannerRepository(database);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new PlannerProposalService(reopened).ApplyAsync(proposal, token));
+        Assert.Contains("already recorded", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("review", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(retained, await reopened.GetTaskAsync(task.Id, token));
+        Assert.Equal(history, await reopened.GetCompletionHistoryAsync(task.Id, token));
+    }
+
+    [Fact]
+    public async Task DuplicateChangeIdentityCannotMutateAnInitialMixedProposal()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Unchanged daily task", due) with
+        {
+            DueAt = due.AddDays(-1), RecurrenceRule = "FREQ=DAILY;INTERVAL=1", TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+        var retained = await repository.GetTaskAsync(task.Id, token);
+        var update = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.UpdateTask, task.Id,
+            JsonSerializer.Serialize(new { dueAt = due }), "Move occurrence");
+        var completion = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            task.Id, "{}", "Complete occurrence");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Ambiguous repeated completion",
+            [update, completion, update with { Id = Guid.NewGuid() }, completion], due);
+
+        await RejectTaskUpdatesAsync(database, token);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new PlannerProposalService(repository).ApplyAsync(proposal, token));
+        Assert.Contains("reuse a change identity", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(retained, await repository.GetTaskAsync(task.Id, token));
+        Assert.Empty(await repository.GetCompletionHistoryAsync(task.Id, token));
+    }
+
+    [Fact]
+    public async Task CompletionOnlyRetryRequiresEveryChangeToHaveItsOwnMatchingReceipt()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var first = NewTask(PlannerDefaults.PersonalCollectionId, "First daily task", due) with
+        {
+            DueAt = due, RecurrenceRule = "FREQ=DAILY;INTERVAL=1", TimeZoneId = "UTC"
+        };
+        var second = first with { Id = Guid.NewGuid(), Title = "Second daily task" };
+        var untouched = first with { Id = Guid.NewGuid(), Title = "New completion must wait" };
+        foreach (var task in new[] { first, second, untouched }) await repository.UpsertTaskAsync(task, token);
+        var completeFirst = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            first.Id, "{}", "Complete first");
+        var completeSecond = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            second.Id, "{}", "Complete second");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Complete both", [completeFirst, completeSecond], due);
+        await new PlannerProposalService(repository).ApplyAsync(proposal, token);
+        var firstCommitted = await repository.GetTaskAsync(first.Id, token);
+        var secondCommitted = await repository.GetTaskAsync(second.Id, token);
+        Assert.Equal(due.AddDays(1), firstCommitted?.DueAt);
+        Assert.Equal(due.AddDays(1), secondCommitted?.DueAt);
+
+        await RejectTaskUpdatesAsync(database, token);
+        var reopened = new PlannerRepository(database);
+        await new PlannerProposalService(reopened).ApplyAsync(proposal, token);
+        Assert.Equal(firstCommitted, await reopened.GetTaskAsync(first.Id, token));
+        Assert.Equal(secondCommitted, await reopened.GetTaskAsync(second.Id, token));
+        Assert.Equal(completeFirst.Id, Assert.Single(await reopened.GetCompletionHistoryAsync(first.Id, token)).Id);
+        Assert.Equal(completeSecond.Id, Assert.Single(await reopened.GetCompletionHistoryAsync(second.Id, token)).Id);
+
+        var fresh = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            untouched.Id, "{}", "Complete another task");
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new PlannerProposalService(reopened).ApplyAsync(proposal with
+            {
+                Id = Guid.NewGuid(), Changes = [fresh, completeFirst]
+            }, token));
+        Assert.Contains("already recorded", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(untouched, await reopened.GetTaskAsync(untouched.Id, token));
+        Assert.Empty(await reopened.GetCompletionHistoryAsync(untouched.Id, token));
+        Assert.Equal(firstCommitted, await reopened.GetTaskAsync(first.Id, token));
+        Assert.Equal(secondCommitted, await reopened.GetTaskAsync(second.Id, token));
+    }
+
+    [Fact]
+    public async Task MalformedRecurrenceFragmentCannotReplaceSavedTaskOrEvent()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Retain the saved task", due) with
+        {
+            DueAt = due, RecurrenceRule = "FREQ=DAILY", TimeZoneId = "UTC"
+        };
+        var plannerEvent = new PlannerEvent(Guid.NewGuid(), PlannerDefaults.LocalCalendarId,
+            "Retain the saved event", "Original notes", "Original room", due.AddHours(2), due.AddHours(3),
+            false, "FREQ=WEEKLY", null, false, null, null, due, due);
+        await repository.UpsertTaskAsync(task, token);
+        await repository.UpsertEventAsync(plannerEvent, token);
+
+        await Assert.ThrowsAsync<FormatException>(() => repository.UpsertTaskAsync(task with
+        {
+            Title = "Must not replace the task", DueAt = due.AddDays(2),
+            RecurrenceRule = "FREQ=DAILY;INTERVAL", UpdatedAt = due.AddMinutes(1)
+        }, token));
+        await Assert.ThrowsAsync<FormatException>(() => repository.UpsertEventAsync(plannerEvent with
+        {
+            Title = "Must not replace the event", RecurrenceRule = "FREQ=WEEKLY;BYDAY",
+            UpdatedAt = due.AddMinutes(1)
+        }, token));
+
+        var reopened = new PlannerRepository(database);
+        Assert.Equal(task, await reopened.GetTaskAsync(task.Id, token));
+        Assert.Equal(plannerEvent, await reopened.GetEventAsync(plannerEvent.Id, token));
+        Assert.Empty(await reopened.GetCompletionHistoryAsync(task.Id, token));
+    }
+
+    [Fact]
+    public async Task MalformedRecurrenceFragmentRollsBackEarlierProposalChangesAndCompletion()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Retain the reviewed occurrence", due) with
+        {
+            DueAt = due, RecurrenceRule = "FREQ=DAILY", TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+        var create = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CreateTask, null,
+            JsonSerializer.Serialize(new { collectionId = task.CollectionId, title = "Must roll back" }),
+            "Create a task before the malformed change");
+        var complete = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.CompleteTask,
+            task.Id, "{}", "Complete the current occurrence before the malformed change");
+        var malformed = new PlannerProposedChange(Guid.NewGuid(), PlannerChangeKind.UpdateTask, task.Id,
+            JsonSerializer.Serialize(new { recurrenceRule = "FREQ=DAILY;INTERVAL", title = "Must not replace" }),
+            "Update the recurrence");
+        var proposal = new PlannerChangeProposal(Guid.NewGuid(), "Reviewed mixed proposal",
+            [create, complete, malformed], due);
+
+        await Assert.ThrowsAsync<FormatException>(() => new PlannerProposalService(repository).ApplyAsync(proposal, token));
+
+        var reopened = new PlannerRepository(database);
+        Assert.Null(await reopened.GetTaskAsync(create.Id, token));
+        Assert.Equal(task, await reopened.GetTaskAsync(task.Id, token));
+        Assert.Empty(await reopened.GetCompletionHistoryAsync(task.Id, token));
+    }
+
+    [Fact]
+    public async Task MalformedSavedRecurrenceCompletionRollsBackReceiptAndAllowsExplicitCorrection()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Legacy malformed repeat", due) with
+        {
+            DueAt = due, RecurrenceRule = "FREQ=DAILY", TimeZoneId = "UTC"
+        };
+        await repository.UpsertTaskAsync(task, token);
+
+        // Earlier versions accepted this exact malformed text. Seed only the
+        // disposable store so completion exercises recovery of that saved state.
+        await using (var connection = await database.OpenAsync(token))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE planner_tasks SET recurrence_rule=$rule WHERE id=$id;";
+            command.Parameters.AddWithValue("$rule", "FREQ=DAILY;INTERVAL");
+            command.Parameters.AddWithValue("$id", task.Id.ToString());
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+        var legacy = Assert.IsType<PlannerTask>(await repository.GetTaskAsync(task.Id, token));
+        Assert.Equal("FREQ=DAILY;INTERVAL", legacy.RecurrenceRule);
+        var completedAt = due.AddMinutes(5);
+        var reopened = new PlannerRepository(database);
+
+        await Assert.ThrowsAsync<FormatException>(() => reopened.CompleteTaskAsync(task.Id, completedAt, token));
+
+        Assert.Equal(legacy, await reopened.GetTaskAsync(task.Id, token));
+        Assert.Empty(await reopened.GetCompletionHistoryAsync(task.Id, token));
+        await reopened.UpsertTaskAsync(legacy with { RecurrenceRule = "FREQ=DAILY;INTERVAL=2" }, token);
+        await reopened.CompleteTaskAsync(task.Id, completedAt, token);
+        var corrected = Assert.IsType<PlannerTask>(await reopened.GetTaskAsync(task.Id, token));
+        Assert.Equal(PlannerTaskStatus.Planned, corrected.Status);
+        Assert.Equal(due.AddDays(2), corrected.DueAt);
+        var receipt = Assert.Single(await reopened.GetCompletionHistoryAsync(task.Id, token));
+        Assert.Equal(due, receipt.OccurrenceDueAt);
+        Assert.Equal(completedAt, receipt.CompletedAt);
+    }
+
+    private static async Task RejectTaskUpdatesAsync(SqliteDatabase database, CancellationToken token)
+    {
+        await using var connection = await database.OpenAsync(token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER planner_proposal_test_reject_update BEFORE UPDATE ON planner_tasks
+            BEGIN
+                SELECT RAISE(ABORT, 'A rejected proposal reached a task mutation.');
+            END;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+    }
+
     /// <summary>
     /// Performs the recurring event appears in later calendar range step owned by this component.
     /// </summary>
@@ -308,7 +665,7 @@ public sealed class PlannerRepositoryTests : IDisposable
         var all = await repository.GetEventsAsync(now, now.AddDays(2), null, CancellationToken.None);
         var copy = Assert.Single(all, item => item.Id != original.Id);
         Assert.Equal(PlannerDefaults.LocalCalendarId, copy.CalendarId);
-        Assert.Equal("Haven edit (Haven copy)", copy.Title);
+        Assert.Equal("Haven edit (9to1 copy)", copy.Title);
         Assert.Null(copy.ProviderEventId);
         Assert.Empty(await repository.GetDueOutboxAsync(account.Id, now.AddHours(1), 20, CancellationToken.None));
     }

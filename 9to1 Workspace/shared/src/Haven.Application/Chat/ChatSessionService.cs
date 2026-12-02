@@ -498,10 +498,22 @@ public sealed partial class ChatSessionService(
                     branchAttachmentIds, branchInputAccepted, userInputCommitted);
                 return custody is null ? original : ObserveOriginalSendAsync(original, custody, originalToken);
             }
-            return custody is null ? CreateBody(token)
-                : taskCoordinator!.RegisterOriginalCanonicalChatProducer(custody, CreateBody, token);
+            if (custody is null) return CreateBody(token);
+            return taskCoordinator!.RegisterOriginalCanonicalChatProducer(custody, CreateBody, token);
         }
-        return CreateOriginal(originalCustody, executionContext, cancellationToken);
+        var registered = CreateOriginal(originalCustody, executionContext, cancellationToken);
+        // Retain a genuinely acquired queued source before factory registration or a
+        // concurrent Stop can fail. Its owning driver's finally must always join it.
+        if (originalCustody?.OriginalQueuedInput is { } queuedInput && registered is CanonicalChatProcessProducer queuedSource)
+            taskCoordinator!.BindOriginalQueuedSource(queuedInput, originalCustody, queuedSource);
+        if (originalCustody is not null && executionContext is null && expectedBranchId is null &&
+            existingUserInput is null && !conversation.IsTemporary &&
+            taskExecutionIntent == TaskRunExecutionIntent.CanonicalAgenticTask)
+            RegisterOriginalQueuedInputFactory(originalCustody, conversation, model, effort, capabilities,
+                agentName, agentInstructions, duoMode, workspaceRoot, projectContext, projectInstructions,
+                prompts, registeredContext, generationOptions, filePermission, commandPermission,
+                browserPermission, explicitCapabilities, availableCapabilities);
+        return registered;
     }
 
     /// <summary>Explicit continuation of the SAME source-approved, live, never-started run.
@@ -527,6 +539,8 @@ public sealed partial class ChatSessionService(
         var prepared = await original.Await("process.continuation-preparation", () =>
             coordinator.PrepareOriginalUnstartedContinuationAsync(inspection, this, cancellationToken)).ConfigureAwait(false);
         original.OriginalPreparation = prepared;
+        prepared.Next.OriginalQueueEnclosingProducer = original.OriginalOuter
+            ?? throw new InvalidOperationException("The original continuation wrapper was not published.");
         var child = original.Invoke(() => coordinator.ClaimOriginalUnstartedContinuation(prepared, this, cancellationToken));
         original.OriginalChild = child;
         var iterator = original.Invoke(() => child.GetAsyncEnumerator(cancellationToken));
@@ -692,7 +706,7 @@ public sealed partial class ChatSessionService(
                 "Do not return a range, explanation, uncertainty, or refusal.";
 
             var etaRequest = new OllamaChatRequest(etaModel.Name, [new OllamaMessage("user", etaPrompt)], effort,
-                "Return one concrete remaining-time duration and nothing else.", Options: generationOptions);
+                NativeClock.WithFreshSnapshot("Return one concrete remaining-time duration and nothing else."), Options: generationOptions);
             return await (ordinaryOriginal is null ? ollama.CompleteAsync(etaRequest, token)
                 : ordinaryOriginal.Read(() => ollama.CompleteAsync(etaRequest, token), token, eta: true)).ConfigureAwait(false);
         }
@@ -712,7 +726,7 @@ public sealed partial class ChatSessionService(
                     generationOptions.RequestedRoutingConstraints?.AllowCloud == false &&
                     OriginalPersistentMemorySource is IChatOriginalUcmlContextSource &&
                     UsesOriginalPersistentMemory(generationOptions)) ? null : EstimateEtaAsync,
-            executionContext?.ExecutionId);
+            executionContext?.ExecutionId ?? originalCustody?.OriginalQueuedInput?.Intent.ExecutionId);
         await using IAsyncDisposable? ordinaryExecution = canonicalIntent ? null
             : ordinaryOriginal is null ? execution : ordinaryOriginal.OwnTracker(execution);
         if (originalCustody is not null) originalCustody.OriginalTracker = execution;
@@ -877,7 +891,7 @@ public sealed partial class ChatSessionService(
                 ?? throw new InvalidOperationException("The actual accepted continuation input is unavailable.")
             : null);
         var userMessage = resumedInput ?? new ChatMessage(
-            Guid.NewGuid(),
+            originalCustody?.OriginalQueuedInput?.Intent.UserMessageId ?? Guid.NewGuid(),
             conversation.Id,
             MessageRole.User,
             prompt,
@@ -1158,7 +1172,15 @@ public sealed partial class ChatSessionService(
             computerPassCandidate.Definitions,
             mcpDefinitions,
             calendarDefinitions,
-            pluginBindings);
+            pluginBindings,
+            originalWorkspaceWriteReviewAvailable: canonicalIntent && canonicalTask?.OwnerBinding is not null &&
+                originalCustody?.OriginalProcessProducer is not null &&
+                taskCoordinator!.HasOriginalWorkspaceWriteReviewComposition(taskToolOwner!, workspaceTools.OriginalWorkspaceService),
+            // Do not turn a rejected workspace/action request into a new tool session.
+            // The native clock has no authority to expand another capability selection.
+            nativeClockAvailable: !canonicalIntent && ordinaryOriginal is null && needsTools &&
+                (explicitCapabilities?.Contains(ToolCapability.Tools) == true ||
+                 generationOptions?.RequestedToolSelectionConstraints?.Allows(NativeClock.ToolName) == true));
 
         var modelPlan = availabilityPlan.RestrictToModel(turnModel);
         var modelCapabilities = FilterCapabilitiesForTurn(
@@ -1288,6 +1310,10 @@ public sealed partial class ChatSessionService(
             { OriginalAttachmentLineage = generationOptions?.RequestedOriginalAttachmentLineage,
               OriginalAttachmentInvocation = CaptureOriginalAttachmentInvocation(originalAttachmentRequest) };
         }
+        // This exact raw source remains active only across its own awaited capture.
+        // An enclosing catch must not reclassify its cancellation as a synchronous
+        // factory fault. Clear it before any later validation/provider callback.
+        Task? pendingOriginalContextCapture = null;
         async ValueTask CaptureOriginalChatAsync(OllamaChatRequest request, TaskRunContextInventory? inventory, CancellationToken token)
         {
             if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(token).ConfigureAwait(false);
@@ -1305,7 +1331,9 @@ public sealed partial class ChatSessionService(
             {
                 originalCapture = taskProviderContextCapture!.CaptureOriginalAsync(current, request,
                     inventory ?? throw new InvalidOperationException("The actual context selection is unavailable."), token).AsTask();
+                pendingOriginalContextCapture = originalCapture;
                 await originalCapture.ConfigureAwait(false);
+                pendingOriginalContextCapture = null;
                 await ValidateOriginalPersistentMemoryAsync(generationOptions, conversation, request.ExecutionContext,
                     ordinaryOriginal, originalCustody, token).ConfigureAwait(false);
                 await ValidateOriginalAttachmentInputAsync(generationOptions, originalAttachmentRequest, request.ExecutionContext,
@@ -1334,7 +1362,9 @@ public sealed partial class ChatSessionService(
             {
                 originalCapture = taskProviderContextCapture!.CaptureOriginalAsync(current, request,
                     inventory ?? throw new InvalidOperationException("The actual context selection is unavailable."), token).AsTask();
+                pendingOriginalContextCapture = originalCapture;
                 await originalCapture.ConfigureAwait(false);
+                pendingOriginalContextCapture = null;
                 await ValidateOriginalPersistentMemoryAsync(generationOptions, conversation, request.ExecutionContext,
                     ordinaryOriginal, originalCustody, token).ConfigureAwait(false);
                 await ValidateOriginalAttachmentInputAsync(generationOptions, originalAttachmentRequest, request.ExecutionContext,
@@ -1382,6 +1412,20 @@ public sealed partial class ChatSessionService(
             var bridgeAttempted = false;
             WorkspaceToolResult? lastToolResult = null;
             OllamaToolCall? lastToolCall = null;
+            (TaskRunOriginalResponseOperation Response, OllamaToolCall Call,
+                ITaskRunToolActionPreparation Preparation, TaskRunToolActionResult Result,
+                TaskExecutionSnapshot Acknowledgment)? originalWriteWithdrawal = null;
+
+            bool HasOriginalWriteWithdrawal(OllamaToolCall call, WorkspaceToolResult result)
+            {
+                if (originalWriteWithdrawal is not { } withdrawal) return false;
+                if (!ReferenceEquals(withdrawal.Call, call) || !ReferenceEquals(withdrawal.Result.OriginalResult, result) ||
+                    taskCoordinator is not { } coordinator || originalCustody is not { } custody ||
+                    !ReferenceEquals(coordinator.TryObserveOriginalChatWorkspaceWriteWithdrawal(this, custody,
+                        withdrawal.Response, call, withdrawal.Preparation, withdrawal.Result), withdrawal.Acknowledgment))
+                    throw new InvalidOperationException("The original Chat workspace withdrawal proof changed before its owning iterator could close.");
+                return true;
+            }
 
             async Task<WorkspaceToolResult> ExecuteRuntimeAsync(
                 OllamaToolCall call,
@@ -1390,6 +1434,9 @@ public sealed partial class ChatSessionService(
                 CancellationToken token,
                 ITaskRunToolActionPreparation? originalPreparation = null)
             {
+                if (runtime == ToolRuntimeKind.NativeClock && !RuntimeSafetyState.IsSafeMode && !canonicalIntent && ordinaryOriginal is null
+                    && toolDefinitions.Any(definition => definition.Name == NativeClock.ToolName))
+                    return NativeClock.Execute(call, cancellationToken: token);
                 if (runtime == ToolRuntimeKind.Computer && computerPass is not null)
                     return await computerPass.ExecuteAsync(call, token).ConfigureAwait(false);
                 if (runtime == ToolRuntimeKind.Browser && browserTools is not null)
@@ -1460,7 +1507,8 @@ public sealed partial class ChatSessionService(
                     "Tool error: registered runtime is unavailable.");
             }
 
-            async Task<WorkspaceToolResult> ExecuteToolAsync(OllamaToolCall call)
+            async Task<WorkspaceToolResult> ExecuteToolAsync(OllamaToolCall call,
+                TaskRunOriginalResponseOperation? sourceResponse = null)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
                 // A constrained request offers only its fresh maintained intersection.
@@ -1490,6 +1538,8 @@ public sealed partial class ChatSessionService(
                 {
                     var available = selectedRuntime switch
                     {
+                        ToolRuntimeKind.NativeClock => !RuntimeSafetyState.IsSafeMode && !canonicalIntent && ordinaryOriginal is null
+                            && toolDefinitions.Any(definition => definition.Name == NativeClock.ToolName),
                         ToolRuntimeKind.Computer => computerPass is not null,
                         ToolRuntimeKind.Browser => browserTools is not null,
                         ToolRuntimeKind.Automation => automationTools is not null,
@@ -1502,6 +1552,26 @@ public sealed partial class ChatSessionService(
                     if (canonicalIntent && !taskToolOwner!.SupportsCanonicalInvocation(selectedRuntime, call.Name))
                         throw new InvalidOperationException("The selected tool has no actual typed canonical owner before dispatch.");
                     var startedAt = DateTimeOffset.UtcNow;
+                    var approvalOwner = conversation.Mode == HavenMode.Chat && conversation.Kind == ConversationKind.Chat
+                        ? _conversationApprovalPolicies : null;
+                    using var approval = available && approvalOwner is not null
+                        ? await approvalOwner.AcquireAsync(conversation, call, selectedRuntime, execution.OperationId,
+                            invocationId, DescribeTool(call), token).ConfigureAwait(false) : null;
+                    if (approval is { Allowed: false })
+                    {
+                        var detail = approval.Refusal!;
+                        invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
+                            ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
+                            retryOf, "CONVERSATION_APPROVAL_WITHHELD"));
+                        return new WorkspaceToolResult(
+                            new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
+                            "Tool not dispatched: " + detail,
+                            new ToolFailureDescriptor("CONVERSATION_APPROVAL_WITHHELD", ToolFailureKind.PermissionRequired,
+                                detail, "conversation-approval", "Conversation approval",
+                                new RecoveryRiskAssessment(false, false, false, false, true, false, false, 1.0),
+                                Retryable: false));
+                    }
+                    if (approval is not null) token = approval.Token;
                     WorkspaceToolResult observed;
                     var currentProviderContext = await ProviderContextAsync(invocationId).ConfigureAwait(false);
                     if (originalSpacePolicy is not null)
@@ -1511,6 +1581,8 @@ public sealed partial class ChatSessionService(
                             !toolDefinitions.Any(definition => definition.Name.Equals(call.Name, StringComparison.Ordinal)))
                             throw new SpaceRequestPolicyBlockedException("SPACE_TOOL_NOT_SELECTED", "The effective original Space request did not select this tool.");
                     }
+                    if (approval is not null)
+                        await approvalOwner!.ValidateAsync(conversation, call, approval, token).ConfigureAwait(false);
                     if (available && canonicalTask?.OwnerBinding is not null)
                     {
                         var owner = taskToolOwner ?? throw new InvalidOperationException("The actual canonical tool-action owner is unavailable before dispatch.");
@@ -1537,9 +1609,24 @@ public sealed partial class ChatSessionService(
                         canonicalTask = await coordinator.RegisterOriginalToolActionAsync(preparation,
                             retryOf ?? actionParentId, StatusForTool(call.Name), token).ConfigureAwait(false);
                         if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(token).ConfigureAwait(false);
+                        if (approval is not null)
+                            await approvalOwner!.ValidateAsync(conversation, call, approval, token).ConfigureAwait(false);
                         var ownedResult = await owner.ExecuteOriginalAsync(preparation,
                             originalToken => ExecuteRuntimeAsync(call, selectedRuntime, toolPermissionIntent,
                                 originalToken, preparation), token).ConfigureAwait(false);
+                        if (originalCustody is { } custody && sourceResponse is { } actualResponse &&
+                            coordinator.TryObserveOriginalChatWorkspaceWriteWithdrawal(this, custody, actualResponse,
+                                call, preparation, ownedResult) is { } withdrawalAck)
+                        {
+                            // The same Stop/Pause already withdrew this exact pending
+                            // review, and its native source closed with zero effects.
+                            // Acquire no canceled validation or replacement work. The
+                            // unchanged iterator finally and terminal owner still join.
+                            originalWriteWithdrawal = (actualResponse, call, preparation, ownedResult, withdrawalAck);
+                            canonicalTask = withdrawalAck;
+                            CurrentCanonicalTask = withdrawalAck;
+                            return ownedResult.OriginalResult;
+                        }
                         await owner.ValidateOriginalResultAsync(preparation, ownedResult, token).ConfigureAwait(false);
                         observed = ownedResult.OriginalResult;
                         canonicalTask = await coordinator.RecordOriginalToolActionOutcomeAsync(
@@ -1553,6 +1640,7 @@ public sealed partial class ChatSessionService(
                     {
                         observed = await ExecuteRuntimeAsync(call, selectedRuntime, permission, token).ConfigureAwait(false);
                     }
+                    approval?.Complete(observed);
                     invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                         available ? ToolInvocationObservationStatus.RuntimeReturned : ToolInvocationObservationStatus.UnavailableBeforeDispatch,
                         available ? observed.Activity.Succeeded : null, startedAt, DateTimeOffset.UtcNow, retryOf, observed.Failure?.Code));
@@ -1610,6 +1698,8 @@ public sealed partial class ChatSessionService(
                         "Tool error: " + detail);
                 }
 
+                if (HasOriginalWriteWithdrawal(call, originalResult)) return originalResult;
+
                 var firstEndedAt = DateTimeOffset.UtcNow;
                 var result = originalResult;
                 var descriptor = originalResult.Failure;
@@ -1636,11 +1726,19 @@ public sealed partial class ChatSessionService(
                         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, $"chat.tool.retry.{call.Name}", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, $"chat.tool.retry.{call.Name}", cancellationToken), cancellationToken)).ConfigureAwait(false);
                         automaticRetryResult = await ObserveRuntimeAsync(retryRuntime, commandPermission, cancellationToken, automaticRetryActionId.Value, toolActionId).ConfigureAwait(false);
+                        if (HasOriginalWriteWithdrawal(call, automaticRetryResult)) return automaticRetryResult;
                         automaticRetryEndedAt = DateTimeOffset.UtcNow;
                         result = automaticRetryResult;
                     }
-                    else if (descriptor.SuggestedRemediation is { } remediationType && remediations is not null)
+                    else if (descriptor.SuggestedRemediation is { } remediationType && remediations is not null &&
+                        !(remediationType is RemediationType.PermissionRequest or RemediationType.Confirmation &&
+                          conversation.Mode == HavenMode.Chat && conversation.Kind == ConversationKind.Chat &&
+                          _conversationApprovalPolicies is { } currentApprovalOwner &&
+                          (await currentApprovalOwner.ReadAsync(conversation, cancellationToken).ConfigureAwait(false)).Level ==
+                              ConversationApprovalLevel.RunAutomatically))
                     {
+                        // Automatic cadence does not resolve a missing underlying grant.
+                        // Its protected failure remains visible without issuing a new approval prompt.
                         remediationId = Guid.NewGuid();
                         var canResume = descriptor.Retryable && runtimeKind is ToolRuntimeKind.Mcp or ToolRuntimeKind.Calendar;
                         var now = DateTimeOffset.UtcNow;
@@ -1768,7 +1866,7 @@ public sealed partial class ChatSessionService(
                     originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
                     var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
                     var originalRequest = new OllamaToolRequest(
-                        turnModel.Name, turns, toolDefinitions, effort, system, generationOptions)
+                        turnModel.Name, turns, toolDefinitions, effort, NativeClock.WithFreshSnapshot(system), generationOptions)
                     {
                         ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                         ReasoningId = reasoning?.ReasonId,
@@ -1825,21 +1923,21 @@ public sealed partial class ChatSessionService(
                 catch (TaskRunCloudPermissionRequiredException actualAsk) when (canonicalIntent && taskCloudPermissionRemediation is not null)
                 {
                     originalCheckpoint?.RecordActualFailure(actualAsk, originalToolTurn);
-                    originalCustody!.Retain(actualAsk, originalToolTurn);
+                    originalCustody!.Retain(actualAsk, originalToolTurn ?? pendingOriginalContextCapture);
                     await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, actualAsk).ConfigureAwait(false);
                     originalPermissionRequired = actualAsk;
                 }
                 catch (HttpRequestException ex) when (IsUnsupportedToolSchema(ex))
                 {
                     originalCheckpoint?.RecordActualFailure(ex, originalToolTurn);
-                    if (canonicalIntent) originalCustody!.Retain(ex, originalToolTurn);
+                    if (canonicalIntent) originalCustody!.Retain(ex, originalToolTurn ?? pendingOriginalContextCapture);
                     if (canonicalIntent) await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, ex).ConfigureAwait(false);
                     unsupportedToolSchema = true;
                 }
                 catch (Exception originalFailure) when (canonicalIntent)
                 {
                     originalCheckpoint?.RecordActualFailure(originalFailure, originalToolTurn);
-                    originalCustody!.Retain(originalFailure, originalToolTurn);
+                    originalCustody!.Retain(originalFailure, originalToolTurn ?? pendingOriginalContextCapture);
                     await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, originalFailure).ConfigureAwait(false);
                     throw;
                 }
@@ -1940,7 +2038,8 @@ public sealed partial class ChatSessionService(
                     if (callsUsed >= toolCallLimit) break;
                     callsUsed++;
                     lastToolCall = call;
-                    var result = await ExecuteToolAsync(call).ConfigureAwait(false);
+                    var result = await ExecuteToolAsync(call, originalResponse).ConfigureAwait(false);
+                    if (HasOriginalWriteWithdrawal(call, result)) yield break;
                     lastToolResult = result;
                     toolActivities.Add(result.Activity);
                     yield return ChatStreamEvent.Activity(assistantId, result.Activity);
@@ -1967,7 +2066,7 @@ public sealed partial class ChatSessionService(
                 var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                 var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
                 var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
-                var originalRequest = new OllamaChatRequest(turnModel.Name, requestMessages, effort, system, Options: generationOptions)
+                var originalRequest = new OllamaChatRequest(turnModel.Name, requestMessages, effort, NativeClock.WithFreshSnapshot(system), Options: generationOptions)
                 {
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                     ReasoningId = reasoning?.ReasonId,
@@ -2027,12 +2126,12 @@ public sealed partial class ChatSessionService(
                     }
                     catch (TaskRunCloudPermissionRequiredException actualAsk) when (taskCloudPermissionRemediation is not null)
                     {
-                        originalCustody!.Retain(actualAsk); originalPermissionRequired = actualAsk;
+                        originalCustody!.Retain(actualAsk, pendingOriginalContextCapture); originalPermissionRequired = actualAsk;
                         await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
                     }
                     catch (Exception actualFailure)
                     {
-                        originalCustody!.Retain(actualFailure);
+                        originalCustody!.Retain(actualFailure, pendingOriginalContextCapture);
                         await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualFailure).ConfigureAwait(false);
                         throw;
                     }
@@ -2439,7 +2538,7 @@ public sealed partial class ChatSessionService(
                 capabilities.Contains(ToolCapability.WebSearch),
             ToolRuntimeKind.Computer =>
                 capabilities.Contains(ToolCapability.ComputerUse),
-            ToolRuntimeKind.Workspace or ToolRuntimeKind.Automation or ToolRuntimeKind.Mcp =>
+            ToolRuntimeKind.Workspace or ToolRuntimeKind.Automation or ToolRuntimeKind.Mcp or ToolRuntimeKind.NativeClock =>
                 capabilities.Contains(ToolCapability.Tools),
             _ => false
         };
@@ -2535,7 +2634,9 @@ public sealed partial class ChatSessionService(
         IReadOnlyList<OllamaToolDefinition> computerDefinitions,
         IReadOnlyList<OllamaToolDefinition>? mcpDefinitions = null,
         IReadOnlyList<OllamaToolDefinition>? calendarDefinitions = null,
-        IReadOnlyList<PluginToolBinding>? pluginBindings = null) =>
+        IReadOnlyList<PluginToolBinding>? pluginBindings = null,
+        bool originalWorkspaceWriteReviewAvailable = false,
+        bool nativeClockAvailable = false) =>
         (toolAvailability ?? ToolAvailabilityPlanner.Default).Create(
             new ToolAvailabilityContext(
                 mode,
@@ -2547,7 +2648,11 @@ public sealed partial class ChatSessionService(
                 computerTools.IsSupported,
                 browserTools is not null,
                 browserTools?.IsInteractiveAvailable == true,
-                automationTools is not null),
+                automationTools is not null)
+            {
+                OriginalWorkspaceWriteReviewAvailable = originalWorkspaceWriteReviewAvailable,
+                NativeClockAvailable = nativeClockAvailable
+            },
             new ToolDefinitionSources(
                 workspaceTools.Definitions,
                 computerDefinitions,
@@ -2639,7 +2744,7 @@ public sealed partial class ChatSessionService(
                          "Return only one JSON object in the form {\"name\":\"tool_name\",\"arguments\":{}}. " +
                          "Use an empty name when no tool is appropriate. Available tools: " + JsonSerializer.Serialize(definitions);
             var response = await ollama.CompleteAsync(new OllamaChatRequest(
-                model.Name, [new OllamaMessage("user", prompt)], effort, system, Options: generationOptions)
+                model.Name, [new OllamaMessage("user", prompt)], effort, NativeClock.WithFreshSnapshot(system), Options: generationOptions)
             { ExecutionContext = executionContext }, cancellationToken).ConfigureAwait(false);
             var start = response.IndexOf('{');
             var end = response.LastIndexOf('}');

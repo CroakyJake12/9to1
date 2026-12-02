@@ -85,7 +85,21 @@ public sealed class CanvasNativeEraserControlTests
                 var local=LocalPointForDocument(viewport,new(205,100));
                 Assert.InRange(local.X,0,viewport.Bounds.Width);Assert.InRange(local.Y,0,viewport.Bounds.Height);
                 var point=viewport.TranslatePoint(local,window)!.Value;
-                window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);
+                // The native release must be consumed before MouseUp can retire capture.
+                // A queued callback must only receive the frozen exact request.
+                bool observedRelease = false, handledAtRelease = false, captureCleared = false;
+                EventHandler<PointerReleasedEventArgs> observe = (_, args) =>
+                {
+                    observedRelease = true; handledAtRelease = args.Handled;
+                    captureCleared = args.Pointer.Captured is null;
+                };
+                viewport.AddHandler(InputElement.PointerReleasedEvent, observe, RoutingStrategies.Bubble, handledEventsToo: true);
+                try
+                {
+                    window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);
+                    Assert.True(observedRelease); Assert.True(handledAtRelease); Assert.True(captureCleared);
+                }
+                finally { viewport.RemoveHandler(InputElement.PointerReleasedEvent, observe); }
                 await Until(()=>pending is not null);
                 Assert.Equal(f.Opened.CasRevisionId,(await f.Bridge.OpenAsync(f.FileId,f.Opened.StoreId,ct)).CasRevisionId);
                 Assert.Equal(partial,split is not null);Assert.Equal(!partial,whole is not null);

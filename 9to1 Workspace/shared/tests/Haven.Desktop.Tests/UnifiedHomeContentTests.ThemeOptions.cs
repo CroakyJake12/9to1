@@ -220,6 +220,9 @@ public sealed partial class UnifiedHomeContentTests
             PressSettingsKey(window, PhysicalKey.ArrowRight);
             var pendingLevel = brightness.Value;
             Assert.True(pendingLevel > savedLevel);
+            await settings.WhenActionsIdleAsync().WaitAsync(limit);
+            Assert.Equal((int)pendingLevel, HomeNativePreferenceFile.Resolve(HomeNativePreferenceFile.Read(file),
+                scope, UserPreferencesService.ProjectLegacyHomeTheme).EffectiveDisplay().Brightness);
 
             await SearchAsync("Theme Options");
             var options = SettingsControl<Button>(settings, "home-settings-theme-options");
@@ -242,7 +245,7 @@ public sealed partial class UnifiedHomeContentTests
             var displaySettings = HomeNativePreferenceFile.Resolve(saved, scope,
                 UserPreferencesService.ProjectLegacyHomeTheme).EffectiveDisplay();
             Assert.Equal(HomeDisplayMode.Light, displaySettings.Mode);
-            Assert.Equal((int)savedLevel, displaySettings.Brightness);
+            Assert.Equal((int)pendingLevel, displaySettings.Brightness);
             Assert.Equal("retained-model", saved["defaultModel"]!.GetValue<string>());
             Assert.Equal(pendingLevel, brightness.Value);
 

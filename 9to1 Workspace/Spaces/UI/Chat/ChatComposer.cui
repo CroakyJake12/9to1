@@ -16,6 +16,9 @@
     <Action name="composer.format.Quote" command="composer.format" parameter="Quote" />
     <Action name="composer.format.Bullet" command="composer.format" parameter="Bullet" />
     <Action name="composer.emoji-insert.Text" command="composer.emoji-insert" parameter="{Binding emoji.Text}" />
+    <Action name="composer.set-approval-policy.AskForApproval" command="composer.set-approval-policy" parameter="AskForApproval" />
+    <Action name="composer.set-approval-policy.ApproveForMe" command="composer.set-approval-policy" parameter="ApproveForMe" />
+    <Action name="composer.set-approval-policy.RunAutomatically" command="composer.set-approval-policy" parameter="RunAutomatically" />
     <Action name="composer.set-action-mode.AllowAllActions" command="composer.set-action-mode" parameter="AllowAllActions" />
     <Action name="composer.set-action-mode.AllowBasicActions" command="composer.set-action-mode" parameter="AllowBasicActions" />
     <Action name="composer.set-action-mode.JustChat" command="composer.set-action-mode" parameter="JustChat" />
@@ -48,51 +51,65 @@
   <Variable Type="bool" ID="SendModeOpen">False</Variable>
   <Variable Type="bool" ID="OptionsPolicyOpen">False</Variable>
   <Variable Type="string" ID="EmojiIcon" Source="{Binding Composer.EmojiIconCandidates}" Selection="RandomOnce" />
-  <Container id="composer-surface" Type="Overlay Float" padding="8"
-        background="{Resource CuiPanelBrush}" CornerRadius="28" accessible-name="Message composer"
+  <Container id="composer-surface" Type="Overlay Float" Padding="{Binding Composer.SurfacePadding}"
+        Background="{Resource CuiPanelBrush}" CornerRadius="{Binding Composer.SurfaceRadius}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="8">
-    <Container id="chips-row" Type="Wrap" CellGap="6" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasChips}">
-      <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
-        <Container Type="Horizontal Stack" CellGap="4" padding="4" background="{Resource CuiPanelBrush}" CornerRadius="12">
-          <Button action="composer.invoke-chip.Id" content="{Binding chip.Label}" font-size="11" Interactive="{Binding chip.Invokable}" accessible-name="{Binding chip.Label}" />
-          <Button action="composer.remove-chip.Id" content="✕" font-size="11" accessible-name="Remove chip" />
-        </Container>
-      </Repeat>
-    </Container>
-
+    <!-- Atlas sp-composer: a single draft in the middle column when compact,
+         full-width draft + reference pills above the two control groups when expanded. -->
     <Container id="composer-editor-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="{Binding Composer.EditorRows}" CellGap="{Binding Composer.EditorGap}">
-    <Container id="input-column" Column="{Binding InputColumn}" ColumnSpan="{Binding InputSpan}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="4" MaxHeight="170">
+    <Container id="input-column" Column="{Binding InputColumn}" ColumnSpan="{Binding InputSpan}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="6">
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
-             background="Transparent" padding="4" text-wrapping="Wrap" MinHeight="44" accessible-name="Message" />
+             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="650" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="220" accessible-name="Message" />
+      <Container id="chips-row" Type="Wrap" CellGap="4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasChips}">
+        <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
+          <Container Type="Horizontal Stack" CellGap="6" padding="7 3" background="{Resource CuiAccentSoftBrush}" CornerRadius="9">
+            <Button action="composer.invoke-chip.Id" content="{Binding chip.Label}" font-size="11" FontWeight="650" MinHeight="18" Padding="0" Chromeless="True" Background="Transparent" BorderWidth="0" Interactive="{Binding chip.Invokable}" accessible-name="{Binding chip.Label}" />
+            <Button action="composer.remove-chip.Id" content="×" font-size="11" Width="23" Height="23" MinHeight="0" MinWidth="0" Padding="3" CornerRadius="6" Chromeless="True" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Remove chip" />
+          </Container>
+        </Repeat>
+      </Container>
     </Container>
 
 
 
       <Container id="left-controls" Row="{Binding ControlsRow}" Column="0" VerticalAlignment="Center" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
-        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Width="44" Height="44" Padding="6" CornerRadius="22"
-                background="Transparent" Chromeless="true"
+        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Width="31" Height="31" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="16"
+                Background="{Resource CuiTextBrush}" Foreground="{Resource CuiBackgroundBrush}" BorderWidth="0"
                 accessible-name="Add files or actions" tooltip="Add files or actions">
-          <Image Source="avares://Haven/Assets/plus.svg" Width="22" Height="22" />
+          <Image Source="avares://Haven/Assets/plus.svg" Width="17" Height="17" />
         </Button>
-        <Button id="format-button" action="composer.toggle-formatting" content="Aa" Width="44" Height="44" Padding="6"
-                CornerRadius="22" font-size="22" background="Transparent" Chromeless="true"
+        <Button id="format-button" action="composer.toggle-formatting" content="Aa" Width="30" Height="31" MinWidth="0" MinHeight="0" Padding="5"
+                CornerRadius="7" FontSize="14" FontWeight="750" background="Transparent" Chromeless="true"
                 Selected="{Binding FormattingOpen}" IsVisible="{Binding Composer.ShowFormatting}"
                 accessible-name="Open formatting toolbar" tooltip="Formatting" />
         <Button id="emoji-button" action="composer.emoji" IsVisible="{Binding Composer.ShowFormatting}"
-                content="{Binding EmojiIcon}" font-size="24" font-family="{Binding Composer.EmojiFontFamily}"
-                background="Transparent" Width="44" Height="44" Padding="6"
-                CornerRadius="22" Selected="{Binding Composer.ShowEmoji}" Chromeless="true"
+                content="{Binding EmojiIcon}" font-size="19" font-family="{Binding Composer.EmojiFontFamily}"
+                background="Transparent" Width="34" Height="34" MinWidth="0" MinHeight="0" Padding="5"
+                CornerRadius="17" Selected="{Binding Composer.ShowEmoji}" Chromeless="true"
                 accessible-name="Insert emoji" tooltip="Insert emoji" />
-        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="44" Height="44" Padding="6" CornerRadius="22"
+        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="34" Height="34" MinWidth="0" MinHeight="0" Padding="5" CornerRadius="17"
                 background="Transparent" Chromeless="true" Selected="{Binding Composer.ShowSettings}"
                 accessible-name="Options" tooltip="Options for responses and allowed actions">
-          <Image Source="avares://Haven/Assets/composer-settings.svg" Width="24" Height="24" />
+          <Image Source="avares://Haven/Assets/composer-settings.svg" Width="18" Height="18" />
         </Button>
       </Container>
       <Container id="right-controls" Row="{Binding ControlsRow}" Column="2" VerticalAlignment="Center" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
+        <!-- This is the actual conversation action scope, not a claim that an
+             independent automatic-approval policy has been installed. -->
+        <If Condition="{Binding Composer.HasPermissionSummary}">
+          <Button id="permissions-button" action="composer.permissions" MinWidth="34" MinHeight="36" MaxWidth="190" Padding="8 0" CornerRadius="18" BorderWidth="0"
+                  background="{Resource CuiTransparentBrush}" Chromeless="true"
+                  accessible-name="{Binding Composer.PermissionSummaryAccessibleName}" tooltip="{Binding Composer.PermissionSummaryAccessibleName}">
+            <Container Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+              <Image Source="{Binding Composer.PermissionIcon}" Width="16" Height="16" />
+              <Text id="composer-permission-summary" Text="{Binding Composer.PermissionLabel}" FontSize="14" FontWeight="750" IsVisible="{Binding Composer.ShowPermissionSummaryText}" VerticalAlignment="Center" />
+              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="90" Width="13" Height="13" IsVisible="{Binding Composer.ShowPermissionSummaryText}" />
+            </Container>
+          </Button>
+        </If>
         <Button id="send-mode-button" action="composer.toggle-send-mode" content="{Binding Composer.PreferredSendModeLabel}"
                 IsVisible="{Binding Composer.HasSendModePreference}" MinHeight="44" CornerRadius="22"
                 background="Transparent" Chromeless="true" accessible-name="Preferred Space send action"
@@ -101,10 +118,10 @@
         <!-- Separate chevrons browse only. The smaller rear circle is a noninteractive
              preview; the sole front button retains the original source command identity. -->
         <Container id="conversation-actions" Type="ActionShelf" Source="{Binding Composer.ActionShelf}"
-                   Width="116" Height="54" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
+                   Width="108" Height="49" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
           <Layer ZIndex="0" Interactive="false">
             <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}"
-                       Width="34" Height="34" TranslateX="54" TranslateY="5" Padding="0,0,2,0" CornerRadius="17"
+                       Width="32" Height="32" TranslateX="50" TranslateY="4" Padding="0,0,2,0" CornerRadius="16" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
                        HorizontalAlignment="Left" VerticalAlignment="Top" background="{Resource CuiPanelBrush}"
                        tooltip="{Binding Shelf.RearAnnouncement}">
               <Image Source="{Binding Shelf.RearIcon}" Width="12" Height="12" HorizontalAlignment="Right" />
@@ -112,29 +129,29 @@
           </Layer>
           <Layer ZIndex="1">
             <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
-                    Width="26" Height="44" Padding="4" CornerRadius="13"
+                    Width="24" Height="40" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
                     HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
                     accessible-name="Previous action" tooltip="Previous action · Browse without activating">
-              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="180" Width="14" Height="14" />
+              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="180" Width="13" Height="13" />
             </Button>
             <Button id="send-button" action="shelf.activate" IsVisible="{Binding Shelf.HasFront}"
                     IsEnabled="{Binding Shelf.CanActivate}" Opacity="{Binding Shelf.FrontOpacity}"
-                    Width="44" Height="44" TranslateX="28" Padding="12" CornerRadius="22"
+                    Width="40" Height="40" MinWidth="0" MinHeight="0" TranslateX="26" Padding="0" CornerRadius="20" BorderWidth="0"
                     HorizontalAlignment="Left" VerticalAlignment="Top"
-                    background="{Resource CuiAccentPrimaryBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
+                    Background="{Resource CuiTextBrush}" Foreground="{Resource CuiBackgroundBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
                     tooltip="{Binding Shelf.FrontTooltip}">
-              <Image Source="{Binding Shelf.FrontIcon}" Width="20" Height="20" />
+              <Image Source="{Binding Shelf.FrontIcon}" Width="18" Height="18" />
             </Button>
             <Button id="action-shelf-next" action="shelf.next" IsVisible="{Binding Shelf.HasNext}"
-                    Width="26" Height="44" TranslateX="90" Padding="4" CornerRadius="13"
+                    Width="24" Height="40" MinWidth="0" MinHeight="0" TranslateX="84" Padding="0" CornerRadius="12"
                     HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
                     accessible-name="Next action" tooltip="Next action · Browse without activating">
-              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="14" Height="14" />
+              <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="13" Height="13" />
             </Button>
           </Layer>
           <Layer ZIndex="2" Interactive="false">
             <Text id="action-shelf-position" text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
-                  Width="60" TranslateX="28" font-size="9" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                  Width="56" TranslateX="26" font-size="9" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
           </Layer>
         </Container>
       </Container>
@@ -186,19 +203,22 @@
     </Container>
 
     <Container id="options-popup-slot" Type="Vertical Stack" IsVisible="False">
-      <Container id="settings-panel" Type="Grid" Width="400" RowSizes="Auto 1fr Auto" CellGap="12" Padding="16" CornerRadius="20"
+      <Container id="settings-panel" Type="Grid" Width="{Binding Composer.OptionsPanelWidth}" RowSizes="Auto 1fr Auto" CellGap="12" Padding="16" CornerRadius="20"
                  Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                  accessible-name="Conversation options">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+        <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-            <Text Text="Options" FontSize="20" FontWeight="750" />
-            <Text Text="This conversation" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding Composer.OptionsTitle}" FontSize="18" FontWeight="750" />
+            <Text Text="This conversation" IsVisible="{Binding Composer.ShowConversationOptions}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Button id="options-close" Column="1" action="composer.cancel-options" Content="×" Width="44" Height="44"
+          <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="11"
+                Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
+                tooltip="Approval choices retain the existing sandbox and permitted source scope." />
+          <Button id="options-close" Column="2" action="composer.cancel-options" Content="×" Width="44" Height="44"
                   accessible-name="Close options" Chromeless="True" />
         </Container>
         <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
-                   VerticalScrolling="True" HorizontalScrolling="False">
+                   IsVisible="{Binding Composer.ShowConversationOptions}" VerticalScrolling="True" HorizontalScrolling="False">
           <Text Text="Response" FontSize="15" FontWeight="750" />
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Text Text="Presentation" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
@@ -253,7 +273,49 @@
                   IsVisible="{Binding Composer.CanRefreshTaskControls}" MinHeight="44"
                   accessible-name="Refresh this original task's available actions" />
         </Container>
-        <Container id="options-footer" Row="2" Type="Vertical Stack" CellGap="8">
+        <Container id="approval-menu" Row="1" Type="Vertical Stack" CellGap="4" MinHeight="0"
+                   IsVisible="{Binding Composer.ShowApprovalMenu}" VerticalScrolling="True" HorizontalScrolling="False">
+          <Button id="approval-AskForApproval" action="composer.set-approval-policy.AskForApproval" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Ask for approval: Ask before using tools or the internet">
+            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image Source="avares://Haven/Assets/approval-ask.svg" Width="20" Height="20" VerticalAlignment="Center" />
+              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                <Text Text="Ask for approval" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Ask before using tools or the internet" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AskForApproval}" FontSize="16" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="approval-ApproveForMe" action="composer.set-approval-policy.ApproveForMe" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Approve for me: Only ask for actions that look risky">
+            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image Source="avares://Haven/Assets/approval-review.svg" Width="20" Height="20" VerticalAlignment="Center" />
+              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                <Text Text="Approve for me" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Only ask for actions that look risky" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.ApproveForMe}" FontSize="16" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="approval-RunAutomatically" action="composer.set-approval-policy.RunAutomatically" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Run automatically: Never ask, but keep code in the sandbox">
+            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image Source="avares://Haven/Assets/approval-auto.svg" Width="20" Height="20" VerticalAlignment="Center" />
+              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                <Text Text="Run automatically" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Never ask, but keep code in the sandbox" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.RunAutomatically}" FontSize="16" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Text Text="{Binding Composer.ApprovalStatus}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 6" />
+          <Text Text="Approval never grants new source access or changes the inherited sandbox."
+                FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 0" />
+        </Container>
+        <Container id="options-footer" Row="2" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Composer.ShowConversationOptions}">
           <Text Text="Unsaved permissions are discarded on close." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" HorizontalAlignment="Right" CellGap="8">
             <Button id="options-cancel" action="composer.cancel-options" Content="Cancel" accessible-name="Cancel permissions" MinHeight="44" />
@@ -266,7 +328,7 @@
 
     <Container id="composer-floating-layer" Type="Floating" Target="composer-body" Placement="Above" action="composer.close-formatting-and-focus">
     <Container id="format-toolbar" Type="Wrap" CellGap="6" padding="8"
-          background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding FormattingOpen}"
+          background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" IsVisible="{Binding FormattingOpen}"
           accessible-name="Formatting toolbar">
       <Button action="composer.format.Bold" content="B" font-weight="Bold" MinWidth="36" MinHeight="36" accessible-name="Bold" tooltip="Bold" />
       <Button action="composer.format.Italic" content="I" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />

@@ -9,6 +9,10 @@ LABELS = {
         "pooled_cuda_rpc",
         "llama.cpp · one model across RTX 5080 and V100",
     ),
+    "native_thunder_vm_experts": (
+        "thunder_cross_vm_expert_parallel",
+        "Thunder · same-model RTX 5080 and V100 expert execution",
+    ),
     "native_strata_expert_cache": (
         "strata_ram_experts",
         "Native Strata · host RAM expert arena and GPU expert cache",
@@ -155,6 +159,12 @@ def participant_placement(ctx, p, name):
             "gpu_expert_cache_mib": "expert_cache_mib",
             "kv_resident_tokens": "kv_resident",
             "expert_slots": "expert_slots",
+            "guest_expert_cache_mib": "guest_expert_cache_mib",
+            "guest_expert_slots": "guest_expert_slots",
+            "guest_rows_completed": "guest_rows_completed",
+            "primary_rows_completed": "primary_rows_completed",
+            "split_requests_completed": "split_requests_completed",
+            "split_failed_requests": "split_failed_requests",
             "cpu_weight_buffer_mib": "cpu_weight_buffer_mib",
             "gpu_weight_buffer_mib": "gpu_weight_buffer_mib",
             "offloaded_layers": "offloaded_layers",

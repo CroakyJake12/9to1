@@ -1,0 +1,865 @@
+using System.Globalization;
+using System.Numerics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Haven.Application.Games;
+using CakeOS.Cui;
+using CakeOS.Cui.Runtime;
+
+namespace Haven.Desktop.Views.Pages.Games;
+
+internal sealed partial class GamesWorkspacePage
+{
+    private sealed record SceneChoice(string RelativePath)
+    { public override string ToString() => RelativePath; }
+    private static string SceneGraphType(string? type) => type switch
+    {
+        "Node3D" => "Actor / Scene Component", "Node2D" => "2D Actor", "CharacterBody3D" or "CharacterBody2D" => "Character",
+        "MeshInstance3D" => "Mesh Component", "Camera3D" or "Camera2D" => "Camera Component",
+        "StaticBody3D" or "StaticBody2D" => "Static Actor", "RigidBody3D" or "RigidBody2D" => "Physics Actor",
+        "CollisionShape3D" or "CollisionShape2D" => "Collision Component", "Area3D" or "Area2D" => "Trigger Volume",
+        "DirectionalLight3D" => "Directional Light", "OmniLight3D" => "Point Light", "SpotLight3D" => "Spot Light",
+        "Marker3D" or "Marker2D" => "Marker", "SpringArm3D" => "Spring Arm Component",
+        "Sprite2D" => "Sprite Component", "AudioStreamPlayer3D" or "AudioStreamPlayer2D" => "Audio Component",
+        "AnimationPlayer" => "Animation Component", "Control" => "Widget", "TextureRect" => "Image Widget",
+        "Label" => "Text Widget", "Button" => "Button Widget", "Panel" => "Panel Widget",
+        null => "Scene instance", _ => type
+    };
+    private sealed record AuthoringNodeChoice(GodotSceneDocumentNode Node, int Depth, bool HasChildren, bool Collapsed)
+    {
+        public override string ToString() => new string(' ', Math.Min(12, Depth) * 2) +
+            (HasChildren ? Collapsed ? "▸ " : "▾ " : "  ") + Node.Name + " · " + SceneGraphType(Node.Type);
+    }
+    private readonly HashSet<string> _collapsedSceneNodes = new(StringComparer.Ordinal);
+    private string? _sceneGraphIdentity;
+    private sealed record PropertyChoice(GodotSceneDocumentProperty Property)
+    { public override string ToString() => Property.Name; }
+    private string _activeView = "projects";
+    private bool _showProjects
+    {
+        get => _activeView == "projects";
+        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") SetWorkspaceView("development"); }
+    }
+    private readonly GamesSceneViewport _sceneViewport = new();
+    private readonly Border _sceneViewportHost = new();
+    private readonly GodotEmbeddedGameHost _embeddedHost = new();
+    private readonly Border _embeddedHostBorder = new();
+    private bool _enginePreview;
+    private CancellationTokenSource? _ownedRunCancellation;
+    private string? _inspectorIdentity;
+    private string? _scenePickerSourceKey;
+    private GamesHudEditBaseline? _hudBaseline;
+    private readonly Dictionary<string, string> _componentTypesByView = new(StringComparer.Ordinal);
+    private GodotSceneDocument? _sceneDocument;
+    private string? _selectedSceneNode;
+    private bool _presentingAuthoring;
+    private GamesSceneViewKind _lastSceneView = GamesSceneViewKind.Perspective3D;
+    private GodotSceneDocument? _previewDocument;
+    private bool _leavePreviewAfterEngine;
+    private string _hudCanvasDescription = "1152 × 648 preview canvas";
+    private GamesViewportTransformEventArgs? _pendingViewportTransform;
+    private string? _pendingViewportSource;
+    private bool IsAuthoring => _activeView is "3d" or "2d" or "ui" or "preview";
+    private bool IsPreview => _activeView == "preview";
+    private bool IsSceneSource => _sceneDocument is not null && _source?.RelativePath == _sceneDocument.SceneRelativePath;
+    private NumericUpDown Number(string key) => (NumericUpDown)_controls[key];
+    private static readonly string[] AuthoringActions =
+    ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset",
+     "tool-select", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
+     "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
+     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset"];
+
+    private void MountAuthoringControls()
+    {
+        foreach (var key in "scene-heading scene-state hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-type".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "authoring-nodes scene-assets".Split(' ')) Mount(key, new ListBox());
+        foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
+            Mount(key, new NumericUpDown { Minimum = -1_000_000_000, Maximum = 1_000_000_000, Increment = .1m, FormatString = "0.###" });
+        Number("hud-width").Minimum = 0;
+        Number("hud-height").Minimum = 0;
+        foreach (var key in AuthoringActions.Where(x => x != "apply-viewport"))
+        {
+            var button = new Button(); Mount(key, button);
+            button.Click += async (_, _) => await ActAsync(key);
+        }
+        _sceneViewportHost.Child = _sceneViewport;
+        Mount("scene-viewport", _sceneViewportHost);
+        _embeddedHostBorder.IsVisible = false;
+        _embeddedHostBorder.Child = _embeddedHost;
+        Mount("play-host", _embeddedHostBorder);
+        MountUiAuthoringControls();
+    }
+
+    private void InitializeAuthoring()
+    {
+        Select("hud-anchor").ItemsSource = new[] { "Top left", "Top right", "Bottom left", "Bottom right", "Keep authored anchors" };
+        Select("component-type").ItemsSource = GodotSceneDocument.RegisteredNodeTypes;
+        ((ComboBox)_controls["component-type"]).ItemTemplate = new FuncDataTemplate<string>((type, _) =>
+            new TextBlock { Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
+
+        Select("component-type").SelectedItem = "Node3D";
+        Select("authoring-nodes").SelectionChanged += async (_, _) =>
+        {
+            if (_presentingAuthoring || IsPreview) return;
+            if (Select("authoring-nodes").SelectedItem is AuthoringNodeChoice selected)
+            {
+                _selectedSceneNode = selected.Node.NodePath;
+                // This is presentation of the hierarchy's selection, not a second gesture.
+                _sceneViewport.SelectedPath = _selectedSceneNode;
+                PresentAuthoringInspector();
+                await RememberSceneSelectionAsync();
+                QueueEngineAuthoringUpdate();
+            }
+        };
+        Select("component-property").SelectionChanged += (_, _) =>
+        {
+            if (Select("component-property").SelectedItem is PropertyChoice choice)
+                Input("component-value").Text = choice.Property.RawValue;
+        };
+        Select("scene-assets").SelectionChanged += (_, _) => PresentAssetAssignment();
+        _sceneViewport.SelectionChanged += async (_, e) =>
+        {
+            if (_presentingAuthoring || IsPreview) return;
+            _selectedSceneNode = e.NodePath;
+            PresentAuthoringSelection(); PresentAuthoringInspector();
+            await RememberSceneSelectionAsync();
+            QueueEngineAuthoringUpdate();
+        };
+        _sceneViewport.TransformProposed += async (_, e) =>
+        {
+            if (_busy || _loadingProject || _retiring || IsPreview || !IsSceneSource) return;
+            _pendingViewportTransform = e; _pendingViewportSource = _sceneDocument!.SourceText;
+            await ActAsync("apply-viewport");
+        };
+        _embeddedHost.StopRequested += (_, _) =>
+        { _ownedRunCancellation?.Cancel(); _runner.Stop(); _authoringCancellation?.Cancel(); _authoringRunner?.Stop(); };
+        _runner.StateChanged += OnEngineStateChanged;
+        _sceneViewport.HudCanvasSize = new Size(1152, 648);
+        PresentAuthoring();
+    }
+
+    private void SetWorkspaceView(string view)
+    {
+        if (_activeView != view)
+        {
+            CancelUiPaletteDrag(); _pendingUiDrop = null;
+            if ((_activeView is "2d" or "3d" or "ui") && Select("component-type").SelectedItem is string previous)
+                _componentTypesByView[_activeView] = previous;
+            if (view is "2d" or "3d" or "ui")
+                Select("component-type").SelectedItem = _componentTypesByView.GetValueOrDefault(view)
+                    ?? (view == "ui" ? "Control" : view == "2d" ? "Node2D" : "Node3D");
+        }
+        if (_activeView == "preview" && view != "preview")
+        { _previewDocument = null; }
+        _activeView = view;
+    }
+
+    private async Task ShowSceneViewAsync(string view, CancellationToken token, bool startRenderer = true, Action? validateContext = null)
+    {
+        var project = Project();
+        validateContext?.Invoke();
+        await ReadHudCanvasAsync(project.Root, token, validateContext);
+        if (!IsSceneSource)
+        {
+            DemandSaved();
+            var remembered = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == project.Root)?.Scene;
+            var scene = _sceneDocument?.SceneRelativePath ?? remembered ?? project.MainScene;
+            if (scene is not null) scene = GodotDiagnostics.SafeProjectRelativePath(scene);
+            if (scene is null || !scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+                || !project.Files.Any(x => x.RelativePath == scene))
+                scene = project.Files.FirstOrDefault(x => x.Kind == GodotFileKind.Scene && x.CanEdit && x.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))?.RelativePath;
+            if (scene is null) throw new InvalidOperationException("This project has no text scene to open. Create or import a .tscn scene in Development.");
+            await OpenSourceAsync(scene, token);
+            validateContext?.Invoke();
+        }
+        UpdateAuthoringDocument();
+        if (view is "auto" or "return")
+        {
+            var rememberedView = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == project.Root)?.View;
+            view = rememberedView is "3d" or "2d" or "ui" ? rememberedView :
+                _sceneDocument?.Nodes.FirstOrDefault()?.TransformKind switch
+                {
+                    GodotSceneTransformKind.Canvas2D => "2d",
+                    GodotSceneTransformKind.Control => "ui",
+                    _ => _sceneDocument?.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Canvas2D) == true
+                        && !_sceneDocument.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Spatial3D) ? "2d" : "3d"
+                };
+        }
+        SetWorkspaceView(view);
+        _lastSceneView = view == "ui" ? GamesSceneViewKind.Hud : view == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+        if (view == "ui" && _sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode)?.Control is null)
+            _selectedSceneNode = _sceneDocument?.Nodes.FirstOrDefault(x => x.Control is not null)?.NodePath;
+        PresentAuthoring(); _sceneViewport.FitToScene();
+        await RememberSceneSelectionAsync();
+        validateContext?.Invoke();
+        if (startRenderer) await SynchronizeEngineAuthoringSafelyAsync(token);
+        validateContext?.Invoke();
+    }
+
+    private void UpdateAuthoringDocument()
+    {
+        if (_project is null || _source is null || !_source.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            _sceneDocument = GodotSceneDocument.Parse(_project.Root, _source.RelativePath, Input("source").Text ?? "");
+            _sceneRelative = _source.RelativePath;
+            var remembered = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == _project.Root);
+            if (_selectedSceneNode is null || !_sceneDocument.Nodes.Any(x => x.NodePath == _selectedSceneNode))
+                _selectedSceneNode = _sceneDocument.Nodes.FirstOrDefault(x => x.NodePath == remembered?.Node)?.NodePath
+                    ?? _sceneDocument.Nodes.FirstOrDefault()?.NodePath;
+        }
+        catch (Exception e) when (e is InvalidDataException or System.Text.EncoderFallbackException)
+        { _sceneDocument = null; Label("scene-support", e.Message); }
+    }
+
+    private void FollowOpenedScene(string relative)
+    {
+        // A successful source open is explicit navigation, even when it reopens
+        // the current scene. Saving or presenting that scene is not navigation.
+        if (relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) _scenePickerSourceKey = null;
+    }
+
+    private void PresentScenePicker()
+    {
+        var scenes = _project?.Files.Where(x => x.Kind == GodotFileKind.Scene && x.CanEdit && x.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+            .Select(x => new SceneChoice(x.RelativePath)).ToArray() ?? [];
+        var current = _source?.RelativePath is { } sourcePath && sourcePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+            ? sourcePath : _sceneDocument?.SceneRelativePath;
+        var key = _project is null ? null : _project.Root + "\0" + current;
+        // Preserve a deliberately chosen alternate through busy/ready redraws,
+        // saves and refreshes until Open scene reads it. A newly opened scene
+        // supersedes that choice; a removed choice falls back to the open scene.
+        var wanted = key != _scenePickerSourceKey ? current
+            : (Select("scene-picker").SelectedItem as SceneChoice)?.RelativePath ?? current;
+        _scenePickerSourceKey = key;
+        Select("scene-picker").ItemsSource = scenes;
+        Select("scene-picker").SelectedItem = scenes.FirstOrDefault(x => x.RelativePath == wanted)
+            ?? scenes.FirstOrDefault(x => x.RelativePath == current) ?? scenes.FirstOrDefault();
+    }
+
+    private async Task ActAuthoringAsync(string action, CancellationToken token)
+    {
+        switch (action)
+        {
+            case "open-scene":
+                DemandSaved();
+                if (Select("scene-picker").SelectedItem is SceneChoice choice)
+                { await OpenSourceAsync(choice.RelativePath, token); await ShowSceneViewAsync(_activeView == "ui" ? "ui" : _activeView == "2d" ? "2d" : "3d", token); }
+                break;
+            case "scene-source": SetWorkspaceView("development"); break;
+            case "entity-source":
+                if (_sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode)?.ScriptPath is { } script)
+                { DemandSaved(); await OpenSourceAsync(script, token); SetWorkspaceView("development"); }
+                else
+                { SetWorkspaceView("development"); if (SelectedSceneNode() is { } node && IsSceneSource) SelectSourceLine(node.Declaration.SourceLine); }
+                break;
+            case "fit-scene": if (_authoringVisible) FrameEngineAuthoring(); else _sceneViewport.FitToScene(); break;
+            case "zoom-in": ZoomEngineAuthoring(1.25); break;
+            case "zoom-out": ZoomEngineAuthoring(.8); break;
+            case "inspect-asset":
+                DemandSaved();
+                if (Select("scene-assets").SelectedItem is FileChoice asset)
+                { await OpenFileAsync(asset.File, token); SetWorkspaceView("development"); }
+                break;
+            case "assign-asset": await AssignSceneAssetAsync(token); break;
+            case "tool-select": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Select; break;
+            case "tool-move": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Move; break;
+            case "tool-rotate": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Rotate; break;
+            case "tool-scale": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Scale; break;
+            case "tool-resize": _engineResizeTool = true; _sceneViewport.Tool = GamesSceneTool.Select; break;
+            case "apply-transform":
+                ApplyTransform(NumberVector("position"), NumberVector("rotation"), NumberVector("scale")); break;
+            case "apply-viewport":
+            {
+                var proposal = _pendingViewportTransform; var expected = _pendingViewportSource;
+                _pendingViewportTransform = null; _pendingViewportSource = null;
+                if (proposal is null || expected != Input("source").Text || proposal.NodePath != _selectedSceneNode)
+                    throw new InvalidOperationException("The selected scene changed during the gesture. Its draft was preserved.");
+                if (proposal.HudBounds is { } bounds)
+                {
+                    var selected = DemandEditableSceneNode(); var control = selected.Control
+                        ?? throw new InvalidOperationException("This node has no authored HUD layout.");
+                    if (!control.IsSupported || !HasSupportedHudAncestors(selected, _sceneDocument!))
+                        throw new InvalidOperationException("This layout requires engine resolution before it can be transformed.");
+                    var parent = HudParentRect(selected, _sceneDocument!);
+                    var before = control.ResolveRect(new((float)parent.Width, (float)parent.Height));
+                    if (bounds.Width < control.MinimumSize.X || bounds.Height < control.MinimumSize.Y)
+                        throw new InvalidOperationException("The element cannot be smaller than its authored minimum size.");
+                    if (bounds.Width != before.Width && bounds.Width > Math.Max(0, parent.Right - Math.Max(parent.X, bounds.X)))
+                        throw new InvalidOperationException("The new width must fit the available parent canvas.");
+                    if (bounds.Height != before.Height && bounds.Height > Math.Max(0, parent.Bottom - Math.Max(parent.Y, bounds.Y)))
+                        throw new InvalidOperationException("The new height must fit the available parent canvas.");
+                    EditScene((doc, node) => doc.SetControlOffsets(doc.SourceText, node.Identity,
+                        bounds.X - parent.X - control.AnchorLeft * parent.Width,
+                        bounds.Y - parent.Y - control.AnchorTop * parent.Height,
+                        bounds.Right - parent.X - control.AnchorRight * parent.Width,
+                        bounds.Bottom - parent.Y - control.AnchorBottom * parent.Height));
+                }
+                else ApplyTransform(proposal.Position, proposal.RotationDegrees, proposal.Scale);
+                break;
+            }
+            case "toggle-branch":
+                if (SelectedSceneNode() is { } branch && _sceneDocument!.Nodes.Any(node => node.Parent == branch.NodePath))
+                { if (!_collapsedSceneNodes.Add(branch.NodePath)) _collapsedSceneNodes.Remove(branch.NodePath); }
+                break;
+            case "add-component":
+            {
+                var name = Input("component-name").Text?.Trim() ?? "";
+                var type = Select("component-type").SelectedItem as string ?? throw new InvalidOperationException("Choose a registered node type.");
+                var parent = DemandEditableSceneNode();
+                var path = parent.NodePath == "." ? name : parent.NodePath + "/" + name;
+                EditScene((doc, node) =>
+                {
+                    var text = doc.AddNode(doc.SourceText, node.Identity, name, type);
+                    if (type is "Label" or "Button")
+                    {
+                        var next = GodotSceneDocument.Parse(doc.ProjectRoot, doc.SceneRelativePath, text);
+                        var added = next.GetNode(path);
+                        text = next.SetControlOffsets(text, added.Identity, 24, 24, 224, 68);
+                        next = GodotSceneDocument.Parse(doc.ProjectRoot, doc.SceneRelativePath, text);
+                        text = next.SetControlText(text, added.Identity, type == "Label" ? "New label" : "New button");
+                    }
+                    return text;
+                });
+                _selectedSceneNode = path; Input("component-name").Text = "";
+                await RememberSceneSelectionAsync();
+                break;
+            }
+            case "apply-hud": ApplyHud(); break;
+            case "apply-property":
+                if (Select("component-property").SelectedItem is PropertyChoice property)
+                    EditScene((doc, node) => doc.EditProperty(doc.SourceText, node.Identity, property.Property.Name, Input("component-value").Text ?? ""));
+                break;
+            case "play": case "play-scene":
+                await StartScenePreviewAsync(token); break;
+            case "preview-restart": ResetScenePreview(); break;
+            case "stop-preview": SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); break;
+
+        }
+        PresentAuthoring();
+    }
+
+    private GodotSceneDocumentNode? SelectedSceneNode() => _sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode);
+    private GodotSceneDocumentNode DemandEditableSceneNode()
+    {
+        if (IsPreview || !IsSceneSource || _sceneDocument is not { IsEditable: true })
+            throw new InvalidOperationException("Open this object's scene for authoring before changing its properties.");
+        var selected = SelectedSceneNode() ?? throw new InvalidOperationException("Select a scene object first.");
+        if (!selected.IsEditable) throw new InvalidOperationException(selected.ReadOnlyReason ?? "This object is read-only.");
+        return selected;
+    }
+    private static bool CanEditTransform(GodotSceneDocumentNode node) => node.HasSupportedTransform
+        && node.TransformKind is GodotSceneTransformKind.Spatial3D or GodotSceneTransformKind.Canvas2D;
+
+    private bool CanAssignSelectedAsset()
+    {
+        var node = SelectedSceneNode();
+        if (node?.IsEditable != true || !IsSceneSource || _workspace is not IGodotProjectFileOperations
+            || Select("scene-assets").SelectedItem is not FileChoice selected) return false;
+        var extension = Path.GetExtension(selected.File.RelativePath).ToLowerInvariant();
+        return extension == ".gd" && node.Type is not null && GodotSceneDocument.RegisteredNodeTypes.Contains(node.Type)
+            || extension is ".png" or ".jpg" or ".jpeg" or ".webp" && node.Type is "Sprite2D" or "TextureRect";
+    }
+    private void PresentAssetAssignment() => Enabled("assign-asset", _initialized && !_busy && !_loadingProject
+        && !_retiring && !IsPreview && CanAssignSelectedAsset());
+
+    private async Task AssignSceneAssetAsync(CancellationToken token)
+    {
+        var node = DemandEditableSceneNode();
+        var doc = _sceneDocument!; var project = Project(); var revision = _sourceRevision;
+        var selected = Select("scene-assets").SelectedItem as FileChoice
+            ?? throw new InvalidOperationException("Choose an existing project texture or GDScript file.");
+        var relative = selected.File.RelativePath;
+        if (!project.Files.Any(x => x.RelativePath == relative)) throw new InvalidOperationException("Refresh the project files before assigning this resource.");
+        if (Path.GetExtension(relative).Equals(".gd", StringComparison.OrdinalIgnoreCase))
+            _ = await _workspace.ReadAsync(project.Root, relative, token);
+        else _ = await FileOperations().ReadAssetPreviewAsync(project.Root, relative, token);
+        DemandUnchangedSource(revision);
+        if (_project?.Root != project.Root || _sceneDocument?.SceneRelativePath != doc.SceneRelativePath
+            || _selectedSceneNode != node.NodePath || _sceneDocument.SourceSha256 != doc.SourceSha256
+            || (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath != relative)
+            throw new InvalidOperationException("The scene, object or asset selection changed before assignment. Its draft was preserved.");
+        EditScene((current, selectedNode) => current.AssignExternalResource(current.SourceText, selectedNode.Identity, doc.SourceSha256, relative));
+        Label("status", "Assigned " + relative + " to " + node.Name + ". Save scene, then Import / check to validate it with the engine.");
+    }
+    private Vector3 NumberVector(string prefix) => new((float)(Number(prefix + "-x").Value ?? 0),
+        (float)(Number(prefix + "-y").Value ?? 0), (float)(Number(prefix + "-z").Value ?? 0));
+    private void SetNumberVector(string prefix, Vector3 value)
+    { Number(prefix + "-x").Value = (decimal)value.X; Number(prefix + "-y").Value = (decimal)value.Y; Number(prefix + "-z").Value = (decimal)value.Z; }
+
+    private void EditScene(Func<GodotSceneDocument, GodotSceneDocumentNode, string> edit)
+    {
+        var selected = DemandEditableSceneNode();
+        var current = GodotSceneDocument.Parse(Project().Root, _sceneDocument!.SceneRelativePath, Input("source").Text ?? "");
+        var replacement = edit(current, current.GetNode(selected.NodePath));
+        Input("source").Text = replacement;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Scene draft updated. Save scene publishes these changes to the same project file.");
+    }
+    private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale)
+    {
+        var selected = DemandEditableSceneNode();
+        // Translation can remain editable even when a sheared/reflected basis cannot
+        // safely be decomposed into the rotation/scale fields.
+        EditScene((doc, node) =>
+        {
+            var text = doc.SetPosition(doc.SourceText, node.Identity, position);
+            var next = GodotSceneDocument.Parse(doc.ProjectRoot, doc.SceneRelativePath, text);
+            if (selected.RotationDegrees is { } originalRotation && rotation != originalRotation)
+            { text = next.SetRotationDegrees(text, node.Identity, rotation); next = GodotSceneDocument.Parse(doc.ProjectRoot, doc.SceneRelativePath, text); }
+            if (selected.Scale is { } originalScale && scale != originalScale) text = next.SetScale(text, node.Identity, scale);
+            return text;
+        });
+    }
+    private void ApplyHud()
+    {
+        var selected = DemandEditableSceneNode();
+        var baseline = _hudBaseline ?? throw new InvalidOperationException("Select a HUD element before applying its properties.");
+        if (selected.Control is null) throw new InvalidOperationException("The selected object is not a HUD element.");
+        var text = Input("hud-text").Text ?? "";
+        var anchors = Select("hud-anchor").SelectedIndex;
+        var x = (double)(Number("hud-x").Value ?? 0);
+        var y = (double)(Number("hud-y").Value ?? 0);
+        var width = (double)(Number("hud-width").Value ?? 0);
+        var height = (double)(Number("hud-height").Value ?? 0);
+        var changesLayout = anchors != baseline.AnchorIndex && anchors != 4
+            || x != baseline.X || y != baseline.Y || width != baseline.Width || height != baseline.Height;
+        if (changesLayout && baseline.ResolvedSize is not null && ReadHudInspection(selected) != baseline)
+            throw new InvalidOperationException("The computed UI layout changed. Reselect the element before applying layout changes. Its text and source draft were preserved.");
+        EditScene((doc, node) => GamesHudEditor.Apply(doc, node, baseline, text, anchors, x, y, width, height));
+    }
+
+    private void OnEngineStateChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    { if (!_disposed && !_retiring) PresentAuthoring(); });
+
+    private async Task FocusEngineAsync()
+    {
+        var owned = _ownedRunCancellation;
+        var authoring = _authoringBridge; var authoringRun = _authoringRun;
+        try
+        {
+            await _authorize(_lifetime.Token);
+            if ((owned is not null && ReferenceEquals(owned, _ownedRunCancellation) && _runner.IsRunning
+                || authoring is not null && ReferenceEquals(authoring, _authoringBridge)
+                    && ReferenceEquals(authoringRun, _authoringRun) && _authoringVisible && _authoringRunner?.IsRunning == true) && _embeddedHost.HasAttachedGame)
+                _embeddedHost.FocusGame();
+        }
+        catch (Exception e) { if (!_disposed) Label("status", e.Message); }
+    }
+
+    private long _sceneSelectionRequest;
+
+    private async Task RememberSceneSelectionAsync()
+    {
+        if (!_initialized || _project is null || _sceneDocument is null || _retiring || _disposed || IsPreview) return;
+        var request = ++_sceneSelectionRequest;
+        var project = _project; var source = _source; var sourceRevision = _sourceRevision;
+        var scene = _sceneDocument.SceneRelativePath; var node = _selectedSceneNode; var view = _activeView;
+        var root = project.Root;
+        var statusRevision = _statusRevision;
+        // Selection preferences are metadata. A same-scene edit/save must not discard
+        // its latest selection merely because the source snapshot or revision advanced.
+        bool IsSelectionCurrent() => !_disposed && !_retiring && request == _sceneSelectionRequest
+            && SamePreferenceRoot(_project?.Root, root)
+            && _sceneDocument?.SceneRelativePath == scene && _selectedSceneNode == node;
+        bool IsFeedbackCurrent() => IsSelectionCurrent() && !IsPreview && _activeView == view && ReferenceEquals(_project, project)
+            && ReferenceEquals(_source, source) && _sourceRevision == sourceRevision;
+        try
+        {
+            await _authorize(_lifetime.Token);
+            if (!IsSelectionCurrent()) return;
+            // Keep a pending selection outside the shared preferences record until its
+            // own actor admission succeeds. An older authorized save may coalesce only
+            // already-admitted records, never a newer selection whose admission is pending.
+            _preferences = _preferences with { Projects = (_preferences.Projects ?? []).Select(x => x.Root == root
+                ? x with { Scene = scene, Node = node,
+                    View = _activeView is "3d" or "2d" or "ui" ? _activeView :
+                        _lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d" } : x).ToArray() };
+            await SavePreferencesAsync(_lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // A newer selection or action owns its own feedback. Do not replace its
+            // result with an older asynchronous preference warning, even for the same text.
+            if (IsFeedbackCurrent() && _statusRevision == statusRevision)
+                Label("status", "The scene remains open, but its selection could not be remembered: " + e.Message);
+        }
+    }
+
+    private async Task ToggleEnginePauseAsync()
+    {
+        var owned = _ownedRunCancellation;
+        try
+        {
+            await _authorize(_lifetime.Token);
+            if (owned is null || !ReferenceEquals(owned, _ownedRunCancellation) || !_runner.IsRunning) return;
+            if (!_runner.CanPause) throw new InvalidOperationException("Pausing is unavailable for this platform's engine host.");
+            if (!_runner.SetPaused(!_runner.IsPaused))
+                throw new InvalidOperationException("The engine could not change its pause state. Its current run was preserved.");
+            Label("status", _runner.IsPaused ? "The owned engine process is paused." : "The owned engine process resumed.");
+        }
+        catch (Exception e) { if (!_disposed) Label("status", e.Message); }
+        finally { if (!_disposed) PresentAuthoring(); }
+    }
+
+    private async Task StartScenePreviewAsync(CancellationToken token)
+    {
+        await StopEngineAuthoringAsync();
+        if (_activeView == "preview") return;
+        if (!IsSceneSource) await ShowSceneViewAsync("return", token, startRenderer: false);
+        UpdateAuthoringDocument();
+        _previewDocument = _sceneDocument ?? throw new InvalidOperationException("Open a scene before previewing it.");
+        SetWorkspaceView("preview"); ResetScenePreview();
+        Label("status", "Scene preview opened paused. Play starts the saved scene's actual game code inside Games.");
+    }
+    private void ResetScenePreview()
+    {
+        _previewDocument = _sceneDocument;
+        PresentAuthoring();
+    }
+
+    private async Task ReadHudCanvasAsync(string root, CancellationToken token, Action? validateContext = null)
+    {
+        var width = 1152; var height = 648; var declared = false;
+        var source = await _workspace.ReadAsync(root, "project.godot", token);
+        token.ThrowIfCancellationRequested();
+        validateContext?.Invoke();
+        var display = false;
+        foreach (var raw in source.Text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith('[')) { display = line == "[display]"; continue; }
+            if (!display) continue;
+            var equals = line.IndexOf('='); if (equals < 1) continue;
+            var name = line[..equals].Trim(); var value = line[(equals + 1)..].Split(';')[0].Trim();
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var size) || size is < 1 or > 8192) continue;
+            if (name == "window/size/viewport_width") { width = size; declared = true; }
+            if (name == "window/size/viewport_height") { height = size; declared = true; }
+        }
+        var canvas = new Size(width, height);
+        if (_sceneViewport.HudCanvasSize != canvas) { _inspectorIdentity = null; _authoringPublishedKey = null; }
+        _sceneViewport.HudCanvasSize = canvas;
+        _hudCanvasDescription = $"{width} × {height} " + (declared ? "project viewport" : "preview canvas · dimensions not declared in project");
+    }
+
+    private IReadOnlyList<GamesViewportNode> BuildViewportNodes(GodotSceneDocument document, bool preview)
+    {
+        var byPath = document.Nodes.ToDictionary(x => x.NodePath, StringComparer.Ordinal);
+        var matrices = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);
+        bool Inherits(GodotSceneDocumentNode node, GodotSceneDocumentNode parent) => !node.TopLevel &&
+            (node.TransformKind == GodotSceneTransformKind.Spatial3D && parent.TransformKind == GodotSceneTransformKind.Spatial3D
+            || node.TransformKind == GodotSceneTransformKind.Canvas2D && parent.TransformKind == GodotSceneTransformKind.Canvas2D);
+        Matrix4x4 World(GodotSceneDocumentNode node, int depth = 0)
+        {
+            if (matrices.TryGetValue(node.NodePath, out var ready)) return ready;
+            if (depth > 64) return Matrix4x4.Identity;
+            var local = node.LocalTransform;
+            var parent = node.Parent is { } path && byPath.TryGetValue(path, out var n) && Inherits(node, n) ? World(n, depth + 1) : Matrix4x4.Identity;
+            return matrices[node.NodePath] = local * parent;
+        }
+        var result = new List<GamesViewportNode>();
+        foreach (var node in document.Nodes)
+        {
+            var parent = node.Parent is { } path && byPath.TryGetValue(path, out var p) && Inherits(node, p) ? World(p) : Matrix4x4.Identity;
+            var primitive = node.Mesh is null ? GamesPrimitiveKind.Marker : Enum.Parse<GamesPrimitiveKind>(node.Mesh.Kind.ToString());
+            Rect? hud = null;
+            if (node.Control is { IsSupported: true } control && HasSupportedHudAncestors(node, document))
+            {
+                var parentRect = HudParentRect(node, document);
+                var r = control.ResolveRect(new((float)parentRect.Width, (float)parentRect.Height));
+                hud = new(parentRect.X + r.X, parentRect.Y + r.Y, r.Width, r.Height);
+            }
+            var position = node.Position;
+            result.Add(new(node.NodePath, node.Name, node.Type ?? "Scene instance", position,
+                node.RotationDegrees ?? Vector3.Zero, node.Scale ?? Vector3.One, World(node), parent,
+                primitive, node.Mesh?.Size, hud, node.Control?.Text,
+                !preview && node.IsEditable && (CanEditTransform(node) && HasSupportedCpuTransformAncestors(node, document)
+                    || node.Control?.IsSupported == true && HasSupportedHudAncestors(node, document)) && IsSceneSource,
+                node.TransformKind == GodotSceneTransformKind.Canvas2D,
+                node.Mesh?.CenterOffset ?? Vector3.Zero, node.Mesh?.TopRadius, node.Mesh?.BottomRadius,
+                node.Mesh?.PlaneOrientation ?? 1, CanRotateScale: node.RotationDegrees is not null && node.Scale is not null,
+                HudMinimumSize: node.Control is { } layout ? new Size(layout.MinimumSize.X, layout.MinimumSize.Y) : null));
+        }
+        return result;
+    }
+    private static bool HasSupportedHudAncestors(GodotSceneDocumentNode node, GodotSceneDocument document)
+    {
+        if (HasUnsupportedCpuCanvasLayerAncestor(node, document)) return false;
+        var current = node; var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (!current.TopLevel && current.Parent is { } path)
+        {
+            if (!seen.Add(path)) return false;
+            var parent = document.Nodes.FirstOrDefault(x => x.NodePath == path);
+            if (parent is null) return false;
+            if (parent.TransformKind == GodotSceneTransformKind.Canvas2D || parent.Type?.EndsWith("Container", StringComparison.Ordinal) == true)
+                return false;
+            if (parent.TransformKind != GodotSceneTransformKind.Control) return true;
+            if (parent.Control?.IsSupported != true || parent.Type is not ("Control" or "ColorRect")) return false;
+            current = parent;
+        }
+        return true;
+    }
+
+    private static bool HasSupportedCpuTransformAncestors(GodotSceneDocumentNode node, GodotSceneDocument document)
+    {
+        if (node.TransformKind == GodotSceneTransformKind.Canvas2D && HasUnsupportedCpuCanvasLayerAncestor(node, document)) return false;
+        var current = node; var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (!current.TopLevel && current.Parent is { } path)
+        {
+            if (!seen.Add(path)) return false;
+            var parent = document.Nodes.FirstOrDefault(x => x.NodePath == path);
+            if (parent is null) return false;
+            if (current.TransformKind == GodotSceneTransformKind.Canvas2D && parent.TransformKind == GodotSceneTransformKind.Control) return false;
+            if (parent.TransformKind != current.TransformKind) return true;
+            if (!parent.HasSupportedTransform) return false;
+            current = parent;
+        }
+        return true;
+    }
+
+    private static bool HasUnsupportedCpuCanvasLayerAncestor(GodotSceneDocumentNode node, GodotSceneDocument document)
+    {
+        // A CanvasLayer still owns descendant canvases through neutral Node and
+        // top_level transform boundaries. The source-only viewport does not model
+        // its independent canvas transform; it cannot safely offer those handles.
+        var current = node; var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (current.Parent is { } path)
+        {
+            if (!seen.Add(path)) return true;
+            var parent = document.Nodes.FirstOrDefault(x => x.NodePath == path);
+            if (parent is null || parent.Type == "CanvasLayer") return true;
+            current = parent;
+        }
+        return false;
+    }
+
+    private Rect HudParentRect(GodotSceneDocumentNode node, GodotSceneDocument document, int depth = 0)
+    {
+        var canvas = new Rect(0, 0, _sceneViewport.HudCanvasSize.Width, _sceneViewport.HudCanvasSize.Height);
+        if (depth > 64 || node.TopLevel || node.Parent is null) return canvas;
+        var parent = document.Nodes.FirstOrDefault(x => x.NodePath == node.Parent);
+        if (parent?.Control is not { IsSupported: true } control) return canvas;
+        var ancestor = HudParentRect(parent, document, depth + 1);
+        var rect = control.ResolveRect(new((float)ancestor.Width, (float)ancestor.Height));
+        return new(ancestor.X + rect.X, ancestor.Y + rect.Y, rect.Width, rect.Height);
+    }
+
+    private void PresentAuthoringViewport()
+    {
+        var document = IsPreview ? _previewDocument : _sceneDocument;
+        _sceneViewport.ViewKind = IsPreview ? _lastSceneView : _activeView == "ui" ? GamesSceneViewKind.Hud
+            : _activeView == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+        _sceneViewport.ShowHudOverlay = IsPreview;
+        _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
+        _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
+        Label("viewport-mode", IsPreview ? (_enginePreview
+                ? _runner.IsRunning ? (_runner.IsPaused ? "Paused · engine" : "Playing · engine") : "Starting · engine"
+                : "Paused · authored scene")
+            : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D · perspective");
+        Label("viewport-space", _activeView == "ui" ? "Responsive" : "World");
+        Label("viewport-footer", _activeView == "ui" ? "CUI Visual Builder · authored scene controls · " + _hudCanvasDescription
+            : IsPreview ? "Preview state is separate from saved scene data." : (_selectedSceneNode ?? "No object selected") + " · project scene coordinates");
+        Label("preview-info", _enginePreview
+            ? !_runner.IsRunning ? "Starting the saved scene inside Games. Runtime state is separate from authored scene files."
+                : _runner.IsPaused ? "The game process is paused. Resume continues the current run. Runtime state is separate from authored scene files."
+                : "The project is executing inside Games. Focus the game to use its configured controls. Runtime state is separate from authored scene files."
+            : "Authored layout preview. Play starts the saved scene's actual scripts and physics inside Games. No movement behaviour is inferred from node or property names.");
+    }
+
+    private string PreviewSupportMessage() => !_enginePreview
+        ? "Authored layout preview. Play starts the saved scene's scripts and physics inside Games."
+        : !_runner.IsRunning ? "Starting the saved scene in the game runtime…"
+        : _runner.IsPaused ? "Game runtime paused. Resume continues this run; Stop ends it."
+        : "Running saved scene. Its scripts and physics execute inside Games.";
+    private void PresentAuthoringSelection()
+    {
+        _presentingAuthoring = true;
+        try
+        {
+            var identity = _sceneDocument is null ? null : _sceneDocument.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath;
+            if (identity != _sceneGraphIdentity) { _collapsedSceneNodes.Clear(); _sceneGraphIdentity = identity; }
+            var sourceNodes = _sceneDocument?.Nodes ?? [];
+            var children = sourceNodes.GroupBy(node => node.Parent ?? "\0", StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            var rows = new List<AuthoringNodeChoice>();
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            if (_selectedSceneNode is { } selectedPath)
+            {
+                var current = sourceNodes.FirstOrDefault(node => node.NodePath == selectedPath);
+                var ancestorPaths = new HashSet<string>(StringComparer.Ordinal);
+                while (current?.Parent is { } parent && ancestorPaths.Add(parent))
+                { _collapsedSceneNodes.Remove(parent); current = sourceNodes.FirstOrDefault(node => node.NodePath == parent); }
+            }
+            void Visit(GodotSceneDocumentNode root, int depth)
+            {
+                if (!visited.Add(root.NodePath)) return;
+                var show = _activeView != "ui" || root.Control is not null;
+                var descendants = children.GetValueOrDefault(root.NodePath) ?? [];
+                var collapsed = show && _collapsedSceneNodes.Contains(root.NodePath);
+                if (show) rows.Add(new(root, depth, descendants.Length > 0, collapsed));
+                foreach (var child in descendants)
+                {
+                    if (collapsed) { MarkHidden(child); continue; }
+                    Visit(child, depth + (show ? 1 : 0));
+                }
+            }
+            void MarkHidden(GodotSceneDocumentNode node)
+            {
+                if (!visited.Add(node.NodePath)) return;
+                foreach (var child in children.GetValueOrDefault(node.NodePath) ?? []) MarkHidden(child);
+            }
+            foreach (var root in children.GetValueOrDefault("\0") ?? []) Visit(root, 0);
+            foreach (var node in sourceNodes) if (!visited.Contains(node.NodePath)) Visit(node, 0);
+            var nodes = rows.ToArray();
+            Select("authoring-nodes").ItemsSource = nodes;
+            Select("authoring-nodes").SelectedItem = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
+            var selected = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
+            CuiPropertyPresentation.Set(_controls["toggle-branch"], "Content", selected?.Collapsed == true ? "Expand branch" : "Collapse branch", CuiPropertyLevel.Instance, "Games", order: 2);
+        }
+        finally { _presentingAuthoring = false; }
+    }
+    private void PresentAuthoringInspector()
+    {
+        var selected = SelectedSceneNode();
+        Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
+        Label("entity-type", selected is null ? "" : (selected.Type ?? "Linked scene instance") + " · " + selected.NodePath);
+        Label("entity-role", selected is null ? "" : SceneGraphType(selected.Type));
+        var identity = selected is null ? null : _sceneDocument!.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath + "\0" + _sceneDocument.SourceSha256 + "\0" + selected.NodePath;
+        var newIdentity = identity != _inspectorIdentity;
+        // Busy/ready presentation must not replace values the owner has just typed
+        // before the Apply action reads them. Only a new source/selection repopulates.
+        if (identity != _inspectorIdentity)
+        {
+            _inspectorIdentity = identity;
+            _hudBaseline = null;
+            if (selected is not null)
+            {
+                SetNumberVector("position", selected.Position);
+                SetNumberVector("rotation", selected.RotationDegrees ?? Vector3.Zero);
+                SetNumberVector("scale", selected.Scale ?? Vector3.One);
+                if (selected.Control is { } control)
+                {
+                    _hudBaseline = ReadHudInspection(selected);
+                    Input("hud-text").Text = _hudBaseline.Text;
+                    Select("hud-anchor").SelectedIndex = _hudBaseline.AnchorIndex;
+                    Number("hud-x").Value = (decimal)_hudBaseline.X;
+                    Number("hud-y").Value = (decimal)_hudBaseline.Y;
+                    // Existing authored dimensions (including zero/oversized values) must not
+                    // be clamped into an unintended layout edit when only text changes.
+                    Number("hud-width").Maximum = Math.Max(1_000_000_000m, (decimal)_hudBaseline.Width);
+                    Number("hud-width").Value = (decimal)_hudBaseline.Width;
+                    Number("hud-height").Maximum = Math.Max(1_000_000_000m, (decimal)_hudBaseline.Height);
+                    Number("hud-height").Value = (decimal)_hudBaseline.Height;
+                }
+            }
+            var propertyName = (Select("component-property").SelectedItem as PropertyChoice)?.Property.Name;
+            var properties = (selected?.Properties ?? []).Where(x => x.IsEditable
+                && (x.Kind is GodotSceneValueKind.Number or GodotSceneValueKind.Boolean or GodotSceneValueKind.String)
+                && x.Name is not ("text" or "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or "offset_left" or "offset_top" or "offset_right" or "offset_bottom"))
+                .Select(x => new PropertyChoice(x)).ToArray();
+            Select("component-property").ItemsSource = properties;
+            Select("component-property").SelectedItem = properties.FirstOrDefault(x => x.Property.Name == propertyName) ?? properties.FirstOrDefault();
+        }
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview;
+        var editable = ready && IsSceneSource && selected?.IsEditable == true;
+        PresentUiStyle(selected, newIdentity, editable);
+        var hasProperties = Select("component-property").Items.Count > 0;
+        _bindings.Set("Games.TransformInspector", !IsPreview && _activeView != "ui" && selected is not null);
+        _bindings.Set("Games.HudInspector", !IsPreview && _activeView == "ui" && selected?.Control is not null);
+        _bindings.Set("Games.HasComponentProperties", !IsPreview && hasProperties);
+        foreach (var axis in new[] { "x", "y", "z" })
+        {
+            Enabled("position-" + axis, editable && CanEditTransform(selected!));
+            Enabled("rotation-" + axis, editable && selected!.RotationDegrees is not null);
+            Enabled("scale-" + axis, editable && selected!.Scale is not null);
+            if (selected?.TransformKind == GodotSceneTransformKind.Canvas2D)
+            {
+                if (axis == "z") { Enabled("position-z", false); Enabled("scale-z", false); }
+                if (axis != "z") Enabled("rotation-" + axis, false);
+            }
+        }
+        foreach (var key in new[] { "hud-x", "hud-y", "hud-width", "hud-height" }) Enabled(key, editable && _hudBaseline?.CanEditLayout == true);
+        Enabled("hud-anchor", editable && _hudBaseline?.CanEditLayout == true);
+        Input("hud-text").IsReadOnly = !editable || _hudBaseline?.CanEditText != true;
+        Label("hud-layout-notice", _hudBaseline?.LayoutNotice ?? "");
+        Input("component-value").IsReadOnly = !editable;
+        Enabled("component-property", editable);
+        Enabled("component-type", editable);
+        Input("component-name").IsReadOnly = !editable;
+        Enabled("add-component", editable);
+        Enabled("authoring-nodes", ready);
+        Enabled("toggle-branch", ready && selected is not null && _sceneDocument!.Nodes.Any(node => node.Parent == selected.NodePath));
+        Enabled("scene-picker", ready);
+        Enabled("scene-assets", ready);
+        _sceneViewport.IsEnabled = ready || IsPreview;
+        Enabled("apply-transform", editable && CanEditTransform(selected!));
+        Enabled("apply-hud", editable && (_hudBaseline?.CanEditLayout == true || _hudBaseline?.CanEditText == true));
+        Enabled("apply-property", editable && hasProperties);
+        Enabled("entity-source", ready && selected is not null);
+        PresentAssetAssignment();
+    }
+    private void PresentAuthoring()
+    {
+        if (!_controls.ContainsKey("scene-heading")) return;
+        _bindings.Set("Games.Authoring", IsAuthoring);
+        _bindings.Set("Games.EnginePreview", _enginePreview);
+        _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
+        _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
+        _bindings.Set("Games.ThreeD", _activeView == "3d");
+        _bindings.Set("Games.TwoD", _activeView == "2d");
+        _bindings.Set("Games.EngineTwoD", _activeView == "2d" && _authoringVisible);
+        _bindings.Set("Games.Hud", _activeView == "ui");
+        _bindings.Set("Games.Preview", IsPreview);
+        _bindings.Set("Games.EditScene", !IsPreview);
+        _bindings.Set("Games.TransformScene", !IsPreview && _activeView != "ui" && !_authoringVisible);
+        _bindings.Set("Games.ToolSelect", _sceneViewport.Tool == GamesSceneTool.Select && !_engineResizeTool);
+        _bindings.Set("Games.ToolResize", _engineResizeTool);
+        _bindings.Set("Games.ToolMove", _sceneViewport.Tool == GamesSceneTool.Move);
+        _bindings.Set("Games.ToolRotate", _sceneViewport.Tool == GamesSceneTool.Rotate);
+        _bindings.Set("Games.ToolScale", _sceneViewport.Tool == GamesSceneTool.Scale);
+        Label("scene-heading", _sceneDocument?.SceneRelativePath ?? "Choose a scene");
+        Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved scene draft" : "Saved scene source");
+        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene graph");
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring;
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset")))
+            Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
+        PresentScenePicker();
+        var assets = _project?.Files.Where(x => x.Kind is GodotFileKind.Asset or GodotFileKind.Resource or GodotFileKind.Script).Select(x => new FileChoice(x)).ToArray() ?? [];
+        var selectedAsset = (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath;
+        Select("scene-assets").ItemsSource = assets;
+        Select("scene-assets").SelectedItem = assets.FirstOrDefault(x => x.File.RelativePath == selectedAsset) ?? assets.FirstOrDefault();
+        PresentAuthoringSelection(); PresentAuthoringInspector(); PresentAuthoringViewport();
+        Enabled("preview-toggle", _enginePreview && _runner.IsRunning ? _runner.CanPause : ready);
+        Enabled("preview-restart", ready || _ownedRunCancellation is not null);
+        Enabled("stop-preview", ready || _ownedRunCancellation is not null);
+        Enabled("focus-game", (_enginePreview && _runner.IsRunning || _authoringVisible && _authoringRunner?.IsRunning == true) && _embeddedHost.HasAttachedGame);
+        CuiPropertyPresentation.Set(_controls["preview-toggle"], "Content",
+            _enginePreview && _runner.IsRunning ? (_runner.IsPaused ? "Resume" : "Pause") : "Play",
+            CuiPropertyLevel.Instance, "Games", order: 2);
+        var notices = _sceneDocument?.Warnings.Concat(_sceneDocument.Nodes.Where(x => x.TransformNotice is not null).Select(x => x.Name + ": " + x.TransformNotice)).Distinct().Take(4).ToArray() ?? [];
+        Label("scene-support", IsPreview ? PreviewSupportMessage()
+            : string.Join(" ", notices.Concat(string.IsNullOrEmpty(_authoringNotice) ? [] : new[] { _authoringNotice })));
+    }
+
+    private void LayoutAuthoring(bool narrow)
+    {
+        _bindings.Set("Games.SceneColumns", narrow ? "1fr" : IsPreview ? "0 1fr 260" : Bounds.Width < 1000 ? "165 1fr 215" : "205 1fr 245");
+        _bindings.Set("Games.SceneRows", narrow ? "Auto Auto Auto" : "Auto");
+        _bindings.Set("Games.HierarchyRow", narrow ? 1 : 0);
+        _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", narrow ? 0 : 1);
+        _bindings.Set("Games.InspectorRow", narrow ? 2 : 0); _bindings.Set("Games.InspectorColumn", narrow ? 0 : 2);
+    }
+    private void ResetAuthoring()
+    {
+        _sceneDocument = null; _selectedSceneNode = null; _inspectorIdentity = null; _hudBaseline = null; _scenePickerSourceKey = null;
+        _previewDocument = null; _leavePreviewAfterEngine = false;
+        SetWorkspaceView("development");
+    }
+}

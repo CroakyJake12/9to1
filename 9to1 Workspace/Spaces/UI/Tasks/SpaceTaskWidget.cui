@@ -7,6 +7,10 @@
     <Action name="AllowTaskPermission" command="task.allow-permission" />
     <Action name="DenyTaskPermission" command="task.deny-permission" />
     <Action name="CloseTaskPermission" command="task.close-permission" />
+    <Action name="ReviewWorkspaceWrite" command="task.review-workspace-write" />
+    <Action name="AllowWorkspaceWrite" command="task.allow-workspace-write" />
+    <Action name="DenyWorkspaceWrite" command="task.deny-workspace-write" />
+    <Action name="CloseWorkspaceWrite" command="task.close-workspace-write" />
     <Action name="ShowGoal">
       <Set Target="GoalView" Value="True" />
       <Set Target="PlanView" Value="False" />
@@ -77,40 +81,43 @@
   <Variable Type="bool" ID="OutputsView">False</Variable>
   <Variable Type="bool" ID="TaskDetailsOpen">False</Variable>
   <Page>
-    <Container id="space-task-widget" margin="16" accessible-name="Task workspace" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="12">
-      <Container id="space-task-header" Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="20" accessible-name="Task header">
-        <Text id="space-task-authored-text-01" text="Agent" font-size="11" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
-        <Text id="space-task-title" text="{Binding Title}" font-size="24" font-weight="Bold" text-wrapping="Wrap" />
+    <Container id="space-task-widget" margin="32,28,32,18" accessible-name="Task workspace" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="12">
+      <Container id="space-task-header" Type="Vertical Stack" CellGap="8" Padding="0,7,0,14" Background="{Resource CuiTransparentBrush}" CornerRadius="0" accessible-name="Task header">
+        <Text id="space-task-authored-text-01" text="Agent" font-size="12" font-weight="650" foreground="{Resource CuiTextSoftBrush}" />
+        <Text id="space-task-title" text="{Binding Title}" font-size="28" font-weight="900" text-wrapping="Wrap" />
         <Container id="space-task-authored-container-01" Type="Wrap" CellGap="8">
           <Container id="space-task-authored-container-02" Type="Horizontal Stack" Padding="10,4" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}">
             <Text id="space-task-state" text="{Binding HeaderState}" font-weight="SemiBold" text-wrapping="Wrap" accessible-name="Current task state" />
           </Container>
         </Container>
         <Text id="space-task-authored-text-02" text="Review this task's progress and retained work." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
-        <Container id="space-task-header-actions" Type="Wrap" CellGap="8" HorizontalAlignment="Right" accessible-name="Task controls">
-          <Button id="space-task-pause" action="PauseTask" IsVisible="{Binding ShowPauseOriginal}" IsEnabled="{Binding CanPauseOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6" accessible-name="{Binding PauseLabel}" tooltip="Pause this task at a supported continuation point">
+        <Text id="task-permission-notice" text="{Binding PermissionNotice}" IsVisible="{Binding HasPermissionNotice}" foreground="{Resource CuiInformationBrush}" text-wrapping="Wrap" accessible-name="Permission review update" />
+        <Text id="task-workspace-write-notice" text="{Binding WorkspaceWriteStatus}" IsVisible="{Binding HasWorkspaceWriteNotice}" foreground="{Resource CuiInformationBrush}" text-wrapping="Wrap" accessible-name="File change review update" />
+        <Container id="space-task-header-actions" Type="Wrap" CellGap="9" HorizontalAlignment="Left" accessible-name="Task controls">
+          <Button id="space-task-pause" action="PauseTask" IsVisible="{Binding ShowPauseOriginal}" IsEnabled="{Binding CanPauseOriginal}" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="{Binding PauseLabel}" tooltip="Pause this task at a supported continuation point">
             <Container id="space-task-authored-container-03" Type="Horizontal Stack" CellGap="6">
               <Image id="space-task-authored-image-01" Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
               <Text id="space-task-authored-text-03" text="{Binding PauseLabel}" />
             </Container>
           </Button>
-          <Button id="space-task-resume" action="ResumeTask" IsVisible="{Binding ShowResumeOriginal}" IsEnabled="{Binding CanResumeOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6" accessible-name="{Binding ResumeLabel}" tooltip="Continue this same task from its supported continuation point">
+          <Button id="space-task-resume" action="ResumeTask" IsVisible="{Binding ShowResumeOriginal}" IsEnabled="{Binding CanResumeOriginal}" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="{Binding ResumeLabel}" tooltip="Continue this same task from its supported continuation point">
             <Container id="space-task-authored-container-04" Type="Horizontal Stack" CellGap="6">
               <Image id="space-task-authored-image-02" Source="avares://Haven/Assets/composer-resume.svg" Width="16" Height="16" />
               <Text id="space-task-authored-text-04" text="{Binding ResumeLabel}" />
             </Container>
           </Button>
-          <Button id="space-task-stop" action="StopTask" IsVisible="{Binding HasTask}" IsEnabled="{Binding CanStopOriginal}" MinHeight="36" CornerRadius="18" Padding="12,6" accessible-name="{Binding StopLabel}" tooltip="Stop this task and retain its recorded work">
+          <Button id="space-task-stop" action="StopTask" IsVisible="{Binding HasTask}" IsEnabled="{Binding CanStopOriginal}" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="{Binding StopLabel}" tooltip="Stop this task and retain its recorded work">
             <Container id="space-task-authored-container-05" Type="Horizontal Stack" CellGap="6">
               <Image id="space-task-authored-image-03" Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
               <Text id="space-task-authored-text-05" text="{Binding StopLabel}" />
             </Container>
           </Button>
-          <Button id="space-task-refresh" action="task.refresh" content="Refresh task" MinHeight="36" CornerRadius="18" accessible-name="Refresh this canonical task" />
+          <Button id="space-task-refresh" action="task.refresh" content="Refresh task" MinHeight="40" CornerRadius="14" accessible-name="Refresh this canonical task" />
+          <Button id="task-workspace-write-review-trigger" action="ReviewWorkspaceWrite" content="Review file changes" IsVisible="{Binding HasWorkspaceWriteReview}" IsEnabled="{Binding CanReviewWorkspaceWrite}" MinHeight="40" CornerRadius="14" accessible-name="Review this task's proposed file changes" />
         </Container>
       </Container>
-      <Container id="space-task-tabs" Row="1" Type="Horizontal Stack" CellGap="4" HorizontalScrolling="True" VerticalScrolling="False" HorizontalOverflowArrows="True" accessible-name="Task views">
-        <Button id="space-task-tab-goal" action="ShowGoal" Selected="{Binding GoalView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Goal" tooltip="Review goal for this same task">
+      <Container id="space-task-tabs" Row="1" Type="Horizontal Stack" CellGap="5" HorizontalScrolling="True" VerticalScrolling="False" HorizontalOverflowArrows="True" accessible-name="Task views">
+        <Button id="space-task-tab-goal" action="ShowGoal" Selected="{Binding GoalView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Goal" tooltip="Review goal for this same task">
           <Container id="space-task-authored-container-06" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding GoalView}">
               <Text id="space-task-authored-text-06" text="Goal" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -121,7 +128,7 @@
             <Container id="space-task-authored-container-07" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding GoalView}" Type="Vertical Stack" />
           </Container>
         </Button>
-        <Button id="space-task-tab-plan" action="ShowPlan" Selected="{Binding PlanView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Plan" tooltip="Review plan for this same task">
+        <Button id="space-task-tab-plan" action="ShowPlan" Selected="{Binding PlanView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Plan" tooltip="Review plan for this same task">
           <Container id="space-task-authored-container-08" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding PlanView}">
               <Text id="space-task-authored-text-08" text="Plan" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -132,7 +139,7 @@
             <Container id="space-task-authored-container-09" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding PlanView}" Type="Vertical Stack" />
           </Container>
         </Button>
-        <Button id="space-task-tab-checkpoints" action="ShowCheckpoints" Selected="{Binding CheckpointsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Checkpoints" tooltip="Review checkpoints for this same task">
+        <Button id="space-task-tab-checkpoints" action="ShowCheckpoints" Selected="{Binding CheckpointsView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Checkpoints" tooltip="Review checkpoints for this same task">
           <Container id="space-task-authored-container-10" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding CheckpointsView}">
               <Text id="space-task-authored-text-10" text="Checkpoints" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -143,7 +150,7 @@
             <Container id="space-task-authored-container-11" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding CheckpointsView}" Type="Vertical Stack" />
           </Container>
         </Button>
-        <Button id="space-task-tab-action-log" action="ShowActionLog" Selected="{Binding ActionLogView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Action Log" tooltip="Review action log for this same task">
+        <Button id="space-task-tab-action-log" action="ShowActionLog" Selected="{Binding ActionLogView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Action Log" tooltip="Review action log for this same task">
           <Container id="space-task-authored-container-12" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding ActionLogView}">
               <Text id="space-task-authored-text-12" text="Action Log" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -154,7 +161,7 @@
             <Container id="space-task-authored-container-13" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding ActionLogView}" Type="Vertical Stack" />
           </Container>
         </Button>
-        <Button id="space-task-tab-assumptions" action="ShowAssumptions" Selected="{Binding AssumptionsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Assumptions" tooltip="Review assumptions for this same task">
+        <Button id="space-task-tab-assumptions" action="ShowAssumptions" Selected="{Binding AssumptionsView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Assumptions" tooltip="Review assumptions for this same task">
           <Container id="space-task-authored-container-14" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding AssumptionsView}">
               <Text id="space-task-authored-text-14" text="Assumptions" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -165,7 +172,7 @@
             <Container id="space-task-authored-container-15" Row="1" Height="2" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding AssumptionsView}" Type="Vertical Stack" />
           </Container>
         </Button>
-        <Button id="space-task-tab-outputs" action="ShowOutputs" Selected="{Binding OutputsView}" Padding="10,8,10,0" MinHeight="40" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Outputs" tooltip="Review outputs for this same task">
+        <Button id="space-task-tab-outputs" action="ShowOutputs" Selected="{Binding OutputsView}" Padding="15,12,15,0" MinHeight="47" CornerRadius="0" Background="Transparent" Chromeless="True" accessible-name="Outputs" tooltip="Review outputs for this same task">
           <Container id="space-task-authored-container-16" Type="Grid" RowSizes="Auto 2" CellGap="6">
             <If Condition="{Binding OutputsView}">
               <Text id="space-task-authored-text-16" text="Outputs" font-weight="SemiBold" foreground="{Resource CuiAccentPrimaryBrush}" />
@@ -180,9 +187,32 @@
       <Container id="space-task-review" Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
         <Container id="space-task-review-columns" Type="Grid" ColumnSizes="{Binding ReviewColumns}" RowSizes="Auto Auto" CellGap="16">
           <Container id="space-task-primary" Type="Vertical Stack" CellGap="12">
+            <Container id="task-workspace-write-review" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding WorkspaceWriteOpen}" accessible-name="Original task file change review">
+              <Text text="Review file changes" font-size="16" font-weight="850" />
+              <Text text="{Binding WorkspaceWriteSummary}" text-wrapping="Wrap" />
+              <Text text="{Binding WorkspaceWriteRoot}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Reviewed project location" />
+              <Text text="{Binding WorkspaceWriteTool}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Requested file operation" />
+              <Input id="task-workspace-write-files" Type="Select" HorizontalAlignment="Stretch" accessible-name="File in this proposed change" />
+              <Container Type="Grid" ColumnSizes="{Binding WorkspaceWriteColumns}" RowSizes="Auto Auto" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text text="{Binding WorkspaceWriteBeforeLabel}" font-weight="SemiBold" text-wrapping="Wrap" />
+                  <Input id="task-workspace-write-before" Type="Text" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="180" MaxHeight="400" HorizontalAlignment="Stretch" accessible-name="Complete original file text" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" Column="{Binding WorkspaceWriteAfterColumn}" Row="{Binding WorkspaceWriteAfterRow}">
+                  <Text text="{Binding WorkspaceWriteAfterLabel}" font-weight="SemiBold" text-wrapping="Wrap" />
+                  <Input id="task-workspace-write-after" Type="Text" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="180" MaxHeight="400" HorizontalAlignment="Stretch" accessible-name="Complete proposed replacement text" />
+                </Container>
+              </Container>
+              <Text text="{Binding WorkspaceWriteStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="8">
+                <Button id="task-workspace-write-allow" action="AllowWorkspaceWrite" content="Allow once" IsEnabled="{Binding CanRespondWorkspaceWrite}" accessible-name="Allow this exact pending file change once" />
+                <Button id="task-workspace-write-deny" action="DenyWorkspaceWrite" content="Deny changes" IsEnabled="{Binding CanRespondWorkspaceWrite}" accessible-name="Deny this pending file change" />
+                <Button id="task-workspace-write-close" action="CloseWorkspaceWrite" content="Close review" IsEnabled="{Binding CanCloseWorkspaceWrite}" accessible-name="Close file review without a decision" />
+              </Container>
+            </Container>
             <Container id="space-task-goal-view" Type="Vertical Stack" CellGap="12" IsVisible="{Binding GoalView}" accessible-name="Goal view">
-              <Container id="space-task-goal" Type="Vertical Stack" CellGap="10" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-                <Text id="space-task-authored-text-18" text="Goal" font-size="20" font-weight="SemiBold" />
+              <Container id="space-task-goal" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                <Text id="space-task-authored-text-18" text="Goal" font-size="16" font-weight="850" />
                 <Text id="space-task-authored-text-19" text="Objective summary" font-size="12" foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="space-task-authored-text-20" text="{Binding Objective}" text-wrapping="Wrap" accessible-name="Saved task objective summary" />
                 <Container id="space-task-authored-container-18" Type="Wrap" CellGap="8">
@@ -195,8 +225,8 @@
                 </Container>
                 <Text id="space-task-authored-text-23" text="Full goal details are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
-              <Container id="space-task-authored-container-21" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" accessible-name="Recorded progress">
-                <Text id="space-task-authored-text-24" text="Recorded progress" font-size="18" font-weight="SemiBold" />
+              <Container id="space-task-authored-container-21" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" accessible-name="Recorded progress">
+                <Text id="space-task-authored-text-24" text="Recorded progress" font-size="16" font-weight="850" />
                 <Text id="space-task-progress" text="{Binding ProgressSummary}" text-wrapping="Wrap" />
                 <Text id="space-task-authored-text-25" text="{Binding ExecutionSummary}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
                 <Text id="space-task-authored-text-26" text="{Binding AcceptanceSummary}" text-wrapping="Wrap" />
@@ -204,8 +234,8 @@
               </Container>
             </Container>
             <Container id="space-task-plan-view" Type="Vertical Stack" CellGap="12" IsVisible="{Binding PlanView}" accessible-name="Plan view">
-              <Container id="space-task-authored-container-22" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-                <Text id="space-task-authored-text-28" text="Plan" font-size="20" font-weight="SemiBold" />
+              <Container id="space-task-authored-container-22" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                <Text id="space-task-authored-text-28" text="Plan" font-size="16" font-weight="850" />
                 <Text id="space-task-authored-text-29" text="{Binding PlanRevision}" foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="space-task-authored-text-30" text="{Binding ProgressSummary}" text-wrapping="Wrap" />
                 <Text id="space-task-authored-text-31" text="Recorded steps and their current states." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
@@ -229,30 +259,30 @@
                   </Container>
                 </If>
                 <Else>
-                  <Container id="space-task-authored-container-26" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" Type="Vertical Stack">
+                  <Container id="space-task-authored-container-26" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" Type="Vertical Stack">
                     <Text id="space-task-authored-text-37" text="No plan steps are recorded for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
                   </Container>
                 </Else>
               </If>
             </Container>
             <Container id="space-task-checkpoints-view" Type="Vertical Stack" CellGap="12" IsVisible="{Binding CheckpointsView}" accessible-name="Checkpoints view">
-              <Container id="space-task-authored-container-27" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-                <Text id="space-task-authored-text-38" text="Saved execution checkpoints" font-size="20" font-weight="SemiBold" />
+              <Container id="space-task-authored-container-27" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                <Text id="space-task-authored-text-38" text="Saved execution checkpoints" font-size="16" font-weight="850" />
                 <Text id="space-task-authored-text-39" text="{Binding Checkpoint}" text-wrapping="Wrap" />
                 <Text id="space-task-authored-text-40" text="Checkpoint details are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
-              <Container id="space-task-authored-container-28" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-                <Text id="space-task-authored-text-41" text="Accepted work" font-size="18" font-weight="SemiBold" />
+              <Container id="space-task-authored-container-28" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                <Text id="space-task-authored-text-41" text="Accepted work" font-size="16" font-weight="850" />
                 <Text id="space-task-authored-text-42" text="{Binding AcceptedWork}" text-wrapping="Wrap" />
                 <Text id="space-task-authored-text-43" text="This completed work remains recorded with the task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
-              <Container id="space-task-authored-container-29" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-                <Text id="space-task-authored-text-44" text="Planned milestones" font-size="18" font-weight="SemiBold" />
+              <Container id="space-task-authored-container-29" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                <Text id="space-task-authored-text-44" text="Planned milestones" font-size="16" font-weight="850" />
                 <Text id="space-task-authored-text-45" text="Milestones are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
               </Container>
             </Container>
-            <Container id="space-task-action-log-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding ActionLogView}" accessible-name="Action Log view">
-              <Text id="space-task-authored-text-46" text="Action Log" font-size="20" font-weight="SemiBold" />
+            <Container id="space-task-action-log-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding ActionLogView}" accessible-name="Action Log view">
+              <Text id="space-task-authored-text-46" text="Action Log" font-size="16" font-weight="850" />
               <Text id="space-task-authored-text-47" text="{Binding ActionLogStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Action Log status" />
               <Container id="space-task-authored-container-30" Type="Wrap" CellGap="8" IsVisible="{Binding HasTaskEventHistory}">
                 <Button id="space-task-action-log-refresh" action="RefreshActionLog" content="Refresh" IsEnabled="{Binding CanRefreshActionLog}" accessible-name="Refresh action log" />
@@ -272,12 +302,12 @@
                 </Container>
               </If>
             </Container>
-            <Container id="space-task-assumptions-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding AssumptionsView}" accessible-name="Assumptions view">
-              <Text id="space-task-authored-text-48" text="Assumptions" font-size="20" font-weight="SemiBold" />
+            <Container id="space-task-assumptions-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding AssumptionsView}" accessible-name="Assumptions view">
+              <Text id="space-task-authored-text-48" text="Assumptions" font-size="16" font-weight="850" />
               <Text id="space-task-assumptions-unavailable" text="Assumptions are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
             </Container>
-            <Container id="space-task-outputs-view" Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding OutputsView}" accessible-name="Outputs view">
-              <Text id="space-task-authored-text-49" text="Recorded tool results" font-size="20" font-weight="SemiBold" />
+            <Container id="space-task-outputs-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding OutputsView}" accessible-name="Outputs view">
+              <Text id="space-task-authored-text-49" text="Recorded tool results" font-size="16" font-weight="850" />
               <Text id="space-task-authored-text-50" text="{Binding OutputsStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Recorded tool results status" />
               <Container id="space-task-authored-container-31" Type="Wrap" CellGap="8" IsVisible="{Binding HasTaskEventHistory}">
                 <Button id="space-task-outputs-refresh" action="RefreshOutputs" content="Refresh" IsEnabled="{Binding CanRefreshOutputs}" accessible-name="Refresh recorded tool results" />
@@ -298,7 +328,23 @@
               </If>
               <Text id="space-task-authored-text-51" text="Saved artifacts are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
             </Container>
-            <Container id="space-task-details-card" Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+          </Container>
+          <Container id="space-task-secondary" Column="{Binding ReviewSecondaryColumn}" Row="{Binding ReviewSecondaryRow}" Type="Vertical Stack" CellGap="12">
+            <Container id="space-task-authored-container-34" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding HasPermissionReview}">
+              <Text id="space-task-authored-text-67" text="Permission request" font-size="16" font-weight="850" />
+              <Text id="space-task-authored-text-68" text="Inspect this task's exact request and recorded decision." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+              <Button id="task-permission-review-trigger" action="ReviewTaskPermission" content="Review permission request" Interactive="{Binding CanReviewPermission}" accessible-name="Review this task's actual permission request and decision" />
+            </Container>
+            <Container id="space-task-authored-container-35" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding HasFollowUps}">
+              <Text id="space-task-authored-text-69" text="Steering and queued work" font-size="16" font-weight="850" />
+              <Text id="space-task-authored-text-70" text="{Binding FollowUps}" text-wrapping="Wrap" accessible-name="Steering and queued work" />
+            </Container>
+            <Container id="space-task-authored-container-36" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+              <Text id="space-task-authored-text-71" text="Development workspace" font-size="16" font-weight="850" />
+              <Text id="space-task-authored-text-72" text="{Binding ProjectSummary}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+              <Button id="space-task-open-dev" action="dev.open" content="Open in Dev" accessible-name="Open this same project and task in Dev" Interactive="{Binding CanOpenDev}" />
+            </Container>
+            <Container id="space-task-details-card" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16">
               <Button id="space-task-details-toggle" action="ToggleTaskDetails" Selected="{Binding TaskDetailsOpen}" Background="Transparent" Chromeless="True" HorizontalAlignment="Left" Padding="0" MinHeight="32" accessible-name="Show or hide task details" tooltip="Inspect identities, attempts, recovery and attached development context">
                 <Container id="space-task-authored-container-32" Type="Horizontal Stack" CellGap="8">
                   <If Condition="{Binding TaskDetailsOpen}">
@@ -331,22 +377,6 @@
                 </If>
               </Container>
             </Container>
-          </Container>
-          <Container id="space-task-secondary" Column="{Binding ReviewSecondaryColumn}" Row="{Binding ReviewSecondaryRow}" Type="Vertical Stack" CellGap="12">
-            <Container id="space-task-authored-container-34" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding HasPermissionReview}">
-              <Text id="space-task-authored-text-67" text="Permission request" font-size="17" font-weight="SemiBold" />
-              <Text id="space-task-authored-text-68" text="Inspect this task's exact request and recorded decision." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
-              <Button id="task-permission-review-trigger" action="ReviewTaskPermission" content="Review permission request" Interactive="{Binding CanReviewPermission}" accessible-name="Review this task's actual permission request and decision" />
-            </Container>
-            <Container id="space-task-authored-container-35" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding HasFollowUps}">
-              <Text id="space-task-authored-text-69" text="Steering and queued work" font-size="17" font-weight="SemiBold" />
-              <Text id="space-task-authored-text-70" text="{Binding FollowUps}" text-wrapping="Wrap" accessible-name="Steering and queued work" />
-            </Container>
-            <Container id="space-task-authored-container-36" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-              <Text id="space-task-authored-text-71" text="Development workspace" font-size="17" font-weight="SemiBold" />
-              <Text id="space-task-authored-text-72" text="{Binding ProjectSummary}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
-              <Button id="space-task-open-dev" action="dev.open" content="Open in Dev" accessible-name="Open this same project and task in Dev" Interactive="{Binding CanOpenDev}" />
-            </Container>
             <Text id="space-task-authored-text-73" text="{Binding Status}" IsVisible="{Binding HasStatus}" text-wrapping="Wrap" accessible-name="Task workspace result" />
           </Container>
         </Container>
@@ -355,8 +385,9 @@
     </Container>
     <If Condition="{Binding PermissionOpen}">
       <Container id="task-permission-review-popout" Type="Floating" Target="task-permission-review-trigger" Placement="Under" action="CloseTaskPermission">
-        <Container id="space-task-authored-container-37" Type="Vertical Stack" Width="440" MaxWidth="480" MaxHeight="500" VerticalScrolling="True" Padding="18" CellGap="10" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="14" accessible-name="Review task permission">
-          <Text id="task-permission-title" text="{Binding PermissionTitle}" font-size="18" font-weight="SemiBold" TextWrapping="Wrap" />
+        <Container id="space-task-authored-container-37" Type="Vertical Stack" Width="440" MaxWidth="480" MaxHeight="500" Padding="18" CellGap="12" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="14" accessible-name="Review task permission">
+          <Container id="task-permission-review-body" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="340" CellGap="10">
+          <Text id="task-permission-title" text="{Binding PermissionTitle}" font-size="16" font-weight="850" TextWrapping="Wrap" />
           <Text id="task-permission-question" text="{Binding PermissionQuestion}" font-weight="SemiBold" TextWrapping="Wrap" />
           <Text id="task-permission-requester" text="{Binding PermissionRequester}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Text id="task-permission-provider" text="{Binding PermissionProvider}" TextWrapping="Wrap" />
@@ -366,6 +397,7 @@
           <Text id="task-permission-continuation" text="{Binding PermissionContinuation}" TextWrapping="Wrap" />
           <Text id="task-permission-action" text="{Binding PermissionAction}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Affected task, run and request identities" />
           <Text id="task-permission-status" text="{Binding PermissionStatus}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
           <Container id="space-task-authored-container-38" Type="Wrap" CellGap="8">
             <Button id="task-permission-allow" content="Approve this request" action="AllowTaskPermission" Interactive="{Binding CanRespondPermission}" accessible-name="Approve only this reviewed task permission request" />
             <Button id="task-permission-deny" content="Deny" action="DenyTaskPermission" Interactive="{Binding CanRespondPermission}" accessible-name="Deny this reviewed task permission request" />

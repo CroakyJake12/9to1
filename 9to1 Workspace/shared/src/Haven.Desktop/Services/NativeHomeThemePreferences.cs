@@ -35,6 +35,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     private readonly ScalePresentation _presentation;
     private sealed record ScalePreview(object? Owner, SettingTarget Target, double Scale);
     private ScalePreview? _scalePreview;
+    private sealed record DisplayPreview(object? Owner, SettingTarget Target, int Brightness, int ColourContrast);
+    private DisplayPreview? _displayPreview;
     private static readonly (string Name, string Colour)[] AccentPresets =
     [
         ("Electric blue", "#2455FF"), ("Iris", "#7145FF"),
@@ -91,7 +93,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         _service.Changed += Invalidated;
     }
 
-    // Theme consumers see the selected Settings page's transient scale. Persistence, draft
+    // Theme consumers see the selected Settings page's transient scale/display levels. Persistence, draft
     // revision checks and other owners always read the committed ICuiThemePreferenceSource.
     private sealed class ScalePresentation(NativeHomeThemePreferences source) : ICuiThemePreferenceSource
     {
@@ -102,9 +104,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 lock (source._operationsGate)
                 {
                     var saved = source.Current;
-                    return source._scalePreview is { } preview && preview.Target.Revision == saved.Revision
-                        ? saved with { Accessibility = saved.Accessibility with { DisplayScale = preview.Scale } }
-                        : saved;
+                    var accessibility = saved.Accessibility;
+                    if (source._scalePreview is { } preview && preview.Target.Revision == saved.Revision)
+                        accessibility = accessibility with { DisplayScale = preview.Scale };
+                    if (source._displayPreview is { } display && display.Target.Revision == saved.Revision)
+                        accessibility = accessibility with { Brightness = display.Brightness, ColourContrast = display.ColourContrast };
+                    return saved with { Accessibility = accessibility };
                 }
             }
         }
@@ -157,6 +162,44 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 return;
             }
             _scalePreview = null;
+        }
+        _presentation.Notify();
+    }
+
+    internal bool TryPreviewDisplay(object owner, object? issuedTarget, CuiViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (CaptureDisplayDraft(issuedTarget, model) is not DisplayChange change ||
+            change.Target is not SettingTarget target) return false;
+        lock (_operationsGate)
+        {
+            if (_closing || Current.Accessibility.HighContrast || !ReferenceEquals(target.Owner, this) ||
+                !_targets.Values.Any(candidate => ReferenceEquals(candidate, target)) ||
+                target.Revision != _preference?.Revision || target.Revision != Current.Revision ||
+                Current.ScopeId != "device:" + _scope.OwnerId ||
+                _displayPreview is { Owner: { } activeOwner } && !ReferenceEquals(activeOwner, owner)) return false;
+            if (_displayPreview is { } current && ReferenceEquals(current.Owner, owner) &&
+                current.Brightness == change.Brightness && current.ColourContrast == change.ColourContrast) return true;
+            _displayPreview = new(owner, target, change.Brightness, change.ColourContrast);
+        }
+        _presentation.Notify();
+        return true;
+    }
+
+    internal void EndDisplayPreview(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_operationsGate)
+        {
+            if (_displayPreview is not { } preview || !ReferenceEquals(preview.Owner, owner)) return;
+            var saved = _preference?.EffectiveDisplay();
+            if (_preference is { } persisted && saved is not null && persisted.Revision > preview.Target.Revision && saved.Brightness == preview.Brightness &&
+                saved.ColourContrast == preview.ColourContrast && Current.Revision == preview.Target.Revision)
+            {
+                _displayPreview = preview with { Owner = null };
+                return;
+            }
+            _displayPreview = null;
         }
         _presentation.Notify();
     }
@@ -313,13 +356,13 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         {
             CuiTheme.Professional => ("Quiet, confident surfaces", 9, 4),
             CuiTheme.Glow => ("One ambient field of light", 9, 4),
-            CuiTheme.Playful => ("Softly frosted tonal layers", 19, 12),
-            CuiTheme.FrostedGlass => ("Soft translucent layers", 19, 12),
+            CuiTheme.Playful => ("Soft expressive tonal tiles", 19, 12),
+            CuiTheme.FrostedGlass => ("Translucent milk glass", 19, 12),
             CuiTheme.Bubble => ("Soft raised surfaces", 15, 8),
             CuiTheme.Metallic => ("Titanium", 4, 4),
             CuiTheme.Retro => ("Amber Console", 3, 4),
             CuiTheme.Western => ("Leather & Copper", 9, 4),
-            _ => ("Layered light and depth", 9, 4)
+            _ => ("Bold ink and colour", 9, 4)
         };
         IBrush background = new SolidColorBrush(panel);
         IBrush accentBrush = new SolidColorBrush(accent);
@@ -344,7 +387,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     tile = palette.LineStrong;
                     break;
                 case CuiTheme.Glow:
-                    background = (IBrush)resources["CuiSurfaceMaterial"]!;
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
                     tile = palette.TideBase;
                     break;
                 case CuiTheme.Playful:
@@ -382,7 +425,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         option["PreviewInk"] = new SolidColorBrush(ink);
         option["PreviewAccent"] = accentBrush;
         option["PreviewAccentRadius"] = custom is null ? 8d : 8d * custom.ButtonRoundnessPercent / 100;
-        option["PreviewPanelRadius"] = panelRadius;
+        option["PreviewPanelRadius"] = custom is null ? 14 : panelRadius;
         option["PreviewTileRadius"] = tileRadius;
         option["PreviewFont"] = (custom, palette.Theme) switch
         {
@@ -396,20 +439,63 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
 
     internal static void BindAppearanceLayout(CuiControlLoader loader, CuiViewModel model)
     {
+        CuiContainerControl? fragment = null, grid = null;
+        double previousWidth = -1, previousGridWidth = -1;
+        bool? previousGallery = null;
+        void Update()
+        {
+            if (fragment is null) return;
+            var scale = fragment.TryFindResource("CuiDisplayScale", out var value) && value is double number ? number : 1d;
+            var width = CuiInterfaceScale.LogicalWidth(fragment.Bounds.Width, scale);
+            var gridWidth = CuiInterfaceScale.LogicalWidth(grid?.Bounds.Width ?? 0, scale);
+            var gallery = model.Get("HomeThemeGalleryVisible") is not false;
+            if (!double.IsFinite(width) || width <= 0 ||
+                Math.Abs(width - previousWidth) < .1 && Math.Abs(gridWidth - previousGridWidth) < .1 && previousGallery == gallery) return;
+            previousWidth = width; previousGridWidth = gridWidth; previousGallery = gallery;
+            var compact = width < 640;
+            var gutter = gallery ? compact ? 16d : 36d : 12d;
+            var section = compact ? 18d : 24d;
+            var gap = compact ? 8d : 16d;
+            // The actual Wrap width already excludes the scroll rail and both
+            // levels of padding. Outer bounds overestimate it when scrolling.
+            var available = gridWidth > 0 ? gridWidth : Math.Max(1, width - 2 * (gutter + section));
+            var columns = compact ? Math.Clamp((int)Math.Floor((available + gap) / (140 + gap)), 1, 2)
+                : Math.Max(1, (int)Math.Floor((available + gap) / (220 + gap)));
+            model.Set("HomeAppearancePadding", gallery
+                ? compact ? "16 20 16 32" : "36 32 36 48"
+                : compact ? "12 12 12 24" : "12 32 12 24");
+            model.Set("HomeAppearanceSectionPadding", section);
+            // Round down in displayed units: rounding three fractional card
+            // widths up must not push the last card onto a new row.
+            model.Set("HomeThemeTileWidth", Math.Max(1, Math.Floor((available - gap * (columns - 1)) / columns * scale) / scale));
+            model.Set("HomeThemeTileHeight", compact ? 166d : 184d);
+            model.Set("HomeThemeTilePadding", compact ? 12d : 16d);
+            model.Set("HomeThemeTileGap", gap);
+            model.Set("HomeThemePreviewHeight", compact ? 60d : 76d);
+            model.Set("HomeThemePreviewTileHeight", compact ? 36d : 52d);
+            model.Set("HomeThemeTitleSize", compact ? 15d : 17d);
+            model.Set("HomeThemeCaptionSize", compact ? 12d : 13d);
+            model.Set("HomeDisplayRows", compact ? "Auto Auto" : "Auto");
+            model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 280");
+            model.Set("HomeDisplayControlRow", compact ? 1 : 0);
+            model.Set("HomeDisplayControlColumn", compact ? 0 : 1);
+            model.Set("HomeDisplayControlAlignment", compact ? "Stretch" : "Right");
+        }
         loader.BindAuthoredControl("home-appearance-settings", _ =>
         {
-            var fragment = new CuiContainerControl("Vertical Stack");
-            fragment.SizeChanged += (_, args) =>
-            {
-                var compact = args.NewSize.Width < 640;
-                model.Set("HomeAppearancePadding", compact ? "12 12 12 24" : "12 32 12 24");
-                model.Set("HomeDisplayRows", compact ? "Auto Auto" : "Auto");
-                model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 280");
-                model.Set("HomeDisplayControlRow", compact ? 1 : 0);
-                model.Set("HomeDisplayControlColumn", compact ? 0 : 1);
-                model.Set("HomeDisplayControlAlignment", compact ? "Stretch" : "Right");
-            };
+            fragment = new CuiContainerControl("Vertical Stack");
+            fragment.SizeChanged += (_, _) => Update();
+            // Scale can change while the physical window width stays unchanged.
+            // Reading its existing resource during layout avoids a second scale owner.
+            fragment.LayoutUpdated += (_, _) => Update();
             return fragment;
+        });
+        loader.BindAuthoredControl("home-theme-grid", _ =>
+        {
+            grid = new CuiContainerControl("Wrap");
+            grid.SizeChanged += (_, _) => Update();
+            grid.LayoutUpdated += (_, _) => Update();
+            return grid;
         });
     }
 
@@ -419,11 +505,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         var key = args.PropertyName;
         if (key is "HomeBrightness" or "HomeColourContrast" && model.Get(key) is double number && double.IsFinite(number))
             model.Set(key + "Text", Math.Round(number) + "%");
-        if (key is "HomeBrightness" or "HomeColourContrast" or "HomeBrightnessSaved" or "HomeColourContrastSaved" or "HomeAppearanceAvailable" or "HomeDisplayConflict")
+        if (key is "HomeBrightness" or "HomeColourContrast" or "HomeBrightnessSaved" or "HomeColourContrastSaved" or "HomeAppearanceAvailable" or "HomeDisplayConflict" or "HomeHighContrastActive")
         {
             bool Changed(string name) => model.Get(name) is double draft && model.Get(name + "Saved") is double saved &&
                 double.IsFinite(draft) && Math.Round(draft) != saved;
             model.Set("HomeCanApplyLevels", model.Get("HomeAppearanceAvailable") is true && model.Get("HomeDisplayConflict") is not true &&
+                model.Get("HomeHighContrastActive") is not true &&
                 (Changed("HomeBrightness") || Changed("HomeColourContrast")));
         }
     }
@@ -460,13 +547,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         model.Set("HomeDisplayConflict", false);
     }
 
-    private CuiAppearance EffectiveAppearance(HomeThemePreference value)
-    {
-        var mode = value.EffectiveDisplay().Mode;
-        if (mode != HomeDisplayMode.FollowSystem && value.Appearance is { } legacy && HomeDisplaySettings.FromLegacy(legacy) == mode)
-            return Enum.Parse<CuiAppearance>(legacy);
-        return ResolveMode(mode);
-    }
+    private CuiAppearance EffectiveAppearance(HomeThemePreference value) => ResolveMode(value.EffectiveDisplay().Mode);
 
     internal static object? CaptureDisplayDraft(object? target, CuiViewModel model)
     {
@@ -485,20 +566,18 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         object Target(string key, string next, string? appId = null) => IssueTarget(value!.Revision, key, next, appId);
         Dictionary<string, object?> Option(string name, string key, string next, bool selected) => new()
         { ["Name"] = name, ["Key"] = key is "reduce-motion" or "high-contrast" ? key : key + ":" + next,
-          ["Target"] = Target(key, next), ["IsSelected"] = selected };
+          ["Target"] = Target(key, next), ["IsSelected"] = selected, ["AccentRole"] = selected ? "Primary" : "None" };
         var available = !_closing && value is not null;
         var display = value?.EffectiveDisplay() ?? new(HomeDisplayMode.FollowSystem);
-        var themes = CuiThemeCatalog.All.OrderBy(theme => theme.Theme switch
-        {
-            CuiTheme.Professional => 0, CuiTheme.Glow => 1, CuiTheme.Playful => 2,
-            CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Metallic => 5,
-            CuiTheme.Retro => 6, CuiTheme.Western => 7, _ => 8
-        }).ToArray();
+        var themes = CuiThemeCatalog.Visible;
         IReadOnlyList<CuiCustomTheme> savedThemes = [];
         if (value?.CustomThemesJson is { } library)
             try { savedThemes = CuiCustomThemeContract.DeserializeLibrary(library); }
             catch (ArgumentException) { }
         var requestedName = value?.ThemeName;
+        var modernGallery = !Current.Accessibility.HighContrast &&
+            !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase)) &&
+            CuiThemeCatalog.Parse(requestedName) is CuiTheme.Professional or CuiTheme.Glow or CuiTheme.Playful or CuiTheme.FrostedGlass or CuiTheme.Bubble;
         var comicKey = CuiThemeCatalog.ComicSelectionKey(savedThemes.Select(theme => theme.Name));
         var comicSelected = CuiThemeCatalog.FindBuiltIn(requestedName)?.Theme == CuiTheme.Cinematic &&
             !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));
@@ -508,6 +587,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 ? comicSelected : !comicSelected && string.Equals(key, requestedName, StringComparison.OrdinalIgnoreCase);
             var option = Option(name, "theme", key, selected);
             option["HasPreview"] = true;
+            option["ShowSelectionCheck"] = modernGallery && selected;
+            option["TileBorderWidth"] = Current.Accessibility.HighContrast ? 2d : !modernGallery && selected ? 3d : 0d;
+            option["TitleWeight"] = selected ? 850 : 800;
             var appearance = Current.Appearance ?? CuiThemeScopeApplier.DetectAppearance();
             var accent = Current.EffectiveAccent.ResolveColour("app.home");
             var palette = CuiSurfacePaletteCatalog.For("Home", appearance, theme, accent);
@@ -576,6 +658,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             ["HomeColourContrast"] = (double)display.ColourContrast,
             ["HomeDisplayTarget"] = available ? Target("display", "levels") : null,
             ["HomeHighContrastActive"] = value?.Accessibility.HighContrast == true,
+            ["HomeDisplayLevelsAvailable"] = available && value?.Accessibility.HighContrast != true,
             ["HomeModeChoices"] = available ? Enum.GetValues<HomeDisplayMode>()
                 .Select(mode => Option(mode == HomeDisplayMode.FollowSystem ? "Follow system" : mode.ToString(),
                     "mode", mode.ToString(), mode == display.Mode)).ToArray() : Array.Empty<Dictionary<string, object?>>(),
@@ -782,6 +865,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             {
                 Current = next;
                 if (_scalePreview is { } preview && preview.Target.Revision != next.Revision) _scalePreview = null;
+                if (_displayPreview is { } display && display.Target.Revision != next.Revision) _displayPreview = null;
             }
             _presentation.Notify();
             Changed?.Invoke(this, EventArgs.Empty);
@@ -835,8 +919,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         {
             if (_close is not null) return new(_close);
             _closing = true;
-            hadPreview = _scalePreview is not null;
+            hadPreview = _scalePreview is not null || _displayPreview is not null;
             _scalePreview = null;
+            _displayPreview = null;
             close = _close = CloseAsync(start.Task, _operations.ToArray());
         }
         try { if (hadPreview) _presentation.Notify(); }

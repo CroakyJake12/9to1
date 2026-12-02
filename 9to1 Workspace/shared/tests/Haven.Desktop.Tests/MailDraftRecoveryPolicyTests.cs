@@ -33,6 +33,38 @@ public sealed class MailDraftRecoveryPolicyTests
         Assert.Same(lowerId, selected);
     }
 
+    [Theory]
+    [InlineData(MailDraftPersistenceState.Sending)]
+    [InlineData(MailDraftPersistenceState.SendUnconfirmed)]
+    public void RecoveredInterruptedSendReportsUncertaintyInsteadOfSavedOrFailed(MailDraftPersistenceState state)
+    {
+        var draft = Draft(Guid.NewGuid(), Guid.NewGuid().ToString(), "retained message", DateTimeOffset.UtcNow)
+            with { PersistenceState = state };
+
+        var status = MailPageViewModel.DescribeRecoveredDraft(draft);
+
+        Assert.Contains("unconfirmed", status, StringComparison.Ordinal);
+        Assert.Contains("Check Sent", status, StringComparison.Ordinal);
+        Assert.Contains("blocked", status, StringComparison.Ordinal);
+        Assert.DoesNotContain("saved draft", status, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnconfirmedSendKeepsTheServiceRecoveryMessageVisible()
+    {
+        const string message = "The provider accepted this message, but its local receipt could not be saved.";
+
+        var displayed = MailPageViewModel.SafeFailureMessage(new(false, message, MailFailureKind.SendUnconfirmed));
+
+        Assert.Equal(message, displayed);
+    }
+
+    [Fact]
+    public void ConfirmedDraftSaveIsNotPresentedAsAProviderFailure()
+    {
+        Assert.Equal("Draft saved to the provider.", MailPageViewModel.SafeFailureMessage(new(true, "Draft saved to the provider.")));
+    }
+
     private static MailDraft Draft(Guid accountId, string localId, string subject, DateTimeOffset updatedAt) => new(
         accountId, null, MailResponseKind.New, null, null, [], [], [], subject, string.Empty, false, [],
         LocalId: Guid.Parse(localId), UpdatedAt: updatedAt);

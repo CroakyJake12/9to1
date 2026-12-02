@@ -26,6 +26,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WriteableBitmap? _bitmap;
     private RnoteRenderFrame? _frame;
+    private (Guid ArtifactId, Guid RevisionId)? _frameIdentity;
     private bool _disposed;
     private double _zoom = 1;
     private Vector _pan;
@@ -83,11 +84,11 @@ public class CanvasNativeViewport : UserControl, IDisposable
                 return (Frame: frame, Raster: CanvasSvgRasterizer.Render(frame.Svg, width, height));
             }, operation.Token));
             operation.Token.ThrowIfCancellationRequested();
-            var current = _document.Identity;
             var after = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             operation.Token.ThrowIfCancellationRequested();
             if (after.State != CuiSceneAvailabilityState.Ready) { Clear(after.Message); return false; }
-            if (current.ArtifactId != snapshot.ArtifactId || current.RevisionId != snapshot.RevisionId)
+            // Read identity after the awaited readiness check; it can yield to a newer edit.
+            if (_document.Identity != snapshot)
             {
                 Clear("Canvas changed while rendering. Refresh the current document.");
                 return false;
@@ -100,9 +101,16 @@ public class CanvasNativeViewport : UserControl, IDisposable
                     for (var row = 0; row < raster.Height; row++)
                         Marshal.Copy(raster.PremultipliedBgra, row * raster.Stride,
                             IntPtr.Add(buffer.Address, row * buffer.RowBytes), raster.Width * 4);
+                if (_document.Identity != snapshot)
+                {
+                    bitmap.Dispose();
+                    Clear("Canvas changed while rendering. Refresh the current document.");
+                    return false;
+                }
                 var old = _bitmap;
                 _bitmap = bitmap;
                 _frame = output.Frame;
+                _frameIdentity = snapshot;
                 _image.Source = bitmap;
                 _status.IsVisible = false;
                 old?.Dispose();
@@ -121,18 +129,20 @@ public class CanvasNativeViewport : UserControl, IDisposable
 
     public Point? ToDocumentPoint(Point viewportPosition)
     {
-        if (_disposed || _bitmap is null || _frame is null || Bounds.Width <= 0 || Bounds.Height <= 0) return null;
+        if (!HasCurrentFrame() || Bounds.Width <= 0 || Bounds.Height <= 0) return null;
         if (!double.IsFinite(viewportPosition.X) || !double.IsFinite(viewportPosition.Y) ||
             viewportPosition.X < 0 || viewportPosition.Y < 0 || viewportPosition.X > Bounds.Width || viewportPosition.Y > Bounds.Height) return null;
         viewportPosition = new Point((viewportPosition.X - _pan.X) / _zoom, (viewportPosition.Y - _pan.Y) / _zoom);
-        var imageScale = Math.Min(Bounds.Width / _bitmap.PixelSize.Width, Bounds.Height / _bitmap.PixelSize.Height);
-        var width = _bitmap.PixelSize.Width * imageScale;
-        var height = _bitmap.PixelSize.Height * imageScale;
+        var bitmap = _bitmap!;
+        var frame = _frame!;
+        var imageScale = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
+        var width = bitmap.PixelSize.Width * imageScale;
+        var height = bitmap.PixelSize.Height * imageScale;
         var left = (Bounds.Width - width) / 2;
         var top = (Bounds.Height - height) / 2;
         if (viewportPosition.X < left || viewportPosition.X > left + width || viewportPosition.Y < top || viewportPosition.Y > top + height) return null;
-        return new(_frame.X + (viewportPosition.X - left) / width * _frame.Width,
-            _frame.Y + (viewportPosition.Y - top) / height * _frame.Height);
+        return new(frame.X + (viewportPosition.X - left) / width * frame.Width,
+            frame.Y + (viewportPosition.Y - top) / height * frame.Height);
     }
 
     /// <summary>Changes only this native view, never the donor document or durable Files revision.</summary>
@@ -155,6 +165,14 @@ public class CanvasNativeViewport : UserControl, IDisposable
         var pan = _pan + delta;
         if (_disposed || _bitmap is null || !ValidPan(pan)) return false;
         _pan = pan; ApplyView(); return true;
+    }
+
+    // Restore only a local presentation transform onto a freshly authorised frame.
+    internal bool RestoreView(double zoom, Vector pan)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!HasCurrentFrame() || !double.IsFinite(zoom) || zoom is < 0.25 or > 8 || !ValidPan(pan)) return false;
+        _zoom = zoom; _pan = pan; ApplyView(); return true;
     }
 
     public void ResetView()
@@ -191,6 +209,9 @@ public class CanvasNativeViewport : UserControl, IDisposable
         }
     }
 
+    private bool HasCurrentFrame()
+        => !_disposed && _bitmap is not null && _frame is not null &&
+           _frameIdentity is { } identity && _document.Identity == identity;
     private static bool ValidPan(Vector pan) => double.IsFinite(pan.X) && double.IsFinite(pan.Y) &&
         Math.Abs(pan.X) <= 1_000_000 && Math.Abs(pan.Y) <= 1_000_000;
     private void ApplyView()
@@ -232,6 +253,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
         _bitmap?.Dispose();
         _bitmap = null;
         _frame = null;
+        _frameIdentity = null;
         _status.Text = message;
         _status.IsVisible = true;
     }
@@ -273,8 +295,8 @@ public class CanvasNativeViewport : UserControl, IDisposable
             return Ready() && OutlineBrush is not null;
         }
         internal void Clear() { _path = null; _projected = null; _visible = false; _pixelDelta = default; InvalidateVisual(); }
-        private bool Current() => !owner._disposed && owner._bitmap is not null && owner._frame is not null && _path is not null &&
-            owner._document.Identity == (_path.ArtifactId, _path.RevisionId);
+        private bool Current() => owner.HasCurrentFrame() && _path is not null &&
+            owner._frameIdentity == (_path.ArtifactId, _path.RevisionId);
         private bool Ready() => _visible && _projected is not null && Current();
         internal void Reproject()
         {

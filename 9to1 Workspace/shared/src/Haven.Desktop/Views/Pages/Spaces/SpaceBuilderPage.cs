@@ -94,11 +94,13 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             allowed => { _controller.SetPersonalMemoryReadAllowed(allowed); },
             (kind, id, policy) => { _controller.SetCapabilityOverride(kind, id, policy); }, TryUpdateExamplePair,
             () => _filesChoices, () => _filesSource is not null && !_sourcePickerBusy,
-            () => _graphContextChoices, () => _graphContextStatus, CanChooseGraphContext);
+            () => _graphContextChoices, () => _graphContextStatus, CanChooseGraphContext, CanInspectSavedFilesReference);
         _controller.StateChanged += OnStateChanged;
         Document = document;
-        _contentGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        _contentGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
         _contentGrid.Children.Add(_host);
+        Grid.SetRow(_savedFilesReferenceContent, 2);
+        _contentGrid.Children.Add(_savedFilesReferenceContent);
         Content = _contentGrid;
     }
 
@@ -447,6 +449,8 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
 
     private async ValueTask DispatchAsync(string command, object? parameter, CancellationToken token)
     {
+        if (command == "space-builder.files.inspect" && parameter is SpaceBuilderSavedFilesReferenceRequest reference)
+        { await InspectSavedFilesReferenceAsync(reference, token).ConfigureAwait(false); return; }
         if (command == "space-builder.graph-context.refresh") { await RefreshGraphContextChoicesAsync(token).ConfigureAwait(false); return; }
         if (command == "space-builder.graph-context.assign") { await AssignGraphContextChoiceAsync(parameter, token).ConfigureAwait(false); return; }
         if (command == "space-builder.example.add" || command == "space-builder.example.remove")
@@ -880,7 +884,11 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             {
                 original.BindPublicationGuard(IsPresentationCurrent);
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
-                    original.RunAcceptedPublicationCallback(() => _bindings.Refresh())).GetTask()).ConfigureAwait(false);
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        RetireStaleSavedFilesReferenceOnUi();
+                        _bindings.Refresh();
+                    })).GetTask()).ConfigureAwait(false);
             });
         }
     }
@@ -907,6 +915,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         lock (_gate)
         {
             Volatile.Write(ref _live, false);
+            _savedFilesReferenceDisplay?.Prepared.Dispose();
             _controller.StateChanged -= OnStateChanged;
             return _hostClose ??= Source(_host.CloseOriginalAsync);
         }
@@ -917,13 +926,24 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         List<Exception> failures = [];
         if (_hostClose is { } hostClose)
             try { await hostClose.ConfigureAwait(false); } catch (Exception error) { failures.Add(error); }
-        await Source(() => Dispatcher.UIThread.InvokeAsync(() =>
+        try
         {
-            if (_graphEditor is not null) _graphEditor.ContextTargetChanged -= OnGraphContextTargetChanged;
-            _graphEditor?.Dispose();
-            _graphEditor = null;
-            Content = null;
-        }).GetTask()).ConfigureAwait(false);
+            await Source(() => Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                try
+                {
+                    if (_graphEditor is not null) _graphEditor.ContextTargetChanged -= OnGraphContextTargetChanged;
+                    _graphEditor?.Dispose();
+                }
+                catch (Exception error) { failures.Add(error); }
+                finally { _graphEditor = null; }
+                try { RetireSavedFilesReferenceOnUi(); } catch (Exception error) { failures.Add(error); }
+                try { Content = null; } catch (Exception error) { failures.Add(error); }
+            }).GetTask()).ConfigureAwait(false);
+        }
+        catch (Exception error) { failures.Add(error); }
+        foreach (var close in _savedFilesReferenceCloses)
+            try { await close.ConfigureAwait(false); } catch (Exception error) { failures.Add(error); }
         if (failures.Count > 0) throw new AggregateException("The Space Builder surface did not close cleanly.", failures);
     }
 }

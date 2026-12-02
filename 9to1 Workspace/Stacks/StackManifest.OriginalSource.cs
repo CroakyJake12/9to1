@@ -65,6 +65,22 @@ public sealed partial class JsonFileStackProjectStore
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task ValidateOriginalRevisionPairAsync(IStackOriginalSourceRevision current,
+        IStackOriginalSourceRevision observed, CancellationToken cancellationToken = default)
+    {
+        if (current is not OriginalRevision session || observed is not OriginalRevision view ||
+            !ReferenceEquals(session.Owner, this) || !ReferenceEquals(view.Owner, this))
+            throw OriginalConflict("The source receipts belong to another store.");
+        _ = await WithinOriginalFenceAsync(async () =>
+        {
+            DemandSettledJournals();
+            var actual = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
+            if (session.Consumed || view.Consumed || !actual.Matches(session.Raw) || !actual.Matches(view.Raw))
+                throw OriginalConflict("The source changed since this view was opened. Reopen or refresh before applying changes.");
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default)
     {

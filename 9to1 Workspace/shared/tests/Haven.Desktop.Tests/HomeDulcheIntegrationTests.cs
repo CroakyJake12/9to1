@@ -565,8 +565,10 @@ public sealed partial class HomeDulcheIntegrationTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task SwarmUsesChosenWorkerContextAndCommonWindowThroughProductionControls()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwarmUsesChosenWorkerContextAndCommonWindowThroughProductionControls(bool useRetrieval)
     {
         var root = Directory.CreateTempSubdirectory("dulche-swarm-cui-");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -590,6 +592,10 @@ public sealed partial class HomeDulcheIntegrationTests
             Click("Configure");
             while (!page.GetVisualDescendants().OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Worker model and device"))
                 await Task.Delay(15, timeout.Token);
+            var duration = InputByLabel<TextBox>("Time limit (seconds)");
+            var reviews = InputByLabel<TextBox>("Check-in limit");
+            Assert.True(string.IsNullOrWhiteSpace(duration.Text));
+            Assert.True(string.IsNullOrWhiteSpace(reviews.Text));
             var worker = InputByLabel<ComboBox>("Worker model and device");
             while (worker.ItemCount != 2)
                 await Task.Delay(15, timeout.Token);
@@ -615,9 +621,65 @@ public sealed partial class HomeDulcheIntegrationTests
             InputByLabel<TextBox>("Objective").Text = "Review independent modules.";
             InputByLabel<TextBox>("Working directory").Text = root.FullName;
             InputByLabel<TextBox>("Completion criteria").Text = "Provide two verified findings.";
+            if (useRetrieval)
+            {
+                InputByLabel<TextBox>("Retrieval corpus ID").Text = "../invalid";
+                InputByLabel<TextBox>("Retrieval query").Text = "recovery policy";
+                Click("Start swarm");
+                while (InputByLabel<TextBlock>("Status").Text?.Contains("valid retrieval corpus ID") != true)
+                    await Task.Delay(15, timeout.Token);
+                Assert.False(handler.Created.Task.IsCompleted);
+                InputByLabel<TextBox>("Expected retrieval pin").Text = new string('b', 64);
+                Click("Find indexed corpora");
+                var catalog = InputByLabel<ComboBox>("Indexed retrieval corpora");
+                while (catalog.ItemCount != 1 || !ButtonByLabel("Use selected corpus").IsEnabled)
+                    await Task.Delay(15, timeout.Token);
+                Assert.Equal("../invalid", InputByLabel<TextBox>("Retrieval corpus ID").Text);
+                Assert.Equal(new string('b', 64), InputByLabel<TextBox>("Expected retrieval pin").Text);
+                Click("Use selected corpus");
+                while (InputByLabel<TextBox>("Retrieval corpus ID").Text != "product-spec")
+                    await Task.Delay(15, timeout.Token);
+                Assert.Equal("product-spec", InputByLabel<TextBox>("Retrieval corpus ID").Text);
+                Assert.Equal(new string('a', 64), InputByLabel<TextBox>("Expected retrieval pin").Text);
+                InputByLabel<TextBox>("Retrieval character budget").Text = "2500";
+                InputByLabel<TextBox>("Retrieval result limit").Text = "3";
+            }
+            duration.Text = "0";
+            Click("Start swarm");
+            while (InputByLabel<TextBlock>("Status").Text?.Contains("Time limit must be blank") != true)
+                await Task.Delay(15, timeout.Token);
+            Assert.False(handler.Created.Task.IsCompleted);
+            duration.Text = useRetrieval ? "172800" : "";
+            reviews.Text = "-1";
+            Click("Start swarm");
+            while (InputByLabel<TextBlock>("Status").Text?.Contains("Check-in limit must be blank") != true)
+                await Task.Delay(15, timeout.Token);
+            Assert.False(handler.Created.Task.IsCompleted);
+            reviews.Text = useRetrieval ? "128" : "";
             Click("Start swarm");
             var payload = await handler.Created.Task.WaitAsync(timeout.Token);
+            Assert.True(Assert.IsType<JsonObject>(payload["limits"]).ContainsKey("max_seconds"));
+            if (useRetrieval)
+                Assert.Equal(172800L, payload["limits"]!["max_seconds"]!.GetValue<long>());
+            else
+                Assert.Null(payload["limits"]!["max_seconds"]);
+            Assert.True(Assert.IsType<JsonObject>(payload["limits"]).ContainsKey("max_check_ins"));
+            if (useRetrieval)
+                Assert.Equal(128L, payload["limits"]!["max_check_ins"]!.GetValue<long>());
+            else
+                Assert.Null(payload["limits"]!["max_check_ins"]);
             Assert.NotNull(handler.Idempotency);
+            if (useRetrieval)
+            {
+                var retrieval = Assert.IsType<JsonObject>(payload["retrieval"]);
+                Assert.Equal("product-spec", retrieval["corpus"]!.ToString());
+                Assert.Equal("recovery policy", retrieval["query"]!.ToString());
+                Assert.Equal(new string('a', 64), retrieval["expected_pin"]!.ToString());
+                Assert.Equal(2500, retrieval["max_chars"]!.GetValue<int>());
+                Assert.Equal(3, retrieval["top_k"]!.GetValue<int>());
+            }
+            else
+                Assert.Null(payload["retrieval"]);
             Assert.Equal("mentor", payload["mentor"]!["model"]!.ToString());
             Assert.Equal("worker", payload["workers"]![0]!["model"]!.ToString());
             Assert.Equal("V100", payload["workers"]![0]!["gpu"]!.ToString());
@@ -647,6 +709,13 @@ public sealed partial class HomeDulcheIntegrationTests
             Assert.Equal("/v1/swarms/run/resume", (await handler.Commands.Reader.ReadAsync(timeout.Token)).Path);
             Click("Stop swarm");
             Assert.Equal("/v1/swarms/run/stop", (await handler.Commands.Reader.ReadAsync(timeout.Token)).Path);
+            Click("New swarm");
+            // The authored action is asynchronous and may follow the admitted Stop response.
+            // Wait for its observable successful publication, then retain the exact reset assertions.
+            while (InputByLabel<TextBlock>("Status").Text != "New swarm draft.")
+                await Task.Delay(15, timeout.Token);
+            Assert.True(string.IsNullOrWhiteSpace(duration.Text));
+            Assert.True(string.IsNullOrWhiteSpace(reviews.Text));
         }
         finally
         {
@@ -672,6 +741,8 @@ public sealed partial class HomeDulcheIntegrationTests
                 data = """{"models":[{"id":"mentor","name":"Mentor","state":"loaded","engine":"Strata","gpu":"RTX","context":65536,"slots":1},{"id":"worker","name":"Worker","state":"loaded","engine":"Lightning","gpu":"V100","context":32768,"slots":2}],"resources":{},"agents":[]}""";
             else if (route.EndsWith("/profiles", StringComparison.Ordinal))
                 data = """{"items":[{"id":"current","name":"Verified","settings":{}}]}""";
+            else if (route == "/v1/rag/corpora")
+                data = """{"corpora":[{"corpus":"product-spec","pin":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","chunks":3,"sources":1,"kind":"text"}],"unavailable":[]}""";
             else if (route == "/v1/swarms" && request.Method == HttpMethod.Post)
             {
                 Idempotency = request.Headers.GetValues("Idempotency-Key").Single();

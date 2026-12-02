@@ -11,6 +11,7 @@
 // show whatever prose happened to be attached. Each case below drives one canonical operation and asserts
 // the identity, the affected operation and object, and that the older catch path still works.
 
+using System.Text.Json;
 using CakeOS.Apps.Boards.Contract;
 using Xunit;
 
@@ -97,6 +98,47 @@ public sealed class BoardsFailureIdentityTests
 
         var refused = Assert.Throws<BoardsFailureException>(() => HavenRichNotesValidator.Validate(notes));
         Assert.Equal(BoardsFailureCode.UnsupportedBlockType, refused.Code);
+    }
+
+    [Fact]
+    public void NewDatabaseAuthoringReturnsUnsupportedWithoutCreatingAParagraphOrChangingTheRevision()
+    {
+        var notes = HavenRichNotes.Create();
+        var page = Assert.Single(Assert.Single(notes.Sections).Pages);
+        var before = JsonSerializer.Serialize(notes);
+
+        var refused = Assert.Throws<BoardsFailureException>(() =>
+            HavenRichNotesOps.AddBlock(notes, page.Id, HavenRichBlockKind.Database, "New data"));
+
+        Assert.Equal(BoardsFailureCode.UnsupportedBlockType, refused.Code);
+        Assert.Equal("Boards.Block.Add", refused.Operation);
+        Assert.Equal(page.Id, refused.TargetId);
+        Assert.Contains("authorised Data source picker", refused.Message);
+        Assert.Equal(before, JsonSerializer.Serialize(notes));
+    }
+
+    [Fact]
+    public void ExistingDatabaseReferencesStillImportDuplicateAndRecoverFromTrash()
+    {
+        var notes = HavenRichNotes.Create();
+        var section = Assert.Single(notes.Sections);
+        var page = Assert.Single(section.Pages);
+        HavenRichNotesOps.AddPage(notes, section.Id, "Keep the board navigable");
+        var reference = new HavenBoardDatabaseReference(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var retained = HavenRichNotesOps.ImportBlock(page, HavenRichBlockKind.Database, "existing-data-reference");
+        retained.Database = reference;
+        var duplicate = HavenRichNotesOps.DuplicateBlock(notes, page.Id, retained.Id);
+        Assert.NotEqual(retained.Id, duplicate.Id);
+        Assert.Equal(reference, duplicate.Database);
+        HavenRichNotesValidator.Validate(notes);
+
+        Assert.True(HavenRichNotesOps.TryMovePageToTrash(notes, page.Id, out var refusal), refusal);
+        var cold = JsonSerializer.Deserialize<HavenRichNotes>(JsonSerializer.Serialize(notes))!;
+        Assert.True(HavenRichNotesOps.RestorePageFromTrash(cold, page.Id).Succeeded);
+        HavenRichNotesValidator.Validate(cold);
+        var restored = cold.Sections.SelectMany(item => item.Pages).Single(item => item.Id == page.Id);
+        Assert.Equal(reference, restored.Blocks.Single(item => item.Id == retained.Id).Database);
+        Assert.Equal(reference, restored.Blocks.Single(item => item.Id == duplicate.Id).Database);
     }
 
     [Fact]

@@ -339,38 +339,62 @@ public sealed partial class TaskExecutionCoordinator
             var ack = binding.Acknowledgment ?? throw new InvalidOperationException("No SAME response registration ACK exists.");
             if (!binding.Registration.IsCompletedSuccessfully)
                 throw new InvalidOperationException("The actual response registration failed independently of the provider result.");
-            var current = await source.Read(() => repository.GetAsync(ack.AcknowledgedSnapshot.TaskId, CancellationToken.None)).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("The actual response Task disappeared before terminal recording.");
-            source.Invoke(() =>
+            for (var attempt = 0; attempt < 8; attempt++)
             {
-                if (original.DeferredToWholeContinuation)
+                var current = await source.Read(() => repository.GetAsync(ack.AcknowledgedSnapshot.TaskId, CancellationToken.None)).ConfigureAwait(false)
+                    ?? throw new KeyNotFoundException("The actual response Task disappeared before terminal recording.");
+                source.Invoke(() =>
                 {
-                    var actualOwner = original.Custody.OriginalBinding!;
-                    if (!HasOriginalResponseContinuationCleanup(original) || current.State != TaskExecutionLifecycle.Running
-                        || current.TaskId != actualOwner.TaskId || current.ContextId != actualOwner.ContextId
-                        || current.ExecutionId != actualOwner.ExecutionId || current.OwnerBinding != actualOwner.OwnerBinding)
-                        throw new InvalidOperationException("The actual completed continuation changed its Task/run/owner.");
-                }
-                else DemandResponseRunning(original, binding.Admission, current);
-                DemandOriginalResponseRequest(original); return true;
-            });
-            var node = source.Invoke(() => current.Plan.SingleOrDefault(value => value.ActionId == original.ActionId));
-            if (node is null || !source.Invoke(() => HasSameRunningResponseNode(original, node)))
-                throw new InvalidOperationException("The actual response graph node changed before terminal ACK.");
-            Task<TaskExecutionSnapshot>? write = null;
-            var acknowledged = await source.Read(() => write = PersistOriginalWriteOnlyAsync(current with
-            {
-                Plan = current.Plan.Select(value => value.ActionId == original.ActionId ? value with { State = TaskPlanNodeState.Completed } : value).ToArray(),
-                UpdatedAt = _time.GetUtcNow()
-            }, CancellationToken.None, source.Retain, owningProcessCleanup: true)).ConfigureAwait(false);
-            var completed = source.Invoke(() => acknowledged.Plan.Single(value => value.ActionId == original.ActionId));
-            outcome = new(original, current, acknowledged, completed, write!);
-            original.Outcome = outcome;
-            source.Invoke(() => { PublishAcknowledgedSnapshot(acknowledged); return true; });
+                    if (original.DeferredToWholeContinuation)
+                    {
+                        var actualOwner = original.Custody.OriginalBinding!;
+                        if (!HasOriginalResponseContinuationCleanup(original) || current.State != TaskExecutionLifecycle.Running
+                            || current.TaskId != actualOwner.TaskId || current.ContextId != actualOwner.ContextId
+                            || current.ExecutionId != actualOwner.ExecutionId || current.OwnerBinding != actualOwner.OwnerBinding)
+                            throw new InvalidOperationException("The actual completed continuation changed its Task/run/owner.");
+                    }
+                    else DemandResponseRunning(original, binding.Admission, current);
+                    DemandOriginalResponseRequest(original); return true;
+                });
+                var node = source.Invoke(() => current.Plan.SingleOrDefault(value => value.ActionId == original.ActionId));
+                if (node is null || !source.Invoke(() => HasSameRunningResponseNode(original, node)))
+                    throw new InvalidOperationException("The actual response graph node changed before terminal ACK.");
+                Task<TaskExecutionSnapshot?>? write = null;
+                var acknowledged = await source.Read(() => write = TryPersistOriginalResponseTerminalAsync(current with
+                {
+                    Plan = current.Plan.Select(value => value.ActionId == original.ActionId ? value with { State = TaskPlanNodeState.Completed } : value).ToArray(),
+                    UpdatedAt = _time.GetUtcNow()
+                }, source)).ConfigureAwait(false);
+                if (acknowledged is null) continue; // Confirmed no write; fresh owner/request/node validation precedes the next CAS.
+                var completed = source.Invoke(() => acknowledged.Plan.Single(value => value.ActionId == original.ActionId));
+                outcome = new(original, current, acknowledged, completed, write!);
+                original.Outcome = outcome;
+                source.Invoke(() => { PublishAcknowledgedSnapshot(acknowledged); return true; });
+                break;
+            }
+            if (outcome is null)
+                throw new InvalidOperationException("The original response terminal checkpoint remains contested after eight confirmed no-write conflicts.");
         }
         catch (Exception cause) { source.Add(cause); }
         finally { await source.JoinAll().ConfigureAwait(false); }
         source.Throw(); return outcome;
+    }
+
+    // Only this completed response's graph metadata may retry a successful false CAS.
+    // Provider calls are already joined; thrown/lost acknowledgements remain original failures.
+    private async Task<TaskExecutionSnapshot?> TryPersistOriginalResponseTerminalAsync(
+        TaskExecutionSnapshot snapshot, ResponseCallbacks source)
+    {
+        if (repository is not ITaskExecutionCompareExchangeRepository atomic)
+            return await PersistOriginalWriteOnlyAsync(snapshot, CancellationToken.None, source.Retain,
+                owningProcessCleanup: true).ConfigureAwait(false);
+        var proposed = PrepareOriginalCheckpoint(snapshot);
+        // The same finite source scope retains the raw Task before any post-callback
+        // refusal, and joins it even if the enclosing scope then fails.
+        var committed = await source.Read(() => atomic.TryUpsertAsync(proposed, CancellationToken.None)).ConfigureAwait(false);
+        if (!committed) return null;
+        ObserveOriginalActionAcknowledgedSnapshot(proposed);
+        return proposed;
     }
     private static bool HasSuccessfulOriginalResponseModelTerminal(TaskRunOriginalResponseOperation original) =>
         original.ActualFailure is null && (original.ActualToolCall is { IsCompletedSuccessfully: true, Result: not null }

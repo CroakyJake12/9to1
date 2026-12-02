@@ -78,8 +78,8 @@ internal sealed partial class ChatHavenScene
         var bounds = ConversationViewport.Bounds;
         ToolsView.SetWorkspaceSize(bounds.Width, bounds.Height);
         var scale = ToolsView.InterfaceScale;
-        var width = (ToolsView.HorizontalBubbles ? 124 : 40) * scale;
-        var height = (ToolsView.HorizontalBubbles ? 36 : 136) * scale;
+        var width = (ToolsView.HorizontalBubbles ? 128 : 40) * scale;
+        var height = (ToolsView.HorizontalBubbles ? 36 : 140) * scale;
         // Only the three affordances occupy native input space. There is no invisible overlay
         // above the rest of the transcript and no extra layout column.
         if (_toolsHostWidth != width) { _toolsHostWidth = width; ToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(width)); }

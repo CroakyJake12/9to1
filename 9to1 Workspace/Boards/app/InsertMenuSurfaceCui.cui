@@ -1,9 +1,17 @@
 <Cui>
   <Page>
-    <Container Type="Overlay" ID="InsertMenuSurface" Padding="12" CornerRadius="8" BorderWidth="1"
+    <Container Type="Overlay" ID="InsertMenuSurface" Padding="12" CornerRadius="13" BorderWidth="1"
                BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiFloatingSurfaceMaterial}"
-               MinWidth="324" MaxWidth="444" AccessibleName="Insert a block">
-      <Container Type="Vertical Stack" ID="InsertMenuContents" CellGap="0" />
+               MinWidth="353" MaxWidth="444" AccessibleName="Insert a block">
+      <Container Type="Vertical Stack" CellGap="6">
+        <Container Type="Vertical Stack" ID="InsertMenuContents" CellGap="0" />
+        <Container Type="Separator" Height="1" Background="{Resource CuiLineBrush}" />
+        <Container Type="Horizontal Stack" CellGap="15" Padding="8 4 8 3">
+          <Text Text="↑ ↓ Choose" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="↵ Insert" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Esc Close" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
     </Container>
   </Page>
 </Cui>

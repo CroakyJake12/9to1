@@ -65,7 +65,7 @@ public sealed partial class DataPage : UserControl, IDisposable
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        if (_initialized || _disposed) return; _initialized = true; SetBusy(true);
+        if (_initialized || _disposed) return; if (!BrowseAllowsWork) throw new ObjectDisposedException(nameof(DataPage)); _initialized = true; SetBusy(true);
         try
         {
             await RefreshWorkbooksAsync(cancellationToken);
@@ -78,7 +78,7 @@ public sealed partial class DataPage : UserControl, IDisposable
             {
                 await OpenWorkbookAtAsync(0, cancellationToken, false);
             }
-            _autosaveTimer.Start(); _bus.Fire("Data.Opened");
+            if (BrowseAllowsWork) _autosaveTimer.Start(); _bus.Fire("Data.Opened");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { _initialized = false; throw; }
         catch (Exception ex) { _initialized = false; _route.SetStatus("Couldn’t open local Data workbooks: " + ex.Message); }
@@ -107,14 +107,18 @@ public sealed partial class DataPage : UserControl, IDisposable
 
     public async Task<bool> SaveAsync(string reason = "Manual save", CancellationToken cancellationToken = default)
     {
+        if (_disposed || !BrowseAllowsWork) return false;
         if (_sharedInkInput?.PendingSubmission is { IsCompleted: false }) { _route.SetStatus("Finish the current drawing stroke before saving or closing Data."); return false; }
         if (Workbook is null) return true; if (Interlocked.Exchange(ref _saveRunning, 1) != 0) return false;
         try
         {
             RecalculateWorkbook(); if (_formulaReport.ChangedCells > 0) _dirty = true; if (!_dirty) { RenderFormulaState(); return true; }
             if (string.IsNullOrWhiteSpace(Workbook.Title)) Workbook.Title = "Untitled workbook";
-            var result = await _repository.SaveAsync(Workbook, reason, cancellationToken); Workbook.Version = result.Version; _dirty = false;
-            await RefreshWorkbooksAsync(cancellationToken); _workbookIndex = IndexOfWorkbook(Workbook.Id); RenderCurrent(); _route.SetStatus($"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"); _bus.Fire("Data.Saved"); return true;
+            var savedWorkbook = Workbook; var savedGeneration = _sharedInkEditGeneration;
+            var result = await _repository.SaveAsync(savedWorkbook, reason, cancellationToken); savedWorkbook.Version = result.Version;
+            // A real receipt does not make a newer edit clean. Keep its draft for the next save.
+            _dirty = !ReferenceEquals(Workbook, savedWorkbook) || savedGeneration != _sharedInkEditGeneration;
+            await RefreshWorkbooksAsync(cancellationToken); _workbookIndex = IndexOfWorkbook(Workbook.Id); RenderCurrent(); _route.SetStatus(_dirty ? "Previous revision saved; newer changes remain unsaved." : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"); _bus.Fire("Data.Saved"); return !_dirty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _route.SetStatus("Couldn’t save this workbook: " + ex.Message); return false; }
@@ -143,9 +147,9 @@ public sealed partial class DataPage : UserControl, IDisposable
         catch (Exception ex) { _route.SetStatus("Couldn’t export this workbook: " + ex.Message); return false; }
     }
 
-    private async void OnLoaded(object? sender, RoutedEventArgs e) { await InitializeAsync(); if (!_disposed) _autosaveTimer.Start(); }
-    private async void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e) { _autosaveTimer.Stop(); if (_dirty && Workbook is not null) await SaveAsync("Autosave on leaving Data"); }
-    private async void OnAutosaveTick(object? sender, EventArgs e) { if (!_disposed && _dirty && !_busy && Workbook is not null) await SaveAsync("Autosave"); }
+    private async void OnLoaded(object? sender, RoutedEventArgs e) { if (!BrowseAllowsWork || _disposed) return; await InitializeAsync(); if (!_disposed && BrowseAllowsWork) _autosaveTimer.Start(); }
+    private async void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e) { _autosaveTimer.Stop(); if (!_disposed && BrowseAllowsWork && !_browsePreparing && _dirty && Workbook is not null) await SaveAsync("Autosave on leaving Data"); }
+    private async void OnAutosaveTick(object? sender, EventArgs e) { if (!_disposed && BrowseAllowsWork && !_browsePreparing && _dirty && !_busy && Workbook is not null) await SaveAsync("Autosave"); }
     private async void OnPreviousWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveWorkbookAsync(-1), "open the previous workbook");
     private async void OnNextWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveWorkbookAsync(1), "open the next workbook");
     private async void OnNewWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook");
@@ -236,14 +240,14 @@ public sealed partial class DataPage : UserControl, IDisposable
     private void ResetGridState() { _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; }
     private async Task RefreshWorkbooksAsync(CancellationToken cancellationToken) => _workbooks = await _repository.ListAsync(cancellationToken);
     private int IndexOfWorkbook(Guid id) { for (var index = 0; index < _workbooks.Count; index++) if (_workbooks[index].Id == id) return index; return 0; }
-    private async Task RunBusyAsync(Func<Task> action, string description) { if (_busy || _disposed) return; SetBusy(true); try { await action(); } catch (Exception ex) { _route.SetStatus($"Couldn’t {description}: {ex.Message}"); } finally { SetBusy(false); } }
+    private async Task RunBusyAsync(Func<Task> action, string description) { if (_busy || _disposed || _browsePreparing || !BrowseAllowsWork) return; SetBusy(true); try { await action(); } catch (Exception ex) { _route.SetStatus($"Couldn’t {description}: {ex.Message}"); } finally { SetBusy(false); } }
     private void SetBusy(bool busy) { _busy = busy; _route.SetBusy(busy); RefreshSharedInkMount(); }
     private static string SanitizeFileName(string title) { var value = string.IsNullOrWhiteSpace(title) ? "Untitled workbook" : title.Trim(); foreach (var invalid in Path.GetInvalidFileNameChars()) value = value.Replace(invalid, '_'); return value; }
     private void TryDeleteTemporary(string path) { try { if (File.Exists(path)) File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _route.SetStatus(_route.StatusText.Content + " Temporary-file cleanup failed: " + ex.Message); } }
 
     public void Dispose()
     {
-        if (_disposed) return; CloseRecordViewSynchronously(); DemandQueryResultsSettledBeforeDispose(); DemandSharedInkSettledBeforeDispose(); DisposeSharedInkMount(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree;
+        if (_disposed) return; if (_browseCanAdmit is not null) { _route.LandingNewWorkbookButton.Invoked -= OnNewWorkbookRequested; _route.LandingImportButton.Invoked -= OnImportRequested; } CloseRecordViewSynchronously(); DemandQueryResultsSettledBeforeDispose(); DemandSharedInkSettledBeforeDispose(); DisposeSharedInkMount(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree;
         _route.PreviousWorkbookRequested -= OnPreviousWorkbookRequested; _route.NextWorkbookRequested -= OnNextWorkbookRequested; _route.NewWorkbookRequested -= OnNewWorkbookRequested; _route.SaveRequested -= OnSaveRequested; _route.ImportRequested -= OnImportRequested; _route.ExportRequested -= OnExportRequested;
         _route.AddSheetRequested -= OnAddSheetRequested; _route.DeleteSheetRequested -= OnDeleteSheetRequested; _route.AddQueryRequested -= OnAddQueryRequested; _route.DeleteQueryRequested -= OnDeleteQueryRequested; _route.BuildSqlRequested -= OnBuildSqlRequested; _route.RunQueryRequested -= OnRunQueryRequested;
         _route.AddShapeRequested -= OnAddShapeRequested; _route.PreviousDrawingRequested -= OnPreviousDrawingRequested; _route.NextDrawingRequested -= OnNextDrawingRequested; _route.RotateDrawingRequested -= OnRotateDrawingRequested; _route.DeleteDrawingRequested -= OnDeleteDrawingRequested;

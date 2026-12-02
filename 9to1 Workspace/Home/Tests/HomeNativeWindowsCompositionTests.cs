@@ -1,5 +1,7 @@
 using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using Haven.Application;
+using Haven.Core;
 using HavenOS.Home.Core;
 using Xunit;
 
@@ -121,6 +123,200 @@ public sealed class HomeNativeWindowsCompositionTests
             await store.DemandDuplicatePolicyRefusedAsync(original.Profiles, original.LocalStoreOwnership, original.Permissions);
         });
 
+    private sealed class SupportedProducerTheoryAttribute : TheoryAttribute
+    {
+        public SupportedProducerTheoryAttribute()
+        {
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+                Skip = "Requires the actual Windows or Linux Home process-local producer.";
+        }
+    }
+
+    [SupportedProducerFact]
+    public Task Original_productivity_registration_captures_same_owner_graph_and_dispatches_through_sole_engine() =>
+        WithOriginalAsync(async rig =>
+        {
+            List<string> stages = [];
+            var provider = new RegistrationProvider("composition.test.flow");
+            var replacement = new RegistrationProvider(provider.AppId);
+            List<IHomeProductivityArtifactActionProvider> actions = [provider];
+            Dictionary<Type, object> services = new() { [typeof(RegistrationProvider)] = provider };
+            HomeNativeWindowsOwnerComponents? captured = null;
+            HomeNativeWindowsOwnerComponents? later = null;
+            rig.Compose(new OperatingSystemPrincipalSource(),
+                productivity: owners =>
+                {
+                    stages.Add("productivity"); captured = owners;
+                    return new(actions, services);
+                },
+                stores: _ => { stages.Add("stores"); return new([], new Dictionary<Type, object>()); },
+                resolvers: _ => { stages.Add("resolvers"); return new([], new Dictionary<Type, object>()); },
+                owners: sameOwners =>
+                {
+                    stages.Add("owners"); later = sameOwners;
+                    // Later composition cannot replace the already captured dispatch table
+                    // or the original registered service through caller-owned containers.
+                    actions.Clear(); actions.Add(replacement);
+                    services[typeof(RegistrationProvider)] = replacement;
+                    return new Dictionary<Type, object>();
+                });
+            var original = rig.Composition!;
+            Assert.Equal(new[] { "stores", "resolvers", "productivity", "owners" }, stages);
+            Assert.NotNull(captured); Assert.NotNull(later);
+            Assert.Same(original.StateStore, captured.StateStore);
+            Assert.Same(original.Profiles, captured.Profiles);
+            Assert.Same(original.Permissions, captured.Permissions);
+            Assert.Same(original.Resources, captured.Resources);
+            Assert.Same(original.Ownership, captured.Ownership);
+            Assert.Same(original.Broker, captured.Broker);
+            Assert.Equal(captured, later);
+            Assert.Same(provider, original.Services.GetService(typeof(RegistrationProvider)));
+            Assert.Same(original.Productivity, original.Services.GetService(typeof(HomeProductivityEngineService)));
+            Assert.Same(original.Productivity.Engine, original.Services.GetService(typeof(IHomeProductivityEngine)));
+
+            rig.Start = original.StartOriginalAsync(); await rig.Start;
+            Assert.Single(original.Runtime.Current.Services, row => row.ServiceId == "productivity.engine");
+            var result = await DispatchTextAsync(original, provider, rig.Token);
+            Assert.False(result.Succeeded);
+            Assert.Equal("CompositionProbeRefused", result.Code);
+            Assert.Equal(HomeProductivityArtifactOutcome.Rejected, result.Outcome);
+            Assert.Equal(1, provider.Calls); Assert.Equal(0, replacement.Calls);
+            Assert.Equal("Revised unsaved text", HomeNotesSharedObjects.Read(provider.Transformed!).PlainText);
+            Assert.Equal("Original text", HomeNotesSharedObjects.Read(provider.Source).PlainText);
+        });
+
+    [SupportedProducerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Missing_or_empty_productivity_registration_preserves_default_engine_and_no_artifact_owner(bool explicitEmpty) =>
+        WithOriginalAsync(async rig =>
+        {
+            var calls = 0;
+            Func<HomeNativeWindowsOwnerComponents, HomeNativeWindowsProductivityRegistrations>? configure = explicitEmpty
+                ? _ => { calls++; return new([], new Dictionary<Type, object>()); }
+                : null;
+            rig.Compose(new OperatingSystemPrincipalSource(), productivity: configure);
+            var original = rig.Composition!;
+            Assert.Equal(explicitEmpty ? 1 : 0, calls);
+            Assert.Same(original.Productivity.Engine, original.Services.GetService(typeof(IHomeProductivityEngine)));
+            var provider = new RegistrationProvider("composition.test.unregistered");
+            var result = await DispatchTextAsync(original, provider, rig.Token);
+            Assert.False(result.Succeeded);
+            Assert.Equal("ArtifactExecutorUnavailable", result.Code);
+            Assert.Equal(0, provider.Calls);
+        });
+
+    [SupportedProducerTheory]
+    [InlineData("null-list")]
+    [InlineData("null-provider")]
+    [InlineData("null-app")]
+    [InlineData("blank-app")]
+    [InlineData("duplicate-app")]
+    public Task Original_productivity_registration_refuses_missing_or_ambiguous_app_owners_before_later_registration(string invalid) =>
+        WithOriginalAsync(rig =>
+        {
+            var calls = 0; var later = false;
+            IReadOnlyList<IHomeProductivityArtifactActionProvider> providers = invalid switch
+            {
+                "null-list" => null!,
+                "null-provider" => [null!],
+                "null-app" => [new RegistrationProvider(null)],
+                "blank-app" => [new RegistrationProvider(" \t")],
+                "duplicate-app" => [new RegistrationProvider("same.app"), new RegistrationProvider("same.app")],
+                _ => throw new InvalidOperationException("Unknown fixture input.")
+            };
+            Assert.ThrowsAny<ArgumentException>(() => rig.Compose(new OperatingSystemPrincipalSource(),
+                productivity: _ => { calls++; return new(providers, new Dictionary<Type, object>()); },
+                owners: _ => { later = true; return new Dictionary<Type, object>(); }));
+            Assert.Equal(1, calls); Assert.False(later);
+            Assert.Null(rig.Composition);
+            Assert.False(File.Exists(rig.StatePath));
+            return Task.CompletedTask;
+        });
+
+    [SupportedProducerFact]
+    public Task Original_productivity_registration_rejects_null_factory_result_without_creating_state() =>
+        WithOriginalAsync(rig =>
+        {
+            var calls = 0;
+            Assert.Throws<InvalidOperationException>(() => rig.Compose(new OperatingSystemPrincipalSource(),
+                productivity: _ => { calls++; return null!; }));
+            Assert.Equal(1, calls); Assert.Null(rig.Composition);
+            Assert.False(File.Exists(rig.StatePath));
+            return Task.CompletedTask;
+        });
+
+    [SupportedProducerFact]
+    public Task Original_productivity_registration_retains_exact_factory_failure() =>
+        WithOriginalAsync(rig =>
+        {
+            var cause = new IOException("Exact original productivity factory failure.");
+            var calls = 0;
+            var observed = Assert.Throws<IOException>(() => rig.Compose(new OperatingSystemPrincipalSource(),
+                productivity: _ => { calls++; throw cause; }));
+            Assert.Same(cause, observed); Assert.Equal(1, calls);
+            Assert.Null(rig.Composition); Assert.False(File.Exists(rig.StatePath));
+            return Task.CompletedTask;
+        });
+
+    [SupportedProducerFact]
+    public Task Original_productivity_services_cannot_replace_the_original_broker() =>
+        WithOriginalAsync(rig =>
+        {
+            Assert.Throws<InvalidOperationException>(() => rig.Compose(new OperatingSystemPrincipalSource(),
+                productivity: owners => new([], new Dictionary<Type, object>
+                { [typeof(HomeResourceOperationBroker)] = owners.Broker })));
+            Assert.Null(rig.Composition); Assert.False(File.Exists(rig.StatePath));
+            return Task.CompletedTask;
+        });
+
+    [SupportedProducerFact]
+    public Task Original_productivity_dispatch_does_not_inherit_the_unrelated_registration_count_limit() =>
+        WithOriginalAsync(async rig =>
+        {
+            // The older generic component Capture helper has a 128-item limit.
+            // App dispatch must not acquire that unrelated new product ceiling.
+            var providers = Enumerable.Range(0, 129).Select(index => new RegistrationProvider("composition.test.app." + index)).ToArray();
+            rig.Compose(new OperatingSystemPrincipalSource(), productivity: _ => new(providers, new Dictionary<Type, object>()));
+            var result = await DispatchTextAsync(rig.Composition!, providers[^1], rig.Token);
+            Assert.Equal("CompositionProbeRefused", result.Code);
+            Assert.Equal(1, providers[^1].Calls);
+            Assert.All(providers[..^1], provider => Assert.Equal(0, provider.Calls));
+        });
+
+    private static Task<HomeProductivityActionResult> DispatchTextAsync(HomeNativeWindowsComposition original,
+        RegistrationProvider provider, CancellationToken token)
+    {
+        var context = new HomeProductivityContext(provider.AppId, Guid.NewGuid().ToString("D"), 0,
+            [provider.Source.ObjectId], new HashSet<string>(StringComparer.Ordinal) { "text.paragraph" })
+        { ArtifactRevision = new(VersionId: Guid.NewGuid()) };
+        var runId = Assert.Single(HomeNotesSharedObjects.Read(provider.Source).Runs).Id;
+        var action = new HomeProductivityAction("text.run.text", 1, "text.paragraph", context.SelectedObjectIds,
+            JsonSerializer.SerializeToElement(new { runId, text = "Revised unsaved text" }), context.Revision)
+        { ExpectedArtifactRevision = context.CanonicalRevision };
+        return original.Productivity.Engine.ApplyActionAsync(context, action, token).AsTask();
+    }
+
+    // An I/O-free dispatcher probe, not a Files owner or a Home execution grant.
+    // It exercises the genuine shared run transformation then explicitly refuses publication.
+    private sealed class RegistrationProvider(string? appId) : IHomeProductivityArtifactActionProvider
+    {
+        public string AppId => appId!;
+        internal HomeProductivityObject Source { get; } = HomeNotesSharedObjects.Project(new NotesBlock
+        { PlainText = "Original text", Runs = [new() { Text = "Original text" }] });
+        internal int Calls;
+        internal HomeProductivityObject? Transformed;
+        public ValueTask<HomeProductivityActionResult> ApplyAsync(HomeProductivityContext context, HomeProductivityAction action,
+            Func<HomeProductivityObject, HomeProductivityObject> sharedTransformation, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested(); Calls++;
+            Transformed = sharedTransformation(Source);
+            return ValueTask.FromResult(new HomeProductivityActionResult(false, "CompositionProbeRefused",
+                "Registration does not authorise an artifact write.", context.Revision, [])
+            { ArtifactRevision = context.CanonicalRevision, Outcome = HomeProductivityArtifactOutcome.Rejected });
+        }
+    }
+
     private static async Task WithOriginalAsync(Func<OriginalRig, Task> body)
     {
         var rig = new OriginalRig();
@@ -148,18 +344,25 @@ public sealed class HomeNativeWindowsCompositionTests
         internal Task<HomeCoreOperationResult<IReadOnlyList<HomeServiceDescriptor>>>? Read;
         internal Task? Close;
         internal HeldPrincipal? HeldPrincipal;
+        internal string StatePath => Path.Combine(_root, "Home", "home-core-state.json");
         // The owning project genuinely uses xUnit 2.9.3, which has no v3 TestContext.
         // This bound controls test observation only; the Home owner has its own process token.
         internal CancellationToken Token => (_bound ??= new CancellationTokenSource(TimeSpan.FromSeconds(30))).Token;
 
         internal void Compose(ITrustedHostPrincipalSource actual, IHomeLocalStoreEvidenceProvider? evidence = null,
-            IHomeActionPolicySource[]? policies = null)
+            IHomeActionPolicySource[]? policies = null,
+            Func<HomeNativeWindowsOwnerComponents, HomeNativeWindowsProductivityRegistrations>? productivity = null,
+            Func<HomeNativeWindowsIdentityComponents, HomeNativeWindowsStoreRegistrations>? stores = null,
+            Func<HomeNativeWindowsOwnershipComponents, HomeNativeWindowsResolverRegistrations>? resolvers = null,
+            Func<HomeNativeWindowsOwnerComponents, IReadOnlyDictionary<Type, object>>? owners = null)
         {
             var token = Token;
             token.ThrowIfCancellationRequested();
-            Composition = new(new FileHomeCoreStateStore(Path.Combine(_root, "Home", "home-core-state.json")),
+            Composition = new(new FileHomeCoreStateStore(StatePath),
                 actual, new OriginalPaths(_root), new("home.producer.test." + Guid.NewGuid().ToString("N")),
-                originalStoreEvidence: evidence is null ? null : [evidence], originalActionPolicies: policies);
+                originalStoreEvidence: evidence is null ? null : [evidence], originalActionPolicies: policies,
+                configureOriginalStores: stores, configureOriginalResolvers: resolvers,
+                configureOriginalOwners: owners, configureOriginalProductivity: productivity);
         }
         internal void ObserveExpected(Exception error) => _observed.Add(error);
         internal async Task CloseOriginalsAsync()

@@ -189,7 +189,7 @@ public sealed partial class StackNativeWorkspaceTests
     [Fact]
     public async Task Foreign_actual_store_failure_is_retained_and_failed_close_is_not_replaced()
     {
-        var failure = new IOException("Actual source read failed"); var raw = Task.FromException<StackManifest>(failure);
+        var failure = new IOException("Actual source read failed"); var raw = Task.FromException<StackOriginalSourceLoad>(failure);
         var workspace = new StackCuiWorkspace([new(new StackEngine(new FailedStore(raw)), Actor)]);
         var original = workspace.OriginalInitialization;
         Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => original));
@@ -210,10 +210,13 @@ public sealed partial class StackNativeWorkspaceTests
         var command = workspace.OriginalCommand; Assert.NotNull(command); Assert.NotSame(prior, command); await command;
         Assert.True(command.IsCompletedSuccessfully);
     }
-    private sealed class FailedStore(Task<StackManifest> raw) : IStackProjectStore
+    private sealed class FailedStore(Task<StackOriginalSourceLoad> raw) : IStackOriginalSourceProjectStore
     {
         public string ProjectDirectory => "/fixture/no-path-authority";
-        public Task<StackManifest> LoadAsync(CancellationToken token = default) => raw;
+        public Task<StackManifest> LoadAsync(CancellationToken token = default) => throw new InvalidOperationException("No legacy read is authorised.");
+        public Task<StackOriginalSourceLoad> LoadOriginalAsync(CancellationToken token = default) => raw;
+        public Task ValidateOriginalRevisionAsync(IStackOriginalSourceRevision revision, CancellationToken token = default) => throw new InvalidOperationException("No revision was returned.");
+        public Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest, IStackOriginalSourceRevision revision, CancellationToken token = default) => throw new InvalidOperationException("No fixture write is authorised.");
         public Task CreateAsync(StackManifest manifest, CancellationToken token = default) => throw new InvalidOperationException("No fixture write is authorised.");
         public Task SaveAsync(StackManifest manifest, CancellationToken token = default) => throw new InvalidOperationException("No fixture write is authorised.");
     }

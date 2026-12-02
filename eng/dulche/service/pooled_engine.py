@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import subprocess
 import time
 
 from engine_profiles import (EngineBusy, EngineError, GPU_POOL, INKLING_POOL,
@@ -188,6 +189,54 @@ def guard_coverage(config_path, *, state_dir=None):
     return pin
 
 
+def prepare_guest_transport(manager, unit_state):
+    """Bring up only the guarded VM; never start a legacy model/RPC worker.
+
+    Caller holds the shared physical resource admission lock. An already active
+    systemd unit is not sufficient proof that this is the owned guest. Do not
+    race a transitional unit or detach/reconfigure an unrecognised guest.
+    """
+    from v100_recover import owned_vm, up
+    try:
+        state = unit_state("astra-v100-vm.service").get("ActiveState")
+        if state == "active":
+            if not owned_vm():
+                raise EngineBusy("The active V100 guest could not be verified; retry after reconciliation")
+        elif state in ("inactive", "failed"):
+            up(manager.root, start_worker=False)
+            if not owned_vm():
+                raise EngineBusy("Guarded startup did not establish the owned V100 guest")
+        else:
+            raise EngineBusy("V100 guest startup or shutdown is unsettled; retry after reconciliation")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, EngineBusy):
+            raise
+        raise EngineBusy("V100 guest transport is not ready: " + str(exc)) from exc
+
+
+def demand_startup_guard(pin):
+    """Reverify the same independent two-device guard before RPC/host launch.
+
+    The RPC executable can acquire guest CUDA memory before the host wrapper
+    runs its normal health-budget checks. A pinned policy alone does not prove
+    that both sensors are current, healthy and within that policy.
+    """
+    from pooled_runtime import guard_policies, guard_snapshot, _source_fresh
+    from pooled_health import evaluate
+    try:
+        policies = guard_policies(pin)
+        snapshot = guard_snapshot(pin, 3.0)
+        now = time.time()
+        health = evaluate(snapshot, policies, now=now, max_age=5.0)
+        if not health.ok:
+            raise EngineBusy("Pooled startup guard closed admission: " + ", ".join(health.reasons))
+        _source_fresh(snapshot, now=now)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, EngineBusy):
+            raise
+        raise EngineBusy("Pooled startup requires fresh verified telemetry from both GPUs: " + str(exc)) from exc
+
+
 def launch(manager, spec, context, threads, profile, props, command, unit_state, *, qualification=False):
     """Called under the shared physical resource lock; worker holds device leases."""
     from pooled_runtime import (RTX_UUID, nvml_snapshot, capture_display, host_compute_allocations,
@@ -217,10 +266,14 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state,
         raise EngineBusy("An existing inference or training unit owns a pooled GPU")
     if host_compute_allocations(nvml_snapshot(RTX_UUID, 3)["allocations"], display_pin=capture_display()):
         raise EngineBusy("An existing RTX compute process must release the device before pooled loading")
-    if unit_state("astra-v100-vm.service").get("ActiveState") != "active":
-        from v100_recover import up
-        up(manager.root, start_worker=False)
-    guard = guard_coverage(cfg["guard_config"], state_dir=manager.state_dir)
+    prepare_guest_transport(manager, unit_state)
+    try:
+        guard = guard_coverage(cfg["guard_config"], state_dir=manager.state_dir)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, EngineBusy):
+            raise
+        raise EngineBusy("The registered two-device thermal guard is unavailable or not verified: " + str(exc)) from exc
+    demand_startup_guard(guard)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -242,10 +295,21 @@ def launch(manager, spec, context, threads, profile, props, command, unit_state,
         stream.flush()
         os.fsync(stream.fileno())
     atomic_json(record, cfg)
-    runtime_recipe(record, qualification=qualification)  # Validate pinned artifacts before starting the idle RPC.
+    # Artifact validation may take longer than a telemetry sample. Reverify
+    # before starting the RPC, and retire the not-yet-started lifecycle on refusal.
+    try:
+        runtime_recipe(record, qualification=qualification)
+        demand_startup_guard(guard)
+    except BaseException:
+        cfg["rpc_pending"] = False
+        atomic_json(record, cfg)
+        raise
     try:
         cfg["rpc_process"] = asdict(start_pooled_rpc(cfg))
         atomic_json(record, cfg)
+        # The guard may have stopped, changed or become stale during guest RPC
+        # startup. The existing exception path reconciles only our tagged RPC.
+        demand_startup_guard(guard)
         command(props + ["-p", "BindsTo=" + guard.unit, "-p", "After=" + guard.unit,
                          "-p", "MemorySwapMax=0", "-p", "OOMPolicy=stop",
                          "/usr/bin/python3", "-B", str(script), str(record)]

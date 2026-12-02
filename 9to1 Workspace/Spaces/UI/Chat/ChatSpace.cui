@@ -23,15 +23,22 @@
 
         </Container>
 
-        <Container id="transcript" Row="1" Type="Vertical Stack" CellGap="12" accessible-name="Conversation messages" VerticalScrolling="true" FollowAtEnd="true">
+        <Container id="transcript" Row="1" Type="Vertical Stack" CellGap="22" accessible-name="Conversation messages" VerticalScrolling="true" FollowAtEnd="true">
           <Repeat Source="{Binding Conversation.Messages}" As="message" Key="{Binding message.Id}">
-            <Container id="message" Type="Horizontal Stack" CellGap="8" accessible-name="One conversation message">
-              <If Condition="{Binding message.AvatarVisible}">
-                <Image id="message-avatar" Source="{Binding message.AvatarSource}" Width="28" Height="28" accessible-name="Sender avatar" />
-              </If>
-              <Container id="message-body-stack" Type="Vertical Stack" CellGap="6">
-                <Text text="{Binding message.SpeakerLabel}" font-weight="SemiBold" />
-              <Object Type="Markdown" id="message-content" Text="{Binding message.Content}" AccessibleName="Message content" />
+            <Container id="message" Type="Vertical Stack" CellGap="10" MaxWidth="820" HorizontalAlignment="Stretch" accessible-name="One conversation message">
+              <Container id="message-identity" Type="Horizontal Stack" CellGap="9" HorizontalAlignment="{Binding message.ActionAlignment}">
+                <If Condition="{Binding message.AvatarVisible}">
+                  <Image id="message-avatar" Source="{Binding message.AvatarSource}" Width="24" Height="24" accessible-name="Sender avatar" />
+                </If>
+                <Text text="{Binding message.SpeakerLabel}" font-size="14" font-weight="650" VerticalAlignment="Center" />
+              </Container>
+              <Container id="message-body-stack" Type="Vertical Stack" CellGap="10" MaxWidth="{Binding message.MessageMaximumWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
+                <Container id="message-text-bubble" Type="Overlay">
+                  <Container id="message-user-surface" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding message.IsUser}" />
+                  <Container id="message-text-inner" Type="Vertical Stack" Padding="{Binding message.MessagePadding}">
+                    <Object Type="Markdown" id="message-content" Text="{Binding message.Content}" AccessibleName="Message content" />
+                  </Container>
+                </Container>
               <If Condition="{Binding message.HasProgress}">
                 <Text text="{Binding message.ProgressLabel}" foreground="{Resource CuiTextSoftBrush}" accessible-name="Message progress" />
               </If>
@@ -45,7 +52,10 @@
                 <Text text="{Binding attachment.OriginalName}" accessible-name="Attached file" />
               </Repeat>
               <Repeat Source="{Binding message.Citations}" As="citation" Key="{Binding citation.Number}">
-                <Text text="{Binding citation.Title}" text-wrapping="Wrap" accessible-name="Citation source" />
+                <Container id="citation-chip" Type="Grid" ColumnSizes="Auto 1fr" CellGap="5" Padding="6 4" CornerRadius="6" Background="{Resource CuiPanelBrush}" HorizontalAlignment="Left" MaxWidth="675">
+                  <Text text="{Binding citation.NumberLabel}" font-size="12" foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Column="1" text="{Binding citation.Title}" font-size="14" font-weight="650" text-wrapping="Wrap" accessible-name="Citation source" />
+                </Container>
               </Repeat>
               <Repeat Source="{Binding message.ToolActivities}" As="activity" Key="{Binding activity.Id}">
                 <Container id="tool-activity" Type="Grid" ColumnSizes="88 1fr Auto" CellGap="8" background="{Resource CuiPanelBrush}" corner-radius="12" padding="10" accessible-name="Tool activity">
@@ -58,13 +68,13 @@
                 </Container>
               </Repeat>
               </Container>
-              <Container id="message-actions" Type="Wrap" CellGap="8" accessible-name="Message actions">
-                <Button action="chat.copy" action-argument="{Binding message.Id}" content="Copy" accessible-name="Copy this message" />
-                <Button action="chat.delete" action-argument="{Binding message.Id}" content="Delete" accessible-name="Delete this message" />
-                <Button action="chat.forget" action-argument="{Binding message.Id}" content="Forget" accessible-name="Forget this message from memory" />
-                <Button action="chat.edit" action-argument="{Binding message.Id}" content="Edit" accessible-name="Edit this message" Interactive="{Binding message.CanEdit}" />
-                <Button action="chat.branch" action-argument="{Binding message.Id}" content="Branch" accessible-name="Branch from this message" />
-                <Button action="chat.regenerate" action-argument="{Binding message.Id}" content="Regenerate" accessible-name="Regenerate this response" Interactive="{Binding message.CanRegenerate}" />
+              <Container id="message-actions" Type="Wrap" CellGap="9" HorizontalAlignment="{Binding message.ActionAlignment}" accessible-name="Message actions">
+                <Button action="chat.copy" action-argument="{Binding message.Id}" content="Copy" accessible-name="Copy this message" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
+                <Button action="chat.delete" action-argument="{Binding message.Id}" content="Delete" accessible-name="Delete this message" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
+                <Button action="chat.forget" action-argument="{Binding message.Id}" content="Forget" accessible-name="Forget this message from memory" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
+                <Button action="chat.edit" action-argument="{Binding message.Id}" content="Edit" accessible-name="Edit this message" Interactive="{Binding message.CanEdit}" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
+                <Button action="chat.branch" action-argument="{Binding message.Id}" content="Branch" accessible-name="Branch from this message" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
+                <Button action="chat.regenerate" action-argument="{Binding message.Id}" content="Regenerate" accessible-name="Regenerate this response" Interactive="{Binding message.CanRegenerate}" MinHeight="34" Padding="8 4" CornerRadius="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" FontSize="12" />
               </Container>
             </Container>
           </Repeat>

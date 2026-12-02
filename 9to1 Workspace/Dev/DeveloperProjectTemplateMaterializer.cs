@@ -41,7 +41,7 @@ public sealed class DeveloperProjectTemplateMaterializer(
     private readonly IReadOnlyList<IDeveloperProjectTemplateContentProvider> _providers = ValidateProviders(providers);
 
     public async Task<DeveloperOperationResult<DeveloperProjectTemplateMaterialization>> PrepareAsync(
-        DeveloperProjectTemplateOption option, string projectName, CancellationToken cancellationToken = default)
+        DeveloperProjectTemplateOption option, string projectName, CancellationToken cancellationToken = default, string? projectBrief = null)
     {
         var requestId = Guid.NewGuid();
         if (option?.Template is null || !SafeName(projectName) ||
@@ -77,6 +77,22 @@ public sealed class DeveloperProjectTemplateMaterializer(
                     "Every required template toolchain must be ready at preparation time.", requestId);
 
             var suppliedFiles = await provider.GetFilesAsync(registeredTemplate, cancellationToken).ConfigureAwait(false);
+            if (registeredTemplate.ProviderId == "9to1.starters" && registeredTemplate.TemplateId == "start-ai")
+            {
+                if (string.IsNullOrWhiteSpace(projectBrief) || projectBrief.Length > 16000)
+                    return Failure(DeveloperOperationErrorCode.InvalidInput, "Describe the project in 1–16,000 characters.", requestId);
+                suppliedFiles = [.. suppliedFiles, new DeveloperProjectTemplateFile("PROJECT-BRIEF.md", projectBrief)];
+            }
+
+            if (registeredTemplate.ProviderId == "9to1.starters" && registeredTemplate.TemplateId == "godot-game")
+            {
+                var title = System.Text.Json.JsonSerializer.Serialize(projectName, new System.Text.Json.JsonSerializerOptions
+                { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+                suppliedFiles = suppliedFiles.Select(file => file.RelativePath == "project.godot"
+                    ? file with { Text = file.Text.Replace("config/name=\"New game\"", "config/name=" + title, StringComparison.Ordinal) }
+                    : file).ToArray();
+            }
+
             if (suppliedFiles is null || suppliedFiles.Count is 0 or > MaximumFiles)
                 return Failure(DeveloperOperationErrorCode.InvalidStoredData,
                     "The template must provide between one and 64 source files.", requestId);

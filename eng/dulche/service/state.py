@@ -20,6 +20,17 @@ def identity():
     return uuid.uuid4().hex
 
 
+def retained_request(raw):
+    """Decode durable execution authority without leaking malformed contents."""
+    try:
+        request = json.loads(raw)
+    except (ValueError, TypeError, RecursionError):
+        raise Fault(409, "Retained run request is invalid; review required") from None
+    if not isinstance(request, dict):
+        raise Fault(409, "Retained run request is invalid; review required")
+    return request
+
+
 class State:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -59,6 +70,10 @@ class State:
             -- covering index SQLite scans/sorts archived request bodies, which
             -- can total gigabytes, while holding the controller's state lock.
             CREATE INDEX IF NOT EXISTS runs_created ON runs(created DESC,id);
+            CREATE TABLE IF NOT EXISTS run_recovery(
+                run TEXT PRIMARY KEY REFERENCES runs(id), step INTEGER NOT NULL,
+                retries INTEGER NOT NULL, strategy INTEGER NOT NULL,
+                retry_at REAL NOT NULL, last_error TEXT NOT NULL);
         """)
         self.directory.joinpath("service.sqlite3").chmod(0o600)
 
@@ -68,11 +83,10 @@ class State:
             self.db.execute("BEGIN IMMEDIATE")
             try:
                 yield self.db
+                self.db.commit()
             except BaseException:
                 self.db.rollback()
                 raise
-            else:
-                self.db.commit()
 
     def get(self, key, default=None):
         with self.lock:
@@ -102,11 +116,28 @@ class State:
         return [{**dict(r), "detail": json.loads(r["detail"])} for r in rows]
 
     def status(self, run, *, full=False):
+        # Execution and resume must always validate retained authority.
+        return self._status(run, full=full)
+
+    def summary(self, run):
+        # Discovery and Stop settlement must still expose durable identity/state
+        # even when the request cannot safely be used for execution.
+        return self._status(run, allow_invalid_request=True)
+
+    def _status(self, run, *, full=False, allow_invalid_request=False):
         with self.lock:
             row = self.db.execute("SELECT * FROM runs WHERE id=?", (run,)).fetchone()
             if not row:
                 raise Fault(404, "Unknown run")
-            request = json.loads(row["request"])
+            # A corrupt retained request must not become a new admission or
+            # abort recovery of unrelated checkpointed runs. Preserve its bytes
+            # and receipts; report a typed conflict without echoing its content.
+            try:
+                request = retained_request(row["request"])
+            except Fault:
+                if full or not allow_invalid_request:
+                    raise
+                request = None
             result = {
                 k: row[k]
                 for k in (
@@ -119,7 +150,16 @@ class State:
                     "updated",
                 )
             }
-            result["objective"] = request.get("objective", "Conversation")
+            if request is None:
+                result["objective"] = "Retained request requires review"
+                result["request_error"] = "Retained run request is invalid; review required"
+            else:
+                result["objective"] = request.get("objective", "Conversation")
+            recovery = self.db.execute(
+                "SELECT step,retries,strategy,retry_at,last_error FROM run_recovery WHERE run=?", (run,)
+            ).fetchone()
+            if recovery:
+                result["recovery"] = dict(recovery)
             if full:
                 result["request"] = request
                 result["completed_steps"] = [
@@ -130,10 +170,13 @@ class State:
                 ]
                 if result["completed_steps"]:
                     last = result["completed_steps"][-1]
-                    if isinstance(last, dict) and last.get("choices"):
-                        result["output"] = (
-                            last["choices"][0].get("message", {}).get("content", "")
-                        )
+                    # Preview is advisory; keep the exact completed receipt
+                    # available for its owner to validate even when malformed.
+                    choices = last.get("choices") if isinstance(last, dict) else None
+                    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                        message = choices[0].get("message")
+                        if isinstance(message, dict) and isinstance(message.get("content"), str):
+                            result["output"] = message["content"]
             return result
 
     def recent(self, limit=100):
@@ -144,7 +187,7 @@ class State:
                     "SELECT id FROM runs ORDER BY created DESC LIMIT ?", (limit,)
                 )
             ]
-        return [self.status(r) for r in ids]
+        return [self.summary(r) for r in ids]
 
     def record(self, run, attempt, kind, data):
         with self.lock:

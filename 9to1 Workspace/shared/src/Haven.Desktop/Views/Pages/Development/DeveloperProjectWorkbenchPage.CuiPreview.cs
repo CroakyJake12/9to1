@@ -14,6 +14,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private readonly List<CuiSceneHost> _cuiPreviewScenes = [];
     private DeveloperCuiDraftPreview? _cuiPreviewLastValid;
     private DeveloperCuiDraftPreview? _cuiPreviewAttempt;
+    private Guid _cuiPreviewAttemptTab;
+    private long _cuiPreviewAttemptRevision;
+    private string? _cuiPreviewAttemptText;
     private Guid _cuiPreviewTab;
     private long _cuiPreviewDraftRevision;
     private string? _cuiPreviewText;
@@ -38,11 +41,31 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),
-            "CuiDraftPreviewDiagnostics" => _cuiPreviewAttempt is null ? "" :
-                string.Join(Environment.NewLine, _cuiPreviewAttempt.Diagnostics.Take(100)),
+            "CuiDraftPreviewBadge" => _cuiPreviewLastValid is null ? "Not previewed" : IsCurrentCuiPreviewMounted() ? "Current" : "Last valid",
+            "CuiDraftPreviewDiagnostics" => CuiPreviewDiagnostics(),
             _ => null
         };
-        return path is "CanPreviewCuiDraft" or "CuiDraftPreviewSubset" or "CuiDraftPreviewStatus" or "CuiDraftPreviewDiagnostics";
+        return path is "CanPreviewCuiDraft" or "CuiDraftPreviewSubset" or "CuiDraftPreviewStatus" or "CuiDraftPreviewBadge" or "CuiDraftPreviewDiagnostics";
+    }
+
+    private bool IsCurrentCuiPreviewMounted() => _cuiPreviewLastValid is { } valid &&
+        ReferenceEquals(valid, _cuiPreviewAttempt) && _cuiPreviewSlot is { } slot && ReferenceEquals(slot.Content, _cuiPreviewHost) &&
+        CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewTab && StringComparer.Ordinal.Equals(tab.Path, valid.RelativePath) &&
+        CurrentDraftRevision() == _cuiPreviewDraftRevision && StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewText);
+
+    private string CuiPreviewDiagnostics()
+    {
+        if (_cuiPreviewAttempt is not { Diagnostics.Count: > 0 } attempt) return "";
+        var current = CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewAttemptTab && tab.Path == attempt.RelativePath &&
+            CurrentDraftRevision() == _cuiPreviewAttemptRevision && StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewAttemptText);
+        return (current ? "Current draft" : "Earlier preview attempt") + $" · {attempt.RelativePath} · draft revision {_cuiPreviewAttemptRevision}" +
+            Environment.NewLine + string.Join(Environment.NewLine, attempt.Diagnostics.Take(100));
+    }
+
+    private void RevealCuiPreviewProblems()
+    {
+        _workbenchOutputVisible = true;
+        _workbenchOutput = "problems";
     }
 
     private string CuiPreviewStatus()
@@ -61,16 +84,20 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private bool IsCuiPreviewCaptureCurrent(Guid tab, long revision, string path, string text, ContentControl slot) =>
         CurrentSourceTab() is { } current && current.Id == tab && CurrentDraftRevision() == revision &&
-        StringComparer.Ordinal.Equals(current.Path, path) && StringComparer.Ordinal.Equals(CurrentEditorText(), text) &&
+        _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && StringComparer.Ordinal.Equals(current.Path, path) && StringComparer.Ordinal.Equals(CurrentEditorText(), text) &&
         ReferenceEquals(_cuiPreviewSlot, slot);
 
     private ValueTask DispatchCuiPreviewAsync(CancellationToken token)
     {
         long generation, revision; Guid tabId; string path, text; ContentControl slot;
+        DeveloperLiveReloadIntent intent;
         lock (_gate)
         {
             if (IsActionAvailable("dev.preview-cui-draft") != true || CurrentSourceTab() is not { } tab || _cuiPreviewSlot is null)
                 throw new InvalidOperationException("Open a CUI file before previewing it.");
+            CaptureCuiLiveReloadDraftLocked();
+            intent = _cuiLiveReload!.BuildNow();
+            if (intent.Decision != DeveloperLiveReloadDecision.BuildNow) return ValueTask.CompletedTask;
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; path = tab.Path; text = CurrentEditorText();
             slot = _cuiPreviewSlot; _pending = true;
         }
@@ -93,8 +120,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         if (!IsCuiPreviewCaptureCurrent(tabId, revision, path, text, slot))
                         { _status = "The draft changed. Preview it again."; return; }
                         _cuiPreviewAttempt = compilation;
+                        _cuiPreviewAttemptTab = tabId; _cuiPreviewAttemptRevision = revision; _cuiPreviewAttemptText = text;
                         if (!compilation.Succeeded || compilation.Document is null)
-                        { _cuiPreviewRuntimeStatus = "This draft could not be previewed. Check the problems below."; return; }
+                        { _status = _cuiPreviewRuntimeStatus = "This draft could not be previewed. Check Problems for the reported error."; RevealCuiPreviewProblems(); return; }
                         if (_cuiPreviewScenes.Count >= MaximumPreviewScenes)
                             throw new InvalidOperationException("Some previews are still closing. Wait before previewing again.");
                         var acquired = new CuiSceneHost { IsHitTestVisible = false, Focusable = false };
@@ -115,11 +143,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             { _status = "The draft changed. The previous preview is unchanged."; return; }
                             if (availability.State != CuiSceneAvailabilityState.Ready || admitted.Diagnostics.Any(value => value.Severity == CuiDiagnosticSeverity.Error))
                             {
-                                _cuiPreviewRuntimeStatus = "Preview is unavailable. The previous preview is unchanged.";
+                                _status = _cuiPreviewRuntimeStatus = "Preview is unavailable. The previous preview is unchanged.";
                                 var diagnostics = compilation.Diagnostics.Concat(admitted.Diagnostics).ToList();
                                 if (availability.State != CuiSceneAvailabilityState.Ready)
                                     diagnostics.Add(new("DEVCP006", CuiDiagnosticSeverity.Error, availability.Code + ": " + availability.Message, CuiSourceSpan.At(path, 1, 1)));
                                 _cuiPreviewAttempt = compilation with { Document = null, Diagnostics = diagnostics.ToArray() };
+                                RevealCuiPreviewProblems();
                                 return;
                             }
                             // The candidate is genuinely compiled/admitted and has finished its
@@ -145,7 +174,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         }).ConfigureAwait(false);
                     }
                 }
-                catch (Exception error) { original.Retain(error); }
+                catch (Exception error)
+                {
+                    original.Retain(error);
+                    try { await PublishAsync(original, () => _status = _cuiPreviewRuntimeStatus = "Preview failed: " + error.Message).ConfigureAwait(false); }
+                    catch (Exception publication) { original.Retain(publication); }
+                }
                 finally
                 {
                     foreach (var host in new[] { mounted ? null : candidate, replaced }.OfType<CuiSceneHost>())
@@ -158,7 +192,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         }
                         catch (Exception error) { original.Retain(error); }
                     }
-                    lock (_gate) _pending = false;
+                    lock (_gate)
+                    {
+                        _cuiLiveReload!.ApplyBuildResult(intent.AttemptId!.Value, new(intent.BuildRevision!.Value, mounted, []));
+                        _pending = false;
+                    }
                     if (IsCurrent(generation))
                         try { await PublishAsync(original, () => { }).ConfigureAwait(false); }
                         catch (Exception error) { original.Retain(error); }
@@ -166,7 +204,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 }
             }));
         }
-        catch { lock (_gate) _pending = false; throw; }
+        catch
+        {
+            lock (_gate) { _cuiLiveReload!.CancelBuild(intent.AttemptId!.Value); _pending = false; }
+            throw;
+        }
     }
 
     private async Task CloseCuiPreviewScenesAsync()

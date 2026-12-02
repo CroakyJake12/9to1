@@ -37,6 +37,8 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     private readonly BoardsLocalDocuments? _localDocuments;
     private readonly Func<Guid, CancellationToken, Task>? _openLocalDocument;
     private Guid _localDocumentId;
+    private Task? _recentRefresh;
+    private long _recentVersion = -1;
 
     internal BoardsWritableRichDocumentBrowseAppContentSession(BrowseAppContentRequest request,
         BoardsBrowseAppContentAddress address, BoardsLocalDocuments documents,
@@ -101,6 +103,10 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         {
             Dispatcher.UIThread.VerifyAccess();
             if (!IsPublicationCurrent) throw new InvalidOperationException("The writable rich Boards document has not completed Home admission.");
+            // The shell retains inactive views and asks for the same view on tab selection.
+            // Refresh only when the profile catalogue has changed, never replace the view.
+            if (_localDocumentId == Guid.Empty && _localDocuments is { } documents && _presentation is { } presentation)
+                RequestRecentRefresh(documents, presentation);
             return TransientPresentation;
         }
     }
@@ -207,6 +213,58 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
             await dispatch.ConfigureAwait(false);
         }
         catch { await presentation.DisposeAsync().ConfigureAwait(false); throw; }
+    }
+
+    private void RequestRecentRefresh(BoardsLocalDocuments documents, BoardsWritablePresentation presentation)
+    {
+        lock (_gate)
+        {
+            if (_closing || _prepared is not null || _recentRefresh is { IsCompleted: false }) return;
+            var version = documents.Recent.ChangeVersion;
+            if (_recentVersion == version) return;
+            _recentVersion = version;
+            _recentRefresh = RefreshRecentAsync(documents, presentation, _lifetime.Token);
+        }
+    }
+
+    private async Task RefreshRecentAsync(BoardsLocalDocuments documents, BoardsWritablePresentation presentation, CancellationToken token)
+    {
+        // Avoid updating CUI bindings inside the shell's synchronous surface enumeration.
+        await Task.Yield();
+        using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+        try
+        {
+            while (!_closing)
+            {
+                token.ThrowIfCancellationRequested();
+                var version = documents.Recent.ChangeVersion;
+                var boards = await documents.Recent.LoadCardsAsync(documents.Store, token).ConfigureAwait(false);
+                var pages = await documents.Recent.LoadRecentPagesAsync(documents.Store, token).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (_closing || token.IsCancellationRequested || !ReferenceEquals(_presentation, presentation)) return;
+                    presentation.ViewModel.SetLandingData(boards, pages);
+                    presentation.ViewModel.Set("RecentBoardStatus", documents.Recent.LoadError is { } readError
+                        ? "Recent board list could not be read: " + readError
+                        : documents.Recent.SaveError is { } writeError ? "Recent locations could not be saved: " + writeError : string.Empty);
+                }).GetTask().ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _recentVersion = version;
+                    if (version == documents.Recent.ChangeVersion || _closing) return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            // A navigation metadata failure is not a document write or a shutdown failure.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!_closing && ReferenceEquals(_presentation, presentation))
+                    presentation.ViewModel.Set("RecentBoardStatus", "Recent boards could not be refreshed: " + error.Message.Split('\n')[0]);
+            }).GetTask().ConfigureAwait(false);
+        }
     }
 
     private async ValueTask<BoardsExternalSaveReceipt> SaveAndPublishRevisionAsync(string sourceId,
@@ -496,8 +554,10 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
             try { await initialization.ConfigureAwait(false); } catch { /* Preserve OriginalInitialization; finish deterministic cleanup. */ }
         if (_prepared?.Nested is { } nested)
             await nested.CommitAsync().ConfigureAwait(false);
-        Task? titleRefresh;
-        lock (_gate) titleRefresh = _titleRefresh;
+        Task? titleRefresh, recentRefresh;
+        lock (_gate) { titleRefresh = _titleRefresh; recentRefresh = _recentRefresh; }
+        if (recentRefresh is not null)
+            await recentRefresh.ConfigureAwait(false);
         if (titleRefresh is not null)
             try { await titleRefresh.ConfigureAwait(false); } catch (OperationCanceledException) { }
         var presentation = _presentation;

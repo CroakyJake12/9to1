@@ -922,6 +922,74 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }, canonicalSavedProject: true);
 
     [LinuxPublicationFact]
+    public Task Manual_Git_status_lists_untracked_files_despite_hidden_untracked_configuration() => Run(async rig =>
+    {
+        var git = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, ".git")).FullName;
+        Directory.CreateDirectory(Path.Combine(git, "objects")); Directory.CreateDirectory(Path.Combine(git, "refs", "heads"));
+        await File.WriteAllTextAsync(Path.Combine(git, "HEAD"), "ref: refs/heads/main\n", rig.Token);
+        const string configuration = "[core]\nrepositoryformatversion = 0\nbare = false\n[status]\nshowUntrackedFiles = no\n";
+        var configPath = Path.Combine(git, "config");
+        await File.WriteAllTextAsync(configPath, configuration, rig.Token);
+        var source = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "new-source")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(source, "first.cs"), "new saved source\n", rig.Token);
+        await File.WriteAllTextAsync(Path.Combine(source, "second.cs"), "another saved source\n", rig.Token);
+        var ignored = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "ignored-cache")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(ignored, "generated.txt"), "ignored generated content\n", rig.Token);
+        await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, ".gitignore"), "ignored-cache/\n", rig.Token);
+
+        var result = await InspectGit(rig, DeveloperProjectGitInspectionKind.Status);
+
+        Assert.True(result.ProcessSucceeded, string.Join(Environment.NewLine, result.OriginalErrors));
+        Assert.Equal(rig.Saved.Reference, result.Project);
+        Assert.Equal(rig.Saved.Repository!.BindingId, result.RepositoryBindingId);
+        Assert.Equal(rig.Saved.Repository.CanonicalRepositoryId, result.CanonicalRepositoryId);
+        Assert.NotNull(result.OperationId);
+        var lines = result.Process!.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Contains("?? seed.txt", lines);
+        Assert.Contains("?? new-source/first.cs", lines);
+        Assert.Contains("?? new-source/second.cs", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("ignored-cache", StringComparison.Ordinal));
+        Assert.Equal(0, result.Process.ExitCode);
+        Assert.True(Assert.Single(result.PhysicalOutcome!.Effects).TerminalOutcomeKnown);
+        Assert.Equal(configuration, await File.ReadAllTextAsync(configPath, rig.Token));
+        Assert.Single(rig.Decisions, item => item.Scope.ActionName == HomeDeveloperProjectReadAdmissionSource.ReadAction);
+        Assert.Single(rig.Decisions, item => item.Scope.ActionName == HomeDeveloperManualProjectExecutionAdmissionSource.RunAction);
+        Assert.DoesNotContain(rig.Decisions, item => item.Scope.ActionName is HomeDeveloperProjectEditAdmissionSource.EditAction or HomeDeveloperProjectEditAdmissionSource.CreateAction);
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_Git_diff_returns_plain_actual_patch_despite_forced_color_configuration() => Run(async rig =>
+    {
+        var choice = Assert.Single(DeveloperRunConfigurationSelection.Observe(rig.Saved).Value!);
+        var setup = rig.Keep(rig.ProcessOwner.RunAsync(rig.Saved, choice, body => body(), rig.Token));
+        await rig.DecideNextAsync(setup, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(setup, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Accept);
+        Assert.True((await setup).ProcessSucceeded);
+        var configPath = Path.Combine(rig.ProjectRoot, ".git", "config");
+        var configuration = await File.ReadAllTextAsync(configPath, rig.Token);
+        Assert.Contains("always", configuration, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(rig.SeedPath, "plain saved Git change\n", rig.Token);
+
+        var result = await InspectGit(rig, DeveloperProjectGitInspectionKind.Diff);
+
+        Assert.True(result.ProcessSucceeded, string.Join(Environment.NewLine, result.OriginalErrors));
+        Assert.Equal(rig.Saved.Reference, result.Project);
+        Assert.Equal(rig.Saved.Repository!.BindingId, result.RepositoryBindingId);
+        Assert.Equal(rig.Saved.Repository.CanonicalRepositoryId, result.CanonicalRepositoryId);
+        Assert.NotNull(result.OperationId);
+        var output = result.Process!.StandardOutput;
+        Assert.Contains("diff --git a/seed.txt b/seed.txt", output, StringComparison.Ordinal);
+        Assert.Contains("-existing independent source", output, StringComparison.Ordinal);
+        Assert.Contains("+plain saved Git change", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(char.ConvertFromUtf32(27), output, StringComparison.Ordinal);
+        Assert.Equal(0, result.Process.ExitCode);
+        Assert.True(Assert.Single(result.PhysicalOutcome!.Effects).TerminalOutcomeKnown);
+        Assert.Equal(configuration, await File.ReadAllTextAsync(configPath, rig.Token));
+        Assert.Equal(2, rig.Decisions.Count(item => item.Scope.ActionName == HomeDeveloperProjectReadAdmissionSource.ReadAction));
+        Assert.Equal(2, rig.Decisions.Count(item => item.Scope.ActionName == HomeDeveloperManualProjectExecutionAdmissionSource.RunAction));
+    }, canonicalSavedProject: true, manualRunCommand: "git init -q && git -c core.fsmonitor=false add -- seed.txt && git -c core.fsmonitor=false -c user.name=Fixture -c user.email=fixture@example.test -c commit.gpgsign=false commit -qm fixture && git config color.diff always");
+
+    [LinuxPublicationFact]
     public Task Manual_Git_status_diff_branches_and_output_bound_use_same_executor_after_genuine_console_setup() => Run(async rig =>
     {
         var choice = Assert.Single(DeveloperRunConfigurationSelection.Observe(rig.Saved).Value!);
@@ -1165,16 +1233,201 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False(File.Exists(Path.Combine(rig.ProjectRoot, "should-not-run.txt")));
     }, canonicalSavedProject: true, manualRunCommand: "printf forbidden > should-not-run.txt");
 
+    [LinuxPublicationFact]
+    public Task Search_continuation_refuses_changed_manifest_under_fresh_original_READ() => Run(async rig =>
+    {
+        await File.WriteAllTextAsync(rig.SeedPath, string.Concat(Enumerable.Repeat("needle\n", 205)), rig.Token);
+        var reader = ProjectViewReader(rig);
+        var initial = rig.Keep(reader.SearchMatchesAsync(rig.Saved, "needle", new(), rig.Token));
+        await rig.DecideNextAsync(initial, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var first = await initial;
+        Assert.True(first.HasMore); Assert.Equal(200, first.Matches.Count);
+        // Even a change outside the last matched file invalidates this complete-source cursor.
+        await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "unrelated.txt"), "new unrelated file", rig.Token);
+        var continuation = rig.Keep(reader.SearchMatchesAsync(rig.Saved, "needle", new(), rig.Token, first));
+        await rig.DecideNextAsync(continuation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => continuation);
+        Assert.Contains(OriginalLeaves(failure), cause => cause.Message.Contains("changed between search pages"));
+        rig.Expect(failure);
+        Assert.Equal(200, first.Matches.Count);
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_reads_keep_content_identity_with_fresh_original_provenance_and_exact_texts() => Run(async rig =>
+    {
+        const string pageText = "\uFEFF<Cui>café \u2603</Cui>\n";
+        var pages = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "pages")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(pages, "index.cui"), pageText, rig.Token);
+        await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "asset.bin"), [0, 1, 255], rig.Token);
+        var metadata = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);
+        var registry = await File.ReadAllBytesAsync(rig.SavedRegistryPath, rig.Token);
+        var reader = ProjectViewReader(rig);
+
+        var first = await ReadProjectViewsAsync(rig, reader, ["seed.txt", "pages/index.cui"]);
+        var second = await ReadProjectViewsAsync(rig, reader);
+
+        Assert.Equal(rig.Saved.Reference, first.Source.Project);
+        Assert.Equal(first.Source.Project, second.Source.Project);
+        Assert.Equal(first.Source.ContentRevisionSha256, second.Source.ContentRevisionSha256);
+        Assert.NotEqual(first.Source.OriginalCaptureReference, second.Source.OriginalCaptureReference);
+        Assert.NotEqual(first.Source.OriginalCaptureDigest, second.Source.OriginalCaptureDigest);
+        Assert.Equal(new[] { "pages" }, first.Source.FolderPaths);
+        Assert.Equal(new[] { "asset.bin", "pages/index.cui", "seed.txt" }, first.Source.Files.Select(file => file.RelativePath));
+        Assert.Equal("existing independent source\n", first.Source.Texts["seed.txt"]);
+        Assert.Equal(pageText, first.Source.Texts["pages/index.cui"]);
+        Assert.Equal(2, first.Source.Texts.Count);
+        Assert.Empty(second.Source.Texts);
+        Assert.Equal(3L + Encoding.UTF8.GetByteCount(pageText) + Encoding.UTF8.GetByteCount("existing independent source\n"),
+            first.Source.TotalFileBytes);
+        Assert.All(first.Source.Files, file =>
+        {
+            var fresh = Assert.Single(second.Source.Files, value => value.RelativePath == file.RelativePath);
+            Assert.Equal(file.SizeBytes, fresh.SizeBytes); Assert.Equal(file.ContentSha256, fresh.ContentSha256);
+            Assert.NotEqual(file.OriginalSourceReference, fresh.OriginalSourceReference);
+        });
+        Assert.Equal(new[] { "asset.bin", "pages", "pages/index.cui", "seed.txt" }, first.Entries.Select(entry => entry.RelativePath));
+        Assert.True(Assert.Single(first.Entries, entry => entry.RelativePath == "pages").IsDirectory);
+        Assert.All(first.Source.Files, file =>
+        {
+            var entry = Assert.Single(first.Entries, value => value.RelativePath == file.RelativePath);
+            Assert.False(entry.IsDirectory); Assert.Equal(file.SizeBytes, entry.SizeBytes);
+        });
+        Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
+        Assert.Equal(registry, await File.ReadAllBytesAsync(rig.SavedRegistryPath, rig.Token));
+        Assert.Equal(2, rig.Decisions.Count);
+        Assert.All(rig.Decisions, request => Assert.Equal(HomeDeveloperProjectReadAdmissionSource.ReadAction, request.Scope.ActionName));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_read_changes_content_revision_for_real_saved_bytes_without_rewriting_project_identity() => Run(async rig =>
+    {
+        var reader = ProjectViewReader(rig);
+        var metadata = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);
+        var before = await ReadProjectViewsAsync(rig, reader, ["seed.txt"]);
+        const string changed = "external saved source change\n";
+        await File.WriteAllTextAsync(rig.SeedPath, changed, rig.Token);
+
+        var after = await ReadProjectViewsAsync(rig, reader, ["seed.txt"]);
+
+        Assert.Equal(rig.Saved.Reference, before.Source.Project);
+        Assert.Equal(before.Source.Project, after.Source.Project);
+        Assert.NotEqual(before.Source.ContentRevisionSha256, after.Source.ContentRevisionSha256);
+        Assert.Equal(changed, after.Source.Texts["seed.txt"]);
+        Assert.Equal(Hash(changed), Assert.Single(after.Source.Files).ContentSha256);
+        Assert.Equal(Encoding.UTF8.GetByteCount(changed), Assert.Single(after.Source.Files).SizeBytes);
+        Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
+        Assert.All(rig.Decisions, request => Assert.Equal(HomeDeveloperProjectReadAdmissionSource.ReadAction, request.Scope.ActionName));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_read_refuses_a_missing_requested_text_without_returning_a_partial_view() => Run(async rig =>
+    {
+        var operation = rig.Keep(ProjectViewReader(rig).CaptureProjectViewsAsync(rig.Saved, ["seed.txt", "absent.txt"], rig.Token));
+        var request = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+
+        await rig.RefusesAsync(() => operation);
+
+        Assert.True(operation.IsFaulted); Assert.False(operation.IsCompletedSuccessfully);
+        Assert.Contains(OriginalLeaves(operation.Exception!), error => error is FileNotFoundException missing && missing.FileName == "absent.txt");
+        Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(request.RequestId, rig.Token)));
+        Assert.Single(rig.Decisions);
+        Assert.False(File.Exists(Path.Combine(rig.ProjectRoot, "absent.txt")));
+        Assert.Equal("existing independent source\n", await File.ReadAllTextAsync(rig.SeedPath, rig.Token));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_read_decline_returns_no_source_or_process_observation() => Run(async rig =>
+    {
+        var metadata = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);
+        var operation = rig.Keep(ProjectViewReader(rig).CaptureProjectViewsAsync(rig.Saved, ["seed.txt"], rig.Token));
+        var request = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Decline);
+
+        await rig.RefusesAsync(() => operation);
+
+        Assert.True(operation.IsFaulted); Assert.False(operation.IsCompletedSuccessfully);
+        Assert.All(OriginalLeaves(operation.Exception!), error => Assert.IsType<UnauthorizedAccessException>(error));
+        Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(request.RequestId, rig.Token)));
+        Assert.Single(rig.Decisions);
+        Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
+        Assert.Equal("existing independent source\n", await File.ReadAllTextAsync(rig.SeedPath, rig.Token));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_read_refuses_a_real_caller_block_after_accepted_READ() =>
+        RefuseProjectViewAfterAcceptedReadAsync(blockCaller: true);
+
+    [LinuxPublicationFact]
+    public Task Manual_project_view_read_refuses_changed_saved_metadata_after_accepted_READ() =>
+        RefuseProjectViewAfterAcceptedReadAsync(blockCaller: false);
+
+    private static async Task RefuseProjectViewAfterAcceptedReadAsync(bool blockCaller)
+    {
+        var presented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Run(async rig =>
+        {
+            var operation = rig.Keep(ProjectViewReader(rig).CaptureProjectViewsAsync(rig.Saved, ["seed.txt"], rig.Token));
+            try
+            {
+                await Task.WhenAny(presented.Task, operation).WaitAsync(TimeSpan.FromSeconds(15), rig.Token);
+                Assert.True(presented.Task.IsCompleted, "The genuine Home READ presenter was not entered.");
+                var request = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+                Assert.False(operation.IsCompleted);
+                if (blockCaller)
+                {
+                    Assert.True((await rig.Keep(rig.Home.Permissions.BlockCallerAsync(request.Caller.CallerId, rig.Token))).Succeeded);
+                    Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(request.RequestId, rig.Token)));
+                }
+                else
+                {
+                    var metadata = JsonNode.Parse(await File.ReadAllTextAsync(rig.SavedMetadataPath, rig.Token))!;
+                    metadata["workspace"]!["revision"] = rig.Saved.Reference.WorkspaceRevision + 1;
+                    await File.WriteAllTextAsync(rig.SavedMetadataPath, metadata.ToJsonString(), rig.Token);
+                }
+                release.TrySetResult();
+                await rig.RefusesAsync(() => operation);
+                Assert.True(operation.IsFaulted); Assert.False(operation.IsCompletedSuccessfully);
+                Assert.Single(rig.Decisions);
+                Assert.Equal("existing independent source\n", await File.ReadAllTextAsync(rig.SeedPath, rig.Token));
+            }
+            finally { release.TrySetResult(); }
+        }, canonicalSavedProject: true, presentManualReview: async (_, _) =>
+        {
+            presented.TrySetResult();
+            await release.Task; // Hold the real presentation callback, never replace an admission or capture.
+        });
+    }
+
+    private static DeveloperManualSourceReadOwner ProjectViewReader(Rig rig) => new(
+        rig.Graph.GetRequiredService<NativeFilesWorkspaceService>(), rig.Selections, rig.Reads, rig.Kernel);
+
+    private static async Task<DeveloperProjectViewRead> ReadProjectViewsAsync(Rig rig, DeveloperManualSourceReadOwner reader,
+        IReadOnlyCollection<string>? requestedTextPaths = null)
+    {
+        var operation = rig.Keep(requestedTextPaths is null
+            ? reader.CaptureProjectViewsAsync(rig.Saved, rig.Token)
+            : reader.CaptureProjectViewsAsync(rig.Saved, requestedTextPaths, rig.Token));
+        var request = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var result = await operation;
+        var closed = await rig.Keep(rig.Home.Permissions.ReadRequestObservationAsync(request.RequestId, rig.Token));
+        Assert.NotNull(closed);
+        Assert.Equal(HomePermissionRequestState.Succeeded, closed.State);
+        Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(request.RequestId, rig.Token)));
+        return result;
+    }
+
     private static IEnumerable<Exception> OriginalLeaves(Exception error) => error is AggregateException group
         ? group.InnerExceptions.SelectMany(OriginalLeaves) : [error];
 
     private static async Task Run(Func<Rig, Task> body, string? existingTarget = null,
-        bool canonicalSavedProject = false, bool registerSavedProject = true, bool bindSavedStore = true, string? manualRunCommand = null)
+        bool canonicalSavedProject = false, bool registerSavedProject = true, bool bindSavedStore = true, string? manualRunCommand = null,
+        Func<string, CancellationToken, Task>? presentManualReview = null)
     {
         Rig? rig = null;
         Exception? primary = null;
         var cleanup = new List<Exception>();
-        try { rig = await Rig.CreateAsync(existingTarget, canonicalSavedProject, registerSavedProject, bindSavedStore, manualRunCommand); await body(rig); }
+        try { rig = await Rig.CreateWithManualReviewAsync(existingTarget, canonicalSavedProject, registerSavedProject, bindSavedStore,
+            manualRunCommand, presentManualReview: presentManualReview); await body(rig); }
         catch (Exception error) { primary = error; if (rig is not null) rig.PreserveStorage = true; }
         finally
         {

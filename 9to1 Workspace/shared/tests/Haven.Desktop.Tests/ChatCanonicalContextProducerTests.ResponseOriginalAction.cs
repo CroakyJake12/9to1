@@ -62,7 +62,9 @@ public sealed partial class ChatCanonicalContextProducerTests
         h.Provider.ControlledResponse = Task.FromResult(new OllamaToolResponse("actual controlled result", []));
         await WithResponseOwnersAsync(h, [], async () =>
         {
-            await h.RunAsync("original response");
+            await h.RunAsync("original response", explicitCapabilities: [ToolCapability.Tools]);
+            Assert.Null(h.Provider.ChatRequest);
+            Assert.NotNull(h.Provider.ToolRequest);
             var ack = h.Provider.ResponseAck!; var current = h.Service.CurrentCanonicalTask!;
             Assert.Equal(ack.ActualActionId, h.Provider.ToolRequest!.ExecutionContext!.ActionId);
             Assert.Equal(ack.AcknowledgedSnapshot.TaskId, current.TaskId);
@@ -178,7 +180,9 @@ public sealed partial class ChatCanonicalContextProducerTests
         raw.SetException([first, second]); h.Provider.ControlledResponse = raw.Task;
         await WithResponseOwnersAsync(h, [first, second], async () =>
         {
-            var failure = await Record.ExceptionAsync(() => h.RunAsync("original response"));
+            var failure = await Record.ExceptionAsync(() => h.RunAsync("original response", explicitCapabilities: [ToolCapability.Tools]));
+            Assert.Null(h.Provider.ChatRequest);
+            Assert.NotNull(h.Provider.ToolRequest);
             Assert.NotNull(failure);
             Assert.True(raw.Task.IsFaulted);
             Assert.Contains(OriginalCauses(failure!), cause => ReferenceEquals(cause, first));
@@ -213,6 +217,7 @@ public sealed partial class ChatCanonicalContextProducerTests
                 cause => cause.Message == "The actual coordinator preparation has no fully closed original result.");
             Assert.Contains(OriginalCauses(wholeFailure!), cause => ReferenceEquals(cause, missingResult));
             expectedResponseRefusals.Add(missingResult);
+            expectedResponseRefusals.AddRange(ReadActualFailedFiniteOwnerCauses(h, exact, wholeFailure!, first, second));
         }, expectedResponseRefusals);
     }
 
@@ -257,6 +262,65 @@ public sealed partial class ChatCanonicalContextProducerTests
         var stage = sameBinding.GetType().GetField("Stage", actualPrivate)!.GetValue(sameBinding)!;
         Assert.Same(acknowledged.OriginalRegistration, stage.GetType().GetField("ActualDriver", actualPrivate)!.GetValue(stage));
         return (Task)stage.GetType().GetField("_close", actualPrivate)!.GetValue(stage)!;
+    }
+
+    // Inspect only the actual privately retained owners after the deliberately failed
+    // provider and refused preparation were joined. No new receipt or authority is made.
+    private static IReadOnlyList<Exception> ReadActualFailedFiniteOwnerCauses(Harness h,
+        Exception boundaryFailure, Exception wholeFailure, params Exception[] providerFailures)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        static object? Field(object owner, string name) => owner.GetType().GetField(name, fields)!.GetValue(owner);
+        var resources = Field(h.Coordinator, "_originalAttemptProcessResources")!;
+        object?[] lookup = [h.Provider.ResponseAdmission!, null];
+        Assert.True((bool)resources.GetType().GetMethod("TryGetValue")!.Invoke(resources, lookup)!);
+        var actualResource = lookup[1]!;
+        Assert.Same(h.Provider.ResponseAdmission, Field(actualResource, "_issued"));
+        var actualSettlement = Assert.IsAssignableFrom<Task>(Field(actualResource, "_actualSettlement"));
+        var actualResourceClose = Assert.IsAssignableFrom<Task>(Field(actualResource, "_actualJoin"));
+        Assert.True(actualSettlement.IsFaulted);
+        Assert.True(actualResourceClose.IsFaulted);
+        Assert.False((bool)actualResource.GetType().GetMethod("HasSuccessfulOriginalTerminal", fields)!
+            .Invoke(actualResource, null)!);
+        foreach (var failure in providerFailures)
+            Assert.Contains(OriginalCauses(actualSettlement.Exception!), cause => ReferenceEquals(cause, failure));
+        var resourceRefusal = Assert.Single(OriginalCauses(actualResourceClose.Exception!).OfType<InvalidOperationException>()
+            .Distinct<InvalidOperationException>(ReferenceEqualityComparer.Instance), cause =>
+                cause.Message == "Actual registered originals lack a successful whole settlement and lease close.");
+        Assert.Contains(OriginalCauses(wholeFailure), cause => ReferenceEquals(cause, resourceRefusal));
+
+        var stages = (System.Collections.IEnumerable)Field(h.Coordinator, "_originalProcessStages")!;
+        var actualStage = Assert.Single(stages.Cast<object>(), stage =>
+            (string?)Field(stage, "Name") == "task.prepare-original-tool-checkpoint");
+        var preparation = Assert.IsAssignableFrom<Task>(Field(actualStage, "ActualDriver"));
+        var actualStageClose = Assert.IsAssignableFrom<Task>(Field(actualStage, "_close"));
+        Assert.True(preparation.IsFaulted);
+        Assert.True(actualStageClose.IsFaulted);
+        Assert.Contains(OriginalCauses(preparation.Exception!), cause => ReferenceEquals(cause, boundaryFailure));
+        var join = Assert.IsAssignableFrom<Delegate>(Field(actualStage, "OriginalResultJoin"));
+        var actualBinding = Assert.Single(join.Target!.GetType().GetFields(fields)
+            .Select(field => field.GetValue(join.Target)), value =>
+                value?.GetType().Name == "TaskRunToolCheckpointContinuationBinding")!;
+        Assert.Same(h.Coordinator, Field(actualBinding, "Issuer"));
+        Assert.Same(actualStage, Field(actualBinding, "Stage"));
+        Assert.Same(preparation, Field(actualBinding, "Preparation"));
+        Assert.Null(Field(actualBinding, "OriginalRecoveryWrite"));
+        Assert.Null(Field(actualBinding, "Acknowledged"));
+        Assert.Null(Field(actualBinding, "OriginalResume"));
+        Assert.Null(Field(actualBinding, "NewAdmission"));
+        Assert.Null(Field(actualBinding, "Resolution"));
+        Assert.False((bool)Field(actualBinding, "Transferred")!);
+        Assert.False((bool)Field(actualBinding, "Claimed")!);
+        Assert.False((bool)Field(actualBinding, "Bound")!);
+        Assert.Null(Field(Field(actualBinding, "Next")!, "OriginalProcessProducer"));
+        Assert.Equal(1, h.Coordinator.LiveOriginalInvocationCount);
+        var childRefusal = Assert.Single(OriginalCauses(actualStageClose.Exception!).OfType<InvalidOperationException>()
+            .Distinct<InvalidOperationException>(ReferenceEqualityComparer.Instance), cause =>
+                cause.Message == "An acknowledged checkpoint has no actually closed owning child.");
+        Assert.Contains(OriginalCauses(wholeFailure), cause => ReferenceEquals(cause, childRefusal));
+        // The historical error text does not establish an acknowledgement: every actual
+        // transfer/dispatch field above is absent, and both owner Tasks remain faulted.
+        return [resourceRefusal, childRefusal];
     }
 
     private static async Task WithResponseOwnersAsync(Harness h, IReadOnlyList<Exception> known,

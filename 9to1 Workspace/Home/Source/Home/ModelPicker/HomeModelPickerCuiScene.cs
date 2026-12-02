@@ -31,6 +31,8 @@ public enum HomeModelPickerAction
     ChooseCompactModel,
     RefreshConversation,
     ChooseCompactSpecialist,
+    RetryModelPreparation,
+    StopModelPreparationWait,
 }
 
 public sealed record HomeModelPickerActionRequest(
@@ -106,6 +108,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryGetRuntimeValue(path, out value)) return true;
         if (TryGetConversationValue(path, out value)) return true;
         switch (path)
         {
@@ -113,8 +116,28 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "IsPickerOpen": value = !IsSettingsOpen; return true;
             case "CanDiscardRoute": value = CanDiscardRoute(State); return true;
             case "RouteRefreshRequired": value = State.RouteRefreshRequired; return true;
+            // Expanded model settings (Atlas host-model-settings) needs the same real
+            // projections as the compact picker, but with explicit truthful labels when
+            // nothing is configured. These never invent a model or a route.
+            case "SettingsModelSource": value = SettingsModelSourceValue; return true;
+            case "SettingsModelState": value = SettingsModelStateValue; return true;
+            case "SettingsRouteId": value = CompactRoute?.RouteId is { Length: > 0 } routeId ? routeId : "Not configured"; return true;
+            case "SettingsRouteState":
+                value = !HasSnapshot ? "No route loaded"
+                    : State.PendingApprovalRequestId is not null ? "Change pending review"
+                    : State.PendingAuditRequestId is not null ? "Route audit pending"
+                    : State.HasUnsavedChanges ? "Draft changes not saved"
+                    : CompactRoute?.RouteId is { Length: > 0 } activeRouteId ? "Active route: " + activeRouteId
+                    : "No route configured";
+                return true;
+            case "HasSettingsDraft": value = State.HasUnsavedChanges; return true;
+            case "SettingsHardwareFit":
+                value = CompactCatalogueModel is { } entry
+                    ? new HomeModelPickerCatalogueRow(entry).TryGetValue("HardwareFit", out var fit) ? fit : "Not reported"
+                    : "Not checked";
+                return true;
             case "CanCommitReasoningLevel":
-                value = State is { HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
+                value = !_preparationWaiting && State is { IsBusy: false, HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
                 return true;
             case "CompactMainAccent": value = CompactRole == MainRole ? "Secondary" : "None"; return true;
             case "CompactVoiceAccent": value = CompactRole == VoiceRole ? "Secondary" : "None"; return true;
@@ -127,7 +150,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactParticipantChevron": value = SectionChevron("participant"); return true;
             case "CompactContextDisclosureName": value = SectionName("context", "Context"); return true;
             case "CompactModelDisclosureName": value = SectionName("model", "Model"); return true;
-            case "CompactParticipantDisclosureName": value = SectionName("participant", "Assistant or Specialist"); return true;
+            case "CompactParticipantDisclosureName": value = SectionName("participant", "Default Assistant or Specialist"); return true;
             case "CompactModelName":
                 value = (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model");
                 return true;
@@ -137,11 +160,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                 return true;
             case "HasCompactModelSource": value = CompactIdentity is not null; return true;
             case "CompactModelState":
-                value = CompactRouteIsDraft ? "Route preference pending"
-                    : IsCompactModelResolved ? "Current route choice"
-                    : CompactIdentity is null ? ""
-                    : CompactCatalogueModel is null && _catalogueObserved ? "Saved preference unavailable in the catalogue"
-                    : "Saved route preference";
+                value = CompactModelStateValue;
                 return true;
             case "CompactReasoning":
                 value = CompactReasoningChoices.Count > 0 && _compactModel is { } model
@@ -160,14 +179,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     : "The selected model reports no context capacity.";
                 return true;
             case "CompactCatalogue":
-                value = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole))
-                    .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole)).ToArray();
+                value = CompactCatalogueRows();
                 return true;
             case "HasCompactCatalogueMessage": value = CompactCatalogueMessage.Length > 0; return true;
             case "CompactCatalogueMessage": value = CompactCatalogueMessage; return true;
             case "HasCompactRouteMessage": value = CompactRouteMessage.Length > 0; return true;
             case "CompactRouteMessage": value = CompactRouteMessage; return true;
-            case "CanChooseCompactModel": value = CanEditCompactRoute; return true;
+            case "CanChooseCompactModel": value = CanEditCompactRoute && !_preparationWaiting; return true;
             case "CanSaveCompactRoute":
                 value = CanEditCompactRoute && State.HasUnsavedChanges && State.PendingAuditRequestId is null;
                 return true;
@@ -214,6 +232,21 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             StringComparer.Ordinal.Equals(entry.ModelId, identity.ModelId) &&
             StringComparer.Ordinal.Equals(entry.ArtifactRevision, identity.ArtifactRevision))
         : null;
+
+    private string SettingsModelSourceValue =>
+        CompactCatalogueModel is { IsLocal: true } || IsCompactModelResolved && _compactModel is { LocalityKnown: true, IsLocal: true }
+            ? "This device"
+            : CompactCatalogueModel?.ProviderName ?? CompactIdentity?.ProviderId ?? "Not configured";
+
+    private string CompactModelStateValue =>
+        CompactRouteIsDraft ? "Route preference pending"
+        : IsCompactModelResolved ? "Current route choice"
+        : CompactIdentity is null ? ""
+        : CompactCatalogueModel is null && _catalogueObserved ? "Saved preference unavailable in the catalogue"
+        : "Saved route preference";
+
+    private string SettingsModelStateValue =>
+        CompactModelStateValue is { Length: > 0 } state ? state : "Not configured";
 
     private IReadOnlyList<HomeModelPickerReasoningChoice> CompactReasoningChoices =>
         IsCompactModelResolved && MatchesRole(Category) && !CompactRouteIsDraft &&
@@ -384,7 +417,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 /// <summary>Routes CUI picker actions through Home's shared model-provider contract.</summary>
 public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEditor editor, HomeModelPickerCuiSurface? surface = null,
     HomeModelSelectionSource? source = null, AuthenticatedResourceActor? actor = null,
-    IHomeModelPickerConversationSource? conversationSource = null)
+    IHomeModelPickerConversationSource? conversationSource = null,
+    IHomeModelPickerRuntimeSource? runtimeSource = null)
 {
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
@@ -415,6 +449,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (result.Succeeded && CanPublish()) await LoadCatalogueAsync(cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && CanPublish() && _conversationSource is not null)
                 await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Succeeded && CanPublish()) await ObserveRuntimeAsync(cancellationToken).ConfigureAwait(false);
         }
         return result;
     }
@@ -424,6 +459,13 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
+        if (action.Action == HomeModelPickerAction.StopModelPreparationWait)
+        {
+            if (!CanPublish()) return Failure<object>("PickerUnavailable", "The model picker is no longer current.");
+            try { _preparationObservation?.Cancel(); }
+            catch (ObjectDisposedException) { /* The observed operation just settled. */ }
+            return new(true, "ObservationStopped", "Stopped waiting; no model was unloaded.");
+        }
         await _actionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -458,6 +500,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                     HomeModelPickerAction.RefreshConversation => await RefreshConversationAsync(cancellationToken).ConfigureAwait(false),
                     HomeModelPickerAction.ChooseCompactSpecialist => await ChooseSpecialistAsync(action.SpecialistSelection, cancellationToken).ConfigureAwait(false),
                     HomeModelPickerAction.RefreshCatalogue => Box(await LoadCatalogueAsync(cancellationToken).ConfigureAwait(false)),
+                    HomeModelPickerAction.RetryModelPreparation => await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false),
                     HomeModelPickerAction.SelectCompactRole => await SelectCompactRoleAsync(action.Category, cancellationToken).ConfigureAwait(false),
                     HomeModelPickerAction.ToggleCompactSection => CanPublish() && Surface.ToggleCompactSection(action.FamilyKey)
                         ? new(true, "SectionToggled", "Picker section updated.")
@@ -507,7 +550,8 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         {
             Surface.ApplyState(_editor.Current);
             if (!Surface.IsSettingsOpen)
-                Surface.SetCompactStatus(result.Succeeded || action.Action == HomeModelPickerAction.RefreshCatalogue ? null : result.Message);
+                Surface.SetCompactStatus(result.Code == "ObservationStopped" ? result.Message
+                    : result.Succeeded || action.Action == HomeModelPickerAction.RefreshCatalogue ? null : result.Message);
             await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && _conversationSource is not null && CanPublish() && action.Action is
                 (HomeModelPickerAction.ChooseCompactModel or HomeModelPickerAction.SaveRoute or
@@ -520,9 +564,12 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private async Task<HomeCoreOperationResult<object>> SelectCompactRoleAsync(string? role, CancellationToken cancellationToken)
     {
         if (role is not (HomeModelPickerCuiSurface.MainRole or HomeModelPickerCuiSurface.VoiceRole or HomeModelPickerCuiSurface.VisionRole))
-            return Failure<object>("RoleUnavailable", "Choose Main, Voice or Vision.");
-        if (Surface.IsSettingsOpen || !CanPublish())
-            return Failure<object>("PickerUnavailable", "The compact model picker is unavailable.");
+            return Failure<object>("RoleUnavailable", "Choose Inference, Vision or Voice.");
+        // Expanded model settings (Atlas host-model-settings) owns the same role tabs as
+        // the compact picker, so role selection is valid in both views. Unsaved route
+        // changes still require an explicit save or discard before switching.
+        if (!CanPublish())
+            return Failure<object>("PickerUnavailable", "The model picker is no longer current.");
         if (_editor.Current.HasUnsavedChanges && (Surface.CompactRole != role || !Surface.CanEditCompactRoute))
             return Failure<object>("UnsavedChanges", "Save or discard the current route changes before switching roles.");
 
@@ -559,9 +606,20 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Failure<object>("CatalogueEntryUnavailable", "Choose a current catalogue model for this role.");
         // The compact picker chooses one exact model. Persist through the same
         // guarded route owner; advanced route editing retains its explicit Save.
-        var choice = _editor.PreferCandidate(entry, exactSelection: true);
-        if (!choice.Succeeded || !_editor.Current.HasUnsavedChanges) return Box(choice);
-        return Box(await _editor.SaveAsync(cancellationToken).ConfigureAwait(false));
+        Surface.SetPreparationWaiting(true, "Saving model selection…");
+        try
+        {
+            var choice = _editor.PreferCandidate(entry, exactSelection: true);
+            if (!choice.Succeeded) return Box(choice);
+            if (_editor.Current.HasUnsavedChanges)
+            {
+                var saved = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
+                if (!saved.Succeeded) return Box(saved);
+            }
+            if (CanPublish()) Surface.ApplyState(_editor.Current);
+        }
+        finally { if (CanPublish()) Surface.SetPreparationWaiting(false); }
+        return await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private HomeModelPickerCatalogueEntry? FindCatalogueEntry(HomeModelPickerActionRequest action) =>
@@ -584,7 +642,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         if (state.PendingAuditRequestId is not null)
             return Failure<object>("AuditPending", "Finish the original route audit before saving a reasoning level.");
         if (state.Snapshot is not { } routeSnapshot || !HomeModelPickerCuiSurface.IsMainCategory(routeSnapshot.Category))
-            return Failure<object>("RouteUnavailable", "Open the Main route before saving a reasoning level.");
+            return Failure<object>("RouteUnavailable", "Open the Inference route before saving a reasoning level.");
 
         var providerId = Required(action.ProviderId, "provider ID");
         var modelId = Required(action.ModelId, "model ID");

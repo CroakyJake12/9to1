@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HavenOS.Flow</AssemblyName>
+    <RootNamespace>HavenOS.Apps.Flow</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="FlowArtifact.cs" />
+    <Compile Include="FlowArtifactCodec.cs" />
+    <ProjectReference Include="../Home/HavenOS.Home.csproj" />
+  </ItemGroup>
+</Project>

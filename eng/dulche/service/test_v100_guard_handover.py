@@ -55,6 +55,62 @@ class GuardHandoverTests(unittest.TestCase):
             self.fail("must not enter recovery")
         self.assertTrue(self.marker.exists())
 
+    def test_replaced_operator_marker_refuses_rearm_and_is_preserved(self):
+        replacement = self.root / "operator-standby"
+        replacement.write_text("operator requested standby\n")
+        with self.assertRaisesRegex(RuntimeError, "standby ownership changed"):
+            with recovery.detached_boot_standby(self.root, {}):
+                os.replace(replacement, self.marker)
+        self.assertEqual(self.marker.read_text(), "operator requested standby\n")
+        self.guest.assert_not_called()
+
+    def test_failed_boot_never_clears_a_replaced_operator_marker(self):
+        replacement = self.root / "operator-standby"
+        replacement.write_text("operator requested standby\n")
+        with self.assertRaisesRegex(RuntimeError, "boot failed"):
+            with recovery.detached_boot_standby(self.root, {}):
+                os.replace(replacement, self.marker)
+                raise RuntimeError("boot failed")
+        self.assertEqual(self.marker.read_text(), "operator requested standby\n")
+
+    def test_changed_or_removed_recovery_marker_refuses_rearm(self):
+        for change in (lambda: self.marker.write_text("operator standby\n"),
+                       self.marker.unlink):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(RuntimeError, "standby ownership changed"):
+                    with recovery.detached_boot_standby(self.root, {}):
+                        change()
+                self.guest.assert_not_called()
+                self.marker.unlink(missing_ok=True)
+
+    def test_dangling_operator_marker_blocks_boot(self):
+        self.marker.symlink_to(self.root / "operator-state-not-mounted")
+        with self.assertRaisesRegex(RuntimeError, "operator standby"):
+            with recovery.detached_boot_standby(self.root, {}):
+                self.fail("An existing marker is not recovery's to adopt")
+        self.assertTrue(self.marker.is_symlink())
+        self.guest.assert_not_called()
+
+    def test_monitor_start_failure_retires_only_recovery_marker(self):
+        with patch.object(recovery.threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "thread unavailable"):
+                with recovery.detached_boot_standby(self.root, {}):
+                    self.fail("Boot must not begin without its monitor")
+        self.assertFalse(self.marker.exists())
+        self.guest.assert_not_called()
+
+    def test_marker_removed_during_monitor_shutdown_still_refuses_rearm(self):
+        original_join = recovery.threading.Thread.join
+
+        def join_and_remove(thread, *args, **kwargs):
+            original_join(thread, *args, **kwargs)
+            self.marker.unlink()
+
+        with patch.object(recovery.threading.Thread, "join", join_and_remove):
+            with self.assertRaisesRegex(RuntimeError, "standby ownership changed"):
+                with recovery.detached_boot_standby(self.root, {}):
+                    pass
+
     def test_standby_is_removed_on_sensor_or_boot_failure(self):
         for fail_after_boot in (False, True):
             with self.subTest(fail_after_boot=fail_after_boot):

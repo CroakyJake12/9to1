@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Tracing;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using CakeOS.Cui.Runtime;
@@ -194,6 +196,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             var token = TestContext.Current.CancellationToken;
             var landing = BuildLanding(rig);
             using var lifetime = new CancellationTokenSource();
+            using var phases = new BuildPhaseListener();
             var source = new BuildThemeSource();
             using var theme = new CuiThemePreferenceContext(source);
             var session = CreateSession(rig, landing, LandingRequest(rig), lifetime, interfaceTheme: theme);
@@ -202,6 +205,14 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             Assert.True(session.IsPublicationCurrent);
             var view = Assert.IsType<Border>(session.OriginalNativeView);
             var page = Assert.IsType<DeveloperSavedProjectsPage>(view.Child);
+            var observed = phases.Observations.Where(item => item.Attempt == page.RouteTimingId || item.Attempt.StartsWith(page.RouteTimingId + "/", StringComparison.Ordinal)).ToArray();
+            Assert.Contains(observed, item => item.Phase == "initialization-ui-dispatched");
+            Assert.Contains(observed, item => item.Phase == "shell-admission");
+            Assert.Contains(observed, item => item.Phase == "catalog-task-references");
+            Assert.Contains(observed, item => item.Phase == "catalog-manual-projects");
+            Assert.Contains(observed, item => item.Phase == "landing-activation");
+            Assert.Contains(observed, item => item.Phase == "initialization-completed");
+            Assert.All(observed, item => Assert.True(item.Elapsed >= 0));
             var scene = Assert.IsType<CuiSceneHost>(page.Content);
             var root = Assert.IsType<CuiMaterialPanel>(scene.Content);
             Assert.IsType<CuiGlowFieldBrush>(root.Background);
@@ -307,6 +318,21 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             Assert.Contains(Flatten(failure!), error => error is UnauthorizedAccessException);
             Assert.False(session.IsPublicationCurrent);
         });
+    }
+
+    private sealed class BuildPhaseListener : EventListener
+    {
+        internal ConcurrentQueue<(string Attempt, string Phase, long Elapsed)> Observations { get; } = new();
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "9to1-Build-Route") EnableEvents(eventSource, EventLevel.Informational);
+        }
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (eventData.EventId == 1 && eventData.Payload is { Count: 4 } payload &&
+                payload[0] is string attempt && payload[1] is string phase && payload[2] is long elapsed)
+                Observations.Enqueue((attempt, phase, elapsed));
+        }
     }
 
     private static IEnumerable<Exception> Flatten(Exception cause)

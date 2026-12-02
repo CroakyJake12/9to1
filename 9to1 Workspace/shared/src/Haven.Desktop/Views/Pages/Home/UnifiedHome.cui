@@ -14,19 +14,19 @@
       <Container id="unified-home-root" Type="Grid" ColumnSizes="Auto 1fr" RowSizes="1fr" Background="{Resource CuiWorkspaceBrush}">
         <Container id="home-sidebar" Width="{Binding rail.sidebarWidth, fallback=68}" IsVisible="{Binding rail.homeVisible, fallback=true}"
                    Role="navigation" AccessibleName="Home navigation" Type="Grid" RowSizes="Auto 1fr Auto"
-                   Padding="{Binding rail.sidebarPadding}" CellGap="4" Background="{Resource CuiChromeMaterial}" BorderWidth="0">
+                   Padding="{Binding rail.sidebarPadding}" CellGap="4" Background="{Resource CuiBackgroundBrush}" BorderWidth="0">
           <Button id="home-brand" Action="home.newtab" AccessibleName="Home" Tooltip="Home"
                   Width="{Binding rail.brandWidth, fallback=52}" MinHeight="42" Padding="{Binding rail.brandPadding}"
-                  HorizontalAlignment="Left" HorizontalContentAlignment="Left" Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="14">
+                  HorizontalAlignment="Left" HorizontalContentAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
             <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
               <Image id="home-brand-mark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png" Width="30" Height="30" />
-              <Text Text="Home" FontSize="18" FontWeight="750" VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              <Text Text="Home" FontSize="18" FontWeight="900" VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
             </Container>
           </Button>
           <Container id="home-rail-nav" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="0" Padding="0 3 0 0">
             <Button id="home-explore" Action="home.explore" AccessibleName="Explore" Tooltip="{Binding rail.exploreTooltip}" Selected="{Binding rail.exploreSelected}" IsEnabled="{Binding rail.exploreAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-explore-icon" Source="home-nav:compass" Width="19" Height="19" VerticalAlignment="Center" />
@@ -35,8 +35,8 @@
               </Container>
             </Button>
             <Button id="home-dashboard" Action="home.dashboard" AccessibleName="Dashboard" Tooltip="Dashboard" Selected="{Binding rail.dashboardSelected}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-dashboard-icon" Source="home-nav:layout-dashboard" Width="19" Height="19" VerticalAlignment="Center" />
@@ -45,8 +45,8 @@
               </Container>
             </Button>
             <Button id="home-newtab" Action="home.newtab" AccessibleName="New Tab" Tooltip="New Tab" Selected="{Binding rail.newtabSelected}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-newtab-icon" Source="home-nav:square-plus" Width="19" Height="19" VerticalAlignment="Center" />
@@ -54,11 +54,11 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Text id="home-rail-workspace" Text="Workspace" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"
+            <Text id="home-rail-workspace" Text="Workspace" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
                   Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
             <Button id="home-library" Action="home.library" AccessibleName="Files" Tooltip="Files" Selected="{Binding rail.librarySelected}" IsEnabled="{Binding rail.libraryAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-library-icon" Source="home-nav:library-shelves" Width="19" Height="19" VerticalAlignment="Center" />
@@ -67,8 +67,8 @@
               </Container>
             </Button>
             <Button id="home-assistants" Action="home.assistants" AccessibleName="Assistants" Tooltip="Assistants" Selected="{Binding rail.assistantsSelected}" IsEnabled="{Binding rail.assistantsAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-assistants-icon" Source="home-nav:assistant-bot" Width="19" Height="19" VerticalAlignment="Center" />
@@ -77,8 +77,8 @@
               </Container>
             </Button>
             <Button id="home-specialists" Action="home.specialists" AccessibleName="Specialists" Tooltip="{Binding rail.specialistsTooltip}" Selected="{Binding rail.specialistsSelected}" IsEnabled="{Binding rail.specialistsAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-specialists-icon" Source="home-nav:user-check" Width="19" Height="19" VerticalAlignment="Center" />
@@ -86,11 +86,11 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Text id="home-rail-discover" Text="Discover" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"
+            <Text id="home-rail-discover" Text="Discover" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
                   Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
             <Button id="home-apps" Action="home.apps" AccessibleName="9to1 Apps" Tooltip="9to1 Apps" Selected="{Binding rail.appsSelected}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-apps-icon" Source="home-nav:apps" Width="19" Height="19" VerticalAlignment="Center" />
@@ -99,8 +99,8 @@
               </Container>
             </Button>
             <Button id="home-models" Action="home.models" AccessibleName="Models" Tooltip="Models" Selected="{Binding rail.modelsSelected}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-models-icon" Source="home-nav:cpu" Width="19" Height="19" VerticalAlignment="Center" />
@@ -109,8 +109,8 @@
               </Container>
             </Button>
             <Button id="home-mesh" Action="home.mesh" AccessibleName="Mesh" Tooltip="Mesh"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-mesh-icon" Source="home-nav:devices-network" Width="19" Height="19" VerticalAlignment="Center" />
@@ -121,8 +121,8 @@
           </Container>
           <Container id="home-rail-footer" Row="2" Type="Vertical Stack" CellGap="0" Padding="0 14 0 0">
             <Button id="home-account" Action="home.account" AccessibleName="Account" Tooltip="Account" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-account-icon" Source="home-nav:account-user" Width="19" Height="19" VerticalAlignment="Center" />
@@ -131,8 +131,8 @@
               </Container>
             </Button>
             <Button id="home-settings" Action="home.settings" AccessibleName="Settings" Tooltip="Settings" Selected="{Binding rail.settingsSelected}" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
-                    Width="{Binding rail.itemWidth, fallback=52}" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Center" HorizontalContentAlignment="Left" AccentRole="Primary"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-settings-icon" Source="home-nav:settings" Width="19" Height="19" VerticalAlignment="Center" />
@@ -147,10 +147,10 @@
                    IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiWorkspaceBrush}" />
         <Container id="home-main" Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
           <Text id="home-heading" Text="Apps" FontSize="24" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
-          <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="24" IsVisible="False"
+          <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False"
                      VerticalAlignment="Top" MaxWidth="1120" Padding="{Binding newTab.contentPadding, fallback=12 16 12 16}"
                      VerticalScrolling="True" HorizontalScrolling="False">
-            <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
+            <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="20" MinHeight="44">
               <Text id="home-newtab-heading" Text="Home" FontSize="36" FontWeight="800" />
               <Button id="home-newtab-customise-open" Column="2" Action="home.newtab-customise-open" Content="Customise"
                       VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
@@ -167,18 +167,18 @@
                       IsVisible="False" VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
             </Container>
             <Container id="home-newtab-customise-mount" Type="Overlay" IsVisible="False" />
-            <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="780" CellGap="14">
-              <Container id="home-newtab-clock" Type="Vertical Stack" CellGap="6" Margin="0 0 0 8">
-                <Text id="home-newtab-time" FontSize="46" FontWeight="800" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="780" HorizontalAlignment="Center" CellGap="15" Margin="0 24 0 26">
+              <Container id="home-newtab-clock" Type="Vertical Stack" CellGap="10" Margin="0 0 0 13">
+                <Text id="home-newtab-time" FontSize="58" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
                 <Text id="home-newtab-date" FontSize="14" FontWeight="600" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="16 8 12 8"
-                         Height="68" Background="{Resource CuiPanelBrush}" CornerRadius="22">
-                <Image Source="icon:search" Width="18" Height="18" VerticalAlignment="Center" IsHitTestVisible="False" />
-                <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search or enter an address" AccessibleName="New Tab search or prompt"
-                       MinWidth="0" Height="48" CornerRadius="18" Background="{Resource CuiTransparentBrush}" VerticalContentAlignment="Center" />
+              <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="16" Padding="22 10 12 10"
+                         MinHeight="68" Background="{Resource CuiPanelBrush}" CornerRadius="21">
+                <Image Source="icon:search" Width="23" Height="23" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search apps or enter an address" AccessibleName="New Tab search or prompt"
+                       MinWidth="0" MinHeight="44" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" VerticalContentAlignment="Center" />
                 <Button id="home-submit" Column="2" Action="home.submit" Content="→" AccessibleName="Go" Tooltip="Submit New Tab search"
-                        Width="44" Height="44" Padding="0" FontSize="20" VerticalAlignment="Center" CornerRadius="22" AccentRole="Primary" />
+                        Width="44" Height="44" Padding="0" FontSize="20" VerticalAlignment="Center" CornerRadius="14" AccentRole="Primary" />
               </Container>
               <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center">
                 <Button id="home-newtab-ask-ai" Action="home.ask-ai" AccessibleName="Ask AI"
@@ -199,9 +199,9 @@
               <Text id="home-newtab-ai-unavailable" Text="Ask AI requires an available Spaces destination." FontSize="12" FontWeight="600"
                     TextWrapping="Wrap" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-newtab-shortcuts-section" Type="Vertical Stack" CellGap="12">
+            <Container id="home-newtab-shortcuts-section" Type="Vertical Stack" CellGap="15" Margin="0 0 0 30">
               <Text id="home-newtab-shortcuts-heading" Text="Shortcuts" FontSize="18" FontWeight="750" />
-              <Container id="home-newtab-shortcuts" Type="Grid" CellGap="12"
+              <Container id="home-newtab-shortcuts" Type="Grid" CellGap="14"
                          ColumnSizes="{Binding newTab.shortcut.Columns, fallback=1fr}"
                          RowSizes="{Binding newTab.shortcut.Rows, fallback=Auto}">
                 <Repeat Source="{Binding newTab.shortcut.Tiles}" As="shortcut" Key="{Binding shortcut.Id}"
@@ -210,13 +210,13 @@
                     <Button id="home-newtab-shortcut" Action="OpenNewTabShortcut" AccessibleName="{Binding shortcut.Label}"
                             AccessibleDescription="{Binding shortcut.HelpText}"
                             AutomationId="{Binding shortcut.AutomationId}"
-                            Height="{Binding newTab.shortcut.TileHeight, fallback=80}" IsEnabled="{Binding shortcut.CanOpen}"
-                            HorizontalContentAlignment="Stretch" Padding="16 10" Background="{Resource CuiPanelBrush}"
-                            BorderWidth="0" CornerRadius="14">
-                      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
-                        <Image id="home-newtab-shortcut-tile-icon" Source="{Binding shortcut.Icon}" Width="26" Height="26" VerticalAlignment="Center" />
-                        <Text Column="1" Text="{Binding shortcut.Label}" FontWeight="750" TextWrapping="Wrap"
-                              VerticalAlignment="Center" />
+                            MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsEnabled="{Binding shortcut.CanOpen}"
+                            HorizontalContentAlignment="Stretch" Padding="10 12" Background="{Resource CuiPanelBrush}"
+                            BorderWidth="0" CornerRadius="15">
+                      <Container Type="Vertical Stack" CellGap="10" HorizontalAlignment="Stretch">
+                        <Image id="home-newtab-shortcut-tile-icon" Source="{Binding shortcut.Icon}" Width="34" Height="34" HorizontalAlignment="Center" />
+                        <Text Text="{Binding shortcut.Label}" FontWeight="750" TextWrapping="Wrap"
+                              TextAlignment="Center" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                     <Button id="home-newtab-shortcut-options" Action="OpenNewTabShortcutOptions" Content="Options"
@@ -239,12 +239,12 @@
                 </Repeat>
                 <Button id="home-newtab-shortcut-add" Action="home.newtab-shortcut-add"
                         Row="{Binding newTab.shortcut.AddRow, fallback=0}" Column="{Binding newTab.shortcut.AddColumn, fallback=0}"
-                        Height="{Binding newTab.shortcut.TileHeight, fallback=80}" IsVisible="{Binding newTab.shortcut.CanAdd}"
-                        IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" AccessibleName="Add shortcut" CornerRadius="14"
-                        Background="{Resource CuiAccentSoftBrush}">
-                  <Container Type="Horizontal Stack" CellGap="7">
-                    <Image Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
-                    <Text Text="Add shortcut" FontWeight="700" VerticalAlignment="Center" />
+                        MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsVisible="{Binding newTab.shortcut.CanAdd}"
+                        IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" AccessibleName="Add shortcut" CornerRadius="15"
+                        Background="{Resource CuiTransparentBrush}">
+                  <Container Type="Vertical Stack" CellGap="10" HorizontalAlignment="Center">
+                    <Image Source="icon:plus" Width="16" Height="16" HorizontalAlignment="Center" />
+                    <Text Text="Add shortcut" FontWeight="700" TextWrapping="Wrap" TextAlignment="Center" />
                   </Container>
                 </Button>
               </Container>

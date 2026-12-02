@@ -40,13 +40,14 @@ internal sealed partial class ChatAddMenuSurface
         header.Layout = HavenLayout.Grid;
         header.Columns = "1fr Auto";
         header.SetValue(HavenProperties.Padding, HavenThickness.Uniform(HavenLength.Px(0)));
-        header.SetValue(HavenProperties.Height, HavenLength.Px(36));
+        header.SetValue(HavenProperties.Height, HavenLength.Px(34));
+        header.SetValue(HavenProperties.Gap, HavenLength.Px(12));
         DismissButton.SetValue(HavenProperties.Column, 1);
         DismissButton.SetValue(HavenProperties.Width, HavenLength.Px(36));
         DismissButton.SetValue(HavenProperties.Height, HavenLength.Px(36));
         DismissButton.Accessibility.AccessibleName = "Close Attach menu";
         DismissButton.Accessibility.Description = "Close Attach and return to the chat draft.";
-        Overlay.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        Overlay.SetValue(HavenProperties.Gap, HavenLength.Px(5));
         CatalogSearch.SetValue(HavenProperties.Height, HavenLength.Px(34));
         CatalogSearch.SetValue(HavenProperties.FontSize, 12d);
         CatalogSearch.SetValue(HavenProperties.FontWeight, 600);
@@ -65,6 +66,7 @@ internal sealed partial class ChatAddMenuSurface
             button.SetValue(HavenProperties.ColumnSpan, 2);
             button.SetValue(HavenProperties.FontSize, 13d);
             button.SetValue(HavenProperties.FontWeight, 700);
+            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(9)));
             button.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 30px 8px 7px"));
             button.Content = label;
             button.Accessibility.AccessibleName = label;
@@ -81,7 +83,7 @@ internal sealed partial class ChatAddMenuSurface
         Overlay.SetValue(HavenProperties.MaxHeight, HavenLength.Px(_attachMaximumHeight));
         Overlay.SetValue(HavenProperties.Padding, HavenThickness.Parse(compact ? "10px 12px" : "12px 14px"));
         Overlay.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(compact ? 20 : 22)));
-        var bodyHeight = Math.Max(16, _attachMaximumHeight - 36 - 8 - (compact ? 20 : 24));
+        var bodyHeight = Math.Max(16, _attachMaximumHeight - 34 - 5 - (compact ? 20 : 24));
         _attachCategories.SetValue(HavenProperties.MaxHeight, HavenLength.Px(bodyHeight));
         CatalogPanel.SetValue(HavenProperties.Padding,
             HavenThickness.Parse(_searchAll ? "0px" : compact ? "3px 7px 8px 28px" : "3px 7px 8px 37px"));
@@ -121,7 +123,7 @@ internal sealed partial class ChatAddMenuSurface
         CatalogPanel.SetValue(HavenProperties.Padding, HavenThickness.Uniform(HavenLength.Px(0)));
         CatalogResults.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         CatalogResults.SetValue(HavenProperties.MaxHeight,
-            HavenLength.Px(Math.Max(16, _attachMaximumHeight - 36 - 8 - (_attachCompact ? 20 : 24))));
+            HavenLength.Px(Math.Max(16, _attachMaximumHeight - 34 - 5 - (_attachCompact ? 20 : 24))));
         RefreshAttachDisclosures();
     }
 
@@ -136,7 +138,9 @@ internal sealed partial class ChatAddMenuSurface
         var next = _catalogAction == action && !_searchAll ? (AddMenu.AddMenuAction?)null : action;
         _catalogAction = next;
         _searchAll = false;
-        _externalQuery = string.Empty;
+        if (!ComposerQueryEnabled) _externalQuery = string.Empty;
+        ResetComposerQueryNavigation();
+        ResetComposerQueryResults();
         _lastSearch = string.Empty;
         CatalogSearch.Text = string.Empty;
         MainMenu.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -144,7 +148,7 @@ internal sealed partial class ChatAddMenuSurface
         CatalogBackButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         CatalogPanel.SetValue(HavenProperties.Visibility, next is null ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         RefreshAttachDisclosures();
-        if (next is null) return;
+        if (next is null) { AttachCategoryChanged?.Invoke(); return; }
 
         var category = _attachCategoryRows.Single(item => item.Action == next);
         MoveTo(CatalogPanel, category.Section);
@@ -155,8 +159,9 @@ internal sealed partial class ChatAddMenuSurface
         CatalogSearch.Placeholder = next == AddMenu.AddMenuAction.File
             ? "Search file sources" : "Search " + category.Header.Content;
         CatalogSearch.Accessibility.AccessibleName = CatalogSearch.Placeholder;
-        CatalogSearch.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+        CatalogSearch.SetValue(HavenProperties.Visibility, ComposerQueryEnabled ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         RebuildCatalogue();
+        AttachCategoryChanged?.Invoke();
     }
 
     private void RefreshAttachDisclosures()
@@ -216,6 +221,7 @@ internal sealed partial class ChatAddMenuSurface
     private void AddResultRow(HavenButton button, AddMenu.AddMenuAction action, object? item)
     {
         if (!UsesAttachCategories) { CatalogResults.Add(button); return; }
+        RegisterComposerQueryResult(button, action, item);
         ConfigureAttachResultButton(button);
         var row = new Container { Layout = HavenLayout.Grid, Columns = "1fr 24px", Rows = "Auto Auto" };
         row.SetValue(HavenProperties.Width, HavenLength.Parse("100%"));
@@ -245,9 +251,11 @@ internal sealed partial class ChatAddMenuSurface
     private void ConfigureAttachResultButton(HavenButton button)
     {
         button.SetValue(HavenProperties.Width, HavenLength.Parse("100%"));
-        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(_attachCompact ? 40 : 32));
-        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 30px 7px 9px"));
+        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(_attachCompact ? 40 : 34));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 30px 8px 9px"));
         button.SetValue(HavenProperties.FontWeight, 600);
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
     }
 
     private static string ContextDescription(object item, string? description)

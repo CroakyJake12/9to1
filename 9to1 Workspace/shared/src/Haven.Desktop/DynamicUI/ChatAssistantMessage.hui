@@ -1,20 +1,25 @@
 <DynamicUI Name="ChatAssistantMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Width="100%" Gap="8px" Padding="0px 0px 16px 0px">
-    <Container Name="AssistantIdentity" Layout="Wrap" Gap="8px">
+  <Container Name="MessageRoot" Layout="Vertical" Width="100%" Gap="15px" Padding="0px 0px 22px 0px">
+    <Container Name="AssistantIdentity" Layout="Wrap" Gap="9px">
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
-      <Text Name="Role" Content="{{AGENT}}" FontSize="12" FontWeight="700" Foreground="TextPrimary" VerticalAlignment="Center" />
+      <Text Name="Role" Content="{{AGENT}}" FontSize="14" FontWeight="650" Foreground="TextPrimary" VerticalAlignment="Center" />
       <Text Name="Model" Content="{{MODEL}}" FontSize="11" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
     </Container>
     <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="10px">
       <Text Name="Thinking" Content="{{THINKING}}" FontSize="12" FontWeight="500" Foreground="TextSecondary" Visibility="{{THINKINGVISIBILITY}}" />
-      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="550" />
+      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="650" />
       <Container Name="GeneratedContent" Layout="Vertical" Gap="10px" />
       <Container Name="ActivitySummary" Layout="Wrap" Gap="8px" Visibility="Collapsed">
         <Button Name="ActivityToggle" Variant="Ghost" IconKey="chevron-down" Content="Activity"
                 MinHeight="36px" Padding="8px 10px" Radius="10px" FontSize="12" FontWeight="600" HorizontalAlignment="Start" />
         <Text Name="ActivityOutcome" Content="" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" />
       </Container>
-      <Button Name="MessageMenu" Variant="Icon" IconKey="more" Content="" Width="32px" Height="32px" MinHeight="32px" HorizontalAlignment="Start" />
+      <Container Name="MessageActions" Layout="Wrap" Gap="9px" HorizontalAlignment="Start">
+        <Button Name="MessageCopy" Variant="Ghost" IconKey="copy" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+        <Button Name="MessageRead" Variant="Ghost" IconKey="volume" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+        <Button Name="MessageRetry" Variant="Ghost" IconKey="retry" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+        <Button Name="MessageMenu" Variant="Ghost" IconKey="more" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+      </Container>
     </Container>
   </Container>
 </DynamicUI>

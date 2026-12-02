@@ -104,6 +104,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
             _document = value;
             _lastSavedAt = null;
             _lastSaveFailure = null;
+            LastCompatibilityReport = null;
             PublishOriginalPresentSource(() => RefreshSaveIndicator());
         }
     }
@@ -172,11 +173,15 @@ public sealed partial class PresentPage : UserControl, IDisposable
                 if (generation == _editGeneration) current.UpdatedAt = snapshot.UpdatedAt;
                 _dirty = generation != _editGeneration;
             }
-            if (Document?.Id == document.Id && generation == _editGeneration) { _lastSavedAt = result.SavedAt; _lastSaveFailure = null; }
+            if (Document?.Id == document.Id) { _lastSavedAt = result.SavedAt; _lastSaveFailure = null; }
             await RefreshDocumentsAsync(cancellationToken);
             if (Document?.Id == document.Id)
             {
-                _deckIndex = IndexOfDocument(document.Id); RenderCurrent();
+                _deckIndex = IndexOfDocument(document.Id);
+                // Do not rebuild the editor/thumbnail tree while the user is
+                // typing or when newer changes arrived during the save.
+                if (_editor?.IsLiveTextEditActive != true && generation == _editGeneration)
+                    RenderCurrent();
                 PublishOriginalPresentSource(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing."
                     : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"));
             }
@@ -184,7 +189,12 @@ public sealed partial class PresentPage : UserControl, IDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { RetainHandledOriginalPresentCause(ex); _lastSaveFailure = ex.Message; PublishOriginalPresentSource(() => { _route.SetStatus("Couldn’t save this presentation: " + ex.Message); RefreshSaveIndicator(); }); return false; }
-        finally { Interlocked.Exchange(ref _saveRunning, 0); RefreshFreehandMount(); }
+        finally
+        {
+            Interlocked.Exchange(ref _saveRunning, 0);
+            PublishOriginalPresentSource(() => RefreshSaveIndicator());
+            RefreshFreehandMount();
+        }
     });
 
     /// <summary>Refuses close over active owner work or edits newer than the saved snapshot.</summary>
@@ -334,69 +344,135 @@ public sealed partial class PresentPage : UserControl, IDisposable
 
     internal Task<bool> ExportToPathAsync(string destinationPath, CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath); if (Document is null) return false;
-        if (_dirty && !await SaveAsync("Save before export", cancellationToken)) return false;
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        if (Document is not { } document) return false;
+        var documentId = document.Id;
+        var generation = _editGeneration;
+        bool IsOriginalEditor() => ReferenceEquals(Document, document) && document.Id == documentId;
+        if ((_dirty || document.Recovery.RecoveredFromBackup) &&
+            !await SaveAsync("Save before export", cancellationToken)) return false;
+        if (!IsOriginalEditor() || generation != _editGeneration)
+        {
+            if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                _route.SetStatus("The presentation changed while preparing the export. Export the current draft again."));
+            return false;
+        }
         try
         {
+            // Preview and format conversion share one detached revision. A later
+            // editor change cannot alter either the report or the exported file.
+            var snapshot = JsonSerializer.Deserialize<PresentDocument>(
+                JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The presentation could not be snapshotted for export.");
             string path;
+            PresentCompatibilityReport? report = null;
             if (_exporter is IPresentReportExportService reportExporter)
             {
-                LastCompatibilityReport = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(Document, destinationPath));
-                if (LastCompatibilityReport.HasBlockingIssues)
+                report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot, destinationPath));
+                if (IsOriginalEditor()) LastCompatibilityReport = report;
+                if (report.HasBlockingIssues)
                 {
-                    PublishOriginalPresentSource(() => _route.SetStatus("Export blocked by compatibility errors. Remove the unsupported content or select another format."));
+                    if (IsOriginalEditor()) PublishOriginalPresentSource(() => _route.SetStatus(
+                        "Export blocked by compatibility errors. Remove the unsupported content or select another format."));
                     return false;
                 }
-                var result = await AwaitOriginalPresentSource(() => reportExporter.ExportWithReportAsync(Document, destinationPath, cancellationToken));
+                var result = await AwaitOriginalPresentSource(() => reportExporter.ExportWithReportAsync(snapshot, destinationPath, cancellationToken));
                 path = result.Path;
-                LastCompatibilityReport = result.CompatibilityReport;
-                if (LastCompatibilityReport.Issues.Count > 0)
-                {
-                    var firstIssue = LastCompatibilityReport.Issues[0];
-                    PublishOriginalPresentSource(() => _route.SetStatus($"Exported {Path.GetFileName(path)} · {LastCompatibilityReport.Issues.Count} compatibility issue(s): {firstIssue.Description}"));
-                }
-                else
-                {
-                    PublishOriginalPresentSource(() => _route.SetStatus("Exported " + Path.GetFileName(path)));
-                }
+                report = result.CompatibilityReport;
             }
             else
             {
-                LastCompatibilityReport = null;
-                path = await AwaitOriginalPresentSource(() => _exporter.ExportAsync(Document, destinationPath, cancellationToken));
-                PublishOriginalPresentSource(() => _route.SetStatus("Exported " + Path.GetFileName(path)));
+                if (IsOriginalEditor()) LastCompatibilityReport = null;
+                path = await AwaitOriginalPresentSource(() => _exporter.ExportAsync(snapshot, destinationPath, cancellationToken));
             }
+            PublishOriginalPresentSource(() =>
+            {
+                if (!IsOriginalEditor()) return;
+                LastCompatibilityReport = report;
+                var status = $"Exported {Path.GetFileName(path)} · {snapshot.Title} v{snapshot.Version}";
+                if (report?.Issues.Count > 0)
+                    status += $" · {report.Issues.Count} compatibility issue(s): {report.Issues[0].Description}";
+                if (generation != _editGeneration || document.Version != snapshot.Version)
+                    status += " · The current draft has changed since this export started.";
+                _route.SetStatus(status);
+            });
             PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Exported"));
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception ex) { RetainHandledOriginalPresentCause(ex); PublishOriginalPresentSource(() => _route.SetStatus("Couldn’t export this presentation: " + ex.Message)); return false; }
+        catch (Exception ex)
+        {
+            RetainHandledOriginalPresentCause(ex);
+            if (IsOriginalEditor()) PublishOriginalPresentSource(() => _route.SetStatus("Couldn’t export this presentation: " + ex.Message));
+            return false;
+        }
     });
 
     private async Task PickExportAsync()
     {
-        if (Document is null) return; var top = TopLevel.GetTopLevel(this);
-        if (top?.StorageProvider is null) { PublishOriginalPresentSource(() => _route.SetStatus("Export isn’t available from this platform surface.")); return; }
-        var file = await AwaitOriginalPresentSource(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Export presentation", SuggestedFileName = SanitizeFileName(Document.Title) + ".9to1p", DefaultExtension = "9to1p",
-            FileTypeChoices =
-            [
-                new FilePickerFileType("9to1 presentation") { Patterns = ["*.9to1p"] },
-                new FilePickerFileType("PowerPoint presentation") { Patterns = ["*.pptx"] }
-            ],
-            ShowOverwritePrompt = true
-        }));
-        if (file is null) return; var localPath = AcquireOriginalPresentSource(file.TryGetLocalPath);
-        if (!string.IsNullOrWhiteSpace(localPath)) { await ExportToPathAsync(localPath); return; }
-        var temporaryExtension = Path.GetExtension(file.Name);
-        if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
-            !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
-            temporaryExtension = ".9to1p";
-        var temporary = Path.Combine(Path.GetTempPath(), $"haven-present-export-{Guid.NewGuid():N}{temporaryExtension}");
+        if (Document is not { } document) return;
+        var documentId = document.Id;
+        bool IsOriginalEditor() => ReferenceEquals(Document, document) && document.Id == documentId;
         try
         {
-            if (!await ExportToPathAsync(temporary)) return;
+            var top = TopLevel.GetTopLevel(this);
+            if (top?.StorageProvider is null)
+            { PublishOriginalPresentSource(() => _route.SetStatus("Export isn’t available from this platform surface.")); return; }
+            var file = await AwaitOriginalPresentSource(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export presentation", SuggestedFileName = SanitizeFileName(document.Title) + ".9to1p", DefaultExtension = "9to1p",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("9to1 presentation") { Patterns = ["*.9to1p"] },
+                    new FilePickerFileType("PowerPoint presentation") { Patterns = ["*.pptx"] }
+                ],
+                ShowOverwritePrompt = true
+            }));
+            if (file is null) return;
+            try
+            {
+                if (IsOriginalEditor()) await ExportToStorageFileAsync(document, file);
+            }
+            finally
+            {
+                try { AcquireOriginalPresentSource(() => { file.Dispose(); return true; }); }
+                catch (Exception cause)
+                {
+                    RetainHandledOriginalPresentCause(cause);
+                    if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                        _route.SetStatus(_route.StatusText.Content + " Selected-file cleanup failed: " + cause.Message));
+                }
+            }
+        }
+        catch (Exception cause)
+        {
+            // Keep the original picker failure in the owner, but do not pass a
+            // handled failure to RunBusyAsync's document-agnostic status path.
+            RetainHandledOriginalPresentCause(cause);
+            if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                _route.SetStatus("Couldn’t export this presentation: " + cause.Message));
+        }
+    }
+
+    internal Task<bool> ExportToStorageFileAsync(PresentDocument originalDocument, IStorageFile file) => RunOriginalPresentAsync(async () =>
+    {
+        ArgumentNullException.ThrowIfNull(originalDocument);
+        ArgumentNullException.ThrowIfNull(file);
+        var documentId = originalDocument.Id;
+        bool IsOriginalEditor() => ReferenceEquals(Document, originalDocument) && originalDocument.Id == documentId;
+        if (!IsOriginalEditor()) return false;
+        string? temporary = null;
+        var generation = _editGeneration;
+        try
+        {
+            var localPath = AcquireOriginalPresentSource(file.TryGetLocalPath);
+            if (!string.IsNullOrWhiteSpace(localPath)) return await ExportToPathAsync(localPath);
+            var temporaryExtension = Path.GetExtension(file.Name);
+            if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
+                !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
+                temporaryExtension = ".9to1p";
+            temporary = Path.Combine(Path.GetTempPath(), $"haven-present-export-{Guid.NewGuid():N}{temporaryExtension}");
+            if (!await ExportToPathAsync(temporary)) return false;
             await UseOriginalPresentStreamAsync(() => File.OpenRead(temporary), source =>
                 UseOriginalPresentStreamAsync(() => file.OpenWriteAsync(), async destination =>
                 {
@@ -404,10 +480,23 @@ public sealed partial class PresentPage : UserControl, IDisposable
                     await AwaitOriginalPresentSource(() => source.CopyToAsync(destination));
                     await AwaitOriginalPresentSource(() => destination.FlushAsync());
                 }));
-            PublishOriginalPresentSource(() => _route.SetStatus("Exported " + file.Name));
+            if (IsOriginalEditor()) PublishOriginalPresentSource(() => _route.SetStatus("Exported " + file.Name +
+                (generation != _editGeneration ? " · The current draft has changed since this export started." : "")));
+            return true;
         }
-        finally { AcquireOriginalPresentSource(() => { TryDeleteTemporary(temporary); return true; }); }
-    }
+        catch (Exception cause)
+        {
+            RetainHandledOriginalPresentCause(cause);
+            if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                _route.SetStatus("Couldn’t export this presentation: " + cause.Message));
+            return false;
+        }
+        finally
+        {
+            if (temporary is not null)
+                AcquireOriginalPresentSource(() => { TryDeleteTemporary(temporary, IsOriginalEditor); return true; });
+        }
+    });
 
     private void RenderCurrent()
     {
@@ -432,10 +521,15 @@ public sealed partial class PresentPage : UserControl, IDisposable
     {
         var value = string.IsNullOrWhiteSpace(title) ? "Untitled presentation" : title.Trim(); foreach (var invalid in Path.GetInvalidFileNameChars()) value = value.Replace(invalid, '_'); return value;
     }
-    private void TryDeleteTemporary(string path)
+    private void TryDeleteTemporary(string path, Func<bool>? mayPublishStatus = null)
     {
         try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { RetainHandledOriginalPresentCause(ex); PublishOriginalPresentSource(() => _route.SetStatus(_route.StatusText.Content + " Temporary-file cleanup failed: " + ex.Message)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            RetainHandledOriginalPresentCause(ex);
+            if (mayPublishStatus?.Invoke() != false)
+                PublishOriginalPresentSource(() => _route.SetStatus(_route.StatusText.Content + " Temporary-file cleanup failed: " + ex.Message));
+        }
     }
 
     public void Dispose() => RequestRetirement();

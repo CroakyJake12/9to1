@@ -11,6 +11,15 @@ public sealed class RecentBoardCatalog
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly string _path;
+    private sealed class CatalogGate
+    {
+        public long Version;
+    }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CatalogGate> Gates =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly CatalogGate _gate;
+    private long _observedVersion = -1;
+    public long ChangeVersion { get { lock (_gate) return _gate.Version; } }
     private readonly List<RecentBoardReference> _references;
     private readonly List<RecentPageReference> _pages;
     public string? LoadError { get; private set; }
@@ -20,38 +29,66 @@ public sealed class RecentBoardCatalog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = Path.GetFullPath(path);
+        _gate = Gates.GetOrAdd(_path, _ => new CatalogGate());
+        _references = [];
+        _pages = [];
+        lock (_gate) Reload();
+    }
+
+    // Each retained tab has its own catalogue object. Refresh under the same
+    // per-profile-path gate before recording so a stale tab cannot erase another tab's entries.
+    private bool Reload()
+    {
         try
         {
             var document = File.Exists(_path)
                 ? JsonSerializer.Deserialize<RecentBoardCatalogDocument>(File.ReadAllText(_path), Json)
+                    ?? throw new JsonException("Recent Boards metadata is empty.")
                 : null;
             if (document is not null && document.SchemaVersion != 1)
                 throw new JsonException("Recent Boards metadata uses an unsupported version.");
-            _references = document?.Boards?.Take(24).ToList() ?? [];
-            _pages = document?.Pages?.Take(32).ToList() ?? [];
+            var boards = document?.Boards?.Take(24).Where(reference => reference is not null && IsBoardPath(reference.Path)).ToArray() ?? [];
+            var pages = document?.Pages?.Take(32).Where(reference => reference is not null && IsBoardPath(reference.Path) &&
+                !string.IsNullOrWhiteSpace(reference.PageId) && !string.IsNullOrWhiteSpace(reference.SectionId)).ToArray() ?? [];
+            _references.Clear();
+            _references.AddRange(boards);
+            _pages.Clear();
+            _pages.AddRange(pages);
+            _observedVersion = _gate.Version;
+            LoadError = null;
+            return true;
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
         {
-            _references = [];
-            _pages = [];
+            // Keep the last readable navigation metadata and leave the unreadable file untouched.
             LoadError = error.Message.Split('\n')[0];
+            return false;
         }
-        _references.RemoveAll(reference => !IsBoardPath(reference.Path));
-        _pages.RemoveAll(reference => !IsBoardPath(reference.Path) || string.IsNullOrWhiteSpace(reference.PageId) ||
-            string.IsNullOrWhiteSpace(reference.SectionId));
     }
 
-    public IReadOnlyList<RecentBoardReference> References => _references.ToArray();
+    private void RefreshIfChanged()
+    {
+        if (_observedVersion != _gate.Version) Reload();
+    }
+
+    public IReadOnlyList<RecentBoardReference> References
+    {
+        get { lock (_gate) { RefreshIfChanged(); return _references.ToArray(); } }
+    }
 
     public void Record(string? path)
     {
         if (!IsBoardPath(path)) return;
         var fullPath = Path.GetFullPath(path!);
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        _references.RemoveAll(reference => comparer.Equals(reference.Path, fullPath));
-        _references.Insert(0, new RecentBoardReference(fullPath, DateTimeOffset.UtcNow));
-        if (_references.Count > 24) _references.RemoveRange(24, _references.Count - 24);
-        Persist();
+        lock (_gate)
+        {
+            if (!Reload()) { SaveError = LoadError; return; }
+            _references.RemoveAll(reference => comparer.Equals(reference.Path, fullPath));
+            _references.Insert(0, new RecentBoardReference(fullPath, DateTimeOffset.UtcNow));
+            if (_references.Count > 24) _references.RemoveRange(24, _references.Count - 24);
+            Persist();
+        }
     }
 
     public void RecordPage(string? path, string sectionId, string pageId)
@@ -59,11 +96,15 @@ public sealed class RecentBoardCatalog
         if (!IsBoardPath(path) || string.IsNullOrWhiteSpace(sectionId) || string.IsNullOrWhiteSpace(pageId)) return;
         var fullPath = Path.GetFullPath(path!);
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        _pages.RemoveAll(reference => comparer.Equals(reference.Path, fullPath) &&
-            reference.SectionId == sectionId && reference.PageId == pageId);
-        _pages.Insert(0, new RecentPageReference(fullPath, sectionId, pageId, DateTimeOffset.UtcNow));
-        if (_pages.Count > 32) _pages.RemoveRange(32, _pages.Count - 32);
-        Persist();
+        lock (_gate)
+        {
+            if (!Reload()) { SaveError = LoadError; return; }
+            _pages.RemoveAll(reference => comparer.Equals(reference.Path, fullPath) &&
+                reference.SectionId == sectionId && reference.PageId == pageId);
+            _pages.Insert(0, new RecentPageReference(fullPath, sectionId, pageId, DateTimeOffset.UtcNow));
+            if (_pages.Count > 32) _pages.RemoveRange(32, _pages.Count - 32);
+            Persist();
+        }
     }
 
     private void Persist()
@@ -75,6 +116,7 @@ public sealed class RecentBoardCatalog
             File.WriteAllText(temporary, JsonSerializer.Serialize(new RecentBoardCatalogDocument(1, _references, _pages), Json));
             File.Move(temporary, _path, overwrite: true);
             SaveError = null;
+            _observedVersion = ++_gate.Version;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -86,8 +128,9 @@ public sealed class RecentBoardCatalog
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
-        var result = new List<RecentBoardCard>(_references.Count);
-        foreach (var reference in _references)
+        var references = References;
+        var result = new List<RecentBoardCard>(references.Count);
+        foreach (var reference in references)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!HasBoardOrRecoveryBackup(reference.Path))
@@ -121,8 +164,10 @@ public sealed class RecentBoardCatalog
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
+        RecentPageReference[] references;
+        lock (_gate) { RefreshIfChanged(); references = _pages.ToArray(); }
         var result = new List<RecentPageCard>();
-        foreach (var reference in _pages)
+        foreach (var reference in references)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!HasBoardOrRecoveryBackup(reference.Path)) continue;

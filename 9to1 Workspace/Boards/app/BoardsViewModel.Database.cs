@@ -5,6 +5,12 @@ namespace CakeOS.Apps.Boards.App;
 
 public sealed partial class BoardsViewModel
 {
+    private static string? DatabaseInsertionCommand(string? command) => command?.Trim().ToLowerInvariant() switch
+    {
+        "database" => "database", "database-tabs" => "database-tabs", "database-timeline" => "database-timeline",
+        "database-retry" => "database-retry", "data-linked" => "data-linked", _ => null
+    };
+
     private BoardsDatabaseBlocks? _databaseBlocks;
     private volatile HavenBoardDatabaseReference? _pendingDatabase;
     private string? _pendingDatabasePage, _pendingDatabaseAnchor, _pendingDatabaseBlock;
@@ -51,15 +57,19 @@ public sealed partial class BoardsViewModel
 
     private async Task InsertDatabaseCoreAsync(string command, string? after)
     {
+        command = DatabaseInsertionCommand(command) ?? command;
         if (command == "database-retry" && _pendingDatabaseDestination is not null)
         { await RetryRelativeDatabaseAsync(); return; }
-        if (!RequireEditMode() || _creatingDatabase) return;
-        if (!DatabaseBlocks.IsAvailable)
-        { Set("StatusText", "The Data owner is unavailable in this host."); return; }
+        if (!RequireEditMode()) return;
+        if (command is "database" or "data-linked")
+        { Set("StatusText", HavenRichNotesOps.DataLinkedInsertionUnavailableReason); return; }
         var kind = command == "database-timeline" ? DataRecordViewKind.Timeline : DataRecordViewKind.Table;
         var target = FindBlock(after ?? SelectedBlockId);
-        if (command != "database" && command != "database-retry" && target?.Database is { } existing)
+        if ((command is "database-tabs" or "database-timeline") && target is { Kind: "database", Database: { } existing })
         {
+            if (_creatingDatabase) return;
+            if (!DatabaseBlocks.IsAvailable)
+            { Set("StatusText", "The Data owner is unavailable in this host."); return; }
             var selected = await DatabaseBlocks.SelectKindAsync(existing, kind);
             UpdateDatabaseReference(SelectedPageId, target.Id, selected);
             RequestRebuild();
@@ -67,14 +77,12 @@ public sealed partial class BoardsViewModel
         }
         if (command != "database-retry")
         {
-            if (_pendingDatabase is not null)
-            { Set("StatusText", "Link the previously created database before creating another."); return; }
-            _creatingDatabase = true;
-            _pendingDatabasePage = SelectedPageId;
-            _pendingDatabaseAnchor = after ?? SelectedBlockId;
-            try { _pendingDatabase = await DatabaseBlocks.CreateAsync(kind); }
-            finally { _creatingDatabase = false; }
+            Set("StatusText", HavenRichNotesOps.DataLinkedInsertionUnavailableReason);
+            return;
         }
+        if (_creatingDatabase) return;
+        if (!DatabaseBlocks.IsAvailable)
+        { Set("StatusText", "The Data owner is unavailable in this host."); return; }
         if (_pendingDatabase is not { } reference) return;
         if (!RequireEditMode()) return;
         if (_pendingDatabasePage != SelectedPageId)

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using Xunit;
@@ -43,6 +44,7 @@ public sealed class CardsMarkupTests
             "9to1.Cards.Next", "9to1.Cards.Previous", "9to1.Cards.Flip",
             "9to1.Cards.ToggleMode", "9to1.Cards.EditSide",
             "9to1.Cards.RateRed", "9to1.Cards.RateAmber", "9to1.Cards.RateGreen",
+            "9to1.Cards.CheckReview",
         ];
         foreach (string action in required)
             Assert.Contains($"action=\"{action}\"", source);
@@ -56,7 +58,11 @@ public sealed class CardsMarkupTests
     {
         string source = Markup();
         Assert.Contains("<Cui ", source);
-        Assert.Contains("<ScrollViewer ", source);
+        var viewer = Assert.Single(XDocument.Parse(source).Descendants(),
+            element => (string?)element.Attribute("accessible-name") == "Focused vertical flashcard viewer");
+        Assert.Equal("Container", viewer.Name.LocalName);
+        Assert.Equal("True", (string?)viewer.Attribute("VerticalScrolling"));
+        Assert.Equal("False", (string?)viewer.Attribute("HorizontalScrolling"));
         Assert.Contains("accessible-name=\"Focused vertical flashcard viewer\"", source);
         Assert.Contains("accessible-name=\"Subjects and topics\"", source);
         Assert.DoesNotContain("FluentTheme", source, StringComparison.OrdinalIgnoreCase);

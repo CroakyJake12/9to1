@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -31,13 +32,14 @@ class Trainer:
     def job(self, id):
         return self.root / "jobs" / id
 
-    def launch(self, workflow, parent=None, *, attempt, cycle, cutoff, directives):
+    def launch(self, workflow, parent=None, *, attempt, cycle, cutoff, directives, expected_stop_generation=None):
         self.starts.append((attempt, parent))
         p = self.job(attempt)
         p.mkdir(parents=True)
         j = {
             "id": attempt,
             "cycle": cycle,
+            "workflow_digest": "8" * 64,
             "phase": "running",
             "device": "cpu",
             "steps": 0,
@@ -208,7 +210,7 @@ class CycleTests(unittest.TestCase):
         self.tick("training")
         return a["attempt"]
 
-    def complete_worker(self, attempt, steps):
+    def complete_worker(self, attempt, steps, *, phase="paused"):
         self.now += 10
         folder = self.trainer.job(attempt)
         ref = artifact(
@@ -217,7 +219,7 @@ class CycleTests(unittest.TestCase):
         )
         j = jobs.json_file(folder / "status.json")
         j.update(
-            phase="paused",
+            phase=phase,
             steps=steps,
             last_progress_epoch=self.now - 1,
             worker_stop_verified=True,
@@ -226,6 +228,159 @@ class CycleTests(unittest.TestCase):
         )
         atomic_json(folder / "status.json", j)
         return ref
+
+    def test_accepted_completed_worker_goes_to_final_without_restarting_its_target(self):
+        baseline, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 2, phase="completed")
+        d = self.tick("restore")
+        retained = d["active"]["worker_completion"]
+        owner = jobs.json_file(retained["path"])
+        self.assertEqual(owner["id"], attempt)
+        self.assertEqual(owner["checkpoint"]["sha256"], d["active"]["checkpoint"]["sha256"])
+        self.assertEqual(jobs.digest(retained["path"]), retained["sha256"])
+        self.tick("review")
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        d = self.tick("final")
+        self.assertTrue(d["rounds"][0]["accepted"])
+        self.assertTrue(d["rounds"][0]["optimizer_verified"])
+        self.assertEqual(len(self.trainer.starts), 1)
+        final, r = self.gate("final", 0.6)
+        self.assertNotEqual(baseline["benchmark_sha256"], final["benchmark_sha256"])
+        self.submit(r)
+        self.tick("completed")
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_completed_worker_waits_for_process_and_gpu_release_proof(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 2, phase="completed")
+        status_path = self.trainer.job(attempt) / "status.json"
+        status = jobs.json_file(status_path)
+        status.update(device="GPU-fixture", worker_stop_verified=False,
+                      worker_gpu_release_verified=False, final_worker_vram_mib=16)
+        atomic_json(status_path, status)
+        self.assertNotIn("worker_completion", self.tick("training")["active"])
+        status["worker_stop_verified"] = True
+        atomic_json(status_path, status)
+        self.assertNotIn("worker_completion", self.tick("training")["active"])
+        status["worker_gpu_release_verified"] = True
+        atomic_json(status_path, status)
+        self.assertNotIn("worker_completion", self.tick("training")["active"])
+        status["final_worker_vram_mib"] = 0
+        atomic_json(status_path, status)
+        self.units = "active"
+        self.assertNotIn("worker_completion", self.tick("training")["active"])
+        self.assertEqual(self.res.restores, 0)
+        self.units = "inactive"
+        self.tick("restore")
+        self.tick("review")
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        self.tick("final")
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_completed_worker_survives_stop_and_restart_without_consuming_review(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 2, phase="completed")
+        self.tick("restore")
+        self.tick("review")
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        db = sqlite3.connect(self.root / "service.sqlite3")
+        self.addCleanup(db.close)
+        with db:
+            db.execute("CREATE TABLE config (k TEXT PRIMARY KEY, value TEXT)")
+            db.executemany("INSERT INTO config VALUES (?, ?)",
+                           (("stop_all", "true"), ("stop_generation", "1")))
+        paused = self.tick("paused")
+        retained = paused["active"]["worker_completion"]
+        self.assertEqual(paused["rounds"], [])
+        self.assertIsNone(paused["best"])
+        self.m = cycle.Cycle(self.root, "fixture", trainer=self.trainer, api=self.res,
+                             clock=lambda: self.now, unit=lambda _: self.units)
+        with db:
+            db.execute("UPDATE config SET value='false' WHERE k='stop_all'")
+        self.tick("paused")
+        self.m.control("resume")
+        self.tick("review")
+        d = self.tick("final")
+        self.assertEqual(d["rounds"][0]["worker_completion"], retained)
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_completion_from_another_workflow_cannot_finish_an_accepted_review(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 2, phase="completed")
+        status_path = self.trainer.job(attempt) / "status.json"
+        status = jobs.json_file(status_path)
+        status["workflow_digest"] = "9" * 64
+        atomic_json(status_path, status)
+        self.tick("restore")
+        self.tick("review")
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        d = self.tick("review")
+        self.assertIn("exact settled checkpoint", d["last_error"])
+        self.assertEqual(d["rounds"], [])
+        self.assertIsNone(d["best"])
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_older_retained_completed_review_rechecks_its_supervisor_receipt(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 2, phase="completed")
+        self.tick("restore")
+        d = self.tick("review")
+        retained = d["active"].pop("worker_completion")
+        self.m.save(d)
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        d = self.tick("final")
+        self.assertEqual(d["rounds"][0]["worker_completion"], retained)
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_completed_checkpoint_changed_during_review_cannot_finish(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        checkpoint = self.complete_worker(attempt, 2, phase="completed")
+        self.tick("restore")
+        self.tick("review")
+        _, r = self.gate("review", 0.7)
+        self.submit(r)
+        Path(checkpoint["path"]).write_bytes(b"changed fixture checkpoint")
+        d = self.tick("review")
+        self.assertIn("last_error", d)
+        self.assertEqual(d["rounds"], [])
+        self.assertIsNone(d["best"])
+        self.assertEqual(len(self.trainer.starts), 1)
+
+    def test_completed_worker_without_new_updates_does_not_exhaust_the_workflow(self):
+        _, r = self.gate("baseline", 0.5)
+        self.submit(r)
+        self.tick("plan")
+        attempt = self.start_worker()
+        self.complete_worker(attempt, 0, phase="completed")
+        d = self.tick("restore")
+        self.assertNotIn("worker_completion", d["active"])
+        d = self.tick("paused")
+        self.assertEqual(d["rounds"], [])
+        self.assertIsNone(d["best"])
+        self.assertEqual(len(self.trainer.starts), 1)
 
     def test_two_verified_rounds_adapt_and_finish_on_distinct_unseen_split(self):
         g, r = self.gate("baseline", 0.5)
@@ -283,13 +438,14 @@ class CycleTests(unittest.TestCase):
         self.submit(r)
         self.tick("plan")
         second = self.start_worker()
-        self.complete_worker(second, 3)
+        self.complete_worker(second, 3, phase="completed")
         self.tick("restore")
         self.tick("review")
         _, r = self.gate("review", 0.9, ok=False)
         self.submit(r)
         d = self.tick("plan")
         self.assertFalse(d["rounds"][-1]["accepted"])
+        self.assertIn("worker_completion", d["rounds"][-1])
         self.assertEqual(first, d["best"]["attempt"])
         self.start_worker()
         self.assertEqual(first, self.trainer.starts[-1][1])
@@ -334,6 +490,18 @@ class CycleTests(unittest.TestCase):
         d = self.tick("launch")
         self.assertIn("not currently verified", d["last_error"])
         self.assertFalse(self.trainer.starts)
+
+    def test_foreground_demand_before_launch_restores_without_starting_worker(self):
+        _, r = self.gate("baseline", 0.3)
+        self.submit(r)
+        self.tick("plan")
+        self.tick("acquire")
+        self.tick("launch")
+        self.res.state["broker_inference_waiting"] = True
+        self.tick("restore")
+        self.assertFalse(self.trainer.starts)
+        self.tick("paused")
+        self.assertEqual(self.res.restores, 1)
 
     def test_adopt_scopes_existing_attempt_without_relaunch_and_hard_stop_targets_only_it(
         self,

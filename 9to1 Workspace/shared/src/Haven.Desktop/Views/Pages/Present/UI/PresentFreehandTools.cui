@@ -1,9 +1,9 @@
 <Cui id="9to1.Present.Freehand.Tools" version="1">
   <Page>
-    <Container Type="Horizontal Stack" CellGap="4" accessible-name="Slide drawing tools">
-      <Button id="present-draw-toggle" content="{Binding DrawLabel}" action="present.ink.toggle" Interactive="{Binding CanToggle}" Width="64" Height="36" Tooltip="{Binding Status}" accessible-name="Start or finish drawing on this slide" />
+    <Container Type="Horizontal Stack" CellGap="3" accessible-name="Slide drawing tools">
+      <Button id="present-draw-toggle" content="{Binding DrawLabel}" action="present.ink.toggle" Interactive="{Binding CanToggle}" Width="64" Height="32" CornerRadius="11" Tooltip="{Binding Status}" accessible-name="Start or finish drawing on this slide" />
       <Container Type="Menu">
-        <Button id="present-draw-tool" Type="Menu Item" Content="{Binding ToolLabel}" Interactive="{Binding CanOpenTools}" Width="78" Height="36" Tooltip="{Binding ColorTargetHint}" accessible-name="Ink tools and selected drawing colour">
+        <Button id="present-draw-tool" Type="Menu Item" Content="{Binding ToolLabel}" Interactive="{Binding CanOpenTools}" Width="78" Height="32" CornerRadius="11" Tooltip="{Binding ColorTargetHint}" accessible-name="Ink tools and selected drawing colour">
           <Button Type="Menu Item" Content="Pen" action="present.ink.pen" Interactive="{Binding CanConfigureStroke}" />
           <Button Type="Menu Item" Content="Highlighter" action="present.ink.highlighter" Interactive="{Binding CanConfigureStroke}" />
           <Button Type="Menu Item" Content="{Binding ColorLabel}" Interactive="{Binding CanChooseColor}" AccessibleDescription="{Binding ColorTargetHint}">

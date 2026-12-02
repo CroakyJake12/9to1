@@ -639,10 +639,39 @@ def rtx_temperature(limit):
 
 
 @contextlib.contextmanager
+def _recovery_standby():
+    """Keep the marker's inode alive and retire only our unchanged boot marker."""
+    fd = os.open(STANDBY, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        def identity(info):
+            return (info.st_dev, info.st_ino, info.st_mode, info.st_uid,
+                    info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+        expected = identity(os.fstat(fd))
+
+        def still_owned():
+            try:
+                return identity(STANDBY.lstat()) == expected
+            except FileNotFoundError:
+                return False
+
+        try:
+            yield still_owned
+            need(still_owned(), "Recovery standby ownership changed; refusing rearm")
+        finally:
+            # An operator may replace or modify the marker while boot blocks
+            # on the guest. Such a marker belongs to that action, not recovery.
+            if still_owned():
+                STANDBY.unlink()
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
 def detached_boot_standby(directory, progress):
     if not active(GUARD_UNIT):
         need(
-            not STANDBY.exists(),
+            not os.path.lexists(STANDBY),
             "Existing operator standby must be resolved before starting a guest",
         )
         need(
@@ -653,7 +682,7 @@ def detached_boot_standby(directory, progress):
         return
     guard_pid, warn = detached_guard_ready(directory)
     need(
-        not STANDBY.exists(),
+        not os.path.lexists(STANDBY),
         "Existing operator standby must be resolved before cold recovery",
     )
     temperatures = []
@@ -670,6 +699,7 @@ def detached_boot_standby(directory, progress):
     def monitor():
         while not done.wait(1):
             try:
+                need(still_owned(), "Recovery standby ownership changed")
                 need(
                     (Path("/proc") / str(guard_pid) / "cmdline").is_file(),
                     "Original thermal guard exited",
@@ -698,51 +728,56 @@ def detached_boot_standby(directory, progress):
                             )
                 return
 
-    monitor_thread = threading.Thread(target=monitor, daemon=True)
-    STANDBY.touch(exist_ok=False)
-    monitor_thread.start()
-    try:
+    with _recovery_standby() as still_owned:
+        monitor_thread = threading.Thread(target=monitor, daemon=True)
+        monitor_started = False
+        try:
+            monitor_thread.start()
+            monitor_started = True
 
-        def observed():
-            current = json.loads(GUARD.read_text())
-            return (
-                abs(time.time() - current["ts"]) < 5
-                and current["devices"]["rtx5080"]["stopped"] is False
-                and current["devices"]["v100"]["last_telemetry_ts"] is None
-            )
+            def observed():
+                current = json.loads(GUARD.read_text())
+                return (
+                    abs(time.time() - current["ts"]) < 5
+                    and current["devices"]["rtx5080"]["stopped"] is False
+                    and current["devices"]["v100"]["last_telemetry_ts"] is None
+                )
 
-        wait_for(
-            observed,
-            12,
-            "detached V100 standby acknowledgement from the existing guard",
-        )
-        need(not failure, "RTX became unsafe before guest boot")
-        yield
-        need(not failure, "RTX recovery monitor refused rearm: " + str(failure))
-        rtx_temperature(warn)
-        safe_sensor(idle=True)
-        need(
-            active(GUARD_UNIT)
-            and int(
-                run(
-                    [
-                        "systemctl",
-                        "--user",
-                        "show",
-                        GUARD_UNIT,
-                        "-p",
-                        "MainPID",
-                        "--value",
-                    ]
-                ).stdout
+            wait_for(
+                observed,
+                12,
+                "detached V100 standby acknowledgement from the existing guard",
             )
-            == guard_pid,
-            "Original thermal guard did not remain running",
-        )
-    finally:
-        STANDBY.unlink(missing_ok=True)
-        done.set()
-        monitor_thread.join(timeout=4)
+            need(still_owned(), "Recovery standby ownership changed before guest boot")
+            need(not failure, "RTX became unsafe before guest boot")
+            yield
+            need(still_owned(), "Recovery standby ownership changed; refusing rearm")
+            need(not failure, "RTX recovery monitor refused rearm: " + str(failure))
+            rtx_temperature(warn)
+            safe_sensor(idle=True)
+            need(
+                active(GUARD_UNIT)
+                and int(
+                    run(
+                        [
+                            "systemctl",
+                            "--user",
+                            "show",
+                            GUARD_UNIT,
+                            "-p",
+                            "MainPID",
+                            "--value",
+                        ]
+                    ).stdout
+                )
+                == guard_pid,
+                "Original thermal guard did not remain running",
+            )
+            need(still_owned(), "Recovery standby ownership changed; refusing rearm")
+        finally:
+            done.set()
+            if monitor_started:
+                monitor_thread.join(timeout=4)
 
 
 def up(directory, *, start_worker=True):
@@ -757,7 +792,7 @@ def up(directory, *, start_worker=True):
         try:
             with detached_boot_standby(directory, progress):
                 boot_guest(progress)
-            need(not STANDBY.exists(), "An operator standby is still active")
+            need(not os.path.lexists(STANDBY), "An operator standby is still active")
             start_guard(directory)
             wait_for(guarded, 20, "live watchdog")
         except BaseException:
@@ -769,7 +804,7 @@ def up(directory, *, start_worker=True):
             raise
     safe_sensor()
     guarded()
-    need(not STANDBY.exists(), "V100 is in operator standby")
+    need(not os.path.lexists(STANDBY), "V100 is in operator standby")
     if not start_worker:
         return {
             "ready": True,

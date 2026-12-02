@@ -1,0 +1,442 @@
+<Cui id="games.workspace" version="1">
+  <Theme Name="user_preference">
+    <Page id="games-page" Role="main" AccessibleName="Games" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+      <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" ColumnSizes="1fr" CellGap="0">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto" CellGap="18" Padding="25 22 25 15">
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="Games" FontSize="27" FontWeight="850" />
+            <Text id="games-project" TextWrapping="Wrap" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Button id="games-build" Column="1" Content="Build projects ↗" AccessibleName="Open Build projects" />
+        </Container>
+        <Container Row="1" Type="Horizontal Stack" CellGap="5" Padding="24 0 24 13" HorizontalScrolling="True" AccessibleName="Games view navigation">
+          <Button id="games-projects" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Projects" Selected="{Binding Games.Projects}" />
+          <Button id="games-3d" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="3D" Selected="{Binding Games.ThreeD}" AccessibleName="Open native 3D scene authoring" />
+          <Button id="games-2d" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="2D" Selected="{Binding Games.TwoD}" AccessibleName="Open native 2D scene authoring" />
+          <Button id="games-ui" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="UI" Selected="{Binding Games.Hud}" AccessibleName="Open native game HUD builder" />
+          <Button id="games-development" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Development" Selected="{Binding Games.Development}" />
+          <Button id="games-play" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Play test" Selected="{Binding Games.Preview}" AccessibleName="Open the separate scene preview" />
+        </Container>
+        <Container Row="2" Type="Vertical Stack" CellGap="16" Padding="{Binding Games.Padding}" VerticalScrolling="True">
+        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.SceneCreation}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+          <Text Text="Create scene" FontWeight="700" />
+          <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+          <Container Type="Wrap" CellGap="8">
+            <Input id="games-scene-create-path" Type="Text" AccessibleName="New scene path inside the open project" PlaceholderText="new_scene.tscn" MinWidth="220" />
+            <Input id="games-scene-create-type" Type="Select" AccessibleName="New scene root type" MinWidth="150" />
+            <Button id="games-create-scene" Content="Create scene" AccentRole="Primary" />
+          </Container>
+          <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+        </Container>
+        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.GraphAttachment}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+          <Text Text="Attach reviewed Gameplay script" FontWeight="700" />
+          <Text id="games-graph-attachment-status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="8">
+            <Input id="games-graph-attach-scene" Type="Select" AccessibleName="Scene for the reviewed generated Gameplay script" MinWidth="220" />
+            <Button id="games-graph-attach-open-scene" Content="Open selected scene" />
+          </Container>
+          <Text id="games-graph-attachment-target" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+          <Button id="games-graph-attach-prepare" Content="Prepare attachment draft for selected Node2D" HorizontalAlignment="Left" />
+          <Text Text="Select a script-free Node2D in the scene hierarchy. Preparing an attachment changes only the scene draft; review it and use Save scene before an explicit Play." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+        </Container>
+        <Container id="games-library-container-01" Type="Vertical Stack" CellGap="18" IsVisible="{Binding Games.Projects}">
+          <!-- Atlas v5g-home: section heading, project article, and responsive view-card grid. -->
+          <Container id="games-library-container-02" Type="Grid" ColumnSizes="{Binding Games.LibraryHeadingColumns}" RowSizes="{Binding Games.LibraryHeadingRows}" CellGap="16">
+            <Text id="games-library-text-03" Text="Projects" FontSize="18" FontWeight="800" VerticalAlignment="Center" />
+            <Container id="games-library-container-04" Column="{Binding Games.LibraryHeadingColumn}" Row="{Binding Games.LibraryHeadingRow}" Type="Grid" ColumnSizes="17 1fr Auto" CellGap="9" Padding="13 4" Background="{Resource CuiPanelBrush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" Width="{Binding Games.LibrarySearchWidth}" HorizontalAlignment="Right">
+              <Image id="games-library-image-05" Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Input id="games-project-search" Column="1" Type="Text" AccessibleName="Search saved game projects" PlaceholderText="Search projects" FontSize="12" FontWeight="600" MinHeight="36" MinWidth="0" />
+              <Button id="games-clear-search" Column="2" Content="Clear" AccessibleName="Clear project search" Chromeless="True" FontSize="12" Padding="8 6" />
+            </Container>
+          </Container>
+          <Container id="games-library-container-06" Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.HasProjectChoices}">
+            <!-- Production project selection retained; Atlas has only one sample article. -->
+            <Input id="games-recent" Type="Select" AccessibleName="Saved game projects" HorizontalAlignment="Stretch" MaxWidth="900" />
+            <Container id="games-library-container-07" Type="Grid" ColumnSizes="{Binding Games.LibraryProjectColumns}" RowSizes="{Binding Games.LibraryProjectRows}" CellGap="0" MaxWidth="900" Width="{Binding Games.LibraryProjectWidth}" HorizontalAlignment="Left" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" ClipToBounds="True">
+              <Button id="games-card-art" Padding="0" MinHeight="{Binding Games.LibraryArtHeight}" Background="{Resource CuiWorkspaceBrush}" BorderWidth="0" CornerRadius="0" AccessibleName="Open selected saved project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center">
+                <Container id="games-library-container-08" Type="Vertical Stack" CellGap="12" Padding="24" HorizontalAlignment="Stretch">
+                  <Image id="games-library-image-09" Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="52" Height="52" HorizontalAlignment="Center" />
+                  <Text id="games-card-preview" FontSize="22" FontWeight="800" TextWrapping="Wrap" TextAlignment="Center" />
+                  <Text id="games-library-text-10" Text="Godot project" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                </Container>
+              </Button>
+              <Container id="games-library-container-11" Column="{Binding Games.LibraryInfoColumn}" Row="{Binding Games.LibraryInfoRow}" Type="Vertical Stack" CellGap="12" Padding="{Binding Games.LibraryInfoPadding}" VerticalAlignment="Center">
+                <Container id="games-library-container-12" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Container id="games-library-container-13" Type="Vertical Stack" CellGap="5">
+                    <Text id="games-card-name" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
+                    <Text id="games-card-scene" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Button id="games-pin" Column="1" Content="Pin" Chromeless="True" Padding="12 9" MinHeight="40" FontSize="13" FontWeight="750" VerticalAlignment="Top" />
+                </Container>
+                <Text id="games-location" FontSize="11" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="games-library-container-14" Type="Wrap" CellGap="8" Margin="0 5 0 0">
+                  <Button id="games-reopen" Content="Open project ↗" AccentRole="Primary" MinHeight="40" Padding="16 9" FontSize="13" FontWeight="750" />
+                  <Button id="games-card-development" Content="Development" MinHeight="40" Padding="16 9" FontSize="13" FontWeight="750" />
+                </Container>
+              </Container>
+            </Container>
+          </Container>
+          <Container id="games-library-container-15" Type="Vertical Stack" CellGap="12" IsVisible="{Binding Games.EmptyProjects}" Padding="30" MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
+            <Text id="games-empty-title" FontSize="18" FontWeight="800" TextAlignment="Center" />
+            <Text id="games-empty-description" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextAlignment="Center" />
+          </Container>
+          <Container Type="Wrap" CellGap="8">
+            <Button id="games-create-project" Content="New game in Build ↗" AccentRole="Primary" AccessibleName="Create a Godot game using Build project templates" MinHeight="40" Padding="16 9" FontWeight="750" />
+            <Button id="games-open" Content="Open existing project…" AccessibleName="Choose an existing Godot project" MinHeight="40" Padding="16 9" FontWeight="750" />
+          </Container>
+          <Container id="games-library-container-16" Type="Vertical Stack" CellGap="15" Margin="0 12 0 0" IsVisible="{Binding Games.HasProjectChoices}">
+            <Text id="games-library-text-17" Text="{Binding Games.LibraryViewsTitle, fallback=Project views}" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
+            <Container id="games-library-container-18" Type="Grid" ColumnSizes="{Binding Games.LibraryViewColumns}" RowSizes="{Binding Games.LibraryViewRows}" CellGap="12">
+              <Button id="games-card-3d" Column="{Binding Games.LibraryViewColumn0}" Row="{Binding Games.LibraryViewRow0}" AccessibleName="3D scene" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Container id="games-library-container-19" Type="Vertical Stack" CellGap="10">
+                  <Image id="games-library-image-20" Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="22" Height="22" HorizontalAlignment="Left" />
+                  <Container id="games-library-container-21" Type="Grid" ColumnSizes="1fr 18" CellGap="4">
+                    <Text id="games-library-text-22" Text="3D scene" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+                    <Image id="games-library-image-23" Column="1" Source="avares://Haven/Assets/GamesAtlas/arrow.svg" Width="16" Height="16" HorizontalAlignment="Left" />
+                  </Container>
+                  <Text id="games-library-text-24" Text="Scene authoring" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+              <Button id="games-card-2d" Column="{Binding Games.LibraryViewColumn1}" Row="{Binding Games.LibraryViewRow1}" AccessibleName="2D scene" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Container id="games-library-container-25" Type="Vertical Stack" CellGap="10">
+                  <Image id="games-library-image-26" Source="avares://Haven/Assets/GamesAtlas/2d.svg" Width="22" Height="22" HorizontalAlignment="Left" />
+                  <Container id="games-library-container-27" Type="Grid" ColumnSizes="1fr 18" CellGap="4">
+                    <Text id="games-library-text-28" Text="2D scene" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+                    <Image id="games-library-image-29" Column="1" Source="avares://Haven/Assets/GamesAtlas/arrow.svg" Width="16" Height="16" HorizontalAlignment="Left" />
+                  </Container>
+                  <Text id="games-library-text-30" Text="Top view" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+              <Button id="games-card-ui" Column="{Binding Games.LibraryViewColumn2}" Row="{Binding Games.LibraryViewRow2}" AccessibleName="Game UI" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Container id="games-library-container-31" Type="Vertical Stack" CellGap="10">
+                  <Image id="games-library-image-32" Source="avares://Haven/Assets/GamesAtlas/ui.svg" Width="22" Height="22" HorizontalAlignment="Left" />
+                  <Container id="games-library-container-33" Type="Grid" ColumnSizes="1fr 18" CellGap="4">
+                    <Text id="games-library-text-34" Text="Game UI" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+                    <Image id="games-library-image-35" Column="1" Source="avares://Haven/Assets/GamesAtlas/arrow.svg" Width="16" Height="16" HorizontalAlignment="Left" />
+                  </Container>
+                  <Text id="games-library-text-36" Text="HUD" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+              <Button id="games-card-dev" Column="{Binding Games.LibraryViewColumn3}" Row="{Binding Games.LibraryViewRow3}" AccessibleName="Development" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Container id="games-library-container-37" Type="Vertical Stack" CellGap="10">
+                  <Image id="games-library-image-38" Source="avares://Haven/Assets/GamesAtlas/dev.svg" Width="22" Height="22" HorizontalAlignment="Left" />
+                  <Container id="games-library-container-39" Type="Grid" ColumnSizes="1fr 18" CellGap="4">
+                    <Text id="games-library-text-40" Text="Development" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+                    <Image id="games-library-image-41" Column="1" Source="avares://Haven/Assets/GamesAtlas/arrow.svg" Width="16" Height="16" HorizontalAlignment="Left" />
+                  </Container>
+                  <Text id="games-library-text-42" Text="Gameplay source" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+              <Button id="games-card-play" Column="{Binding Games.LibraryViewColumn4}" Row="{Binding Games.LibraryViewRow4}" AccessibleName="Play test" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Container id="games-library-container-43" Type="Vertical Stack" CellGap="10">
+                  <Image id="games-library-image-44" Source="avares://Haven/Assets/GamesAtlas/play.svg" Width="22" Height="22" HorizontalAlignment="Left" />
+                  <Container id="games-library-container-45" Type="Grid" ColumnSizes="1fr 18" CellGap="4">
+                    <Text id="games-library-text-46" Text="Play test" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+                    <Image id="games-library-image-47" Column="1" Source="avares://Haven/Assets/GamesAtlas/arrow.svg" Width="16" Height="16" HorizontalAlignment="Left" />
+                  </Container>
+                  <Text id="games-library-text-48" Text="Scene preview" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+            </Container>
+          </Container>
+        </Container>
+                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Authoring}">
+          <Container Type="Wrap" CellGap="8">
+            <Text id="games-scene-heading" FontSize="20" FontWeight="700" />
+            <Text id="games-scene-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Button id="games-save-scene" Content="Save scene" AccentRole="Primary" />
+            <Button id="games-scene-source" Content="Development" />
+            <Button id="games-play-scene" Content="Play scene" />
+            <Button id="games-stop-preview" Content="Stop preview" IsVisible="{Binding Games.Preview}" />
+          </Container>
+          <Container Type="Wrap" CellGap="8" IsVisible="{Binding Games.EditScene}">
+            <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" MinWidth="220" />
+            <Button id="games-open-scene" Content="Open scene" />
+            <Button id="games-fit-scene" Content="Frame scene" />
+          </Container>
+          <Container Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0">
+            <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.EditScene}" Row="{Binding Games.HierarchyRow}" Column="0">
+              <Text id="games-hierarchy-title" Text="Scene" FontWeight="700" />
+              <Input id="games-authoring-nodes" Type="List" AccessibleName="Scene and HUD elements" MinHeight="150" MaxHeight="390" HorizontalAlignment="Stretch" />
+              <Button id="games-toggle-branch" Content="Collapse branch" HorizontalAlignment="Left" />
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.Hud}">
+                <Text Text="Components" FontWeight="700" />
+                <Text Text="Select a Control parent, then drag a component onto its canvas." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button id="games-palette-control" Content="Control" />
+                  <Button id="games-palette-label" Content="Label" />
+                  <Button id="games-palette-button" Content="Button" />
+                  <Button id="games-palette-image" Content="Image" />
+                  <Button id="games-palette-rectangle" Content="Rectangle" />
+                  <Button id="games-palette-panel" Content="Panel" />
+                  <Button id="games-palette-text" Content="Text input" />
+                </Container>
+              </Container>
+              <Text Text="Assets" FontWeight="700" />
+              <Input id="games-scene-assets" Type="List" AccessibleName="Scene project assets" MinHeight="100" MaxHeight="180" HorizontalAlignment="Stretch" />
+              <Button id="games-inspect-asset" Content="Inspect selected asset" />
+              <Button id="games-assign-asset" Content="Assign to selected object" />
+              <Text Text="Assign a GDScript to a registered node, or a texture to Sprite2D or TextureRect." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="8" Padding="15" Row="{Binding Games.ViewportRow}" Column="{Binding Games.ViewportColumn}">
+              <Container Type="Wrap" CellGap="6">
+                <Text id="games-viewport-mode" FontSize="11" FontWeight="750" />
+                <Text id="games-viewport-space" Text="World" FontSize="10" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="games-tool-select" Content="Select" Selected="{Binding Games.ToolSelect}" IsVisible="{Binding Games.EditScene}" />
+                <Button id="games-tool-move" Content="Move" Selected="{Binding Games.ToolMove}" IsVisible="{Binding Games.EditScene}" />
+                <Button id="games-tool-rotate" Content="Rotate" Selected="{Binding Games.ToolRotate}" IsVisible="{Binding Games.TransformScene}" />
+                <Button id="games-tool-scale" Content="Scale" Selected="{Binding Games.ToolScale}" IsVisible="{Binding Games.TransformScene}" />
+                <Button id="games-tool-resize" Content="Resize" Selected="{Binding Games.ToolResize}" IsVisible="{Binding Games.Hud}" />
+                <Button id="games-zoom-out" Content="Zoom out" IsVisible="{Binding Games.EngineTwoD}" />
+                <Button id="games-zoom-in" Content="Zoom in" IsVisible="{Binding Games.EngineTwoD}" />
+                <Button id="games-preview-toggle" Content="Play / Pause" IsVisible="{Binding Games.Preview}" />
+                <Button id="games-preview-restart" Content="Restart" IsVisible="{Binding Games.Preview}" />
+                <Button id="games-focus-game" Content="Focus viewport" IsVisible="{Binding Games.EngineSurface}" />
+              </Container>
+              <Container id="games-scene-viewport" IsVisible="{Binding Games.DataViewport}" Type="Overlay" MinHeight="270" Height="460" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" CornerRadius="{Resource CuiCardRadius}" />
+              <Container id="games-play-host" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" MinHeight="270" Height="460" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" />
+              <Text id="games-viewport-footer" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Text id="games-scene-support" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}">
+              <Text Text="Details" FontWeight="700" />
+              <Text id="games-entity-name" FontSize="17" FontWeight="700" TextWrapping="Wrap" />
+              <Text id="games-entity-role" FontWeight="650" TextWrapping="Wrap" />
+              <Text id="games-entity-type" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.TransformInspector}">
+                <Text Text="Transform · local" FontWeight="700" />
+                <Text Text="Position · X, Y, Z" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Container Type="Wrap" CellGap="6">
+                  <Input id="games-position-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X position" Width="80" />
+                  <Input id="games-position-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y position" Width="80" />
+                  <Input id="games-position-z" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z position" Width="80" />
+                </Container>
+                <Text Text="Rotation · degrees X, Y, Z" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Container Type="Wrap" CellGap="6">
+                  <Input id="games-rotation-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X rotation in degrees" Width="80" />
+                  <Input id="games-rotation-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y rotation in degrees" Width="80" />
+                  <Input id="games-rotation-z" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z rotation in degrees" Width="80" />
+                </Container>
+                <Text Text="Scale · X, Y, Z" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Container Type="Wrap" CellGap="6">
+                  <Input id="games-scale-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X scale" Width="80" />
+                  <Input id="games-scale-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y scale" Width="80" />
+                  <Input id="games-scale-z" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z scale" Width="80" />
+                </Container>
+                <Button id="games-apply-transform" Content="Apply transform to draft" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.HudInspector}">
+                <Text Text="Content" FontWeight="700" />
+                <Input id="games-hud-text" Type="Text" AccessibleName="HUD element text" />
+                <Text Text="Layout" FontWeight="700" />
+                <Input id="games-hud-anchor" Type="Select" AccessibleName="HUD anchor" HorizontalAlignment="Stretch" />
+                <Text Text="Offset · X and Y" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Container Type="Wrap" CellGap="6">
+                  <Input id="games-hud-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="HUD horizontal offset" Width="95" />
+                  <Input id="games-hud-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="HUD vertical offset" Width="95" />
+                </Container>
+                <Container Type="Wrap" CellGap="6">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Width" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                    <Input id="games-hud-width" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="HUD element width" Width="95" />
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Height" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                    <Input id="games-hud-height" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="HUD element height" Width="95" />
+                  </Container>
+                </Container>
+                <Text id="games-hud-layout-notice" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Button id="games-apply-hud" Content="Apply HUD to draft" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.ControlStyle}">
+                <Text Text="Style" FontWeight="700" />
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.TextStyle}">
+                  <Text Text="Font size" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-hud-font-size" Type="Number" Minimum="1" Maximum="256" Increment="1" AccessibleName="UI font size" />
+                  <Input id="games-hud-font-color" Type="Text" AccessibleName="UI text colour in RGB or RGBA hex" PlaceholderText="#RRGGBB or #RRGGBBAA" />
+                </Container>
+                <Input id="games-hud-fill-color" Type="Text" IsVisible="{Binding Games.FillStyle}" AccessibleName="Rectangle fill colour in RGB or RGBA hex" PlaceholderText="#RRGGBB or #RRGGBBAA" />
+                <Text Text="Blank fields keep the current style." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="games-apply-style" Content="Apply style to draft" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.HasComponentProperties}">
+                <Text Text="Component properties" FontWeight="700" />
+                <Input id="games-component-property" Type="Select" AccessibleName="Selected component property" HorizontalAlignment="Stretch" />
+                <Input id="games-component-value" Type="Text" AccessibleName="Component property value" />
+                <Button id="games-apply-property" Content="Apply property to draft" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.EditScene}">
+                <Text Text="Add component" FontWeight="700" />
+                <Input id="games-component-type" Type="Select" AccessibleName="Registered node type" HorizontalAlignment="Stretch" />
+                <Input id="games-component-name" Type="Text" AccessibleName="New child component name" PlaceholderText="Component name" />
+                <Button id="games-add-component" Content="Add component" />
+              </Container>
+              <Button id="games-entity-source" Content="View source" />
+              <Text id="games-preview-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Preview}" />
+            </Container>
+          </Container>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Development}">
+          <Container Type="Wrap" CellGap="8">
+            <Button id="games-save" Content="Save source" AccentRole="Primary" />
+            <Button id="games-reload" Content="Reload disk version" />
+            <Button id="games-refresh" Content="Refresh project" />
+            <Button id="games-editor" Content="View scene" />
+            <Button id="games-check" Content="Import / check" />
+          </Container>
+          <Container Type="Grid" ColumnSizes="{Binding Games.Columns}" RowSizes="{Binding Games.Rows}" CellGap="14">
+            <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+              <Text Text="Files, scenes &amp; assets" FontWeight="700" />
+              <Input id="games-file-kind" Type="Select" AccessibleName="Filter project files by kind" HorizontalAlignment="Stretch" />
+              <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Find a file or scene" />
+              <Input id="games-files" Type="List" AccessibleName="Godot project files" HorizontalAlignment="Stretch" MinHeight="150" MaxHeight="320" />
+              <Button id="games-open-file" Content="Open selected file" />
+              <Text id="games-file-count" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Text Text="Create or import" FontWeight="700" />
+              <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported asset" PlaceholderText="scripts/new_script.gd" />
+              <Container Type="Wrap" CellGap="6">
+                <Button id="games-new-script" Content="New source" />
+                <Button id="games-graph-new" Content="New visual script" />
+                <Button id="games-new-folder" Content="New folder" />
+                <Button id="games-import-asset" Content="Import asset…" />
+              </Container>
+              <Text Text="Use an existing folder. Visual scripts end in .9to1graph.json. For imports, leave the path blank for the project root, or end a folder path with /. Existing files are kept." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.HasScene}">
+                <Text Text="Scene graph" FontWeight="700" />
+                <Text id="games-scene-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Input id="games-scene-nodes" Type="Select" AccessibleName="Scene node declarations" HorizontalAlignment="Stretch" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button id="games-open-node-script" Content="Open node script" />
+                  <Button id="games-view-scene" Content="View scene source" />
+                </Container>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" Column="{Binding Games.EditorColumn}" Row="{Binding Games.EditorRow}" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+              <Text id="games-file-heading" FontWeight="700" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.GraphFile}">
+                <Text Text="Gameplay visual script" FontWeight="700" />
+                <Text id="games-graph-status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button id="games-graph-toggle-source" Content="Show / hide JSON" />
+                  <Button id="games-graph-fit" Content="Fit graph" />
+                  <Button id="games-graph-generate" Content="Preview GDScript" AccentRole="Primary" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.GraphValid}">
+                  <Text Text="Add a node" FontWeight="700" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button id="games-graph-add-ready" Content="On ready" />
+                    <Button id="games-graph-add-number" Content="Number" />
+                    <Button id="games-graph-add-text" Content="Text" />
+                    <Button id="games-graph-add-position" Content="Set position 2D" />
+                    <Button id="games-graph-add-print" Content="Print text" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="{Binding Games.GraphColumns}" RowSizes="{Binding Games.GraphRows}" CellGap="12">
+                    <Container id="games-graph-canvas" Type="Overlay" AccessibleName="Gameplay graph canvas" MinHeight="360" Height="480" HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="{Resource CuiWorkspaceBrush}" />
+                    <Container Type="Vertical Stack" Column="{Binding Games.GraphInspectorColumn}" Row="{Binding Games.GraphInspectorRow}" CellGap="7">
+                      <Text Text="Selection" FontWeight="700" />
+                      <Input id="games-graph-nodes" Type="Select" AccessibleName="Select Gameplay graph node" HorizontalAlignment="Stretch" />
+                      <Text id="games-graph-selected" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                      <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphNodeSelected}">
+                        <Text Text="Canvas position" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                        <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                          <Input id="games-graph-x" Type="Text" AccessibleName="Graph node canvas X position" PlaceholderText="X" />
+                          <Input id="games-graph-y" Type="Text" Column="1" AccessibleName="Graph node canvas Y position" PlaceholderText="Y" />
+                        </Container>
+                        <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.GraphNumber}">
+                          <Text Text="Number literal" />
+                          <Input id="games-graph-number" Type="Text" AccessibleName="Graph number literal" PlaceholderText="0" />
+                        </Container>
+                        <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.GraphText}">
+                          <Text Text="Text literal" />
+                          <Input id="games-graph-text" Type="Text" AccessibleName="Graph text literal" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" MaxHeight="180" />
+                        </Container>
+                        <Container Type="Wrap" CellGap="6">
+                          <Button id="games-graph-apply-node" Content="Apply node fields" />
+                          <Button id="games-graph-remove-node" Content="Remove node" />
+                        </Container>
+                      </Container>
+                      <Text Text="Connect ports" FontWeight="700" />
+                      <Input id="games-graph-from-node" Type="Select" AccessibleName="Connection output node" HorizontalAlignment="Stretch" />
+                      <Input id="games-graph-from-port" Type="Select" AccessibleName="Connection output port" HorizontalAlignment="Stretch" />
+                      <Input id="games-graph-to-node" Type="Select" AccessibleName="Connection input node" HorizontalAlignment="Stretch" />
+                      <Input id="games-graph-to-port" Type="Select" AccessibleName="Connection input port" HorizontalAlignment="Stretch" />
+                      <Button id="games-graph-connect" Content="Connect selected ports" />
+                      <Text Text="Connections" FontWeight="700" />
+                      <Input id="games-graph-connections" Type="Select" AccessibleName="Select Gameplay graph connection" HorizontalAlignment="Stretch" />
+                      <Button id="games-graph-disconnect" Content="Disconnect selected" />
+                    </Container>
+                  </Container>
+                  <Text Text="Connect flow ports from On ready through actions. Number values feed X and Y; Text feeds Print text. Drag cards to arrange them. Save source persists the graph; generation requires a complete connected graph." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.GraphHasPreview}">
+                  <Text Text="Generated source preview" FontWeight="700" />
+                  <Text id="games-graph-preview-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                  <Input id="games-graph-generated" Type="Text" AccessibleName="Complete generated GDScript preview" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="160" MaxHeight="360" />
+                  <Input id="games-graph-output-path" Type="Text" AccessibleName="New generated GDScript project path" PlaceholderText="scripts/gameplay.gd" />
+                  <Button id="games-graph-create-output" Content="Create new script from preview" />
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.ShowSource}">
+                <Container Type="Wrap" CellGap="8">
+                  <Text id="games-position" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                  <Input id="games-go-line" Type="Text" AccessibleName="Source line number" PlaceholderText="Line number" Width="105" />
+                  <Button id="games-go-to-line" Content="Go to line" />
+                </Container>
+                <Input id="games-source" Type="Text" AccessibleName="Godot source editor" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="360" MaxHeight="700" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.HasAsset}">
+                <Image id="games-asset-preview" AccessibleName="Selected project asset preview" MaxHeight="420" />
+                <Text id="games-asset-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Text id="games-file-state" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+            <Text Text="Development help" FontWeight="700" />
+            <Text Text="Prepare an editable help draft in Spaces using the current source and selected diagnostic. Review before sending. For coursework, keep your own implementation and record any assistance you use." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="games-prepare-help" Content="Prepare AI help ↗" AccentRole="Primary" AccessibleName="Create an unsent Godot help draft in Spaces" />
+              <Button id="games-copy-help" Content="Copy explanation request" />
+              <Button id="games-open-chat" Content="Open AI chat ↗" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+            <Text Text="Project agent" FontWeight="700" />
+            <Text Text="Bind the current folder to its saved Build project, choose a configured local model, then submit an explicit task. Review the task's proposed changes and permissions in Tasks. Keep a record of assistance used in coursework." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="games-agent-status" AccessibleName="Project agent status" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="games-agent-bind" Content="Bind project for agents" />
+              <Button id="games-agent-models" Content="Load configured models" />
+              <Input id="games-agent-model" Type="Select" AccessibleName="Configured local project agent model" MinWidth="220" />
+            </Container>
+            <Input id="games-agent-instruction" Type="Text" AccessibleName="Explicit Games project task instruction" PlaceholderText="Describe the task and the checks you want reviewed…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="games-agent-submit" Content="Start project task" AccentRole="Primary" />
+              <Button id="games-agent-stop" Content="Stop project task" />
+              <Button id="games-agent-open" Content="Open Tasks / review ↗" />
+            </Container>
+            <Input id="games-agent-output" Type="Text" AccessibleName="Observed project task output" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="220" />
+          </Container>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.EngineDiagnostics}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+          <Container Type="Wrap" CellGap="8">
+            <Button id="games-choose-runtime" Content="Advanced: engine override…" />
+            <Text id="games-runtime" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container Type="Wrap" CellGap="8"><Button id="games-run-engine" Content="Run saved scene" /><Text Text="Engine execution and diagnostics" FontWeight="700" /></Container>
+          <Text id="games-diagnostic-summary" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Input id="games-diagnostics" Type="Select" AccessibleName="Godot errors and warnings" HorizontalAlignment="Stretch" />
+            <Button id="games-open-diagnostic" Column="1" Content="Open diagnostic source" />
+          </Container>
+          <Input id="games-output" Type="Text" AccessibleName="Godot output and errors" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="monospace" MinHeight="110" MaxHeight="260" />
+        </Container>
+        </Container>
+        <Container Row="3" Type="Wrap" CellGap="8" Padding="24 6 24 8" IsVisible="{Binding Games.EngineStatus}">
+          <Text id="games-status" AccessibleName="Games operation status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" />
+          <Button id="games-stop" Content="Stop engine" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

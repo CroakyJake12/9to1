@@ -43,7 +43,7 @@ public sealed class DeveloperProjectSearchTests
     [Fact]
     public void Invalid_and_zero_width_regex_are_explicit_failures_not_empty_success()
     {
-        Assert.Throws<ArgumentException>(() => new DeveloperProjectSearchMatcher("[", new(UseRegex: true)));
+        Assert.Throws<RegexParseException>(() => new DeveloperProjectSearchMatcher("[", new(UseRegex: true)));
         Assert.Throws<ArgumentException>(() => new DeveloperProjectSearchMatcher("^", new(UseRegex: true)));
         var matcher = new DeveloperProjectSearchMatcher("(?=needle)", new(UseRegex: true));
         Assert.Throws<ArgumentException>(() => matcher.MatchText("a.cui", "needle", 201, token: TestContext.Current.CancellationToken));
@@ -61,6 +61,25 @@ public sealed class DeveloperProjectSearchTests
         Assert.Throws<ArgumentOutOfRangeException>(() => matcher.MatchText("many.txt", text, 0, token: TestContext.Current.CancellationToken));
         Assert.Throws<ArgumentOutOfRangeException>(() => matcher.MatchText("many.txt", text, 202, token: TestContext.Current.CancellationToken));
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Continuation_uses_original_line_and_character_coordinates_across_mixed_endings(bool regex)
+    {
+        var text = string.Concat(Enumerable.Range(1, 450).Select(i => "needle " + i + (i % 3 == 0 ? "\r" : i % 3 == 1 ? "\n" : "\r\n")));
+        var matcher = new DeveloperProjectSearchMatcher("needle", new(UseRegex: regex));
+        var first = matcher.MatchText("many.txt", text, 200, token: TestContext.Current.CancellationToken);
+        var next = matcher.MatchText("many.txt", text, 200, token: TestContext.Current.CancellationToken, afterLine: first[^1].LineNumber);
+        var last = matcher.MatchText("many.txt", text, 200, token: TestContext.Current.CancellationToken, afterLine: next[^1].LineNumber);
+        Assert.Equal(Enumerable.Range(1, 450), first.Concat(next).Concat(last).Select(row => row.LineNumber));
+        Assert.All(first.Concat(next).Concat(last), row =>
+        {
+            Assert.Equal("needle", text.Substring(row.CharacterOffset, row.Length));
+            Assert.Equal(DeveloperManualSourceEditOwner.Sha256(text), row.ContentSha256);
+        });
+        Assert.Empty(matcher.MatchText("many.txt", text, 200, token: TestContext.Current.CancellationToken, afterLine: 450));
+    }
+
     [Fact]
     public void Preview_is_bounded_near_real_match_while_legacy_line_prefix_is_preserved()
     {

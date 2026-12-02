@@ -19,7 +19,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         ReferenceEquals(_spacesPage.SpaceWorkspaceContent, view) && _studyPublishedEpoch == _routeEpoch && view.Generation == _studyGeneration;
     private async Task WithStudyNavigationPreparationAsync(Func<Task> transition, CancellationToken token)
     {
-        if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Create the subject or clear its name before leaving Study.");
+        if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
         await WithCurrentEditorPreparationAsync(async () =>
         {
             var chat = _chatPage;
@@ -29,7 +29,8 @@ internal sealed partial class SpacesBrowseAppContentSession
             await transition();
         }, token);
     }
-    private sealed record StudyCommand(StudyWorkspaceView Owner, StudyWorkspaceIntent Intent, string SubjectName);
+    private sealed record StudyCommand(StudyWorkspaceView Owner, StudyWorkspaceIntent Intent, string SubjectName,
+        StudyTopicEditRequest? TopicEdit = null, StudyTopicImportRequest? Import = null);
     private sealed record StudyAuthority(HistoryHomeAuthority Home, SpacesHomeSelection Selection, long Epoch);
 
     private async Task<StudyAuthority> ReadStudyAuthorityAsync(CancellationToken token)
@@ -97,6 +98,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         Dispatcher.UIThread.VerifyAccess();
         var authority = await ReadStudyAuthorityAsync(token);
         var repository = _services.GetRequiredService<IContainerRepository>();
+        var canEditTopics = repository is IStudyTopicRepository;
         var subjects = (await repository.GetByModeAsync(HavenMode.Study, token)).Where(item => !item.IsArchived).OrderBy(item => item.Name).ToArray();
         var selected = subjectId is { } id ? subjects.SingleOrDefault(item => item.Id == id) : null;
         if (subjectId is not null && selected is null) throw new SpacesWorkspaceActionRefusal("That Study subject is no longer available.");
@@ -115,7 +117,11 @@ internal sealed partial class SpacesBrowseAppContentSession
             {
                 foreach (var lesson in lessons.OrderBy(item => item.SortOrder))
                 {
-                    rows.Add(StudyWorkspaceProjection.Topic(generation, subject, lesson));
+                    var row = StudyWorkspaceProjection.Topic(generation, subject, lesson);
+                    if (route == StudyWorkspaceRoute.Subject && canEditTopics)
+                        row = row with { Rename = new(generation, StudyWorkspaceRoute.RenameTopic, subject.Id, lesson.Id)
+                            { OriginalSubject = subject, OriginalTopic = lesson } };
+                    rows.Add(row);
                 }
             }
             else if (route == StudyWorkspaceRoute.RevisionBank)
@@ -141,10 +147,16 @@ internal sealed partial class SpacesBrowseAppContentSession
         var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, "No saved items in this view yet.",
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects,
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects or StudyWorkspaceRoute.Planner, rows,
-            new(generation, StudyWorkspaceRoute.StartSession, subjectId), new(generation, StudyWorkspaceRoute.CreateSubject));
+            new(generation, StudyWorkspaceRoute.StartSession, subjectId), new(generation, StudyWorkspaceRoute.CreateSubject))
+        {
+            AddTopic = route == StudyWorkspaceRoute.Subject && canEditTopics ? new(generation, StudyWorkspaceRoute.AddTopic, selected!.Id)
+                { OriginalSubject = selected } : null
+        };
         if (_studyPage is null)
         {
-            var page = new StudyWorkspaceView(snapshot, ExecuteStudyCommandAsync, IsStudyMountedCurrent, () => !_closing && !_token.IsCancellationRequested && _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId);
+            var page = new StudyWorkspaceView(snapshot, ExecuteStudyCommandAsync, IsStudyMountedCurrent,
+                () => !_closing && !_token.IsCancellationRequested && _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId,
+                ExecuteStudyTopicCommandAsync, ExecuteStudyImportCommandAsync);
             _studyPage = page;
             var available = await page.ShowAsync(Haven.Desktop.Views.Pages.Spaces.SpacesHomePage.ImmediateReadinessInstance, token);
             if (available.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(available.Message);
@@ -165,11 +177,19 @@ internal sealed partial class SpacesBrowseAppContentSession
             // Refresh only after the exact view, generation and route epoch are
             // mounted/published, so first-render actions observe current ownership.
             _studyPage.Update(snapshot);
+            // Study is a published workspace too; never leave its mounted view behind the manager.
+            _spacesPage.NotifyNavigationPublished();
         }
         PublishStateChanged();
     }
 
     private Task ExecuteStudyCommandAsync(StudyWorkspaceIntent intent, string subjectName, CancellationToken token)
+        => AdmitStudyCommandAsync(intent, subjectName, null, token);
+    private Task ExecuteStudyTopicCommandAsync(StudyTopicEditRequest edit, CancellationToken token)
+        => AdmitStudyCommandAsync(edit.Intent, "", edit, token);
+    private Task ExecuteStudyImportCommandAsync(StudyTopicImportRequest request, CancellationToken token)
+        => AdmitStudyCommandAsync(request.Intent, "", null, token, request);
+    private Task AdmitStudyCommandAsync(StudyWorkspaceIntent intent, string subjectName, StudyTopicEditRequest? edit, CancellationToken token, StudyTopicImportRequest? import = null)
     {
         lock (_gate)
         {
@@ -178,10 +198,13 @@ internal sealed partial class SpacesBrowseAppContentSession
                 throw new SpacesWorkspaceActionRefusal("Finish the current close preparation before changing Study.");
             if (!IsStudyMountedCurrent() || _studyPage is null || !_studyPage.Owns(intent) || intent.Generation != _studyGeneration)
             {
+                if (edit is not null || import is not null) throw new SpacesWorkspaceActionRefusal("This topic editor belongs to an older Study view. Reopen the subject before saving.");
                 ReportWorkspaceActionRefusal("This Study action belongs to an older workspace.");
                 return Task.CompletedTask;
             }
-            var command = new StudyCommand(_studyPage, intent, subjectName);
+            if (import is not null && !_studyPage.OwnsImport(import))
+                throw new SpacesWorkspaceActionRefusal("The reviewed import no longer belongs to this subject view.");
+            var command = new StudyCommand(_studyPage, intent, subjectName, edit, import);
             return AdmitWorkspaceDriver((start, execution) => ExecuteStudyDriverAsync(start, execution, command, token));
         }
     }
@@ -202,7 +225,49 @@ internal sealed partial class SpacesBrowseAppContentSession
                         var authority = await ReadStudyAuthorityAsync(linked.Token);
                         if (!IsStudyMountedCurrent() || !ReferenceEquals(_studyPage, command.Owner) || !command.Owner.Owns(command.Intent) || command.Intent.Generation != _studyGeneration)
                             throw new SpacesWorkspaceActionRefusal("This Study action is stale.");
-                        if (command.Intent.Route == StudyWorkspaceRoute.CreateSubject)
+                        if (command.Import is { } import)
+                        {
+                            async Task DemandCurrent(CancellationToken token)
+                            {
+                                await DemandStudyAuthorityAsync(authority, token);
+                                if (!IsStudyMountedCurrent() || !ReferenceEquals(_studyPage, command.Owner) ||
+                                    !command.Owner.OwnsImport(import) || command.Intent.Generation != _studyGeneration)
+                                    throw new SpacesWorkspaceActionRefusal("The original Study import view changed. Your review is retained.");
+                            }
+                            var repository = _services.GetRequiredService<IContainerRepository>();
+                            if (import.Preview is null)
+                            {
+                                var preview = await StudyTopicImport.PreviewAsync(repository, import.Intent, import.Text, DemandCurrent, linked.Token);
+                                await DemandCurrent(linked.Token);
+                                command.Owner.PublishImportPreview(import, preview);
+                            }
+                            else
+                            {
+                                await StudyTopicImport.CommitAsync(repository, import.Preview, command.Owner.ImportAcknowledgements,
+                                    id => command.Owner.AcknowledgeImportRow(import, id), DemandCurrent, linked.Token);
+                                await DemandCurrent(linked.Token);
+                                command.Owner.CompleteImport(import);
+                                await OpenStudyWorkspaceAsync(StudyWorkspaceRoute.Subject, import.Intent.SubjectId, linked.Token);
+                            }
+                        }
+                        else if (command.TopicEdit is { } edit)
+                        {
+                            async Task DemandCurrent(CancellationToken token)
+                            {
+                                await DemandStudyAuthorityAsync(authority, token);
+                                if (!IsStudyMountedCurrent() || !ReferenceEquals(_studyPage, command.Owner) ||
+                                    !command.Owner.Owns(command.Intent) || command.Intent.Generation != _studyGeneration)
+                                    throw new SpacesWorkspaceActionRefusal("The original Study subject view changed. Your topic draft is retained.");
+                            }
+                            var saved = await StudyTopicEditing.SaveAsync(_services.GetRequiredService<IContainerRepository>(), edit,
+                                DemandCurrent, linked.Token);
+                            await DemandCurrent(linked.Token);
+                            command.Owner.AcknowledgeTopicSaved(edit, saved);
+                            try { await OpenStudyWorkspaceAsync(StudyWorkspaceRoute.Subject, saved.SubjectId, linked.Token); }
+                            catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
+                            { command.Owner.ReportTopicFailure(edit, "The topic was saved, but the list could not refresh: " + error.Message); }
+                        }
+                        else if (command.Intent.Route == StudyWorkspaceRoute.CreateSubject)
                         {
                             var name = command.SubjectName.Trim();
                             if (name.Length is < 1 or > 120) throw new SpacesWorkspaceActionRefusal("Enter a subject name of 1–120 characters.");
@@ -218,7 +283,16 @@ internal sealed partial class SpacesBrowseAppContentSession
                             await WithStudyNavigationPreparationAsync(() => StartStudySessionAsync(command.Intent.SubjectId, command.Intent.LessonId, linked.Token), linked.Token);
                         else await WithStudyNavigationPreparationAsync(() => OpenStudyWorkspaceAsync(command.Intent.Route, command.Intent.SubjectId, linked.Token), linked.Token);
                     }
-                    catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                    catch (SpacesWorkspaceActionRefusal refusal)
+                    {
+                        if (command.Import is { } import) command.Owner.ReportImportFailure(import, refusal.Message);
+                        else if (command.TopicEdit is { } edit) command.Owner.ReportTopicFailure(edit, refusal.Message);
+                        else ReportWorkspaceActionRefusal(refusal.Message);
+                    }
+                    catch (StudyTopicEditRefusal refusal) when (command.Import is not null)
+                    { command.Owner.ReportImportFailure(command.Import, refusal.Message); }
+                    catch (StudyTopicEditRefusal refusal) when (command.TopicEdit is not null)
+                    { command.Owner.ReportTopicFailure(command.TopicEdit, refusal.Message); }
                 }
                 finally { ExecutingCommand.Value = previous; Volatile.Write(ref execution.Active, false); }
             });

@@ -7,7 +7,8 @@ namespace Haven.Desktop.Services;
 
 /// <summary>Native input adapter for the Home-owned projection. Only its presentation search
 /// is writable; model routes and participant changes still use the existing typed dispatcher.</summary>
-internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent)
+internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent,
+    Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null)
     : ICuiWritableBindingContext, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged
@@ -18,8 +19,22 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
 
     public bool TryGetValue(string path, out object? value) => surface.TryGetValue(path, out value);
 
-    public bool TrySetValue(string path, object? value) => path == "CompactSpecialistQuery" && isCurrent() &&
-        surface.SetSpecialistQuery(value?.ToString());
+    public bool TrySetValue(string path, object? value)
+    {
+        if (!isCurrent()) return false;
+        if (path == "CompactReasoningOrdinal" && selectReasoning is not null && value is double ordinal &&
+            surface.TryGetReasoningSelection(ordinal, out var selection))
+        {
+            if (selection is not null) selectReasoning(selection);
+            return true;
+        }
+        return path switch
+        {
+            "CompactSpecialistQuery" => surface.SetSpecialistQuery(value?.ToString()),
+            "CompactModelQuery" => surface.SetModelQuery(value?.ToString()),
+            _ => false
+        };
+    }
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {

@@ -20,33 +20,33 @@
     <Action name="delegated" command="chat.tools.delegated" parameter="{Binding Header.Target}" />
   </Actions>
   <Container id="conversation-tools" Type="Overlay" Background="{Resource CuiTransparentBrush}">
-    <Container id="conversation-tool-bubbles" Type="Grid" ColumnSizes="{Binding Tools.Columns}" RowSizes="{Binding Tools.Rows}" CellGap="8">
-      <Button id="chat-tools-pinned" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="9" CornerRadius="20" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Pinned Summary" Tooltip="Pinned Summary">
+    <Container id="conversation-tool-bubbles" Type="Grid" ColumnSizes="{Binding Tools.Columns}" RowSizes="{Binding Tools.Rows}" CellGap="10">
+      <Button id="chat-tools-pinned" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Pinned Summary" Tooltip="Pinned Summary">
         <Image id="conversation-tools-image-001" Source="avares://Haven/Assets/conversation-summary.svg" Width="20" Height="20" />
       </Button>
-      <Button id="chat-tools-options" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="9" CornerRadius="20" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Conversation Options" Tooltip="Conversation Options">
+      <Button id="chat-tools-options" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Conversation Options" Tooltip="Conversation Options">
         <Image id="conversation-tools-image-002" Source="avares://Haven/Assets/composer-settings.svg" Width="20" Height="20" />
       </Button>
-      <Button id="chat-tools-advanced" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="9" CornerRadius="20" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Advanced Options" Tooltip="Advanced Options">
+      <Button id="chat-tools-advanced" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Advanced Options" Tooltip="Advanced Options">
         <Image id="conversation-tools-image-003" Source="avares://Haven/Assets/conversation-more.svg" Width="20" Height="20" />
       </Button>
     </Container>
     <Container id="conversation-tool-panel-slot" Type="Vertical Stack" IsVisible="False">
-      <Container id="conversation-tool-panel" Type="Grid" RowSizes="Auto 1fr" Width="340" CellGap="8" Padding="14" CornerRadius="18" Background="{Resource CuiPopupSurfaceBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" AccessibleName="{Binding Tools.PanelTitle}">
-        <Container id="conversation-tools-container-004" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="4">
-          <Text id="conversation-tools-text-005" Text="{Binding Tools.PanelTitle}" FontSize="16" FontWeight="850" VerticalAlignment="Center" TextWrapping="Wrap" />
-          <Button id="chat-tools-pin" Column="1" Action="Pin" Content="{Binding Tools.PinLabel}" Selected="{Binding Tools.SummaryPinned}" IsVisible="{Binding Tools.PinnedVisible}" MinHeight="36" Padding="8 4" BorderWidth="0" AccessibleName="{Binding Tools.PinAccessibleName}" Tooltip="{Binding Tools.PinAccessibleName}" />
-          <Button id="chat-tools-close" Column="2" Action="Close" Content="×" Width="36" Height="36" Padding="4" BorderWidth="0" AccessibleName="Close conversation panel" />
+      <Container id="conversation-tool-panel" Type="Grid" RowSizes="Auto 1fr" Width="340" CellGap="0" Padding="0" CornerRadius="20" Background="{Resource CuiPopupSurfaceBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" AccessibleName="{Binding Tools.PanelTitle}">
+        <Container id="conversation-tools-container-004" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="2" Padding="14 14 14 8">
+          <Text id="conversation-tools-text-005" Text="{Binding Tools.PanelTitle}" FontSize="13" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button id="chat-tools-pin" Column="1" Action="Pin" Content="{Binding Tools.PinLabel}" Selected="{Binding Tools.SummaryPinned}" IsVisible="{Binding Tools.PinnedVisible}" MinHeight="30" Padding="6 4" CornerRadius="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="{Binding Tools.PinAccessibleName}" Tooltip="{Binding Tools.PinAccessibleName}" />
+          <Button id="chat-tools-close" Column="2" Action="Close" Content="×" Width="30" Height="30" Padding="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="Close conversation panel" />
         </Container>
-        <Container id="conversation-tools-container-006" Row="1" Type="Vertical Stack" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container id="conversation-tools-container-006" Row="1" Type="Vertical Stack" CellGap="8" Padding="14 0 14 14" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4">
           <Button id="chat-tools-back" Action="Back" Content="← Back to Advanced" IsVisible="{Binding Tools.ShowBack}" MinHeight="36" HorizontalContentAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="Back to Advanced Options" />
           <Container id="conversation-tools-container-007" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Tools.PinnedVisible}">
             <Text id="conversation-tools-text-008" Text="{Binding Tools.SummaryTitle}" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
-            <Button id="conversation-tools-button-009" Action="TogglePlan" Content="Plan and progress" MinHeight="36" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="750" AccessibleName="Expand or collapse plan and progress" />
+            <Button id="conversation-tools-button-009" Action="TogglePlan" Content="Plan and progress" MinHeight="44" Padding="3 14" CornerRadius="10" Background="{Resource CuiTransparentBrush}" FontSize="12" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="700" AccessibleName="Expand or collapse plan and progress" />
             <Container id="conversation-tools-container-010" Type="Vertical Stack" CellGap="6" IsVisible="{Binding PlanExpanded}">
               <Text id="conversation-tools-text-011" Text="No recorded plan is linked to this conversation." IsVisible="{Binding Tools.NoPlan}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Repeat id="conversation-tools-repeat-012" Source="{Binding Tools.PlanRows}" As="step" Key="{Binding step.Id}">
-                <Container id="conversation-tools-container-013" Type="Grid" ColumnSizes="20 1fr Auto" CellGap="8" Padding="6" CornerRadius="8">
+              <Repeat id="conversation-tools-repeat-012" Source="{Binding Tools.PlanRows}" As="step" Key="{Binding step.Key}">
+                <Container id="conversation-tools-container-013" Type="Grid" ColumnSizes="20 1fr Auto" CellGap="9" Padding="4 7" CornerRadius="8">
                   <Text id="conversation-tools-text-014" Text="{Binding step.Number}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text id="conversation-tools-text-015" Column="1" Text="{Binding step.Title}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Tooltip="{Binding step.Title}" />
                   <Text id="conversation-tools-text-016" Column="2" Text="{Binding step.State}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
@@ -54,10 +54,10 @@
               </Repeat>
             </Container>
             <Container Type="Vertical Stack" id="conversation-tools-container-017" Height="1" Background="{Resource CuiLineBrush}" />
-            <Button id="conversation-tools-button-018" Action="ToggleOutputs" Content="Outputs" MinHeight="36" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="750" AccessibleName="Expand or collapse outputs" />
+            <Button id="conversation-tools-button-018" Action="ToggleOutputs" Content="Outputs" MinHeight="44" Padding="3 14" CornerRadius="10" Background="{Resource CuiTransparentBrush}" FontSize="12" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="700" AccessibleName="Expand or collapse outputs" />
             <Text id="conversation-tools-text-019" Text="{Binding Tools.OutputsNote}" IsVisible="{Binding OutputsExpanded}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container Type="Vertical Stack" id="conversation-tools-container-020" Height="1" Background="{Resource CuiLineBrush}" />
-            <Button id="conversation-tools-button-021" Action="ToggleDelegated" Content="Delegated work" MinHeight="36" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="750" AccessibleName="Expand or collapse delegated work" />
+            <Button id="conversation-tools-button-021" Action="ToggleDelegated" Content="Delegated work" MinHeight="44" Padding="3 14" CornerRadius="10" Background="{Resource CuiTransparentBrush}" FontSize="12" HorizontalContentAlignment="Left" BorderWidth="0" FontWeight="700" AccessibleName="Expand or collapse delegated work" />
             <Container id="conversation-tools-container-022" Type="Vertical Stack" CellGap="6" IsVisible="{Binding DelegatedExpanded}">
               <Text id="conversation-tools-text-023" Text="No delegated work is recorded for this conversation." IsVisible="{Binding Tools.NoDelegated}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Repeat id="conversation-tools-repeat-024" Source="{Binding Tools.DelegatedRows}" As="child" Key="{Binding child.Id}">
@@ -69,17 +69,17 @@
             </Container>
           </Container>
           <Container id="conversation-tools-container-028" Type="Vertical Stack" CellGap="4" IsVisible="{Binding Tools.AdvancedVisible}">
-          <Button id="chat-conversation-graph" Action="graph" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Action graph" Tooltip="Recorded steps and dependencies">
+          <Button id="chat-conversation-graph" Action="graph" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Action graph" Tooltip="Recorded steps and parent links">
             <Container id="conversation-tools-container-029" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-030" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-browse.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-031" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-032" Text="Action graph" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-033" Text="Recorded steps and dependencies" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-033" Text="Recorded steps and parent links" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-034" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="chat-conversation-task-workspace" Action="task-workspace" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" Interactive="{Binding Tools.CanOpenTaskWorkspace}" AccessibleName="Task workspace" Tooltip="Open the workspace linked to this conversation">
+          <Button id="chat-conversation-task-workspace" Action="task-workspace" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" Interactive="{Binding Tools.CanOpenTaskWorkspace}" AccessibleName="Task workspace" Tooltip="Open the workspace linked to this conversation">
             <Container id="conversation-tools-container-035" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-036" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-agent.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-037" Column="1" Type="Vertical Stack" CellGap="2">
@@ -89,7 +89,7 @@
               <Image id="conversation-tools-image-040" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="chat-conversation-work" Action="work" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Recorded work" Tooltip="Tool activity from these messages">
+          <Button id="chat-conversation-work" Action="work" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Recorded work" Tooltip="Tool activity from these messages">
             <Container id="conversation-tools-container-041" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-042" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-research.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-043" Column="1" Type="Vertical Stack" CellGap="2">
@@ -99,7 +99,7 @@
               <Image id="conversation-tools-image-046" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="chat-conversation-summary" Action="summary" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Saved context summaries" Tooltip="Retained conversation compactions">
+          <Button id="chat-conversation-summary" Action="summary" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Saved context summaries" Tooltip="Retained conversation compactions">
             <Container id="conversation-tools-container-047" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-048" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-chat.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-049" Column="1" Type="Vertical Stack" CellGap="2">
@@ -109,7 +109,7 @@
               <Image id="conversation-tools-image-052" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="chat-conversation-outputs" Action="outputs" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Outputs" Tooltip="Output references from the current work">
+          <Button id="chat-conversation-outputs" Action="outputs" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Outputs" Tooltip="Output references from the current work">
             <Container id="conversation-tools-container-053" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-054" Source="avares://Haven/Assets/SpacesRail/spaces-rail-book.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-055" Column="1" Type="Vertical Stack" CellGap="2">
@@ -119,7 +119,7 @@
               <Image id="conversation-tools-image-058" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="chat-conversation-delegated" Action="delegated" MinHeight="52" Padding="9" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Delegated work" Tooltip="Recorded child tasks and their states">
+          <Button id="chat-conversation-delegated" Action="delegated" MinHeight="44" Padding="6 10" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Stretch" AccessibleName="Delegated work" Tooltip="Recorded child tasks and their states">
             <Container id="conversation-tools-container-059" Type="Grid" ColumnSizes="18 1fr 12" CellGap="10">
               <Image id="conversation-tools-image-060" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-assistant.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-061" Column="1" Type="Vertical Stack" CellGap="2">
@@ -131,12 +131,19 @@
           </Button>
           </Container>
           <Container id="conversation-tools-container-065" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Tools.GraphVisible}">
-            <Text id="conversation-tools-text-066" Text="No recorded steps are linked to this conversation." IsVisible="{Binding Tools.NoPlan}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Repeat id="conversation-tools-repeat-067" Source="{Binding Tools.PlanRows}" As="node" Key="{Binding node.Id}">
-              <Container id="conversation-tools-container-068" Type="Vertical Stack" CellGap="4" Padding="10" CornerRadius="10" Background="{Resource CuiPanelBrush}">
-                <Text id="conversation-tools-text-069" Text="{Binding node.Title}" FontSize="12" FontWeight="750" TextWrapping="Wrap" />
-                <Text id="conversation-tools-text-070" Text="{Binding node.State}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="conversation-tools-text-071" Text="{Binding node.Dependency}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="conversation-tools-text-066" Text="{Binding Tools.GraphEmptyMessage}" IsVisible="{Binding Tools.NoPlan}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="chat-action-graph-title" Margin="6 12 6 4" Text="{Binding Tools.SummaryTitle}" IsVisible="{Binding Tools.HasPlan}" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+            <Text id="chat-action-graph-caption" Text="Arrows show recorded parent links. States reflect the saved task record." IsVisible="{Binding Tools.HasPlan}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Image id="chat-action-graph-image" Source="{Binding Tools.GraphImage}" Height="{Binding Tools.GraphHeight}" IsVisible="{Binding Tools.HasGraph}" HorizontalAlignment="Stretch" Stretch="Fill" AccessibleName="{Binding Tools.GraphDescription}" />
+            <Text id="chat-action-graph-render-unavailable" Text="The graph cannot be drawn in this view. Recorded steps and parent links are listed below." IsVisible="{Binding Tools.GraphRenderUnavailable}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="chat-action-graph-problems" Text="{Binding Tools.GraphProblemSummary}" IsVisible="{Binding Tools.GraphHasProblems}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="chat-action-graph-records-title" Text="Recorded steps and parent links" IsVisible="{Binding Tools.HasPlan}" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
+            <Repeat id="conversation-tools-repeat-067" Source="{Binding Tools.PlanRows}" As="node" Key="{Binding node.Key}">
+              <Container id="conversation-tools-container-068" Type="Vertical Stack" CellGap="4" Padding="10" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" AccessibleName="{Binding node.AccessibleName}">
+                <Text id="conversation-tools-text-069" Text="{Binding node.GraphLabel}" FontSize="12" FontWeight="750" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-070" Text="{Binding node.State}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-071" Text="{Binding node.Dependency}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="chat-action-graph-link-note" Text="{Binding node.Diagnostic}" IsVisible="{Binding node.HasDiagnostic}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
             </Repeat>
           </Container>

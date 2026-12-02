@@ -66,6 +66,27 @@ public sealed class NativeAppContentRegistryTests
     }
 
     [AvaloniaFact]
+    public async Task Production_Automations_registration_retains_canonical_native_factory()
+    {
+        var app = BuiltInModeSeed.Modes.Single(mode => mode.Key == "automations");
+        var actual = new NativeOwner(AppContentAddress.Parse("9to1://automations"));
+        var factory = new Factory(_ => actual);
+        var unused = new Factory(_ => throw new InvalidOperationException("Wrong native factory"));
+        var binding = AutomationsBrowseAppContentFactory.Registration(factory);
+        Assert.Equal(app.Id, binding.AppId);
+        Assert.Equal(HavenAppRouteKind.Automations, binding.RouteKind);
+        var bindings = NativeAppContentRegistry.NativeAppContentRegistrations.Build(unused, unused, unused).Append(binding);
+        var registry = new NativeAppContentRegistry(new RegistrySource { App = app }, bindings, () => true);
+        Assert.True(registry.HasImplementation(app));
+        var session = Assert.IsAssignableFrom<IBrowseNativeAppContentSession>(registry.CreateSession(Request("9to1://automations")));
+        await session.InitializeAsync();
+        Assert.Same(actual.View, session.OriginalNativeView);
+        Assert.Equal(1, factory.Calls); Assert.Equal(0, unused.Calls);
+        Assert.True(await session.TryPrepareToCloseAsync()); await session.CloseAndDrainAsync();
+        Assert.True(actual.CanRetireOriginalView);
+    }
+
+    [AvaloniaFact]
     public async Task Production_Write_and_Mesh_registrations_keep_their_actual_page_factory_identity()
     {
         foreach (var key in new[] { "write", "mesh" })

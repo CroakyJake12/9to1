@@ -239,6 +239,40 @@ public sealed class CuiThemeAuthorityTests
         }
     }
 
+    [Theory]
+    [InlineData(1d)]
+    [InlineData(1.5d)]
+    public void Atlas_professional_button_metrics_are_scaled_and_keep_fields_and_other_themes_independent(double scale)
+    {
+        var resources = new ResourceDictionary();
+        CuiThemeResourceApplier.ApplyToResources(resources,
+            CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional), new() { DisplayScale = scale });
+        Assert.Equal(40d * scale, resources["CuiButtonMinHeight"]);
+        Assert.Equal(new Thickness(16 * scale, 9 * scale), resources["CuiButtonPadding"]);
+        Assert.Equal(new CornerRadius(14 * scale), resources["CuiButtonRadius"]);
+        Assert.Equal(13d * scale, resources["CuiButtonFontSize"]);
+        Assert.Equal((FontWeight)750, resources["CuiButtonFontWeight"]);
+        Assert.Equal(34d * scale, resources["CuiControlMinHeight"]);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), resources["CuiButtonMotionDuration"]);
+        foreach (var theme in new[] { CuiTheme.Glow, CuiTheme.Playful, CuiTheme.Bubble, CuiTheme.FrostedGlass, CuiTheme.Cinematic })
+        {
+            CuiThemeResourceApplier.ApplyToResources(resources,
+                CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, theme), new() { DisplayScale = scale, ReduceMotion = true });
+            Assert.Equal(resources["CuiControlMinHeight"], resources["CuiButtonMinHeight"]);
+            Assert.Equal(resources["CuiControlPadding"], resources["CuiButtonPadding"]);
+            Assert.Equal(resources["CuiControlRadius"], resources["CuiButtonRadius"]);
+            Assert.Equal(CuiTypography.BodyWeight, resources["CuiButtonFontWeight"]);
+            Assert.Equal(TimeSpan.Zero, resources["CuiButtonMotionDuration"]);
+        }
+        CuiThemeResourceApplier.ApplyToResources(resources,
+            CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional),
+            new() { DisplayScale = scale, HighContrast = true, ReduceMotion = true });
+        Assert.Equal(resources["CuiControlMinHeight"], resources["CuiButtonMinHeight"]);
+        Assert.Equal(CuiTypography.BodyWeight, resources["CuiButtonFontWeight"]);
+        Assert.Equal(TimeSpan.Zero, resources["CuiButtonMotionDuration"]);
+        Assert.Equal(3d, resources["CuiFocusIndicatorThickness"]);
+    }
+
     [Fact]
     public void Home_source_custom_cache_fallback_and_scopes_remain_explicit()
     {

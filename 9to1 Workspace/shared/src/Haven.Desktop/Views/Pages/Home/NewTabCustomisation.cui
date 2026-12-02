@@ -3,9 +3,9 @@
     <Action name="ChangeWidgetVisibility" command="home.newtab-customise-widget-visibility" parameter="{Binding widget.Id}" />
   </Actions>
   <Page AccessibleName="Customise New Tab">
-    <Container id="home-newtab-editor" Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="16" Background="{Resource CuiPanelBrush}">
+    <Container id="home-newtab-editor" Type="Vertical Stack" CellGap="20" Margin="0 18 0 0" Padding="20" CornerRadius="16" Background="{Resource CuiPanelBrush}">
       <Container id="home-newtab-editor-fields" Type="Grid" ColumnSizes="{Binding EditorColumns, fallback=1fr}"
-                 RowSizes="{Binding EditorRows, fallback=Auto Auto}" CellGap="16">
+                 RowSizes="{Binding EditorRows, fallback=Auto Auto}" CellGap="20">
         <Container Type="Vertical Stack" CellGap="8">
           <Text Text="Layout" MinHeight="34" VerticalAlignment="Center" FontWeight="750" />
           <Container id="home-newtab-layout-choices" Type="Grid" ColumnSizes="{Binding ChoiceColumns, fallback=1fr}"

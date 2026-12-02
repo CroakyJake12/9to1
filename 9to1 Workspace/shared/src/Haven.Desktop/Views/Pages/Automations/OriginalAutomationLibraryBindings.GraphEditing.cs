@@ -159,8 +159,6 @@ internal sealed partial class OriginalAutomationLibraryBindings
         _graphEditTargets.Clear(); _graphEditNodes = []; _graphEditTypes = []; _graphEditPorts = []; _graphEditLinks = [];
         if (_graphEditSession is not { } session || !HasCurrentGraphEditor) return;
         var graph = session.CurrentDraft; _graphEditDocument = graph;
-        if (graph.Nodes.Count > 512 || graph.Connections.Count > 2048)
-            throw new InvalidDataException("This structured editor supports up to 512 nodes and 2048 connections; the saved graph was preserved.");
         _graphEditPage = Math.Clamp(_graphEditPage, 0, Math.Max(0, (graph.Nodes.Count - 1) / DraftGraphPageSize));
         DraftGraphRow Row(string key, string title, string detail, object target)
         { _graphEditTargets.Add(target); return new(key, title, detail, target); }
@@ -243,7 +241,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain, CancellationToken.None).AsTask())
+                    var actor = await ReadActorAsync(command, CancellationToken.None)
                         ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() => DemandActualRow(row, actor));
                     if (edit is null)
@@ -330,7 +328,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain, CancellationToken.None).AsTask())
+                    var actor = await ReadActorAsync(command, CancellationToken.None)
                         ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() =>
                     {
@@ -420,7 +418,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain, CancellationToken.None).AsTask())
+                    var actor = await ReadActorAsync(command, CancellationToken.None)
                         ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() =>
                     {

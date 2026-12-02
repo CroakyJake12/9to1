@@ -140,6 +140,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         Assert.Equal(TaskRunOriginalRunControlDisposition.CancelledAfterOriginalClose, result.Disposition);
         Assert.Equal(TaskExecutionLifecycle.Cancelled, result.State);
         Assert.False(result.CanResumeUnstartedOriginal);
+        Assert.Equal(0, rig.Tasks.LiveOriginalInvocationCount);
         var current = (await rig.Tasks.GetAsync(saved.TaskId, token))!;
         Assert.Equal(saved.TaskId, current.TaskId);
         Assert.Equal(saved.ContextId, current.ContextId);

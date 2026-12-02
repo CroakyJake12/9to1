@@ -16,7 +16,8 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     {
         internal StackNativeProject Source { get; } = source;
         internal StackProjectSummary? Summary;
-        internal IReadOnlyList<StackDomainSnapshot> Domains = [];
+        internal IReadOnlyList<StackPersistedDomainInfo> Domains = [];
+        internal StackPersistedSourceObservation? Observation;
         internal StackDomainSnapshot? Domain;
         internal StackEffectiveTreeSnapshot? Tree;
         internal StackDomainChanges? Changes;
@@ -68,8 +69,9 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         foreach (var tab in _projects)
         {
             DemandView(tab.Source);
-            _ = await SourceAsync(() => tab.Source.Engine.OpenProjectAsync());
-            tab.Summary = await SourceAsync(() => tab.Source.Engine.GetProjectSummaryAsync(tab.Source.Actor));
+            var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(null, null, false, tab.Source.Actor));
+            await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor));
+            tab.Summary = observed.Summary;
             DemandView(tab.Source);
         }
         if (_projects.Select(p => p.Summary!.ProjectId).Distinct().Count() != _projects.Length)
@@ -171,7 +173,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 _tab.Source.Actor.Can(StackCapability.ViewSource),
             "9to1.Stacks.Commit" => !string.IsNullOrWhiteSpace(_fields["CommitMessage"]) && !HasDraft && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _tab.Domain?.WorkingChanges.Count > 0 && !_tab.Conflicts.Any(c => !c.IsResolved),
             "9to1.Stacks.PreviousDomains" => _tab?.DomainPage > 0,
-            "9to1.Stacks.NextDomains" => _tab is not null && (_tab.DomainPage + 1) * PageSize < _tab.Domains.Count(d => !d.IsDeleted),
+            "9to1.Stacks.NextDomains" => _tab is not null && (_tab.DomainPage + 1) * PageSize < _tab.Domains.Count,
             "9to1.Stacks.PreviousFiles" => _tab?.FilePage > 0,
             "9to1.Stacks.NextFiles" => _tab is not null && (_tab.FilePage + 1) * PageSize < FilteredFiles().Count,
             "9to1.Stacks.PreviousDiff" => _tab?.DiffPage > 0,
@@ -205,8 +207,8 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             case "9to1.Stacks.Home": _tab = null; _homePage = "Projects"; ClearSource(); break;
             case "9to1.Stacks.About": _tab = null; _homePage = "About"; ClearSource(); break;
             case "9to1.Stacks.OpenProject":
-                var project = DemandRow<ProjectTarget>(parameter); _tab = project.Tab;
-                await RefreshAsync(_tab, token); break;
+                var project = DemandRow<ProjectTarget>(parameter);
+                await RefreshAsync(project.Tab, token); break;
             case "9to1.Stacks.SelectDomain":
                 var domain = DemandRow<DomainTarget>(parameter);
                 await NavigateDomainAsync(domain.Domain.Id, true, token); break;
@@ -223,7 +225,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 var path = StackPath.Normalize(_fields["SourcePath"]);
                 var content = StackNativeSourceDiff.Encode(_fields["SourceText"]);
                 var selected = _tab!; var current = selected.Tree?.Files.GetValueOrDefault(path);
-                await SourceAsync(() => selected.Source.Engine.ApplyChangeAsync(selected.Domain!.Id,
+                await SourceAsync(() => selected.Source.Engine.ApplyObservedChangeAsync(selected.Observation!,
                     new StackMutation(StackMutationKind.Upsert, path, new StackResource(content, current?.Visibility ?? selected.Domain!.BaseTree.GetValueOrDefault(path)?.Visibility ?? StackVisibility.Private)), selected.Source.Actor, token));
                 selected.SelectedPath = path; await RefreshAsync(selected, token); _status = "Working change saved."; break;
             case "9to1.Stacks.DiscardDraft": _fields["SourceText"] = _loadedText; break;
@@ -249,7 +251,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 break;
             case "9to1.Stacks.Commit":
                 var commit = _tab!;
-                var revision = await SourceAsync(() => commit.Source.Engine.CreateCommitAsync(commit.Domain!.Id, _fields["CommitMessage"], commit.Source.Actor, cancellationToken: token));
+                var revision = await SourceAsync(() => commit.Source.Engine.CreateObservedCommitAsync(commit.Observation!, _fields["CommitMessage"], commit.Source.Actor, cancellationToken: token));
                 await RefreshAsync(commit, token); _fields["CommitMessage"] = ""; _status = $"Committed · revision {revision.Sequence}."; break;
             case "9to1.Stacks.PreviousDomains": _tab!.DomainPage--; break;
             case "9to1.Stacks.NextDomains": _tab!.DomainPage++; break;
@@ -266,8 +268,8 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         var tab = _tab!;
         // Browsing has its own per-tab selection/history. Only SetActive changes the stored
         // default development domain used by editors/builds.
-        tab.SelectedPath = null; await RefreshAsync(tab, token, id);
-        if (addHistory)
+        await RefreshAsync(tab, token, id);
+        if (addHistory && !_retiring)
         {
             if (tab.NavigationIndex + 1 < tab.Navigation.Count) tab.Navigation.RemoveRange(tab.NavigationIndex + 1, tab.Navigation.Count - tab.NavigationIndex - 1);
             tab.Navigation.Add(id); tab.NavigationIndex = tab.Navigation.Count - 1;
@@ -276,35 +278,32 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     private async Task RefreshAsync(ProjectTab tab, CancellationToken token, Guid? requestedDomain = null)
     {
         DemandView(tab.Source);
-        tab.Summary = await SourceAsync(() => tab.Source.Engine.GetProjectSummaryAsync(tab.Source.Actor, token));
-        var available = await SourceAsync(() => tab.Source.Engine.GetLineageAsync(token));
-        var browsed = requestedDomain ?? tab.Domain?.Id ?? tab.Summary.ActiveDomainId;
-        if (!available.Any(domain => domain.Id == browsed && !domain.IsDeleted))
-        {
-            if (requestedDomain is not null) throw new StackFailureException(StackFailureCode.DomainNotFound,
-                "This source domain is no longer available.", requestedDomain.Value.ToString("D"), recoverable: true);
-            browsed = tab.Summary.ActiveDomainId;
-        }
-        var tree = await SourceAsync(() => tab.Source.Engine.GetEffectiveTreeAsync(browsed, tab.Source.Actor, token));
-        var changes = await SourceAsync(() => tab.Source.Engine.GetDomainChangesAsync(tree.DomainId, tab.Source.Actor, token));
-        var domains = await SourceAsync(() => tab.Source.Engine.GetLineageAsync(token));
-        var domain = domains.Single(d => d.Id == tree.DomainId);
-        var conflicts = await SourceAsync(() => tab.Source.Engine.GetConflictsAsync(domain.Id, tab.Source.Actor, token));
-        var unresolved = conflicts.Where(conflict => !conflict.IsResolved).Select(conflict => conflict.Id).ToHashSet();
-        IReadOnlyList<StackConflictProposal> proposals = unresolved.Count == 0 ? [] :
-            await SourceAsync(() => tab.Source.Engine.GetConflictProposalsAsync(tab.Source.Actor, token));
+        var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(
+            tab.Summary!.ProjectId, requestedDomain ?? tab.Domain?.Id, requestedDomain is null, tab.Source.Actor, token));
+        var tree = observed.Source.Tree;
+        var domain = observed.Domain;
+        var changes = observed.Changes;
+        var conflicts = observed.Conflicts;
+        var proposals = observed.PendingProposals;
+        await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, token));
         DemandView(tab.Source);
+        token.ThrowIfCancellationRequested();
         if (_retiring) return;
+        if (tab.Domain?.Id != domain.Id || requestedDomain is not null) tab.SelectedPath = null;
+        _tab = tab;
         _promotion = null;
         ClearConflictReview();
-        tab.PendingProposals = proposals.Where(proposal => unresolved.Contains(proposal.ConflictId) &&
-            proposal.State == StackConflictProposalState.PendingReview).OrderBy(proposal => proposal.CreatedAt).ThenBy(proposal => proposal.Id).ToArray();
-        tab.Tree = tree; tab.Changes = changes; tab.Domains = domains; tab.Domain = domain; tab.Conflicts = conflicts;
+        tab.Summary = observed.Summary;
+        tab.Observation = observed.Source;
+        tab.PendingProposals = proposals;
+        tab.Tree = tree; tab.Changes = changes; tab.Domains = observed.Domains; tab.Domain = domain; tab.Conflicts = conflicts;
         _snapshot = new();
         if (tab.NavigationIndex < 0) { tab.Navigation.Add(domain.Id); tab.NavigationIndex = 0; }
         if (tab.SelectedPath is { } path && (tree.Files.ContainsKey(path) || domain.BaseTree.ContainsKey(path))) SelectFile(path);
         else ClearSource();
-        _status = "Project loaded. Pending fields are kept until applied or discarded.";
+        _status = observed.Source.ParentDiffers
+            ? "Persisted source loaded. Parent differs from this base; browsing has not reconciled upstream changes."
+            : "Project loaded. Pending fields are kept until applied or discarded.";
     }
     private void ClearSource()
     {

@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Haven.Infrastructure;
 
 /// <summary>Publishes one task checkpoint atomically only while its persisted revision and identity are current.</summary>
-public sealed class TaskExecutionRepository(ISqliteConnectionFactory factory) : ITaskExecutionRepository, ITaskExecutionObservationCensus
+public sealed class TaskExecutionRepository(ISqliteConnectionFactory factory) : ITaskExecutionRepository, ITaskExecutionObservationCensus, ITaskExecutionCompareExchangeRepository
 {
     public async Task<TaskObservationCandidatePage> ReadTaskCandidatesAsync(int maximumItems, Guid? afterTaskId,
         CancellationToken cancellationToken)
@@ -35,6 +35,13 @@ public sealed class TaskExecutionRepository(ISqliteConnectionFactory factory) : 
         return new(Array.AsReadOnly(page), more ? page[^1] : null);
     }
     public async Task UpsertAsync(TaskExecutionSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (!await TryUpsertAsync(snapshot, cancellationToken).ConfigureAwait(false))
+            throw new TaskExecutionRevisionConflictException(snapshot.TaskId, snapshot.PersistenceRevision - 1,
+                snapshot.PersistenceRevision);
+    }
+
+    public async Task<bool> TryUpsertAsync(TaskExecutionSnapshot snapshot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.PersistenceRevision < 1)
@@ -70,10 +77,11 @@ public sealed class TaskExecutionRepository(ISqliteConnectionFactory factory) : 
         command.Parameters.AddWithValue("$revision", snapshot.PersistenceRevision);
         command.Parameters.AddWithValue("$expectedRevision", expectedRevision);
         var changed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        if (changed != 1)
-            throw new TaskExecutionRevisionConflictException(snapshot.TaskId, expectedRevision, snapshot.PersistenceRevision);
-        // Returning acknowledges the actual atomic write. No post-commit cancellation check
-        // or callback turns an observed durable success into an unacknowledged failure.
+        if (changed is not (0 or 1)) throw new InvalidDataException("The atomic Task checkpoint returned an invalid write count.");
+        // Only SQLite's exact zero-row result is a known no-effect conflict. An I/O error,
+        // cancellation or lost acknowledgement is never converted into a retry indication.
+        // No post-commit cancellation check obscures an observed durable success.
+        return changed == 1;
     }
 
     public Task<TaskExecutionSnapshot?> GetAsync(Guid taskId, CancellationToken cancellationToken) =>

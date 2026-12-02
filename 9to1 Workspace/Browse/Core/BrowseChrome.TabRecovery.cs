@@ -15,7 +15,7 @@ public sealed partial class BrowseChrome
     { get { lock (_closedTabsGate) return _closedTabs.Count > 0 && !_closedTabs[^1].Address.IsWeb; } }
 
     private sealed record ClosedTab(Guid Id, string Title, AppContentAddress Address, string ProfileId, string Group,
-        int Index, BrowseEngineKind? EngineOverride, bool IsPinned, DateTimeOffset ClosedAt);
+        int Index, BrowseEngineKind? EngineOverride, bool IsPinned, DateTimeOffset ClosedAt, string? TitleOverride = null);
 
     private void RememberClosedTab(TabRuntime tab, int index, BrowseEngineKind? engineOverride)
     {
@@ -23,7 +23,7 @@ public sealed partial class BrowseChrome
         lock (_closedTabsGate)
         {
             _closedTabs.Add(new(tab.Id, tab.Title, tab.Address, tab.ProfileId, tab.Group, index,
-                engineOverride, tab.IsPinned, DateTimeOffset.UtcNow));
+                engineOverride, tab.IsPinned, DateTimeOffset.UtcNow, tab.TitleOverride));
             if (_closedTabs.Count > MaximumClosedTabs) _closedTabs.RemoveAt(0);
         }
     }
@@ -44,7 +44,7 @@ public sealed partial class BrowseChrome
                 !TryStoredAddress(saved.Address, out var address)) continue;
             restored.Add(new(saved.Id, saved.Title, address!,
                 string.IsNullOrEmpty(saved.ProfileId) ? _homeProfileId : saved.ProfileId!,
-                saved.Group ?? string.Empty, item.Index, item.EngineOverride, saved.IsPinned == true, saved.UpdatedAt));
+                saved.Group ?? string.Empty, item.Index, item.EngineOverride, saved.IsPinned == true, saved.UpdatedAt, saved.TitleOverride));
         }
         lock (_closedTabsGate) _closedTabs.AddRange(restored);
     }
@@ -63,7 +63,7 @@ public sealed partial class BrowseChrome
                 .Select(closed => new BrowseClosedTabProjection(
                 new BrowserTabState(closed.Id, closed.Title, closed.Address.Value, BrowserTabPrivacy.Standard,
                     closed.Group, closed.ClosedAt)
-                { ProfileId = closed.ProfileId, IsPinned = closed.IsPinned }, closed.Index, closed.EngineOverride))
+                { ProfileId = closed.ProfileId, IsPinned = closed.IsPinned, TitleOverride = closed.TitleOverride }, closed.Index, closed.EngineOverride))
                 .ToArray();
     }
 
@@ -88,7 +88,8 @@ public sealed partial class BrowseChrome
         try
         {
             tab = await AddRuntimeAsync(closed.Id, closed.Title, closed.Address,
-                BrowserTabPrivacy.Standard, closed.Group, token, closed.ProfileId, isPinned: closed.IsPinned).ConfigureAwait(false);
+                BrowserTabPrivacy.Standard, closed.Group, token, closed.ProfileId,
+                isPinned: closed.IsPinned, titleOverride: closed.TitleOverride).ConfigureAwait(false);
         }
         catch
         {

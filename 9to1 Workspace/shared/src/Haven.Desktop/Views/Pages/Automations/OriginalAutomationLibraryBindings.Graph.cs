@@ -68,13 +68,6 @@ internal sealed partial class OriginalAutomationLibraryBindings
             return;
         }
         _graphIdentity = $"Automation {saved.Id:D} · Workflow {payload.WorkflowId:D} · Trigger {payload.TriggerNodeId:D} · Payload schema {payload.Version} · Graph schema {graph.Version}";
-        // Inspection is deliberately bounded independently of persistence. Large
-        // saved definitions are preserved, never truncated into a different graph.
-        if (graph.Nodes.Count > 512 || graph.Edges.Count > 2048)
-        {
-            _graphStatus = $"This saved graph has {graph.Nodes.Count} nodes and {graph.Edges.Count} connections. The inspector supports up to 512 nodes and 2048 connections; saved settings are preserved.";
-            return;
-        }
         if (graph.Nodes.Any(node => node.Parameters is null || node.EffectivePorts.Any(port => port is null)) ||
             graph.Edges.Any(edge => edge.FromPortId is null || edge.ToPortId is null))
         {

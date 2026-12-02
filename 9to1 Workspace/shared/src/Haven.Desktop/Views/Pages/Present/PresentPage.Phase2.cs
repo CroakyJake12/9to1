@@ -408,16 +408,20 @@ public sealed partial class PresentPage
 
     private void OnCanvasTitleTextPreviewRequested(string value) => RunOriginalPresentEvent(() =>
     {
+        var alreadyEditing = _editor?.IsLiveTextEditActive == true;
         if (_editor is null || !_editor.PreviewSlideTitle(_editor.Selection.SlideId, value)) return;
-        _dirty = true;
-        PublishOriginalPresentSource(() => _route.SetStatus("Editing slide title · Ctrl+Enter to commit · Esc to cancel"));
+        ++_editGeneration; _dirty = true;
+        if (!alreadyEditing)
+            PublishOriginalPresentSource(() => _route.SetStatus("Editing slide title · Ctrl+Enter or Esc to commit"));
     });
 
     private void OnCanvasElementTextPreviewRequested(Guid elementId, string value) => RunOriginalPresentEvent(() =>
     {
+        var alreadyEditing = _editor?.IsLiveTextEditActive == true;
         if (_editor is null || !_editor.PreviewElementText(_editor.Selection.SlideId, elementId, value)) return;
-        _dirty = true;
-        PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter to commit · Esc to cancel"));
+        ++_editGeneration; _dirty = true;
+        if (!alreadyEditing)
+            PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter or Esc to commit"));
     });
 
     private void OnCanvasTextEditCommitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>

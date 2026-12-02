@@ -29,8 +29,17 @@ internal sealed class NativeChatUiStateStore
     public async Task<IReadOnlyDictionary<Guid, NativeChatItemState>> GetAllAsync(
         CancellationToken cancellationToken = default)
     {
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
-        return new Dictionary<Guid, NativeChatItemState>(_states!);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+            // Snapshot under the same gate as mutation.
+            return new Dictionary<Guid, NativeChatItemState>(_states!);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public Task SetExpandedAsync(Guid id, bool isExpanded, CancellationToken cancellationToken = default) =>
@@ -67,24 +76,6 @@ internal sealed class NativeChatUiStateStore
                 : NativeChatItemState.Empty;
             _states[id] = update(current);
             await SaveCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task EnsureLoadedAsync(CancellationToken cancellationToken)
-    {
-        if (_states is not null)
-        {
-            return;
-        }
-
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {

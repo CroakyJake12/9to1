@@ -190,11 +190,17 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
     private readonly HomeModelPickerCatalogueEntry _entry;
 
     private readonly string? _compactRole;
+    private readonly bool _selected;
+    private readonly bool _available;
+    private readonly bool _canChoose;
 
-    internal HomeModelPickerCatalogueRow(HomeModelPickerCatalogueEntry entry, string? compactRole = null)
+    internal HomeModelPickerCatalogueRow(HomeModelPickerCatalogueEntry entry, string? compactRole = null, bool selected = false, bool available = true, bool canChoose = true)
     {
         _entry = entry;
         _compactRole = compactRole;
+        _selected = selected;
+        _available = available;
+        _canChoose = available && canChoose;
         Identity = JsonSerializer.Serialize(new[] { entry.ProviderId, entry.ModelId, entry.ArtifactRevision });
         Locality = entry.IsLocal switch { true => "Local", false => "Remote", null => "Locality unknown" };
         Capabilities = entry.Capabilities is { Count: > 0 }
@@ -215,6 +221,13 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
             case "ProviderName": value = _entry.ProviderName; return true;
             case "CompactSource": value = _entry.IsLocal == true ? "This device" : _entry.ProviderName; return true;
             case "CompactChooseLabel": value = "Use model"; return true;
+            case "CanChoose": value = _canChoose; return true;
+            case "CompactAccent": value = _selected ? "Secondary" : "None"; return true;
+            case "SelectedMark": value = _selected ? "✓" : ""; return true;
+            case "CompactDetails":
+                value = !_available ? "Saved selection · unavailable in the current catalogue" :
+                    (_entry.IsLocal == true ? "This device" : _entry.ProviderName) +
+                    (_entry.ContextWindow is > 0 ? $" · {_entry.ContextWindow:N0} context" : ""); return true;
             case "CompactChooseName": value = $"Use {_entry.DisplayName} from {_entry.ProviderName}"; return true;
             case "Locality": value = Locality; return true;
             case "Capabilities": value = Capabilities; return true;
@@ -235,6 +248,11 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
                         : "Model file: unknown";
                 value = (metadata is { ResourceClass: not ModelResourceClass.Unknown } ? metadata.ResourceClass + " · " : "")
                     + sizeLabel + $" · Required memory: {SizeLabel(metadata?.KnownHardwareMemoryBytes)}";
+                return true;
+            case "HardwareFit":
+                value = _entry.Presentation?.KnownHardwareMemoryBytes is > 0
+                    ? "Required memory " + SizeLabel(_entry.Presentation.KnownHardwareMemoryBytes)
+                    : "Required memory not reported";
                 return true;
             case "Quantisation":
                 value = _entry.Presentation?.Quantisation is { } declaredQuant && !string.IsNullOrWhiteSpace(declaredQuant) ? declaredQuant

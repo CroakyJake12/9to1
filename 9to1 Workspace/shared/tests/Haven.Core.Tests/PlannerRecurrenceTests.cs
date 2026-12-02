@@ -86,4 +86,28 @@ public sealed class PlannerRecurrenceTests
 
         Assert.Equal(occurrence.AddDays(1), next);
     }
+
+    [Theory]
+    [InlineData("FREQ=DAILY;INTERVAL")]
+    [InlineData("INTERVAL;FREQ=DAILY")]
+    [InlineData("FREQ=WEEKLY;BYDAY")]
+    [InlineData("FREQ=DAILY;INTERVAL;INTERVAL=2")]
+    public void MalformedRecurrenceFragmentsAreRejectedBeforeDefaulting(string rule)
+    {
+        var occurrence = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+
+        Assert.Throws<FormatException>(() => PlannerRecurrence.Validate(rule));
+        Assert.Throws<FormatException>(() => PlannerRecurrence.GetNextOccurrence(occurrence, rule, "UTC"));
+    }
+
+    [Theory]
+    [InlineData("FREQ=DAILY;X-LEGACY=opaque=value", 1)]
+    [InlineData(" FREQ = DAILY ;; INTERVAL = 2 ; X-LEGACY = retained ; ", 2)]
+    public void WellFormedUnknownFieldsKeepExistingIntervalAndSeparatorBehavior(string rule, int expectedDays)
+    {
+        var occurrence = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+
+        PlannerRecurrence.Validate(rule);
+        Assert.Equal(occurrence.AddDays(expectedDays), PlannerRecurrence.GetNextOccurrence(occurrence, rule, "UTC"));
+    }
 }

@@ -17,7 +17,7 @@ def checked(value, operation):
     return value
 
 
-def restrict_files(read_roots, output, devices):
+def restrict_files(read_roots, output, devices, *, allow_own_task_writes=False):
     if platform.machine() != "x86_64" or sys.platform != "linux":
         raise RuntimeError("This verified worker isolation targets x86-64 Linux")
     c = ctypes.CDLL(None, use_errno=True)
@@ -61,6 +61,13 @@ def restrict_files(read_roots, output, devices):
         grant(output, all_fs & ~((1 << 6) | (1 << 11) | ioctl))
         for path in devices:
             grant(path, read | write | ioctl)
+        if allow_own_task_writes:
+            # CUDA names newly created helper threads through /proc/self/task/TID/comm.
+            # Future TIDs have no inode to grant before restriction. Bind only this
+            # process's existing task-directory inode, never /proc or a user path.
+            # WRITE_FILE|TRUNCATE also covers other writable files in this exact
+            # own-task subtree; it grants no creation, traversal escape or device rights.
+            grant(Path("/proc") / str(os.getpid()) / "task", write | truncate)
         checked(c.prctl(38, 1, 0, 0, 0), "set no_new_privs")
         checked(c.syscall(446, ruleset, 0), "enforce Landlock")
     finally:
@@ -103,7 +110,8 @@ def main():
                 "nvidia-caps",
             )
         ]
-    abi = restrict_files(roots, out, devices)
+    own_task_writes = manifest["device"] != "cpu"
+    abi = restrict_files(roots, out, devices, allow_own_task_writes=own_task_writes)
     if manifest["device"] == "cpu" and Path("/dev/nvidiactl").exists():
         try:
             fd = os.open("/dev/nvidiactl", os.O_RDONLY | os.O_CLOEXEC)
@@ -123,7 +131,10 @@ def main():
         raise RuntimeError("Worker can mutate supervisor control state")
     (out / "isolation.json").write_text(
         json.dumps(
-            {"landlock_abi": abi, "pid": os.getpid(), "device": manifest["device"]}
+            {"landlock_abi": abi, "pid": os.getpid(), "device": manifest["device"],
+             "own_task_metadata_write_scope": str(Path("/proc") / str(os.getpid()) / "task")
+                 if own_task_writes else None,
+             "own_task_metadata_write_rights": ["write_file", "truncate"] if own_task_writes else []}
         )
     )
     tmp = out / "tmp"

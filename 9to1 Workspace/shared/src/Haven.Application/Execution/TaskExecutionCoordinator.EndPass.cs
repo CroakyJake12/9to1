@@ -87,6 +87,7 @@ public sealed partial class TaskExecutionCoordinator
             if (node.State is TaskPlanNodeState.Cancelled or TaskPlanNodeState.Superseded) continue;
             if (node.OriginalToolIntent is not null)
             {
+                if (HasOriginalWorkspaceWriteNoEffect(current, node)) continue;
                 var actual = tools.SingleOrDefault(outcome => outcome.OriginalNode.ActionId == node.ActionId);
                 if (actual is null || !HasSuccessfulOriginalToolCheckpointOutcome(actual) ||
                     !SameOriginalToolCheckpointNode(actual.OriginalNode, node)) return false;
@@ -124,7 +125,7 @@ public sealed partial class TaskExecutionCoordinator
         ArgumentNullException.ThrowIfNull(observed);
         CanonicalChatProcessProducer.DemandExternalOwnerJoin(this);
         TaskRunProcessProducerContext.DemandExternalJoin(this);
-        return StartOriginalProcessStage("end-paused-original-run", cancellationToken,
+        return StartOriginalTerminalRunControlStage("end-paused-original-run", cancellationToken,
             token => EndPausedOriginalRunBodyAsync(observed, token));
     }
     private async Task<TaskRunOriginalRunControlResult> EndPausedOriginalRunBodyAsync(
@@ -181,6 +182,7 @@ public sealed partial class TaskExecutionCoordinator
         var acknowledged = await stage.Await(() => admitted.TerminalWrite
             ?? throw new InvalidOperationException("The actual End Pass write was not returned."), owningCleanup: true).ConfigureAwait(false);
         original.OriginalTerminalObservation = acknowledged;
+        RetireOriginalWorkspaceWriteNoEffects(refreshed, acknowledged);
         return new(TaskRunOriginalRunControlKind.EndPass, TaskRunOriginalRunControlDisposition.EndedAfterOriginalPause,
             OriginalRunControlContext(acknowledged), acknowledged.State, false, false);
     }

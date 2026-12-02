@@ -130,6 +130,23 @@ def _python_pins(pin):
     return resolved_pin, configuration, str(venv)
 
 
+def reload_policy(settings, shards):
+    """Optional supervisor-pinned verification; legacy jobs unchanged."""
+    if "verified_reload" not in settings:
+        return None
+    policy = settings["verified_reload"]
+    if (type(policy) is not dict or set(policy) != {"trusted_local", "receipts"}
+            or type(policy["trusted_local"]) is not bool
+            or type(policy["receipts"]) is not dict):
+        raise ValueError("Invalid verified reload policy")
+    pins = policy["receipts"]
+    if not set(pins) <= {Path(pin["path"]).name for pin in shards} or (pins and not policy["trusted_local"]):
+        raise ValueError("Receipt pins require trusted local admitted shards")
+    for pin in pins.values():
+        verify_artifact(pin, limit=65536)
+    return policy
+
+
 def validate_request(request):
     """Validate actual corpus/profile inputs without loading a model or Torch."""
     if type(request) is not dict or set(request) != _TOP:
@@ -145,7 +162,7 @@ def validate_request(request):
     if type(settings) is not dict:
         raise ValueError("Explicit training settings are required")
     settings.setdefault("loss_token_rows", 128)
-    if set(settings) != set(_SETTINGS) | _FLOATS:
+    if set(settings) - {"verified_reload"} != set(_SETTINGS) | _FLOATS:
         raise ValueError("Training settings differ from the supported CPU recipe")
     for name, bounds in _SETTINGS.items():
         _integer(settings[name], *bounds, name)
@@ -199,6 +216,7 @@ def validate_request(request):
         if path.name in names or path.stat().st_size != pin["size_bytes"]:
             raise ValueError("GGUF shard names/sizes differ from the pinned complete set")
         names.add(path.name)
+    reload_policy(settings, shards)
     from .data import TrainingDataset
     from .curriculum import CATEGORY_PERCENTAGES, validate_counts
     from .profile import ActivationProfiler
@@ -312,6 +330,9 @@ def deployment_inputs(spec, spec_pin):
     pins = [spec_pin, spec["config"], spec["profile"], spec["dataset"]["manifest"],
             spec["control_client"], spec["deployment"]["python_resolved"],
             spec["deployment"]["python_venv_config"], *spec["deployment"]["sources"]]
+    policy = reload_policy(spec["settings"], spec["shards"])
+    if policy is not None:
+        pins.extend(policy["receipts"].values())
     by_path = {}
     for pin in pins:
         if pin["path"] in by_path and by_path[pin["path"]] != pin:
@@ -342,6 +363,12 @@ def _emit_bundle(request, output, *, request_sha256, source_root):
     for name in ("config", "profile"):
         spec[name] = _copy(spec[name], output / "inputs" / (name + ".json"))
     spec["dataset"]["manifest"] = _copy(spec["dataset"]["manifest"], output / "inputs/dataset.json")
+    policy = reload_policy(spec["settings"], spec["shards"])
+    if policy is not None:
+        for index, name in enumerate(sorted(policy["receipts"])):
+            policy["receipts"][name] = _copy(policy["receipts"][name],
+                output / "inputs" / f"reload-receipt-{index}.json")
+
     spec["request_sha256"] = request_sha256
     spec["deployment"] = {
         "root": str(output), "source_root": str(output / "source"),

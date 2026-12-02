@@ -128,31 +128,13 @@ public sealed partial class NativeFilesWorkspaceService
     /// used to abandon a workspace that is simply in a different place - discovery and re-location are
     /// offered first. The old folder and everything in it are left exactly where they are; the previous
     /// record is replaced by a guarded write, and the new store is bound to Home ownership like any other.</summary>
-    public async Task<NativeFilesWorkspace> ReplaceMissingWorkspaceRootAsync(HomeLocalStoreOwnership ownership,
+    public Task<NativeFilesWorkspace> ReplaceMissingWorkspaceRootAsync(HomeLocalStoreOwnership ownership,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ownership);
-        var observation = await ObserveWorkspaceRootAsync(cancellationToken).ConfigureAwait(false);
-        if (!observation.RequiresRecoveryChoice)
-            throw new InvalidOperationException(observation.State == FilesWorkspaceRootState.Configured
-                ? "The 9to1 folder is present, so there is nothing to replace."
-                : "This profile has no Files workspace to replace; one is created automatically when Boards or Files needs it.");
-        if (observation.DiscoveredRoots.Count > 0)
-            throw new InvalidOperationException("Your 9to1 folder was found at " +
-                string.Join(", ", observation.DiscoveredRoots) + ". Re-locate to it and keep your existing files, " +
-                "rather than starting a new folder.");
-        await _setupGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var actor = await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) ??
-                throw new UnauthorizedAccessException("A verified local profile is required.");
-            var existing = await ReadConfigurationRecordAsync(actor.ProfileId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The Files workspace record changed. Nothing was created.");
-            var planned = LocalWorkspaceFolders.Provision(ResolvePlannedRoot(createDocuments: true).RootDirectory);
-            return await ConfigureAdoptedCoreAsync(planned.RootDirectory, planned.AppFoldersDirectory,
-                ownership, cancellationToken, allowMissingRecord: true).ConfigureAwait(false);
-        }
-        finally { _setupGate.Release(); }
+        // The common setup transaction owns the gate. Acquiring it here as well
+        // deadlocked recovery against its own non-reentrant SemaphoreSlim.
+        return ConfigureAdoptedCoreAsync(null, null, ownership, cancellationToken, replaceMissing: true);
     }
 
     /// <summary>Used by Files setup when the owner deliberately points the workspace at a folder they
@@ -165,8 +147,8 @@ public sealed partial class NativeFilesWorkspaceService
         return ConfigureAdoptedCoreAsync(rootDirectory, appFoldersDirectory, ownership, cancellationToken);
     }
 
-    private async Task<NativeFilesWorkspace> ConfigureAdoptedCoreAsync(string rootDirectory, string appFoldersDirectory,
-        HomeLocalStoreOwnership ownership, CancellationToken cancellationToken, bool allowMissingRecord = false)
+    private async Task<NativeFilesWorkspace> ConfigureAdoptedCoreAsync(string? rootDirectory, string? appFoldersDirectory,
+        HomeLocalStoreOwnership ownership, CancellationToken cancellationToken, bool replaceMissing = false)
     {
         await _setupGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -175,22 +157,58 @@ public sealed partial class NativeFilesWorkspaceService
                 throw new UnauthorizedAccessException();
             if (actor.AccountId is not null || actor.OrganisationId is not null || !Guid.TryParse(actor.ProfileId, out var profile))
                 throw new UnauthorizedAccessException("The 9to1 workspace requires the actual personal operating-system profile.");
-            try
+            ConfigurationRecord? stale = null;
+            if (replaceMissing)
             {
-                if (await GetConfiguredAsync(cancellationToken).ConfigureAwait(false) is not null)
-                    throw new InvalidOperationException("Files is already configured for this profile. Existing configuration was preserved.");
+                // Check and capture under the same gate used by setup/relocation. Never
+                // replace a recovered store or borrow a newer record's revision at commit.
+                stale = await ReadConfigurationRecordAsync(actor.ProfileId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("This profile has no Files workspace to replace.");
+                var previous = stale.Configuration;
+                if (previous.ProfileId != actor.ProfileId || previous.StoreId == Guid.Empty ||
+                    previous.LocationId.Value == Guid.Empty || string.IsNullOrWhiteSpace(previous.RootDirectory) ||
+                    !Path.IsPathFullyQualified(previous.RootDirectory))
+                    throw new UnauthorizedAccessException("The recorded Files workspace identity is invalid; it was preserved.");
+                var observation = await ObserveWorkspaceRootAsync(cancellationToken).ConfigureAwait(false);
+                if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor ||
+                    observation.RegisteredRoot != previous.RootDirectory)
+                    throw new UnauthorizedAccessException("The Files setup profile or configuration changed.");
+                if (!observation.RequiresRecoveryChoice)
+                    throw new InvalidOperationException("The 9to1 folder is present, so there is nothing to replace.");
+                if (observation.DiscoveredRoots.Count > 0)
+                    throw new InvalidOperationException("Your 9to1 folder was found at " +
+                        string.Join(", ", observation.DiscoveredRoots) + ". Re-locate it to keep your existing files.");
+                // An accessible folder with lost metadata is not a missing folder.
+                // A denial or other I/O error must propagate, not be treated as absence.
+                RequireMissingWorkspacePath(previous.RootDirectory,
+                    "The registered Files folder still exists; its contents or metadata require recovery and were preserved.");
+                var target = ResolvePlannedRoot(createDocuments: true).RootDirectory;
+                var targetState = Path.Combine(MetadataDirectory(target), "drive.json");
+                RequireMissingWorkspacePath(targetState,
+                    "The replacement location already contains Files state; it was preserved.");
+                var current = await ReadConfigurationRecordAsync(actor.ProfileId, cancellationToken).ConfigureAwait(false);
+                if (current is null || current.Record.Revision != stale.Record.Revision ||
+                    JsonSerializer.Serialize(current.Record) != JsonSerializer.Serialize(stale.Record) ||
+                    await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor)
+                    throw new InvalidOperationException("The Files configuration changed; the replacement was not started.");
+                var planned = LocalWorkspaceFolders.Provision(target);
+                rootDirectory = planned.RootDirectory;
+                appFoldersDirectory = planned.AppFoldersDirectory;
             }
-            catch (DirectoryNotFoundException) when (allowMissingRecord)
-            {
-                // A record whose folder has gone is not a live configuration: this is the recovery path
-                // the owner asked for, and the stale record is replaced rather than honoured.
-            }
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
+            else if (await GetConfiguredAsync(cancellationToken).ConfigureAwait(false) is not null)
+                throw new InvalidOperationException("Files is already configured for this profile. Existing configuration was preserved.");
+
+            // Provisioning may have recreated the old missing path. Do not try to open
+            // its stale drive identity after provisioning; the guarded write below uses
+            // the original record's revision and a newly owned empty metadata store.
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory ??
+                throw new InvalidOperationException("A Files workspace location is required.")));
             var apps = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
                 string.IsNullOrWhiteSpace(appFoldersDirectory) ? root : appFoldersDirectory));
             RequireDirectDirectory(root);
             var metadata = MetadataDirectory(root);
             Directory.CreateDirectory(metadata);
+            RequireDirectDirectory(metadata);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var provider = new DurableDriveProvider(Path.Combine(metadata, "drive.json"), new(Guid.NewGuid()), actor.ActorId);
             var evidence = await provider.GetStoreEvidenceAsync(cancellationToken).ConfigureAwait(false);
@@ -200,7 +218,7 @@ public sealed partial class NativeFilesWorkspaceService
             if (!_creating.TryAdd(evidence.StoreId, workspace)) throw new InvalidOperationException("Files setup is already active.");
             try
             {
-                await ownership.BindNewEmptyAsync(ResourceKind, evidence.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);
+                await ownership.BindNewEmptyAsync(actor, ResourceKind, evidence.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);
                 foreach (var (appId, name) in LocalWorkspaceFolders.KnownAppFolders)
                 {
                     if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor)
@@ -216,6 +234,7 @@ public sealed partial class NativeFilesWorkspaceService
                                 "move that file; nothing was changed.");
                         Directory.CreateDirectory(physical);
                     }
+                    RequireDirectDirectory(physical);
                     if (!OperatingSystem.IsWindows())
                         File.SetUnixFileMode(physical, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                     var now = DateTimeOffset.UtcNow;
@@ -228,9 +247,6 @@ public sealed partial class NativeFilesWorkspaceService
                     if (!registered.IsSuccess) throw new UnauthorizedAccessException(registered.Error!.Message);
                     folders.Add(appId, id);
                 }
-                var stale = allowMissingRecord
-                    ? await ReadConfigurationRecordAsync(actor.ProfileId, cancellationToken).ConfigureAwait(false)
-                    : null;
                 await WriteConfigurationRecordAsync(actor, configuration, stale?.Record.Revision ?? 0,
                     cancellationToken).ConfigureAwait(false);
                 return workspace;
@@ -238,6 +254,14 @@ public sealed partial class NativeFilesWorkspaceService
             finally { _creating.TryRemove(evidence.StoreId, out _); }
         }
         finally { _setupGate.Release(); }
+    }
+
+    private static void RequireMissingWorkspacePath(string path, string existingPathMessage)
+    {
+        try { _ = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        throw new InvalidOperationException(existingPathMessage);
     }
 
     /// <summary>After the root moves, every app folder binding has to point at the same place under the

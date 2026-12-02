@@ -13,11 +13,11 @@
                   Content="×" AccessibleName="Close shortcuts" ToolTip="Close shortcuts" Chromeless="True"
                   IsEnabled="{Binding CanClose}" Width="36" Height="36" Padding="0" FontSize="20" />
         </Container>
-        <Container Type="Grid" Row="1" ColumnSizes="Auto 1fr" CellGap="8" Padding="12 0 4 0"
+        <Container Type="Grid" Row="1" ColumnSizes="Auto 1fr" CellGap="12" Padding="15 0"
                    Background="{Resource CuiPanel2Brush}" CornerRadius="14">
           <Image Source="icon:search" Width="18" Height="18" VerticalAlignment="Center" IsHitTestVisible="False" />
           <Input id="home-newtab-shortcut-picker-search" Column="1" Type="Text" AccessibleName="Find an app"
-                 PlaceholderText="Find an app" Background="Transparent" />
+                 PlaceholderText="Find an app" Background="Transparent" MinHeight="48" BorderWidth="0" />
         </Container>
         <Container id="home-newtab-shortcut-picker-scroll" Row="2" Type="Vertical Stack"
                    VerticalScrolling="True" HorizontalScrolling="False">

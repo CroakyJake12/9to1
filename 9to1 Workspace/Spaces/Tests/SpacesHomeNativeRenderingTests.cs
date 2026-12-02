@@ -84,6 +84,8 @@ public sealed class SpacesHomeNativeRenderingTests
     private static async Task ClickAsync(Window window, CuiControlLoader loader, Button button)
     {
         window.UpdateLayout(); button.BringIntoView(); window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
         Assert.True(button.IsEnabled); Assert.True(button.IsEffectivelyVisible);
         var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
         Assert.NotNull(point);
@@ -144,7 +146,7 @@ public sealed class SpacesHomeNativeRenderingTests
                 Assert.Contains("Spaces", rendered);
                 Assert.Contains("Chat", rendered);
                 var rail = Assert.Single(root.GetVisualDescendants().OfType<Control>(), item => item.Name == "spaces-sidebar");
-                Assert.Equal(70, rail.Bounds.Width);
+                Assert.Equal(60, rail.Bounds.Width); // Atlas v6 .sp-rail width
                 Assert.DoesNotContain(rail.GetVisualDescendants().OfType<TextBlock>(), item => item.IsEffectivelyVisible && !string.IsNullOrEmpty(item.Text));
                 Assert.Contains(rail.GetVisualDescendants().OfType<Button>(), item => AutomationProperties.GetName(item) == "Open Study");
 
@@ -243,6 +245,9 @@ public sealed class SpacesHomeNativeRenderingTests
                 window.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
 
+                controller.OpenManage();
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
                 var search = FindTextBox(root, "spaces-search");
                 search.Focus();
                 search.SelectAll();
@@ -253,6 +258,7 @@ public sealed class SpacesHomeNativeRenderingTests
                 Assert.Equal("beta", controller.State.Query);
                 Assert.Single(controller.State.CustomSpaces);
                 Assert.Equal(beta.Id, controller.State.CustomSpaces[0].Id);
+                Assert.Equal(2, controller.State.NavigationCustomSpaces!.Count);
             }
             finally
             {
@@ -290,6 +296,7 @@ public sealed class SpacesHomeNativeRenderingTests
 
                 // Management belongs to the selected pane; select the actual icon target first.
                 await ClickAsync(window, loader, Row("open-custom-space", "Open Alpha"));
+                await ClickAsync(window, loader, FindButton(root, "manage-spaces"));
                 await ClickAsync(window, loader, FindButton(root, "start-rename"));
                 Assert.Equal(alpha.Id, Assert.IsType<Guid>(calls.Last(item => item.Command == "spaces.rename").Parameter));
                 Assert.Equal(alpha.Id, controller.State.PendingRenameSpaceId);
@@ -352,17 +359,19 @@ public sealed class SpacesHomeNativeRenderingTests
             {
                 window.Show(); Layout();
                 var sidebar = Pane("spaces-sidebar");
+                controller.OpenManage(); Layout();
                 var details = Pane("space-details");
-                var sidebarScroll = Assert.IsType<ScrollViewer>(sidebar.Child);
+                var primaryRail = Pane("spaces-primary-rail");
+                var sidebarScroll = Assert.IsType<ScrollViewer>(primaryRail.Child);
                 var detailsScroll = Assert.IsType<ScrollViewer>(details.Child);
                 var sideBounds = BoundsInWindow(sidebar);
                 var detailBounds = BoundsInWindow(details);
                 Assert.InRange(sideBounds.Height, height - 40, height);
                 var header = root.GetVisualDescendants().OfType<Control>().Single(item => item.Name == "space-app-header");
                 var headerBounds = BoundsInWindow(header);
-                Assert.Equal(headerBounds.Bottom, detailBounds.Top, precision: 1);
+                Assert.Equal(headerBounds.Top, detailBounds.Top, precision: 1);
                 Assert.Equal(sideBounds.Bottom, detailBounds.Bottom, precision: 1);
-                Assert.Equal(sideBounds.Height - headerBounds.Height, detailBounds.Height, precision: 1);
+                Assert.Equal(sideBounds.Height, detailBounds.Height, precision: 1);
                 Assert.True(sideBounds.Right <= detailBounds.Left);
                 Assert.True(detailBounds.Right <= width + .5 && detailBounds.Bottom <= height + .5);
                 Assert.True(sidebarScroll.Extent.Height > sidebarScroll.Viewport.Height);
@@ -370,18 +379,19 @@ public sealed class SpacesHomeNativeRenderingTests
                 Assert.True(detailsScroll.Extent.Width <= detailsScroll.Viewport.Width + .5);
                 var row = root.GetVisualDescendants().OfType<Button>().Single(item =>
                     item.Name == "open-custom-space" && AutomationProperties.GetName(item) == $"Open {target.Name}");
-                Assert.True(BoundsInWindow(row).Top >= sideBounds.Bottom, $"Fixture must start with the target row offscreen. Pane={sideBounds}; target={BoundsInWindow(row)}; extent={sidebarScroll.Extent}; offset={sidebarScroll.Offset}.");
+                Assert.True(BoundsInWindow(row).Top >= BoundsInWindow(primaryRail).Bottom, $"Fixture must start with the target row offscreen. Pane={sideBounds}; target={BoundsInWindow(row)}; extent={sidebarScroll.Extent}; offset={sidebarScroll.Offset}.");
                 var detailOffset = detailsScroll.Offset;
-                var sideWheelPoint = sideBounds.Center;
+                var scrollBounds = BoundsInWindow(primaryRail);
+                var sideWheelPoint = scrollBounds.Center;
                 var wheelTrace = new List<string>();
-                for (var attempt = 0; attempt < 80 && !sideBounds.Contains(BoundsInWindow(row)); attempt++)
+                for (var attempt = 0; attempt < 80 && !scrollBounds.Contains(BoundsInWindow(row)); attempt++)
                 {
                     if (attempt < 12) wheelTrace.Add($"{sidebarScroll.Offset.Y}:{window.InputHitTest(sideWheelPoint)?.GetType().Name}:{(window.InputHitTest(sideWheelPoint) as Control)?.Name}");
                     window.MouseWheel(sideWheelPoint, new Vector(0, -3));
                     Layout();
                 }
                 Assert.True(sidebarScroll.Offset.Y > 0);
-                Assert.True(sideBounds.Contains(BoundsInWindow(row)), $"Wheel scrolling must expose the complete target row. Pane={sideBounds}; row={BoundsInWindow(row)}; offset={sidebarScroll.Offset}; viewport={sidebarScroll.Viewport}; extent={sidebarScroll.Extent}; trace={string.Join("|", wheelTrace)}.");
+                Assert.True(scrollBounds.Contains(BoundsInWindow(row)), $"Wheel scrolling must expose the complete target row. Pane={sideBounds}; row={BoundsInWindow(row)}; offset={sidebarScroll.Offset}; viewport={sidebarScroll.Viewport}; extent={sidebarScroll.Extent}; trace={string.Join("|", wheelTrace)}.");
                 Assert.Equal(detailOffset, detailsScroll.Offset);
                 Assert.Equal(detailBounds, BoundsInWindow(details));
                 if (height <= 520)
@@ -425,6 +435,7 @@ public sealed class SpacesHomeNativeRenderingTests
             var (controller, _, loader, root) = LoadInWindow();
             await controller.LoadAsync();
             await controller.SelectSpaceAsync(SpaceRegistry.StudySpaceId);
+            controller.OpenManage();
             Dispatcher.UIThread.RunJobs();
 
             var window = new Window { Width = 1280, Height = 900, Content = root };

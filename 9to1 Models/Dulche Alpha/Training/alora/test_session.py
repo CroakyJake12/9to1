@@ -84,6 +84,35 @@ class SessionTests(unittest.TestCase):
             session.step_row(dataset, row, self.publisher)
         self.assertEqual(session.updates, 1)
 
+    def test_durable_training_profile_counts_targets_and_seal_without_changing_snapshot(self):
+        fixture = test_data.TrainingDatasetTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.seal()
+        dataset = fixture.load()
+        identity = {"base_model_sha256": "a" * 64, "dataset_manifest_sha256": dataset.manifest_sha256,
+                    "profile_sha256": "c" * 64}
+        session = make_session(identity=identity)
+        row = next(dataset.rows())
+        record, publication = session.step_row(dataset, row, self.publisher)
+        perf = record["performance"]
+        self.assertEqual(perf["input_positions"], len(row["input_ids"]))
+        self.assertEqual(perf["nonpadding_input_tokens"], sum(row["attention_mask"]))
+        self.assertEqual(perf["supervised_target_tokens"], sum(v != -100 for v in row["labels"][1:]))
+        self.assertEqual(set(perf["stage_seconds"]), {"row_validation", "admission_prepare", "forward_loss",
+                         "backward_and_gradient_check", "optimizer_update", "verify_update", "snapshot"})
+        self.assertGreater(perf["wall_seconds"], 0)
+        self.assertAlmostEqual(sum(perf["stage_seconds"].values()), perf["wall_seconds"], places=9)
+        envelope = json.loads(self.store.verify(publication.evidence).read_bytes())
+        self.assertEqual(envelope["record"]["performance"], perf)
+        sealed = envelope["training_performance"]
+        self.assertGreaterEqual(sealed["through_verified_checkpoint_seconds"], perf["wall_seconds"])
+        self.assertAlmostEqual(sealed["supervised_targets_per_second"],
+                               perf["supervised_target_tokens"] / sealed["through_verified_checkpoint_seconds"])
+        saved = self.publisher.load(publication)
+        self.assertNotIn("performance", saved)
+        self.assert_tree_equal(saved, session.snapshot())
+
     def test_restore_rejects_corruption_before_mutating_destination(self):
         source = make_session()
         source.step_software(lambda: numeric_loss(source))

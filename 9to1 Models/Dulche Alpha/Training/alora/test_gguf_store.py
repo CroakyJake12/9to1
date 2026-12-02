@@ -78,6 +78,20 @@ class GGUFWeightStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Whole tensor"):
             store.read_tensor("packed")
 
+    def test_f32_decode_reuses_exact_private_copy_not_mapped_or_previous_buffer(self):
+        matrix = np.arange(128, dtype=np.float32).reshape(4, 32)
+        store = self.store([self.write(tensors={"matrix": (matrix, None)})])
+        ref = store.matrix_ref("matrix", row_start=1, row_count=2)
+        first = store.read(ref)
+        self.assertEqual(store.stats["host_copy_elided_bytes"], first.nbytes)
+        self.assertTrue(first.flags.owndata and first.flags.writeable)
+        self.assertFalse(np.shares_memory(first, store._tensors["matrix"][1].data))
+        first.fill(-2)
+        second = store.read(ref)
+        np.testing.assert_array_equal(second, matrix[1:3])
+        self.assertFalse(np.shares_memory(first, second))
+        self.assertEqual(store.stats["host_copy_elided_bytes"], first.nbytes + second.nbytes)
+
     def test_mixed_f32_and_q8_0_follow_actual_tensor_types_and_numeric_reference(self):
         raw, expected = self.q8_rows()
         matrix = np.arange(64, dtype=np.float32).reshape(2, 32)
@@ -144,6 +158,28 @@ class GGUFWeightStoreTests(unittest.TestCase):
                         operation(store)
                 dequant.assert_not_called()
                 self.assertEqual(store.stats["read_count"], 0)
+
+    def test_cached_matrix_verification_preserves_pin_without_copy_or_decode(self):
+        path = self.write()
+        store = self.store([path])
+        ref = store.matrix_ref("matrix", row_count=1)
+        with self.assertRaisesRegex(ValueError, "no existing encoded content pin"):
+            store.verify_matrix(ref)
+        store.read(ref)
+        with patch("alora.gguf_store.np.array") as copy_array, patch("alora.gguf_store.quants.dequantize") as dequant:
+            store.verify_matrix(ref)
+            copy_array.assert_not_called()
+            dequant.assert_not_called()
+        self.assertEqual(store.stats["verification_count"], 1)
+        self.assertEqual(store.stats["total_verified_encoded_bytes"], 128)
+        self.assertEqual(store.stats["decode_count"], 1)
+        self.assertEqual(store.stats["fingerprint_count"], 1)
+        self.mutate_weight(path, store._tensors["matrix"][1].data_offset)
+        with self.assertRaisesRegex(ValueError, "source identity changed"):
+            store.verify_matrix(ref)
+        with patch.object(store, "_check_shard", return_value=None):
+            with self.assertRaisesRegex(ValueError, "slice bytes changed"):
+                store.verify_matrix(ref)
 
     def test_fingerprint_capacity_refuses_new_slices_before_copy_and_preserves_reuse(self):
         path = self.write()

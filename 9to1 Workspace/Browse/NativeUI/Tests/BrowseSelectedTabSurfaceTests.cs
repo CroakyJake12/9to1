@@ -149,8 +149,8 @@ public sealed partial class BrowseNativeUiTests
             Assert.False(Close(home).IsEffectivelyVisible);
             var icon = Assert.Single(home.GetVisualDescendants().OfType<Image>());
             Assert.NotNull(icon.Source);
-            Assert.Equal(16, icon.Bounds.Width);
-            Assert.Equal(FontWeight.Bold, Title(home).FontWeight);
+            Assert.Equal(17, icon.Bounds.Width);
+            Assert.Equal((FontWeight)800, Title(home).FontWeight);
             Assert.True(Title(home).Padding.Left >= icon.Bounds.Width + 10);
             Assert.Equal(new CornerRadius(9), home.CornerRadius);
 
@@ -166,12 +166,14 @@ public sealed partial class BrowseNativeUiTests
             await Click(window, workspace, Find(window, "BrowseNewTabButton")); Layout(window);
             var tabs = Tabs(window);
             Assert.Equal(2, tabs.Length);
-            var selected = tabs.Single(tab => !IsTransparent(tab.Background));
-            var unselected = tabs.Single(tab => IsTransparent(tab.Background));
+            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800);
+            var unselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)750);
 
             // One surface contains both title and close.
             Assert.True(Contains(selected, Title(selected)));
             Assert.True(Contains(selected, Close(selected)));
+            Assert.InRange(Close(selected).Bounds.Height, 23.5, 24.5);
+            Assert.InRange(Close(selected).Bounds.Width, 23.5, 24.5);
             Assert.True(Close(selected).IsEffectivelyVisible);
 
             // Inner buttons do not paint their own islands.
@@ -180,8 +182,8 @@ public sealed partial class BrowseNativeUiTests
 
             // Selecting the other tab (real pointer) moves the joined surface.
             await Pointer(window, workspace, Title(unselected)); Layout(window);
-            Assert.False(IsTransparent(unselected.Background));
-            Assert.True(IsTransparent(selected.Background));
+            Assert.Equal((FontWeight)800, Title(unselected).FontWeight);
+            Assert.Equal((FontWeight)750, Title(selected).FontWeight);
         }
         finally { await Retire(window); }
     }
@@ -207,9 +209,9 @@ public sealed partial class BrowseNativeUiTests
 
             var tabs = Tabs(window);
             Assert.Equal(3, tabs.Length);
-            var selected = tabs.Single(tab => !IsTransparent(tab.Background));
+            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800);
             var selectedId = chrome.State.SelectedTabId;
-            var closableUnselected = tabs.Single(tab => IsTransparent(tab.Background) && Close(tab).IsEffectivelyVisible);
+            var closableUnselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)750 && Close(tab).IsEffectivelyVisible);
 
             // A single surface still contains both controls at narrow width.
             Assert.True(Contains(selected, Title(selected)));
@@ -220,7 +222,7 @@ public sealed partial class BrowseNativeUiTests
             Assert.Equal(selectedId, chrome.State.SelectedTabId);
             tabs = Tabs(window);
             Assert.Equal(2, tabs.Length);
-            Assert.False(IsTransparent(tabs.Single(tab => !IsTransparent(tab.Background)).Background));
+            Assert.False(IsTransparent(tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800).Background));
         }
         finally { await Retire(window); }
     }
@@ -274,7 +276,16 @@ public sealed partial class BrowseNativeUiTests
     private static async Task Pointer(BrowseNativeWindow window, BrowseNativeWorkspace workspace, Button button)
     {
         button.BringIntoView(); Layout(window);
+        // Headless pointer delivery itself advances rendering. Settle that same frame
+        // before capturing coordinates of the + button as the strip starts overflowing.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Layout(window);
         var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        var hit = window.InputHitTest(point) as Visual;
+        var ancestry = string.Join(" > ", hit?.GetSelfAndVisualAncestors().OfType<Control>().Select(control => $"{control.GetType().Name}/{control.Name}:{control.Bounds}") ?? []);
+        Assert.True(ReferenceEquals(hit, button) || hit is not null && button.IsVisualAncestorOf(hit),
+            $"Pointer target {button.Name} at {point} is covered by {hit?.GetType().Name}/{(hit as Control)?.Name}; " +
+            $"button bounds={button.Bounds}, enabled={button.IsEffectivelyEnabled}, tabs={workspace.State.Tabs.Count}, window={window.Bounds}; " +
+            $"hit ancestry={ancestry}.");
         var before = workspace.OriginalCommand;
         window.MouseMove(point); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
         await Observe(Loader(window).WhenActionsIdleAsync(), window);

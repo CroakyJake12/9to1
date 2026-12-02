@@ -114,7 +114,8 @@ public sealed partial class AssistantsCuiBindings
     };
     private static string QueueState(QueuedFollowUpState state) => state switch
     {
-        QueuedFollowUpState.Queued => "Queued", QueuedFollowUpState.Ready => "Ready", QueuedFollowUpState.Running => "Working",
+        QueuedFollowUpState.Queued => "Queued", QueuedFollowUpState.Ready => "Ready", QueuedFollowUpState.Admitting => "Preparing",
+        QueuedFollowUpState.Running => "Working",
         QueuedFollowUpState.Blocked => "Blocked", QueuedFollowUpState.Completed => "Completed", QueuedFollowUpState.Failed => "Failed",
         QueuedFollowUpState.Cancelled => "Stopped", QueuedFollowUpState.PromotedToSteer => "Moved to current Task", _ => "Unknown state"
     };

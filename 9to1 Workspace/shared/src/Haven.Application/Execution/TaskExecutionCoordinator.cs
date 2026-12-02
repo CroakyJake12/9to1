@@ -185,7 +185,7 @@ public sealed partial class TaskExecutionCoordinator(
         var queue = snapshot.Queue.ToList();
         var index = queue.FindIndex(item => item.TaskId == queuedTaskId);
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
-        if (queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
+        if (queue[index].Execution is not null || queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
             throw new InvalidOperationException("Only pending queued work can be edited.");
         ValidateQueuedTextLength(summary);
         EnsureDependency(queuedTaskId, dependencyTaskId, queue);
@@ -206,7 +206,7 @@ public sealed partial class TaskExecutionCoordinator(
         var queue = snapshot.Queue.ToList();
         var item = queue.FirstOrDefault(entry => entry.TaskId == queuedTaskId);
         if (item is null) return;
-        if (item.State is QueuedFollowUpState.Running or QueuedFollowUpState.Completed)
+        if (item.Execution is not null || item.State is QueuedFollowUpState.Running or QueuedFollowUpState.Completed)
             throw new InvalidOperationException("Running or completed queued work cannot be removed.");
         queue.Remove(item);
         Reposition(queue);
@@ -235,7 +235,7 @@ public sealed partial class TaskExecutionCoordinator(
         var queue = snapshot.Queue.ToList();
         var index = queue.FindIndex(item => item.TaskId == queuedTaskId);
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
-        if (queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
+        if (queue[index].Execution is not null || queue[index].State is not (QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Blocked))
             throw new InvalidOperationException("Only pending queued work can be promoted.");
         DemandDurableQueuedInputOwner(snapshot);
         var input = RequireExactQueuedText(snapshot, queue[index]);
@@ -307,6 +307,8 @@ public sealed partial class TaskExecutionCoordinator(
         var index = queue.FindIndex(item => item.TaskId == queuedTaskId);
         if (index < 0) throw new KeyNotFoundException("Queued task was not found.");
         var current = queue[index];
+        if (snapshot.OwnerBinding is not null)
+            throw new InvalidOperationException("Only the actual queued child owner may publish execution outcomes; a command or saved status is not completion evidence.");
         if (current.State == QueuedFollowUpState.Completed)
         {
             if (state == QueuedFollowUpState.Completed && !string.IsNullOrWhiteSpace(idempotencyKey) && current.IdempotencyKey == idempotencyKey) return snapshot;
@@ -348,7 +350,13 @@ public sealed partial class TaskExecutionCoordinator(
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
         await ValidateTaskCommandAsync(snapshot, "task:queue", cancellationToken).ConfigureAwait(false);
         DemandDurableQueuedInputOwner(snapshot, originalInput);
+        if (snapshot.OwnerBinding is not null && snapshot.State is
+            TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException(
+                "The original task pass has settled; this follow-up was not queued and its draft is retained."), originalInput);
         ValidateQueuedTextLength(instruction, originalInput);
+        if (snapshot.Queue.Count >= 32)
+            throw RefuseOriginalFollowUpInput(new InvalidOperationException("This queue already contains 32 retained inputs; the draft has not been submitted."), originalInput);
         var now = _time.GetUtcNow();
         var queue = snapshot.Queue.OrderBy(item => item.Position).ToList();
         var queued = new QueuedFollowUpTask(Guid.NewGuid(), taskId, snapshot.ExecutionId, SensitiveTextRedactor.Redact(instruction, 500),
@@ -358,6 +366,7 @@ public sealed partial class TaskExecutionCoordinator(
         var updated = snapshot with { Queue = queue, UpdatedAt = now };
         updated = await PersistAsync(updated, cancellationToken).ConfigureAwait(false);
         PublishQueue(updated, queued, ExecutionActionStatus.Queued, "Follow-up queued");
+        StartOriginalQueueDrain(updated);
         return new FollowUpDecision(TaskFollowUpMode.Queue, inference, updated, QueuedTask: queued);
     }
 
@@ -497,7 +506,7 @@ public sealed partial class TaskExecutionCoordinator(
 
     private static ExecutionActionStatus MapQueueStatus(QueuedFollowUpState state) => state switch
     {
-        QueuedFollowUpState.Queued or QueuedFollowUpState.Ready => ExecutionActionStatus.Queued,
+        QueuedFollowUpState.Queued or QueuedFollowUpState.Ready or QueuedFollowUpState.Admitting => ExecutionActionStatus.Queued,
         QueuedFollowUpState.Running => ExecutionActionStatus.Running,
         QueuedFollowUpState.Blocked => ExecutionActionStatus.Blocked,
         QueuedFollowUpState.Completed => ExecutionActionStatus.Completed,

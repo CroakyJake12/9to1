@@ -45,15 +45,15 @@ public static class CuiThemeCatalog
         new(
             CuiTheme.Bubble, "Bubble",
             "Soft glassy surfaces, atmospheric tint and gentle bloom.",
-            1.35, 1.3, 1.25, 1.15, 1.35, 0.8, 1.08, 1.02, 1.08, 1.3),
+            1.4, 1.25, 1.0, 1.15, 1.35, 0.8, 1.08, 1.02, 1.08, 1.3),
         new(
             CuiTheme.Retro, "Retro",
-            "Engineered technical surfaces with fast edge illumination.",
+            "Amber Console surfaces, warm lettering and monospace chrome.",
             0.45, 0.55, 0.6, 0.7, 0.75, 1.25, 0.9, 0.96, 0.92, 0.75),
         new(
             CuiTheme.Playful, "Playful",
             "Tactile tonal shapes with springy, friendly feedback.",
-            1.5, 1.35, 1.3, 0.9, 0.9, 1.1, 1.05, 1.04, 1.08, 0.9),
+            2.4, 1.625, 1.3, 0.9, 0.9, 1.1, 1.05, 1.04, 1.08, 0.9),
         new(
             CuiTheme.Cinematic, ComicName,
             "Ink panels, cyan and plum highlights, and bold yellow action plates.",
@@ -63,12 +63,22 @@ public static class CuiThemeCatalog
             "Quiet layered surfaces, rounded floating menus and precise editorial controls.",
             1.2, 0.95, 1.2, 0.8, 0.55, 0.65, 1.0, 1.0, 0.9, 0.8),
         new(CuiTheme.FrostedGlass, "Frosted Glass", "Translucent frosted surfaces and soft light.",
-            1.2, 1.15, 1.25, 1, .65, .6),
+            2.2, 1.75, 1.4, 1, .65, .6),
         new(CuiTheme.Metallic, "Metallic", "Brushed tonal surfaces and precise metallic highlights.",
             .6, .75, .8, .75, .75, 1.1),
         new(CuiTheme.Western, "Western", "Warm parchment tones and crafted borders.",
             .45, .65, .6, .9, .65, 1.15)
     ];
+
+    // Atlas v6 keeps these persisted identities loadable, but does not offer
+    // unfinished material directions as new selections in the theme gallery.
+    public static IReadOnlyList<CuiThemeExpression> Visible { get; } =
+        All.Where(theme => theme.Theme is not (CuiTheme.Metallic or CuiTheme.Western))
+            .OrderBy(theme => theme.Theme switch
+            {
+                CuiTheme.Professional => 0, CuiTheme.Glow => 1, CuiTheme.Playful => 2,
+                CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Retro => 5, _ => 6
+            }).ToArray();
 
     /// <summary>
     /// Resolves a theme expression; unknown values fall back to Professional so a

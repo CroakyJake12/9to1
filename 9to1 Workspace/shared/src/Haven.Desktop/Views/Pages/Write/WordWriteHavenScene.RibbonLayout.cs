@@ -65,15 +65,12 @@ internal sealed partial class WordWriteHavenScene
     {
         var group = new Container { Name = $"Write.Ribbon.Group.{label.Replace(" ", string.Empty, StringComparison.Ordinal)}", Layout = HavenLayout.Vertical };
         group.Accessibility.AccessibleName = label + " tools";
-        group.SetValue(HavenProperties.Background, "Surface");
-        group.SetValue(HavenProperties.BorderColor, "Border");
-        group.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        group.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
-        group.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 8px 5px 8px"));
-        group.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        group.SetValue(HavenProperties.Background, "Transparent");
+        group.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 4px"));
+        group.SetValue(HavenProperties.Gap, HavenLength.Px(1));
 
         var tools = new Container { Name = group.Name + ".Tools", Layout = HavenLayout.Wrap };
-        tools.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        tools.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         foreach (var command in commands)
         {
             RestyleRibbonCommand(command);
@@ -92,8 +89,8 @@ internal sealed partial class WordWriteHavenScene
     {
         command.SetValue(HavenProperties.Foreground, "ButtonTextSecondary");
         command.SetValue(HavenProperties.FontSize, 12d);
-        command.SetValue(HavenProperties.FontWeight, 500);
-        command.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        command.SetValue(HavenProperties.FontWeight, 600);
+        command.SetValue(HavenProperties.MinHeight, HavenLength.Px(29));
         command.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
         if (command is HavenButton button && button.Variant == ButtonVariant.Tertiary)
             button.Variant = ButtonVariant.Ghost;
@@ -107,7 +104,7 @@ internal sealed partial class WordWriteHavenScene
         button.SetValue(HavenProperties.FontSize, 13d);
         button.SetValue(HavenProperties.FontWeight, selected ? 700 : 500);
         button.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 12px"));
-        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(6)));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(15)));
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
     }
 
@@ -120,7 +117,7 @@ internal sealed partial class WordWriteHavenScene
         ruler.SetValue(HavenProperties.Background, "SurfaceRaised");
         ruler.SetValue(HavenProperties.BorderColor, "Border");
         ruler.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        ruler.SetValue(HavenProperties.Padding, HavenThickness.Parse("3px 24px"));
+        ruler.SetValue(HavenProperties.Padding, HavenThickness.Parse("1px 24px"));
         for (var index = 0; index < 10; index++)
         {
             var marker = Caption(index.ToString(System.Globalization.CultureInfo.InvariantCulture));

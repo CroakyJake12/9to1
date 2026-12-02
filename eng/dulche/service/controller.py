@@ -1,6 +1,8 @@
 """Model admission, user policy and frontend lifetime belong to the supervised daemon."""
 
 from pathlib import Path
+import contextlib
+import errno
 import json
 import logging
 import threading
@@ -15,6 +17,7 @@ LOG = logging.getLogger("dulche")
 POLICIES = {"always", "resources", "active", "never"}
 RECOVERY_LIMIT = 3
 RECOVERY_WINDOW_SECONDS = 300
+STARTUP_BUSY_LIMIT = 3
 
 
 def gpu_matches(label, device):
@@ -46,7 +49,10 @@ class Controller:
 
         self.training_windows = InferenceWindows(self)
         self.transitions = {}
+        self.transition_workers = {}
         self.cache = {}
+        self._refresh_generation = 0
+        self._published_refresh_generation = 0
         self.resources = {}
         self.errors = {}
         self.instance = identity()
@@ -90,6 +96,11 @@ class Controller:
         from swarm import Swarm
 
         self.swarm = Swarm(self)
+        from task_schedules import TaskSchedules
+        from training_api import TrainingApi
+
+        self.task_schedules = TaskSchedules(self.jobs)
+        self.training_api = TrainingApi(self.state, scheduler=self.jobs)
         self.interval = interval
         self.monitor = threading.Thread(
             target=self._monitor, name="dulche-monitor", daemon=True
@@ -101,6 +112,12 @@ class Controller:
             ).start()
 
     def refresh(self):
+        # Model probes can overlap a lifecycle worker's post-operation probe.
+        # Keep slow I/O outside State.lock, while preventing an older result
+        # from replacing a newer successfully published lifecycle observation.
+        with self.lock:
+            self._refresh_generation += 1
+            generation = self._refresh_generation
         observed = {r["id"]: dict(r) for r in self.engines.models()}
         imported = {r["id"]: dict(r) for r in self.catalog.installed()}
         for k, row in imported.items():
@@ -113,7 +130,9 @@ class Controller:
                     "serving_supported": False,
                 }
         with self.lock:
-            self.cache = observed
+            if generation > self._published_refresh_generation:
+                self.cache = observed
+                self._published_refresh_generation = generation
 
     def _prefs(self, mid):
         return self.state.get("model:" + mid, {})
@@ -147,6 +166,15 @@ class Controller:
                 row["state"] = "suspended"
             elif opts.get("pressure"):
                 row["state"] = "waiting_for_resources"
+            startup_wait = opts.get("startup_wait", {})
+            row["startup_wait"] = dict(startup_wait) if startup_wait else None
+            if (startup_wait and row["state"] in ("unloaded", "failed")
+                    and mid not in self.transitions and mid not in self.errors
+                    and not (opts.get("manual") or opts.get("pressure"))):
+                if startup_wait.get("exhausted"):
+                    row.update(state="failed", error=startup_wait["last_error"])
+                else:
+                    row["state"] = "waiting_for_resources"
             recovery = self.state.get("recovery:" + mid, {})
             if recovery.get("pending") and mid not in self.transitions and not (
                 opts.get("manual") or opts.get("pressure")
@@ -165,7 +193,9 @@ class Controller:
                 self.phase == "ready" and row.get("serving_supported") is not False
                 and not opts.get("manual")
                 and not opts.get("pressure") and not self.training_windows.reserved(mid)
-                and row["state"] in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering")
+                and (row["state"] in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering")
+                     or (row["state"] == "waiting_for_resources" and startup_wait))
+                and (not startup_wait.get("exhausted") or row["state"] == "loaded")
                 and mid not in self.errors and not recovery.get("exhausted")
                 and (not opts.get("swarm_residency") or row["state"] == "loaded")
                 and (not row.get("format") or str(row["format"]).lower() == "gguf")
@@ -195,17 +225,20 @@ class Controller:
             }
 
     def permit(self, mid, queued=False):
-        if self.training_windows.reserved(mid):
-            self.training_windows.inference_waiter(mid)
-            raise Fault(
-                409,
-                "The model has a checkpointed training resource window; retry after restoration",
-            )
-        if self.phase != "ready" and not (queued and self.phase == "draining"):
-            raise Fault(503, "The service is draining or stopping")
-        row = self.model(mid)
-        if row["state"] != "loaded":
-            raise Fault(409, "Model unavailable: " + str(row["state"]))
+        with self.lock:
+            row = self.model(mid)
+            if row.get("serving_supported") is False:
+                raise Fault(422, "This catalogue entry has no installed serving backend")
+            if self.training_windows.reserved(mid):
+                self.training_windows.inference_waiter(mid)
+                raise Fault(
+                    409,
+                    "The model has a checkpointed training resource window; retry after restoration",
+                )
+            if self.phase != "ready" and not (queued and self.phase == "draining"):
+                raise Fault(503, "The service is draining or stopping")
+            if row["state"] != "loaded":
+                raise Fault(409, "Model unavailable: " + str(row["state"]))
 
     @staticmethod
     def _recovery_attempts(recovery):
@@ -216,14 +249,14 @@ class Controller:
     def admit(self, mid, queued=False):
         """Admit a durable request while its managed model is still cold."""
         with self.lock:
+            row = self.model(mid)
+            if row.get("serving_supported") is False:
+                raise Fault(422, "This catalogue entry has no installed serving backend")
             if self.training_windows.reserved(mid):
                 self.training_windows.inference_waiter(mid)
                 raise Fault(409, "The model has a checkpointed training resource window; retry after restoration")
             if self.phase != "ready" and not (queued and self.phase == "draining"):
                 raise Fault(503, "The service is draining or stopping")
-            row = self.model(mid)
-            if row.get("serving_supported") is False:
-                raise Fault(422, "This catalogue entry has no installed serving backend")
             if row["manual_suspended"]:
                 raise Fault(409, "Use Resume to clear manual suspension")
             if row["pressure_suspended"]:
@@ -232,9 +265,14 @@ class Controller:
                 raise Fault(409, "Wait for the owning swarm to finish its model residency transition")
             if row["recovery"]["exhausted"]:
                 raise Fault(503, "Automatic recovery paused after repeated engine failures; inspect the error and explicitly retry Load")
+            startup_wait = row.get("startup_wait") or {}
+            if startup_wait.get("exhausted") and row["state"] != "loaded":
+                raise Fault(503, "Automatic startup paused after resource contention; explicitly retry Load: "
+                            + startup_wait["last_error"])
             if mid in self.errors:
                 raise Fault(503, self.errors[mid])
-            if row["state"] not in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering"):
+            if (row["state"] not in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering")
+                    and not (row["state"] == "waiting_for_resources" and startup_wait)):
                 raise Fault(409, "Model unavailable: " + str(row["state"]))
             if row.get("format") and str(row["format"]).lower() != "gguf":
                 raise Fault(422, "No installed serving adapter for " + str(row["format"]))
@@ -248,6 +286,9 @@ class Controller:
                 return True
             if mid in self.transitions:
                 return False
+            startup_wait = row.get("startup_wait") or {}
+            if time.time() < startup_wait.get("retry_at", 0):
+                return False
             recovery = self.state.get("recovery:" + mid, {})
             if recovery.get("pending"):
                 if self.state.get("stop_all", False):
@@ -259,8 +300,6 @@ class Controller:
                     self._queue_recovery(mid, recovery.get("last_error", "Engine failed"))
                     self.admit(mid, queued=True)
                 self.change(mid, "recover", automatic=True)
-                recovery.update(attempts=[*attempts, time.time()], pending=False)
-                self.state.set("recovery:" + mid, recovery)
             else:
                 self.change(mid, "load", automatic=True)
             return False
@@ -487,6 +526,8 @@ class Controller:
             if action == "resume" and not automatic and row["state"] == "loaded":
                 self.errors.pop(mid, None)
                 self.state.set("recovery:" + mid, {})
+                pref.pop("startup_wait", None)
+                self.state.set("model:" + mid, pref)
                 return self.model(mid)
             if automatic and pref.get("manual"):
                 raise Fault(409, "Manually suspended")
@@ -499,10 +540,14 @@ class Controller:
                 self._register(mid)
                 overrides = {} if profile == "current" else entries[profile]["settings"]
                 self.engines.validate_settings(mid, overrides)
+                if self.training_windows.reserved(mid, requested=overrides):
+                    raise Fault(409, "The requested profile intersects a training resource window")
                 if row["state"] == "loaded" and profile == row["active_profile_id"]:
                     if not automatic and owner is None:
                         self.errors.pop(mid, None)
                         self.state.set("recovery:" + mid, {})
+                        pref.pop("startup_wait", None)
+                        self.state.set("model:" + mid, pref)
                     return self.model(mid)
             else:
                 overrides = {}
@@ -521,6 +566,8 @@ class Controller:
                 self.state.set("recovery:" + mid, {})
             if not automatic and owner is None:
                 pref.pop("swarm_residency", None)
+            if not automatic:
+                pref.pop("startup_wait", None)
             if owner is not None:
                 if pref.get("manual") or pref.get("pressure"):
                     raise Fault(409, "Operator or resource suspension takes precedence")
@@ -544,12 +591,35 @@ class Controller:
                 mid,
                 {"automatic": automatic, "profile_id": profile, "stage": "requested"},
             )
+            if action == "recover":
+                # The validated attempt is claimed before its worker starts.
+                # A rejected start can publish its backoff without an older
+                # prepare_model snapshot overwriting that outcome afterwards.
+                recovery = self.state.get("recovery:" + mid, {})
+                recovery.update(attempts=[*self._recovery_attempts(recovery), time.time()], pending=False)
+                self.state.set("recovery:" + mid, recovery)
             self.transitions[mid] = marker[action]
-            threading.Thread(
-                target=self._apply,
-                args=(mid, action, profile, overrides, owner),
-                daemon=True,
-            ).start()
+            worker = {"admitted": False}
+            self.transition_workers[mid] = worker
+            try:
+                threading.Thread(
+                    target=self._apply,
+                    args=(mid, action, profile, overrides, owner, automatic, worker),
+                    daemon=True,
+                ).start()
+                # _apply acquires this same lock before any engine or task
+                # effect. A thread created by a start call that later raises
+                # never receives admission, even if it enters much later.
+                worker["admitted"] = True
+            except Exception as exc:
+                message = "Model lifecycle worker could not start (" + type(exc).__name__ + "): " + str(exc)[:1000]
+                transient = (isinstance(exc, RuntimeError) or
+                             isinstance(exc, OSError) and exc.errno in {errno.EAGAIN, errno.ENOMEM})
+                failure = EngineBusy(message) if transient else Fault(500, message)
+                retry = self._transition_failed(mid, action, owner, automatic, worker, failure,
+                                                start_rejected=True)
+                if not retry:
+                    raise Fault(503 if transient else 500, message) from exc
             return self.model(mid)
 
     def swarm_residency(self, mid, target, profile, owner):
@@ -611,7 +681,18 @@ class Controller:
             )
             return self.change(mid, action, profile=profile or "current", owner=owner)
 
-    def _apply(self, mid, action, profile, overrides, owner=None):
+    def _retire_transition(self, mid, worker):
+        """The exact worker alone can retire a model's current transition."""
+        if self.transition_workers.get(mid) is not worker:
+            return False
+        self.transition_workers.pop(mid)
+        self.transitions.pop(mid, None)
+        return True
+
+    def _apply(self, mid, action, profile, overrides, owner, automatic, worker):
+        with self.lock:
+            if self.transition_workers.get(mid) is not worker or not worker["admitted"]:
+                return
         try:
             release = {}
             if action in ("suspend", "unload", "switch", "recover"):
@@ -622,6 +703,8 @@ class Controller:
                 self.engines.load(mid, overrides)
             self.refresh()
             with self.lock:
+                if self.transition_workers.get(mid) is not worker:
+                    return
                 obs = self.cache[mid]["state"]
                 desired = action in ("load", "resume", "switch", "recover")
                 if (desired and obs != "loaded") or (not desired and obs == "loaded"):
@@ -630,6 +713,7 @@ class Controller:
                     )
                 pref = self._prefs(mid)
                 pending = pref.pop("pending_suspend", False)
+                pref.pop("startup_wait", None)
                 if desired and not pending:
                     if not owner:
                         pref.update(
@@ -663,40 +747,67 @@ class Controller:
                     pref["reclaim_devices_mib"] = release.get("released_devices_mib", {})
                 self.state.audit("model." + action, mid, pref["last_operation"])
                 self.state.set("model:" + mid, pref)
-                self.transitions.pop(mid, None)
                 if desired and pending:
+                    self._retire_transition(mid, worker)
                     self.change(mid, "suspend")
-                elif desired and self.phase == "ready":
-                    self.jobs.recover_model(mid)
-        except Exception as exc:
-            with self.lock:
-                pref = self._prefs(mid)
-                if (
-                    action == "resume"
-                    and pref.get("pressure")
-                    and isinstance(exc, EngineBusy)
-                ):
-                    retry_count = min(4, pref.get("retry_count", 0) + 1)
-                    pref.update(
-                        retry_count=retry_count,
-                        retry_at=time.time() + self.cooldown * (2 ** (retry_count - 1)),
-                        last_operation={
-                            "action": action,
-                            "success": False,
-                            "retry": True,
-                            "error": str(exc),
-                        },
-                    )
-                    self.state.set("model:" + mid, pref)
-                elif action == "recover" and not (pref.get("manual") or pref.get("pressure")):
-                    self._queue_recovery(mid, exc)
                 else:
-                    self.errors[mid] = str(exc)[:1200]
-                self.transitions.pop(mid, None)
-                self.state.audit(
-                    "model." + action, mid, {"success": False, "error": str(exc)[:1200]}
-                )
-            LOG.warning("%s %s failed: %s", mid, action, exc)
+                    # Resume the saved queue against actual readiness, while
+                    # retaining this control to report any handback failure.
+                    self.transitions.pop(mid, None)
+                    if desired and self.phase == "ready":
+                        self.jobs.recover_model(mid)
+                    self._retire_transition(mid, worker)
+        except Exception as exc:
+            self._transition_failed(mid, action, owner, automatic, worker, exc)
+
+    def _transition_failed(self, mid, action, owner, automatic, worker, exc, *, start_rejected=False):
+        with self.lock:
+            # In particular, a rejected or superseded worker cannot clear a
+            # newer suspension or publish failure on its replacement's behalf.
+            if self.transition_workers.get(mid) is not worker:
+                return False
+            pref = self._prefs(mid)
+            retry = False
+            if (action == "resume" and pref.get("pressure") and isinstance(exc, EngineBusy)
+                    and not (start_rejected and pref.get("retry_count", 0) >= STARTUP_BUSY_LIMIT - 1)):
+                retry_count = min(4, pref.get("retry_count", 0) + 1)
+                pref.update(retry_count=retry_count,
+                            retry_at=time.time() + self.cooldown * (2 ** (retry_count - 1)))
+                retry = True
+            elif (action == "load" and automatic and owner is None
+                  and isinstance(exc, EngineBusy)
+                  and not (pref.get("manual") or pref.get("pressure") or pref.get("pending_suspend"))):
+                # Resource/guard admission is transient, not an engine crash.
+                # Keep the original durable request queued; every retry goes
+                # through normal device admission, with a finite budget.
+                failures = pref.get("startup_wait", {}).get("failures", 0) + 1
+                exhausted = failures >= STARTUP_BUSY_LIMIT
+                delay = max(0.5, min(5, self.cooldown)) * (2 ** (failures - 1))
+                pref["startup_wait"] = {
+                    "failures": failures, "exhausted": exhausted,
+                    "retry_at": 0 if exhausted else time.time() + delay,
+                    "last_error": str(exc)[:1000],
+                }
+                retry = not exhausted
+            elif (action == "recover" and not (pref.get("manual") or pref.get("pressure"))
+                  and (not start_rejected or isinstance(exc, EngineBusy))):
+                retry = self._queue_recovery(mid, exc)
+            else:
+                self.errors[mid] = str(exc)[:1200]
+                if start_rejected and action == "recover":
+                    recovery = self.state.get("recovery:" + mid, {})
+                    recovery.update(pending=False, last_error=str(exc)[:1200])
+                    self.state.set("recovery:" + mid, recovery)
+            operation = {"action": action, "at": time.time(), "success": False,
+                         "retry": retry, "error": str(exc)[:1200]}
+            if start_rejected:
+                operation.update(stage="worker_start_rejected", execution_admitted=False)
+            pref["last_operation"] = operation
+            self.state.set("model:" + mid, pref)
+            self._retire_transition(mid, worker)
+            self.state.audit("model." + action, mid, operation)
+        LOG.warning("%s %s failed: %s", mid, action, exc)
+        return retry
 
     def inference_tuning_capability(self, mid):
         from inference_maintenance import capability
@@ -739,7 +850,16 @@ class Controller:
     def set_policy(self, value):
         if value not in POLICIES:
             raise Fault(400, "Unknown Keep Models Loaded policy")
-        with self.lock:
+        fence = (self.engines.residency_policy_fence(wait=False) if hasattr(self.engines, "residency_policy_fence")
+                 else contextlib.nullcontext())
+        # frontend(connect) may already retain State.lock. Never wait for a
+        # launch fence here: that launch must be able to read adapter State.
+        with self.lock, fence:
+            if hasattr(self.engines, "validate_residency_policy"):
+                try:
+                    self.engines.validate_residency_policy(value)
+                except RuntimeError as exc:
+                    raise Fault(409, str(exc)) from exc
             self.state.set("policy", value)
             self.state.audit("policy", "frontend", {"value": value})
             self.healthy_since = None
@@ -951,8 +1071,10 @@ class Controller:
                         continue
                     if (pref.get("recovery_owned") and pref.get("want")
                             and observed["state"] in ("unloaded", "failed")
+                            and not observed.get("native_sleeping")
                             and not pref.get("manual") and not pref.get("pressure")
                             and not pref.get("swarm_residency")
+                            and not pref.get("startup_wait")
                             and not self.state.get("stop_all", False)
                             and not recovery.get("exhausted")):
                         self._queue_recovery(mid, observed.get("detail", "Managed engine exited unexpectedly"))
@@ -963,6 +1085,7 @@ class Controller:
                         (self.reconcile_startup or pref.get("pressure"))
                         and self.state.get("policy", "never") == "always"
                         and not pref.get("swarm_residency")
+                        and not pref.get("startup_wait")
                         and time.time() >= pref.get("retry_at", 0)
                         and pref.get("want")
                         and not pref.get("manual")
@@ -1072,6 +1195,22 @@ class Controller:
                 self._poll()
             except Exception as exc:
                 LOG.warning("Resource observation failed: %s", exc)
+            # Recurrence is durable control-plane work and must keep progressing
+            # even when an unrelated resource observation failed. Admission still
+            # passes through the same model, stop and pressure gates as any run.
+            if self.phase == "ready":
+                try:
+                    self.task_schedules.tick()
+                except Exception as exc:
+                    LOG.warning("Scheduled task observation failed: %s", exc)
+                training = getattr(self, "training_api", None)
+                if training is not None:
+                    try:
+                        # The facade advances preparation and its durable Start
+                        # intent after the UI or mentor session has disappeared.
+                        training.tick()
+                    except Exception as exc:
+                        LOG.warning("Train workflow monitor failed: %s", type(exc).__name__)
             self.finished.wait(self.interval)
 
     def close(self):

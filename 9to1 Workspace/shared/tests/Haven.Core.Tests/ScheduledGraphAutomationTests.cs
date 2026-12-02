@@ -23,6 +23,10 @@ public sealed class ScheduledGraphAutomationTests
     [Theory]
     [InlineData("every 2 hours trailing")]
     [InlineData("weekly Monday 08:30 trailing")]
+    [InlineData("daily ignored words 08:30")]
+    [InlineData("weekly 99 08:30")]
+    [InlineData("weekly 1 08:30")]
+    [InlineData("weekly Monday,Tuesday 08:30")]
     public void Recurrence_binding_rejects_trailing_tokens(string recurrence)
     {
         var trigger = Node("Schedule", "Recurrence", ("recurrence", recurrence));

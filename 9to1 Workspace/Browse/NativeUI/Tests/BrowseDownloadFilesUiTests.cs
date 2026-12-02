@@ -200,6 +200,7 @@ public sealed partial class BrowseNativeUiTests
         }
         public async Task Open()
         {
+            RegisterProductionImageResolver(Window);
             Window.Show(); await Observe(Window.InitializeAsync(), Window);
             // This fixture supplies Chromium only; explicitly activate that
             // renderer before claiming it owns a current completed transfer.

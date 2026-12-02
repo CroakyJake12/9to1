@@ -92,6 +92,38 @@ public sealed class PresentProductionTests : IDisposable
     }
 
     [Fact]
+    public async Task Undo_redo_and_cancel_after_save_preserve_repository_revision_and_reopen()
+    {
+        var repository = new PresentRepository(_paths);
+        var document = PresentDocument.Create("Initial");
+        await repository.SaveAsync(document, "Create", CancellationToken.None);
+        var editor = new PresentEditor(document);
+        Assert.True(editor.SetDocumentTitle("Edited"));
+        await repository.SaveAsync(editor.Document, "Edit saved", CancellationToken.None);
+        Assert.True(editor.Undo());
+        Assert.Equal(2, editor.Document.Version);
+        Assert.Equal("Edit saved", editor.Document.Metadata["lastSaveReason"]);
+        Assert.Equal("Initial", editor.Document.Title);
+        await repository.SaveAsync(editor.Document, "Undo saved", CancellationToken.None);
+        Assert.True(editor.Redo());
+        Assert.Equal(3, editor.Document.Version);
+        await repository.SaveAsync(editor.Document, "Redo saved", CancellationToken.None);
+        var slide = editor.SelectedSlide;
+        var title = slide.Title;
+        Assert.True(editor.PreviewSlideTitle(slide.Id, "Transient"));
+        await repository.SaveAsync(editor.Document, "Preview saved", CancellationToken.None);
+        Assert.True(editor.CancelLiveTextEdit());
+        Assert.Equal(5, editor.Document.Version);
+        Assert.Equal(title, editor.SelectedSlide.Title);
+        await repository.SaveAsync(editor.Document, "Cancellation saved", CancellationToken.None);
+        var reopened = await repository.LoadAsync(document.Id, CancellationToken.None);
+        Assert.NotNull(reopened);
+        Assert.Equal(6, reopened!.Version);
+        Assert.Equal("Edited", reopened.Title);
+        Assert.Equal(title, reopened.Slides[0].Title);
+    }
+
+    [Fact]
     public async Task Repository_rejects_stale_revision_without_overwriting_or_advancing_stale_copy()
     {
         var repository = new PresentRepository(_paths);

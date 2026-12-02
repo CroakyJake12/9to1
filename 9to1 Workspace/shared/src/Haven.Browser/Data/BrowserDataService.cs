@@ -33,6 +33,8 @@ public sealed record BrowserTabState(Guid Id, string Title, string Address, Brow
     public string ProfileId { get; init; } = string.Empty;
     /// <summary>Null means an older/narrow producer did not project the canonical pin flag.</summary>
     public bool? IsPinned { get; init; }
+    /// <summary>Optional user-authored tab label; page titles remain independent.</summary>
+    public string? TitleOverride { get; init; }
 }
 
 /// <summary>A standard tab's safe reopen metadata; it is not an open browser session.</summary>

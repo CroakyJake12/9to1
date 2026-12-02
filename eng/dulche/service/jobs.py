@@ -2,8 +2,10 @@
 
 import contextlib
 from dataclasses import dataclass
+import errno
 import hashlib
 import json
+import logging
 import os
 import re
 import stat
@@ -16,12 +18,19 @@ import subprocess
 import threading
 import time
 
-from state import Fault, identity
+from engine_profiles import EngineError
+from recipe_inputs import sealed_execution, validate_inputs
+from state import Fault, identity, retained_request
 import rag
-from swarm_recipe_grants import authorize_recipe, recipe_digest
+from swarm_recipe_grants import authorize_recipe, child_stop_reason, recipe_digest
+from run_recovery import RecipeFailure, RunRecovery, normalize_policy
+
+
+LOG = logging.getLogger("dulche")
 
 
 TERMINAL = {"completed", "failed", "stopped", "checkpointed", "review"}
+RECIPE_STORAGE_FLOOR = 60 * 2**30
 MAX_STEPS = 128
 
 
@@ -40,7 +49,7 @@ class RunStopReceipt:
         # same lock to retire its control and acknowledge its own cleanup.
         acknowledged = self._finished is None or self._finished.wait(timeout)
         with self._scheduler.cv:
-            status = self._scheduler.state.status(self._run)
+            status = self._scheduler.state.summary(self._run)
             status["settled"] = (
                 acknowledged
                 and self._run not in self._scheduler.active
@@ -49,7 +58,42 @@ class RunStopReceipt:
             return status
 
 
+def bound_recipe(scheduler, name, **scope):
+    # Preserve the legacy one-argument recipe seam used by existing owners.
+    if isinstance(name, str) and re.fullmatch(r"train-convert-[0-9a-f]{32}-[0-9a-f]{24}", name):
+        if getattr(scheduler, "supports_template_recipe_resolver", False) is not True:
+            raise Fault(503, "Scheduler lacks template recipe ownership verification")
+        return Scheduler._recipe(scheduler, name, **scope)
+    return scheduler._recipe(name)
+
+
+def snapshot_retrieval(request, resolve):
+    """Copy public retrieval fields into the exact admitted request shape.
+
+    Admission resolves and validates the current private corpus. Durable schedule
+    reconciliation uses its previously captured pin instead: a corpus being
+    replaced or removed after admission cannot invalidate an existing run's
+    identity or cause its committed action to be admitted a second time.
+    """
+    result = {**request, "steps": [dict(step) for step in request["steps"]]}
+    for step in result["steps"]:
+        if "rag_selection" in step:
+            raise Fault(400, "Retrieval selections are issued by the scheduler")
+        if step["type"] != "generate":
+            continue
+        payload = dict(step["payload"])
+        if "dulche_rag" in payload:
+            if request.get("external_client_id") or request.get("kind") == "swarm":
+                raise Fault(403, "Retrieval is limited to explicitly scoped local requests")
+            step["rag_selection"] = resolve(payload.pop("dulche_rag"))
+        step["payload"] = payload
+    return result
+
+
 class Scheduler:
+    supports_pinned_recipe_inputs = True
+    supports_template_recipe_resolver = True
+
     def __init__(self, state, engines, permitted, capacity, *, admit=None, prepare=None, recover=None):
         self.state, self.engines = state, engines
         self.permitted, self.capacity = permitted, capacity
@@ -59,19 +103,17 @@ class Scheduler:
         self.cv = threading.Condition(state.lock)
         self.active = {}
         self.closing = False
-        with state.transaction() as db:
-            db.execute(
-                """UPDATE runs SET state=CASE WHEN reason='recipe dispatched' THEN 'review'
-                ELSE 'checkpointed' END, reason='Service restarted; inspect the last saved step',updated=?
-                WHERE state='running'""",
-                (time.time(),),
-            )
+        self.recovery = RunRecovery(state)
+        self.recovery.restore()
         self.thread = threading.Thread(
             target=self._dispatch, name="dulche-dispatch", daemon=True
         )
         self.thread.start()
 
     def create(self, request, key=None):
+        if not isinstance(request, dict):
+            raise Fault(400, "A task request must be an object")
+        request = normalize_policy(request)
         model = request.get("model")
         steps = request.get("steps")
         if (
@@ -90,12 +132,10 @@ class Scheduler:
         schedule = request.get("not_before", 0)
         if (
             type(schedule) not in (int, float)
+            or not 0 <= schedule <= 253402300799
             or not math.isfinite(schedule)
-            or schedule < 0
         ):
             raise Fault(400, "not_before must be a UTC epoch timestamp")
-        if shutil.disk_usage(self.state.directory).free <= 50 * 2**30 + 32 * 2**20:
-            raise Fault(507, "Dulche state volume has reached its storage floor")
         for step in steps:
             if not isinstance(step, dict):
                 raise Fault(400, "Invalid step")
@@ -108,23 +148,23 @@ class Scheduler:
                 ):
                     raise Fault(400, "A generation step requires messages")
             elif step.get("type") == "recipe":
-                self._recipe(step.get("name"))
+                bound_recipe(self, step.get("name"), request=request, key=key, admitting=True)
+                alternatives = step.get("alternatives", [])
+                if not isinstance(alternatives, list) or len(alternatives) > 8:
+                    raise Fault(400, "Supply at most eight registered recipe alternatives")
+                names = {step.get("name")}
+                for alternative in alternatives:
+                    if (not isinstance(alternative, dict) or set(alternative) - {"name", "recipe_hash"}
+                            or not isinstance(alternative.get("name"), str) or alternative["name"] in names):
+                        raise Fault(400, "Recipe alternatives must name distinct registered recipes")
+                    bound_recipe(self, alternative["name"], request=request, key=key, admitting=True)
+                    names.add(alternative["name"])
             else:
                 raise Fault(400, "Unsupported step type")
-        # Retrieval is explicitly opted into on local generation requests.
-        # Normalize privately and bind the exact corpus revision before queue admission.
-        request = {**request, "steps": [dict(step) for step in steps]}
-        for step in request["steps"]:
-            if "rag_selection" in step:
-                raise Fault(400, "Retrieval selections are issued by the scheduler")
-            if step["type"] != "generate":
-                continue
-            payload = dict(step["payload"])
-            if "dulche_rag" in payload:
-                if request.get("external_client_id") or request.get("kind") == "swarm":
-                    raise Fault(403, "Retrieval is limited to explicitly scoped local requests")
-                step["rag_selection"] = rag.normalize(self.state.directory, payload.pop("dulche_rag"))
-            step["payload"] = payload
+        # Keep retrieval outside provider payloads and capture the exact corpus
+        # before durable admission. Swarms use their separately admitted parent
+        # corpus and include the excerpts before their own token-budget check.
+        request = snapshot_retrieval(request, lambda selection: rag.normalize(self.state.directory, selection))
         if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 256):
             raise Fault(400, "Invalid idempotency key")
         if any(s["type"] == "recipe" for s in steps) and not key:
@@ -147,6 +187,12 @@ class Scheduler:
                         409, "This idempotency key belongs to a different request"
                     )
                 return prior["id"]
+            # Exact idempotent lookups above do not admit, enqueue or replay work.
+            # A full volume must not hide an already committed run identity from
+            # a reconnecting caller. Keep the unchanged reserve for every new run,
+            # under the same transaction as the unique-key lookup and insertion.
+            if shutil.disk_usage(self.state.directory).free <= 50 * 2**30 + 32 * 2**20:
+                raise Fault(507, "Dulche state volume has reached its storage floor")
             if self.closing or (
                 request.get("kind") != "chat" and self.state.get("stop_all", False)
             ):
@@ -166,25 +212,36 @@ class Scheduler:
             self.cv.notify_all()
             return run
 
-    def _recipe(self, name):
+    def _recipe(self, name, *, request=None, key=None, run=None, admitting=False):
         if not isinstance(name, str) or not name:
             raise Fault(400, "A registered recipe name is required")
-        path = self.state.directory / "approved-recipes.json"
-        if not path.exists():
-            raise Fault(
-                403, "No development recipes have been registered by the local operator"
-            )
-        info = path.lstat()
-        if (
-            not path.is_file()
-            or path.is_symlink()
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
-            raise Fault(403, "Recipe registry must be a private operator-owned file")
-        recipe = json.loads(path.read_text()).get(name)
-        if not isinstance(recipe, dict):
-            raise Fault(403, "This development recipe has not been registered")
+        # Only the trusted Train owner can resolve this explicit template scope.
+        # Generated model text cannot install a resolver or supply recipe bytes.
+        automatic = bool(re.fullmatch(r"train-convert-[0-9a-f]{32}-[0-9a-f]{24}", name))
+        if automatic:
+            resolver = getattr(self, "training_recipe_resolver", None)
+            if resolver is None:
+                raise Fault(503, "Training recipe owner is not ready after service restoration")
+            recipe = resolver(name, request=request, key=key, run=run, admitting=admitting)
+            if type(recipe) is not dict:
+                raise Fault(403, "No admitted template authorizes this conversion recipe")
+        else:
+            path = self.state.directory / "approved-recipes.json"
+            if not path.exists():
+                raise Fault(
+                    403, "No development recipes have been registered by the local operator"
+                )
+            info = path.lstat()
+            if (
+                not path.is_file()
+                or path.is_symlink()
+                or info.st_uid != os.getuid()
+                or info.st_mode & 0o077
+            ):
+                raise Fault(403, "Recipe registry must be a private operator-owned file")
+            recipe = json.loads(path.read_text()).get(name)
+            if not isinstance(recipe, dict):
+                raise Fault(403, "This development recipe has not been registered")
         argv = recipe.get("argv")
         if (
             not isinstance(argv, list)
@@ -197,6 +254,7 @@ class Scheduler:
             )
         if not Path(recipe.get("cwd", "")).is_absolute():
             raise Fault(400, "Recipe must specify an absolute working directory")
+        validate_inputs(recipe)
         return recipe
 
     def global_capacity(self, incoming):
@@ -213,34 +271,84 @@ class Scheduler:
             with self.cv:
                 if self.closing:
                     return
+                now = time.time()
                 tickets = self.state.db.execute(
-                    "SELECT id,model FROM runs WHERE state='queued' AND "
-                    "COALESCE(json_extract(request,'$.not_before'),0)<=? ORDER BY created",
-                    (time.time(),),
+                    "SELECT r.id,r.model,r.request FROM runs r "
+                    "LEFT JOIN run_recovery rr ON r.id=rr.run "
+                    "WHERE r.state='queued' AND COALESCE(rr.retry_at,0)<=? ORDER BY r.created",
+                    (now,),
                 ).fetchall()
                 for row in tickets:
                     if row["id"] in self.active:
                         continue
-                    model = row["model"]
-                    if (
-                        sum(a["model"] == model for a in self.active.values())
-                        >= self.capacity(model)
-                        or len(self.active) >= self.global_capacity(model)
-                    ):
-                        continue
+                    # Decode each retained ticket independently. SQLite JSON extraction
+                    # over the whole queue can abort the sole dispatcher on one bad row.
                     try:
-                        if self.prepare_model is not None and not self.prepare_model(model):
+                        request = retained_request(row["request"])
+                        schedule = request.get("not_before", 0)
+                        if (type(schedule) not in (int, float)
+                                or not 0 <= schedule <= 253402300799
+                                or not math.isfinite(schedule)):
+                            raise Fault(409, "Retained run schedule is invalid; review required")
+                    except Fault as exc:
+                        # No admission or effect occurred here. Retain the original
+                        # authority, step, prior receipts and retry record for review.
+                        with self.state.transaction() as db:
+                            changed = db.execute(
+                                "UPDATE runs SET state='review',reason=?,updated=? WHERE id=? AND state='queued'",
+                                (str(exc), time.time(), row["id"]),
+                            ).rowcount
+                            if changed:
+                                self.state.record(row["id"], -1, "request_invalid", {"message": str(exc)})
+                        continue
+                    if schedule > now:
+                        continue
+                    model = row["model"]
+                    try:
+                        if request.get("kind") == "swarm":
+                            reason = child_stop_reason(
+                                self.state, request.get("swarm_id"), request.get("task_id"),
+                                request.get("swarm_job_kind"),
+                            )
+                            if reason:
+                                with self.state.transaction() as db:
+                                    db.execute(
+                                        "UPDATE runs SET state='stopped',reason=?,updated=? WHERE id=? AND state='queued'",
+                                        (reason, time.time(), row["id"]),
+                                    )
+                                    self.state.record(row["id"], -1, "parent_stop", {"reason": reason})
+                                continue
+                        if (
+                            sum(a["model"] == model for a in self.active.values())
+                            >= self.capacity(model)
+                            or len(self.active) >= self.global_capacity(model)
+                        ):
+                            continue
+                        # Benchmarks measure an explicitly loaded runtime. A
+                        # queued ticket cannot authorize starting a cold model.
+                        if request.get("kind") != "benchmark" and self.prepare_model is not None and not self.prepare_model(model):
                             continue
                         self.permitted(model, queued=True)
-                    except Fault as exc:
-                        if self.prepare_model is not None:
-                            # A blocked start must become a visible saved outcome, not an
-                            # indefinitely queued request. User suspension remains recoverable.
-                            self.state.db.execute(
+                    except Exception as exc:
+                        if self.recovery.retry(row["id"], exc, phase="admission"):
+                            continue
+                        if isinstance(exc, Fault) and self.prepare_model is None and request.get("kind") != "benchmark":
+                            # Retain the legacy dispatcher contract for a busy model.
+                            continue
+                        if isinstance(exc, (Fault, EngineError)):
+                            reason = str(exc)[:1500]
+                        else:
+                            LOG.exception("Admission failed for queued run %s", row["id"])
+                            reason = "Model admission failed (" + type(exc).__name__ + "); inspect service logs"
+                        # A failed admission must not kill the sole dispatcher or
+                        # strand unrelated durable tickets. Save the outcome and
+                        # event together; no external action has been dispatched.
+                        with self.state.transaction() as db:
+                            db.execute(
                                 "UPDATE runs SET state='failed',reason=?,updated=? WHERE id=? AND state='queued'",
-                                (str(exc)[:1500], time.time(), row["id"]),
+                                (reason, time.time(), row["id"]),
                             )
-                            self.state.record(row["id"], -1, "error", {"message": str(exc)[:1500]})
+                            self.state.record(row["id"], -1, "error", {"message": reason})
                         continue
                     run = row["id"]
                     control = {
@@ -249,18 +357,43 @@ class Scheduler:
                         "process": None,
                         "phase": "starting",
                         "finished": threading.Event(),
+                        "admitted": False,
                     }
                     self.active[run] = control
                     self.state.db.execute(
                         "UPDATE runs SET state='running',reason=NULL,updated=? WHERE id=?",
                         (time.time(), run),
                     )
-                    threading.Thread(
-                        target=self._execute,
-                        args=(run, control),
-                        name=f"dulche-{run[:8]}",
-                        daemon=True,
-                    ).start()
+                    try:
+                        threading.Thread(
+                            target=self._execute,
+                            args=(run, control),
+                            name=f"dulche-{run[:8]}",
+                            daemon=True,
+                        ).start()
+                        # The worker must acquire this same lock before effects.
+                        # A start that raises, even after creating a late thread,
+                        # never grants execution to its control.
+                        control["admitted"] = True
+                    except Exception as exc:
+                        control["cancel"].set()
+                        control["phase"] = "start_rejected"
+                        self.active.pop(run, None)
+                        control["finished"].set()  # No execution was admitted.
+                        reason = "Execution worker could not start (" + type(exc).__name__ + "): " + str(exc)[:1200]
+                        retryable = (isinstance(exc, RuntimeError) or
+                                     isinstance(exc, OSError) and exc.errno in {errno.EAGAIN, errno.ENOMEM})
+                        failure = Fault(503 if retryable else 500, reason)
+                        scheduled = self.recovery.retry(run, failure, phase="admission")
+                        with self.state.transaction() as db:
+                            if not scheduled:
+                                db.execute(
+                                    "UPDATE runs SET state='failed',reason=?,updated=? WHERE id=? AND state='running'",
+                                    (reason, time.time(), run),
+                                )
+                            self.state.record(run, -1, "worker_start_failed", {
+                                "message": reason, "execution_admitted": False, "retry_scheduled": scheduled,
+                            })
                 self.cv.wait(timeout=0.5)
 
     def _stream(self, run, attempt, payload, response, cancel, started):
@@ -348,26 +481,23 @@ class Scheduler:
         with self.cv:
             if control["cancel"].is_set():
                 raise Fault(409, "Execution interrupted")
-            recipe = self._recipe(step["name"])
-            digest = recipe_digest(recipe)
             request = self.state.status(run, full=True)["request"]
+            recipe = bound_recipe(self, step["name"], request=request, run=run)
+            digest = recipe_digest(recipe)
+            task_grant = None
             if request.get("kind") == "swarm":
-                authorize_recipe(self.state, request, step["name"], recipe)
+                task_grant = authorize_recipe(self.state, request, step["name"], recipe)
             # Pin the operator-approved exact recipe at enqueue time, including its arguments.
             if step.get("recipe_hash") != digest:
                 raise Fault(409, "The registered recipe changed; approve a new run")
             logdir = self.state.directory / "logs"
             logdir.mkdir(mode=0o700, exist_ok=True)
+            # Apply the existing running-tool storage floor before any external
+            # action starts. A pressure refusal is an admission failure, not an
+            # uncertain recipe effect. Keep the runtime check for later changes.
+            if shutil.disk_usage(logdir).free < RECIPE_STORAGE_FLOOR:
+                raise Fault(507, "Development action cannot start: recipe log volume is below its storage floor")
             log = logdir / f"{run}-{n}-{identity()}.log"
-            self.state.db.execute(
-                "UPDATE runs SET reason='recipe dispatched' WHERE id=?", (run,)
-            )
-            self.state.record(
-                run,
-                n,
-                "dispatch",
-                {"recipe": step["name"], "hash": digest, "log": str(log)},
-            )
             input_source = step.get("input_from_step")
             input_file = None
             if input_source is not None:
@@ -429,25 +559,55 @@ class Scheduler:
                     != hashlib.sha256(deliverable.encode()).hexdigest()
                 ):
                     raise Fault(409, "Artifact failed content hash verification")
-                if value.get("swarm_id") != sid or value.get("task_id") != tid:
-                    raise Fault(
-                        409, "Artifact identity does not match the scheduled task"
-                    )
+                if (value.get("swarm_id") != sid or value.get("task_id") != tid
+                        or not task_grant
+                        or value.get("artifact_sha256") != task_grant.get("artifact_sha256")
+                        or deliverable != task_grant.get("deliverable")
+                        or value.get("role") != task_grant.get("role")
+                        or value.get("acceptance") != task_grant.get("acceptance")):
+                    raise Fault(409, "Artifact differs from the durable authorized task")
                 input_file = tempfile.TemporaryFile(dir=logdir)
                 input_file.write(data)
                 input_file.seek(0)
             with contextlib.ExitStack() as stack:
                 if input_file:
                     stack.enter_context(input_file)
+                execution = stack.enter_context(sealed_execution(recipe))
+                launch_options = ({k: execution[k] for k in ("executable", "pass_fds")}
+                                  if execution is not None else {})
+                execution_receipt = ({"execution": execution["mode"],
+                                      "executable_sha256": execution["sha256"]}
+                                     if execution is not None else {})
+                if shutil.disk_usage(logdir).free < RECIPE_STORAGE_FLOOR:
+                    raise Fault(507, "Development action cannot start: recipe log volume is below its storage floor")
                 f = stack.enter_context(log.open("xb"))
-                proc = subprocess.Popen(
-                    recipe["argv"],
-                    cwd=recipe["cwd"],
-                    stdin=input_file or subprocess.DEVNULL,
-                    stdout=f,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
+                # Preparation failures have no external effects to review. Save
+                # uncertainty only after input/log validation, immediately before
+                # launch, while retaining the scheduler's cancellation lock.
+                with self.state.transaction() as db:
+                    db.execute("UPDATE runs SET reason='recipe dispatched' WHERE id=?", (run,))
+                    self.state.record(run, n, "dispatch", {
+                        "recipe": step["name"], "hash": digest, "log": str(log),
+                        **execution_receipt,
+                    })
+                try:
+                    proc = subprocess.Popen(
+                        recipe["argv"],
+                        cwd=recipe["cwd"],
+                        stdin=input_file or subprocess.DEVNULL,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                        **launch_options,
+                    )
+                except OSError as exc:
+                    # Popen did not hand back a process: there is no dispatched tool
+                    # effect to approve. Retain the diagnostic and try a pinned route.
+                    with self.state.transaction() as db:
+                        db.execute("UPDATE runs SET reason='recipe not started' WHERE id=?", (run,))
+                        self.state.record(run, n, "dispatch_failed", {"recipe": step["name"], "message": str(exc)[:1500]})
+                    raise RecipeFailure(422, "Development action could not start: " + str(exc),
+                                        replay_safe=True, started=False) from exc
             control["process"] = proc
             control["phase"] = "tool"
         try:
@@ -458,21 +618,32 @@ class Scheduler:
                 if (
                     control["cancel"].wait(0.15)
                     or time.monotonic() >= deadline
-                    or shutil.disk_usage(logdir).free < 60 * 2**30
+                    or shutil.disk_usage(logdir).free < RECIPE_STORAGE_FLOOR
                 ):
                     self._terminate(proc)
                     raise Fault(
                         409,
                         "Interrupted development action; review the log before continuing",
                     )
+            # A process exit is different from an interrupted/unknown action.
+            # Retain typed evidence without converting a non-replay-safe action
+            # into a retry or discarding its earlier committed effects.
+            with self.cv:
+                self.state.record(run, n, "recipe_exit", {
+                    "recipe": step["name"], "hash": digest, "log": str(log),
+                    "exit_code": proc.returncode, "process_exited": True,
+                    "cancelled": control["cancel"].is_set(), **execution_receipt,
+                })
             if proc.returncode:
-                raise Fault(
-                    422, f"Development action exited {proc.returncode}; log {log}"
+                raise RecipeFailure(
+                    422, f"Development action exited {proc.returncode}; log {log}",
+                    replay_safe=recipe.get("retry_safe") is True, started=True,
                 )
             return {
                 "recipe": step["name"],
                 "exit_code": proc.returncode,
                 "log": str(log),
+                **execution_receipt,
             }
         finally:
             with self.cv:
@@ -494,18 +665,33 @@ class Scheduler:
             pass
 
     def prepare(self, request):
+        request = normalize_policy(request)
         for step in (
             request.get("steps", []) if isinstance(request.get("steps"), list) else []
         ):
             if isinstance(step, dict) and step.get("type") == "recipe":
-                recipe = self._recipe(step.get("name"))
+                recipe = bound_recipe(self, step.get("name"), request=request)
                 if request.get("kind") == "swarm":
                     authorize_recipe(self.state, request, step["name"], recipe)
                 step["recipe_hash"] = recipe_digest(recipe)
+                alternatives = step.get("alternatives", [])
+                if not isinstance(alternatives, list) or len(alternatives) > 8:
+                    raise Fault(400, "Supply at most eight registered recipe alternatives")
+                for alternative in alternatives:
+                    if not isinstance(alternative, dict):
+                        raise Fault(400, "Recipe alternatives must be objects")
+                    other = bound_recipe(self, alternative.get("name"), request=request)
+                    if request.get("kind") == "swarm":
+                        authorize_recipe(self.state, request, alternative.get("name"), other)
+                    alternative["recipe_hash"] = recipe_digest(other)
         return request
 
     def _execute(self, run, control):
         try:
+            with self.cv:
+                if (self.active.get(run) is not control or not control.get("admitted", True)
+                        or control["cancel"].is_set()):
+                    return
             info = self.state.status(run, full=True)
             request = info["request"]
             for n in range(info["step"], len(request["steps"])):
@@ -515,8 +701,23 @@ class Scheduler:
                         or self.state.status(run)["state"] != "running"
                     ):
                         return
+                    if request.get("kind") == "swarm":
+                        reason = child_stop_reason(
+                            self.state, request.get("swarm_id"), request.get("task_id"),
+                            request.get("swarm_job_kind"),
+                        )
+                        if reason:
+                            with self.state.transaction() as db:
+                                db.execute(
+                                    "UPDATE runs SET state='stopped',reason=?,updated=? WHERE id=? AND state='running'",
+                                    (reason, time.time(), run),
+                                )
+                                self.state.record(run, -1, "parent_stop", {"reason": reason})
+                            return
+                    control["emitted"] = False
+                    control["phase"] = "admission"
                     self.permitted(info["model"], queued=True)
-                step = request["steps"][n]
+                step = self.recovery.selected_step(run, n, request["steps"][n])
                 if step["type"] == "recipe":
                     result = self._run_recipe(run, n, step, control)
                 else:
@@ -534,6 +735,14 @@ class Scheduler:
                     retrieval = None
                     if "rag_selection" in step:
                         payload, retrieval = rag.augment(self.state.directory, payload, step["rag_selection"])
+                    elif request.get("kind") == "swarm":
+                        retrieval = rag.validate_swarm_dispatch(self.state, request, payload)
+                    with self.cv:
+                        control["phase"] = "benchmark_validation" if request.get("kind") == "benchmark" else "inference"
+                    benchmark_before = None
+                    if request.get("kind") == "benchmark":
+                        from benchmarks import validate_dispatch
+                        benchmark_before = validate_dispatch(self.engines, request)
                     with self.cv:
                         control["phase"] = "inference"
                     stream = payload.get("stream", False)
@@ -554,6 +763,16 @@ class Scheduler:
                         )
                     result["elapsed_s"] = time.monotonic() - started
                     result["dulche_attempt"] = attempt
+                    if benchmark_before is not None:
+                        # Evidence is bound on both sides of actual generation;
+                        # an admission-time profile is insufficient if the model,
+                        # adapter or runtime changed while a ticket was queued.
+                        with self.cv:
+                            control["phase"] = "benchmark_validation"
+                        result["benchmark_observation"] = {
+                            "before": benchmark_before,
+                            "after": validate_dispatch(self.engines, request),
+                        }
                     if retrieval is not None:
                         result["dulche_retrieval"] = retrieval
                     if not result.get("choices"):
@@ -565,6 +784,7 @@ class Scheduler:
                     db.execute(
                         "INSERT INTO steps VALUES(?,?,?)", (run, n, json.dumps(result))
                     )
+                    db.execute("DELETE FROM run_recovery WHERE run=?", (run,))
                     # A successful external step that raced a stop is no longer uncertain.
                     park = control.get("park_as", "stopped")
                     reason = control.get("park_reason", "Emergency stop")
@@ -602,18 +822,29 @@ class Scheduler:
             # steps retain their existing uncertain-action review and are never replayed here.
             recover = getattr(self, "recover", None)
             if (recover is not None and control.get("phase") == "inference"
+                    and request.get("kind") != "benchmark"
                     and not control["cancel"].is_set()):
                 try:
                     recovery = bool(recover(control["model"], exc))
                 except Exception:
                     pass  # Original generation error remains the saved cause.
             with self.cv:
+                durable_retry = (
+                    not self.closing and not control["cancel"].is_set()
+                    and self.recovery.retry(run, exc, phase=control.get("phase"),
+                                            emitted=control.get("emitted", False), engine_recovering=recovery)
+                )
                 prior_retries = self.state.get("run-recovery:" + run, 0)
-                retry = (recovery and not control.get("emitted")
+                # Preserve the existing two-attempt chat recovery contract. New
+                # autonomous requests own their explicit, persisted retry budget.
+                has_policy = "recovery" in self.state.status(run, full=True)["request"]
+                retry = (not durable_retry and not has_policy and recovery and not control.get("emitted")
                          and prior_retries < 2 and not self.closing
                          and not control["cancel"].is_set()
                          and self.state.status(run)["state"] == "running")
-                if retry:
+                if durable_retry:
+                    pass
+                elif retry:
                     self.state.set("run-recovery:" + run, prior_retries + 1)
                     self.state.db.execute(
                         "UPDATE runs SET state='queued',reason='Recovering inference',updated=? WHERE id=?",
@@ -621,6 +852,11 @@ class Scheduler:
                     )
                     self.state.record(run, -1, "recovery_pending", {"attempt": prior_retries + 1, "message": str(exc)[:1500]})
                 else:
+                    if isinstance(exc, RecipeFailure) and exc.replay_safe:
+                        self.state.db.execute(
+                            "UPDATE runs SET reason='Replay-safe action failed' WHERE id=? AND state='running'",
+                            (run,),
+                        )
                     self.state.db.execute(
                         """UPDATE runs SET state=CASE WHEN reason='recipe dispatched' THEN 'review'
                         ELSE 'failed' END,reason=?,updated=? WHERE id=? AND state='running'""",
@@ -629,10 +865,12 @@ class Scheduler:
                     self.state.record(run, -1, "error", {"message": str(exc)[:1500], "model_recovering": recovery})
         finally:
             with self.cv:
-                self.active.pop(run, None)
+                owned = self.active.get(run) is control
+                if owned:
+                    self.active.pop(run)
                 control["finished"].set()
                 if (
-                    control.get("resume_after_checkpoint")
+                    owned and control.get("resume_after_checkpoint")
                     and not self.closing
                     and self.state.status(run)["reason"] == "Model suspended"
                 ):
@@ -655,10 +893,13 @@ class Scheduler:
 
     def stop(self, run=None, model=None, emergency=True):
         with self.cv, self.state.transaction() as db:
-            if run:
-                self.state.status(run)
+            if run and not db.execute("SELECT 1 FROM runs WHERE id=?", (run,)).fetchone():
+                raise Fault(404, "Unknown run")
             if emergency and not run and not model:
                 self.state.set("stop_all", True)
+                # A supervisor may be between child runs when Stop is pressed.
+                # Clearing the global admission latch must not erase that stop.
+                self.state.set("stop_generation", int(self.state.get("stop_generation", 0)) + 1)
             sql = "SELECT id,state,reason,request FROM runs WHERE state IN ('queued','running','checkpointed','failed')"
             params = []
             if run:
@@ -669,12 +910,16 @@ class Scheduler:
                 params.append(model)
             affected = []
             for row in db.execute(sql, params).fetchall():
-                if (
-                    emergency
-                    and not run
-                    and json.loads(row["request"]).get("kind") == "chat"
-                ):
-                    continue
+                if emergency and not run:
+                    # Only a positively identified chat has the existing
+                    # emergency-stop exemption. Invalid authority cannot
+                    # prevent the owner stopping this or other agent runs.
+                    try:
+                        kind = retained_request(row["request"]).get("kind")
+                    except Fault:
+                        kind = None
+                    if kind == "chat":
+                        continue
                 if not emergency and row["state"] in ("checkpointed", "failed"):
                     continue
                 rid = row["id"]
@@ -694,7 +939,9 @@ class Scheduler:
                 detail = (
                     "Emergency stop"
                     if emergency
-                    else ("Model suspended" if model else "Service shutdown checkpoint")
+                    else ("Model suspended" if model else
+                          "Service shutdown queued checkpoint" if row["state"] == "queued" else
+                          "Service shutdown checkpoint")
                 )
                 if control:
                     control["park_reason"] = detail
@@ -716,7 +963,35 @@ class Scheduler:
                 return
             if info["state"] not in {"checkpointed", "stopped", "failed"}:
                 raise Fault(409, "This run cannot be resumed without review")
+            if auto:
+                # Model restoration is not permission to restart a held Swarm.
+                # Check the durable parent and exact linked child under the
+                # same state lock as the queue transition.
+                request = json.loads(self.state.db.execute(
+                    "SELECT request FROM runs WHERE id=?", (run,)
+                ).fetchone()[0])
+                if request.get("kind") == "swarm":
+                    sid, tid = request.get("swarm_id"), request.get("task_id")
+                    kind = request.get("swarm_job_kind")
+                    try:
+                        if child_stop_reason(self.state, sid, tid, kind):
+                            raise Fault(409, "Swarm child no longer owns automatic resume")
+                        row = self.state.db.execute(
+                            "SELECT doc FROM swarms WHERE id=?", (sid,)
+                        ).fetchone()
+                        doc = json.loads(row[0]) if row else {}
+                        linked = any(
+                            h.get("run") == run and h.get("handled") is False
+                            and h.get("worker") == tid and h.get("model") == info["model"]
+                            and (kind is None or h.get("kind") == kind)
+                            for h in doc.get("jobs", {}).values()
+                        )
+                        if doc.get("state") != "running" or not linked:
+                            raise Fault(409, "Swarm parent or child is not eligible for automatic resume")
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        raise Fault(409, "Swarm resume authority is invalid") from None
             self.admit(info["model"])
+            self.state.db.execute("DELETE FROM run_recovery WHERE run=?", (run,))
             self.state.db.execute(
                 "UPDATE runs SET state='queued',reason=NULL,updated=? WHERE id=?",
                 (time.time(), run),

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -110,6 +111,28 @@ public sealed class HomeModelPickerConversationTests
         Assert.False(bindings.TrySetValue("CompactSpecialistQuery", "foreign late input"));
     }
 
+    [AvaloniaFact]
+    public void Picker_progress_and_discrete_slider_lower_through_the_registered_native_contract()
+    {
+        using var loader = new CuiControlLoader(new CuiControlRegistry());
+        var document = new CuiRichParser().Parse("""
+            <Cui><Page><Container Type="Vertical Stack">
+              <Input id="probe-progress" Type="Progress" IsIndeterminate="true" />
+              <Input id="probe-reasoning" Type="Slider" Minimum="0" Maximum="4" Value="2"
+                     TickFrequency="2" IsSnapToTickEnabled="true" SmallChange="2" LargeChange="2" />
+            </Container></Page></Cui>
+            """);
+        var result = loader.TryLoad(document);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+        var root = Assert.IsAssignableFrom<Control>(result.Root);
+        Assert.True(Find<ProgressBar>(root, "probe-progress").IsIndeterminate);
+        var slider = Find<Slider>(root, "probe-reasoning");
+        Assert.True(slider.IsSnapToTickEnabled);
+        Assert.Equal(2d, slider.TickFrequency);
+        Assert.Equal(2d, slider.SmallChange);
+        Assert.Equal(2d, slider.LargeChange);
+    }
+
     [AvaloniaTheory]
     [InlineData("Glow", 400)]
     [InlineData("Glow", 720)]
@@ -117,12 +140,20 @@ public sealed class HomeModelPickerConversationTests
     [InlineData("Professional", 400)]
     [InlineData("Professional", 720)]
     [InlineData("Professional", 1440)]
+    [InlineData("Playful", 400)]
+    [InlineData("Playful", 1440)]
     public async Task Authored_picker_keeps_actual_context_search_and_Specialist_controls_inside_viewport(string themeName, int width)
     {
+        // Keep the current test cancellation token across Avalonia dispatcher continuations.
+        var token = Token;
         var source = new ConversationSource(); var controller = new HomeModelPickerCuiController(
             new HomeModelPickerRouteEditor(new Routes()), conversationSource: source);
         using var theme = new CuiThemePreferenceContext(new PickerTheme(themeName));
-        using var loader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+        // Mirror the production picker loader: the authored footer glyphs (canonical settings gear
+        // and chevron) resolve through the shared vector catalogue, as in the shipped host.
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        using var loader = new CuiControlLoader(registry);
         loader.SetThemePreferenceContext(theme);
         loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
         loader.SetActionDispatcher(new PickerDispatcher(controller));
@@ -134,25 +165,41 @@ public sealed class HomeModelPickerConversationTests
         try
         {
             loader.WireBindings(root);
-            await controller.OpenAsync("User", "chat", Token);
+            await controller.OpenAsync("User", "chat", token);
             window.Show(); await PumpAsync(window);
             Assert.True(ButtonAt(root, "compact-model-main-role").TryFindResource("CuiWorkspaceBrush", out var workspaceBrush));
             window.Background = Assert.IsAssignableFrom<IBrush>(workspaceBrush);
             Assert.True(ButtonAt(root, "compact-model-main-role").TryFindResource("CuiEffectiveThemeName", out var actualTheme));
             Assert.Equal(themeName, actualTheme);
             ButtonAt(root, "compact-model-context").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Token); await PumpAsync(window);
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             Assert.Contains($"{524288:N0}", Find<TextBlock>(root, "compact-model-configured-context").Text, StringComparison.Ordinal);
             ButtonAt(root, "compact-model-participant").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Token); await PumpAsync(window);
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             var search = Find<TextBox>(root, "compact-model-specialist-search");
             search.Text = "beta"; await PumpAsync(window);
             Assert.Equal("beta", Value<string>(controller.Surface, "CompactSpecialistQuery"));
             var beta = Assert.Single(root.GetVisualDescendants().OfType<Button>(),
                 item => AutomationProperties.GetName(item) == source.Beta.Name);
             beta.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Token); await PumpAsync(window);
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             Assert.Equal(source.Beta.Name, Find<TextBlock>(root, "compact-model-participant-selection").Text);
+            // The selected Specialist's accent surface must own both text inks.
+            // An authored soft-chrome colour used to override the compound-button default.
+            beta = Assert.Single(root.GetVisualDescendants().OfType<Button>(),
+                item => AutomationProperties.GetName(item) == source.Beta.Name);
+            var description = Assert.Single(beta.GetVisualDescendants().OfType<TextBlock>(),
+                item => item.Text == source.Beta.Description);
+            Assert.NotNull(beta.Foreground);
+            Assert.Equal(beta.Foreground, description.Foreground);
+            if (themeName == "Playful")
+            {
+                var fill = Assert.IsAssignableFrom<IGradientBrush>(beta.Background);
+                var ink = Assert.IsAssignableFrom<ISolidColorBrush>(beta.Foreground).Color;
+                Assert.All(fill.GradientStops, stop => Assert.True(CuiContrast.Ratio(ink, stop.Color) >= 4.5,
+                    $"Selected Specialist: {ink} on {stop.Color}"));
+            }
+
             foreach (var control in new Control[] { search, beta, ButtonAt(root, "compact-model-specialist-none"),
                 Find<TextBlock>(root, "compact-model-configured-context") })
             {
@@ -168,8 +215,73 @@ public sealed class HomeModelPickerConversationTests
                 frame.Save(Path.Combine(captures, $"model-picker-{themeName.ToLowerInvariant()}-participant-context-{width}x900.png"));
             }
             ButtonAt(root, "compact-model-specialist-none").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
             Assert.Equal(2, source.Selections);
+        }
+        finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1440, 900)]
+    [InlineData(720, 900)]
+    [InlineData(360, 900)]
+    public async Task Expanded_model_settings_render_the_1120px_two_column_surface_with_real_state(int width, int height)
+    {
+        // Atlas host-model-settings parity: one 1120px body, role tabs, then a
+        // 1.1fr/1fr setting grid whose values come from the real route projection.
+        var token = Token;
+        var source = new ConversationSource(); var routes = new Routes();
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(routes),
+            HomeModelPickerCuiSurface.LoadDefault(), conversationSource: source);
+        using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        using var loader = new CuiControlLoader(registry);
+        loader.SetThemePreferenceContext(theme);
+        loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
+        loader.SetActionDispatcher(new PickerDispatcher(controller));
+        var result = loader.TryLoad(controller.Surface.Document);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+        var root = Assert.IsAssignableFrom<Control>(result.Root);
+        var window = new Window { Width = width, Height = height, Content = new ScrollViewer
+            { Content = root, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } };
+        try
+        {
+            loader.WireBindings(root);
+            await controller.OpenAsync("User", "chat", token);
+            await controller.ExecuteAsync(new(HomeModelPickerAction.RefreshCatalogue), token);
+            window.Show(); await PumpAsync(window);
+            ButtonAt(root, "compact-model-picker-edit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+            Assert.True(controller.Surface.IsSettingsOpen);
+
+            var surface = Find<CuiContainerControl>(root, "model-settings-surface");
+            Assert.True(surface.IsEffectivelyVisible);
+            Assert.Equal(1120d, surface.MaxWidth);
+            Assert.Equal(HorizontalAlignment.Center, surface.HorizontalAlignment);
+            var columns = Find<CuiContainerControl>(root, "model-settings-columns");
+            var grid = Assert.IsType<Grid>(columns.Layout);
+            Assert.Equal(2, grid.ColumnDefinitions.Count);
+            Assert.Equal(1.1d, grid.ColumnDefinitions[0].Width.Value, 3);
+            Assert.Equal(1d, grid.ColumnDefinitions[1].Width.Value, 3);
+            Assert.True(Find<CuiContainerControl>(root, "settings-model-column").IsEffectivelyVisible);
+            Assert.True(Find<CuiContainerControl>(root, "settings-controls-column").IsEffectivelyVisible);
+
+            var inference = ButtonAt(root, "settings-model-inference-role");
+            Assert.True(inference.IsEffectivelyVisible);
+            Assert.Equal("Inference", inference.Content);
+            Assert.Equal("Active route: chat.active", Find<TextBlock>(root, "settings-model-route-state").Text);
+            Assert.Equal("Unavailable", Find<TextBlock>(root, "settings-model-reasoning-value").Text);
+            foreach (var control in new Control[] { surface, columns, inference,
+                Find<CuiContainerControl>(root, "settings-controls-column"), ButtonAt(root, "settings-model-voice-role") })
+            {
+                var origin = control.TranslatePoint(default, window);
+                Assert.NotNull(origin);
+                Assert.True(control.Bounds.Width > 0); Assert.True(control.Bounds.Height > 0);
+                Assert.InRange(origin.Value.X, 0, width);
+                Assert.True(origin.Value.X + control.Bounds.Width <= width + 1,
+                    $"{control.Name} overflows {width}px: x={origin.Value.X}, width={control.Bounds.Width}");
+            }
         }
         finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
     }
@@ -196,9 +308,12 @@ public sealed class HomeModelPickerConversationTests
     {
         public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
         {
+            if (command == "ShowModelSettings") { controller.Surface.SetSettingsOpen(true); return; }
+            if (command == "ShowCompactPicker") { controller.Surface.SetSettingsOpen(false); return; }
             var request = command switch
             {
                 "ToggleCompactSection" => new HomeModelPickerActionRequest(HomeModelPickerAction.ToggleCompactSection, FamilyKey: (string?)parameter),
+                "SelectCompactRole" => new(HomeModelPickerAction.SelectCompactRole, Category: (string?)parameter),
                 "ChooseCompactSpecialist" => new(HomeModelPickerAction.ChooseCompactSpecialist,
                     SpecialistSelection: Assert.IsType<HomeModelPickerSpecialistSelection>(parameter)),
                 _ => throw new InvalidOperationException("Unexpected picker test action: " + command)

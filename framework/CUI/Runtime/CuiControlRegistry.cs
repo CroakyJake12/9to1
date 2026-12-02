@@ -405,7 +405,7 @@ public sealed class CuiControlRegistry
         var input = common.Concat(new[]
         {
             "Type", "Text", "Value", "Checked", "IsChecked", "PlaceholderText", "AcceptsReturn", "SubmitAction", "Foreground",
-            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "VerticalContentAlignment"
+            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "IsIndeterminate", "TickFrequency", "IsSnapToTickEnabled", "SmallChange", "LargeChange", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "VerticalContentAlignment"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var content = common.Concat(new[]
         {
@@ -503,6 +503,9 @@ public sealed class CuiControlRegistry
             ("AcceptsReturn", "boolean", typeof(bool), true), ("PlaceholderText", "text", typeof(string), true),
             ("Watermark", "text", typeof(string), true), ("PasswordChar", "text", typeof(string), true),
             ("Minimum", "number", typeof(double), true), ("Maximum", "number", typeof(double), true), ("Increment", "number", typeof(double), true),
+            ("IsIndeterminate", "boolean", typeof(bool), true), ("IsSnapToTickEnabled", "boolean", typeof(bool), true),
+            ("TickFrequency", "number", typeof(double), true), ("SmallChange", "number", typeof(double), true),
+            ("LargeChange", "number", typeof(double), true),
             ("WriteBack", "boolean", typeof(bool), true),
             ("X", "number", typeof(double), true), ("Y", "number", typeof(double), true),
             ("XPixel", "length", typeof(double), true), ("YPixel", "length", typeof(double), true),

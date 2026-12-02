@@ -37,6 +37,9 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     private readonly DeveloperProjectTemplateMaterializer? _templateMaterializer;
     private readonly Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _registerTemplateProject;
     private readonly Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _openTemplateProject;
+    // A normal, explicit Files workspace setup/preflight on the same native route.
+    // A non-null message is a recoverable user-input refusal, not a failed creation.
+    private readonly Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
     private DeveloperProjectTemplateOption[] _templateOptions = [];
     private string _templateQuery = "";
     private string[] _templateProviderChoices = ["All providers"];
@@ -88,6 +91,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     private string _projectQuery = "";
     private int _projectPage;
     private const int ProjectPageSize = 100;
+    // The CUI renderer queries the list, paging and per-row action availability repeatedly
+    // in a single render. Retain one projection of the exact current metadata, filter and
+    // preference snapshot; never reuse it across a changed census or unavailable state.
+    private ProjectProjection? _projectProjection;
+    internal long ProjectProjectionBuildCount { get; private set; }
+    internal string RouteTimingId { get; set; } = Guid.NewGuid().ToString("N");
 
     public DeveloperSavedProjectsPage(SpaceDevelopmentReferenceCatalog originalCatalog, SpaceRegistry originalSpaces,
         ICuiSceneReadiness originalHomeReadiness, Action demandOriginalHomeJoin,
@@ -99,7 +108,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         DeveloperProjectCatalog? templateCatalog = null,
         DeveloperProjectTemplateMaterializer? templateMaterializer = null,
         Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? registerTemplateProject = null,
-        Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? openTemplateProject = null)
+        Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? openTemplateProject = null,
+        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null)
     {
         ArgumentNullException.ThrowIfNull(originalCatalog); ArgumentNullException.ThrowIfNull(originalSpaces);
         ArgumentNullException.ThrowIfNull(originalHomeReadiness); ArgumentNullException.ThrowIfNull(demandOriginalHomeJoin);
@@ -118,6 +128,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         _manualWorkspaces = manualWorkspaces; _openExistingManual = openExistingManual; _createManualProject = createManualProject;
         _templateCatalog = templateCatalog; _templateMaterializer = templateMaterializer;
         _registerTemplateProject = registerTemplateProject; _openTemplateProject = openTemplateProject;
+        _prepareProjectDestination = prepareProjectDestination;
         _connectionLifetime = originalConnectionLifetime; _windowLifetime = originalWindowLifetime;
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         retainActualPartial(this); // Original shell captures this SAME page before any host/document/publication.
@@ -202,7 +213,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             original.ThrowRetained();
         });
     }
-    public void Deactivate() { lock (_gate) { _active = false; _generation++; _metadataAvailable = false; } }
+    public void Deactivate() { lock (_gate) { _active = false; _generation++; _metadataAvailable = false; _projectProjection = null; } }
 
     private async Task<CuiSceneAvailability> ObserveOriginalHomeAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
     {
@@ -217,7 +228,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
 
     private async Task RefreshOriginalAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
     {
-        var read = ReadAndPublishOriginalAsync(original, token);
+        long sequence; lock (_gate) sequence = ++_readSequence;
+        var read = ReadAndPublishOriginalAsync(original, sequence, token);
         try { await original.AwaitAsync(read).ConfigureAwait(false); }
         catch (Exception error)
         {
@@ -233,7 +245,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     _startPreferencesAvailable = false;
                     _setupStatus = "Saved setup preferences could not be read. Your current setup choices were retained; refresh to try again.";
                     _status = "Saved projects could not be read. Refresh to try again.";
-                });
+                }, sequence);
                 await original.AwaitAsync(unavailable).ConfigureAwait(false);
             }
             catch (Exception publicationError) { original.Capture(unavailable, publicationError); }
@@ -241,17 +253,28 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         }
     }
 
-    private async Task ReadAndPublishOriginalAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
+    private bool IsCurrentRead(long sequence)
+    { lock (_gate) return _readSequence == sequence; }
+
+    private async Task ReadAndPublishOriginalAsync(DesktopOriginalWorkLifetime.Original original, long sequence, CancellationToken token)
     {
-        long sequence; lock (_gate) sequence = ++_readSequence;
-        await PublishAsync(original, () => { _page = null; _manualRows = []; _metadataAvailable = false; _manualMetadataAvailable = false; _startPreferencesAvailable = false; _templateCatalogAvailable = false; _templateOptions = []; _templateReview = null; _projectPage = 0; _manualCatalogStatus = "Reading saved manual project roots…"; _status = "Reading saved projects…"; }).ConfigureAwait(false);
+        await PublishAsync(original, () => { _page = null; _manualRows = []; _metadataAvailable = false; _manualMetadataAvailable = false; _projectProjection = null; _startPreferencesAvailable = false; _templateCatalogAvailable = false; _templateOptions = []; _templateReview = null; _projectPage = 0; _manualCatalogStatus = "Reading saved manual project roots…"; _status = "Reading saved projects…"; }, sequence).ConfigureAwait(false);
+        if (!IsCurrentRead(sequence)) return;
+        var trace = RouteTimingId + "/" + sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var phase = System.Diagnostics.Stopwatch.GetTimestamp();
         var before = await ObserveOriginalHomeAsync(original, token).ConfigureAwait(false);
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-home-before", phase);
+        if (!IsCurrentRead(sequence)) return;
         if (before.State != CuiSceneAvailabilityState.Ready)
-        { await PublishAsync(original, () => _status = before.Message).ConfigureAwait(false); return; }
+        { await PublishAsync(original, () => _status = before.Message, sequence).ConfigureAwait(false); return; }
         var stored = await original.AwaitAsync(InvokeOriginalSource(() => _spaces!.ReadExistingPageAsync(
             SpaceDevelopmentReferenceCatalog.MaximumSelectedSpaces, token))).ConfigureAwait(false);
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-space-list", phase);
+        if (!IsCurrentRead(sequence)) return;
         var page = await original.AwaitAsync(InvokeOriginalSource(() => _catalog!.ReadAsync(stored.Select(space => space.Id).ToArray(),
             SpaceDevelopmentReferenceCatalog.MaximumSavedReferences, token, OwnNestedOriginalSource))).ConfigureAwait(false);
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-task-references", phase);
+        if (!IsCurrentRead(sequence)) return;
         // Manual (no-AI) saved projects: real workspace-store identity, resolved by the same Dev
         // service when opened. This enumerates no Task/model; it grants no READ/execution authority.
         var manualRows = Array.Empty<ManualProjectItem>(); var manualAvailable = false;
@@ -259,15 +282,22 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         if (_manualWorkspaces is not null)
         {
             var listed = await original.AwaitAsync(InvokeOriginalSource(() => _manualWorkspaces.ListAsync(token))).ConfigureAwait(false);
+            if (!IsCurrentRead(sequence)) return;
             if (listed.Succeeded && listed.Value is not null)
             {
                 var choices = DeveloperSavedProjectChoices.Build(listed.Value, token);
                 if (choices.Succeeded && choices.Value is not null)
                 {
+                    // Build validated the entire census (unique workspace/root IDs) above.
+                    // Index the same records once rather than scanning all workspaces and
+                    // roots again for every repository choice.
+                    var rootsByIdentity = listed.Value.SelectMany(workspace => workspace.Roots.Select(
+                        root => (Key: (workspace.WorkspaceId, root.RootId), Root: root)))
+                        .ToDictionary(item => item.Key, item => item.Root);
                     manualRows = choices.Value.Select(choice =>
                     {
-                        var root = listed.Value.Single(workspace => workspace.WorkspaceId == choice.Reference.WorkspaceId)
-                            .Roots.Single(item => item.RootId == choice.Reference.RootId);
+                        token.ThrowIfCancellationRequested();
+                        var root = rootsByIdentity[(choice.Reference.WorkspaceId, choice.Reference.RootId)];
                         return new ManualProjectItem(choice.SelectionKey, choice.Title, choice.Summary,
                             "Manual open — no AI task or model required", choice.RootSummary, choice.Reference, true,
                             root.Location, root.EnvironmentId);
@@ -278,6 +308,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             }
             else manualCoverage = "Saved manual project roots are unavailable: " + (listed.Error?.Message ?? "The store did not return a complete census.");
         }
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-manual-projects", phase);
+        if (!IsCurrentRead(sequence)) return;
         var templates = Array.Empty<DeveloperProjectTemplateOption>();
         var templateAvailable = false;
         if (_templateCatalog is not null)
@@ -287,11 +319,16 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             if (result.Succeeded && result.Value is not null)
             { templates = result.Value.ToArray(); templateAvailable = true; }
         }
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-template-providers", phase);
+        if (!IsCurrentRead(sequence)) return;
         var preferences = await ReadStartPreferencesAsync(original, token).ConfigureAwait(false);
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-preferences", phase);
+        if (!IsCurrentRead(sequence)) return;
         var after = await ObserveOriginalHomeAsync(original, token).ConfigureAwait(false);
+        phase = BuildRouteTiming.Log.Mark(trace, "catalog-home-after", phase);
+        if (!IsCurrentRead(sequence)) return;
         await PublishAsync(original, () =>
         {
-            if (_readSequence != sequence) return;
             if (after.State != CuiSceneAvailabilityState.Ready) { _status = after.Message; _manualRows = []; _manualMetadataAvailable = false; _templateOptions = []; _templateCatalogAvailable = false; return; }
             _page = page; _manualRows = manualRows; _metadataAvailable = true; _manualMetadataAvailable = manualAvailable;
             PublishStartPreferencesLocked(preferences);
@@ -307,7 +344,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 : page.Rows.Count > 0 ? "Choose an existing task to open its saved project. Each open checks the current saved reference again."
                 : manualAvailable ? "No saved project references were found. Open an existing project folder as a manual project below."
                 : "Saved manual projects are unavailable. See the coverage message and refresh before creating or opening a manual project.";
-        }).ConfigureAwait(false);
+        }, sequence).ConfigureAwait(false);
+        BuildRouteTiming.Log.Mark(trace, "catalog-dispatch-and-publish", phase);
     }
 
     public bool TryGetValue(string path, out object? value)
@@ -393,7 +431,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             _ => 0
         };
         var stringInput = value is string && (path is "ManualFolderPath" or "ProjectQuery" or "TemplateQuery"
-            or "TemplateProjectName" or "TemplateDestinationParent");
+            or "TemplateProjectName" or "TemplateDestinationParent" or "ProjectBrief");
         var filterInput = value is int selectedIndex && indexCount > 0 && selectedIndex >= 0 && selectedIndex < indexCount;
         if (!stringInput && !filterInput) return false;
         var text = value as string;
@@ -416,23 +454,22 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 }
                 else if (path == "TemplateProjectName")
                 {
-                    var name = (text ?? string.Empty).Trim();
-                    if (name.Length > 0 && !SafeProjectName(name))
-                    {
-                        _templateProjectStatus = "Use a single folder-style project name (no path characters, up to 120 characters).";
-                    }
-                    else
-                    {
-                        _templateProjectName = name;
-                        if (_setupDraftName.Length == 0 && _editingSetupDraftId is null) _setupDraftName = name;
-                        DeriveTemplateFolderLocked();
-                        _templateProjectStatus = "";
-                    }
+                    // Retain invalid text so it can be corrected. Rejecting it here would leave
+                    // an older valid name and its reviewed creation target armed behind the form.
+                    _templateProjectName = text ?? string.Empty;
+                    if (_setupDraftName.Length == 0 && _editingSetupDraftId is null) _setupDraftName = _templateProjectName;
+                    DeriveTemplateFolderLocked();
+                    _templateProjectStatus = SafeProjectName(_templateProjectName) ? ""
+                        : "Use a single folder-style project name (no path characters, up to 120 characters).";
                 }
                 else if (path == "TemplateDestinationParent")
                 {
                     _templateDestinationParent = text ?? string.Empty;
                     DeriveTemplateFolderLocked();
+                }
+                else if (path == "ProjectBrief")
+                {
+                    _projectBrief = text!; _templateInputRevision = checked(_templateInputRevision + 1); _templateReview = null;
                 }
                 else if (path == "ProjectQuery") { _projectQuery = text!; _projectPage = 0; }
                 else if (path == "TemplateQuery")
@@ -531,12 +568,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 "dev.references.create-manual-project" => _metadataAvailable && _manualMetadataAvailable && !_manualBusy && _createManualProject is not null && _openExistingManual is not null && !string.IsNullOrWhiteSpace(_manualFolderPath),
                 "dev.templates.select" => _metadataAvailable && _templateCatalogAvailable && FilteredTemplateItems().Length > 0 && !_templateBusy,
                 "dev.templates.review" => _metadataAvailable && _templateCatalogAvailable && !_templateBusy &&
-                    _templateOptions.Any(option => IsSelectedTemplate(option) && CurrentTemplateQuery().Matches(option)) && SafeProjectName(_templateProjectName) &&
+                    _templateOptions.Any(option => IsSelectedTemplate(option) && CurrentTemplateQuery().Matches(option)) && SafeProjectName(_templateProjectName) && HasValidProjectBrief &&
                     ValidateCreationTarget().Valid,
                 "dev.templates.check-and-create" => _metadataAvailable && _templateCatalogAvailable && !_templateBusy &&
                     _registerTemplateProject is not null && _openTemplateProject is not null &&
                     _templateOptions.Any(option => IsSelectedTemplate(option) && CurrentTemplateQuery().Matches(option)) &&
-                    SafeProjectName(_templateProjectName) && ValidateCreationTarget().Valid,
+                    SafeProjectName(_templateProjectName) && HasValidProjectBrief && ValidateCreationTarget().Valid,
                 "dev.templates.create" => _metadataAvailable && _templateCatalogAvailable && !_templateBusy && _registerTemplateProject is not null &&
                     _openTemplateProject is not null && !string.IsNullOrWhiteSpace(_manualFolderPath) && Path.IsPathFullyQualified(_manualFolderPath) && IsCurrentTemplateReview() &&
                     ValidateCreationTarget().Valid,
@@ -593,6 +630,23 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     // Create a fresh canonical manual workspace/project from the genuine selected Files
                     // folder (real broker per-action decisions + setup journal), then open it through
                     // the SAME manual-open workbench path with no Task/model.
+                    if (_prepareProjectDestination is not null)
+                    {
+                        var refusal = await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _prepareProjectDestination(this, root, false, scope.Token))).ConfigureAwait(false);
+                        if (refusal is not null)
+                        {
+                            await PublishAsync(original, () => { _manualBusy = false; _manualStatus = refusal; }).ConfigureAwait(false);
+                            return;
+                        }
+                        original.DemandPublication(); scope.Token.ThrowIfCancellationRequested();
+                        string currentRoot; lock (_gate) currentRoot = _manualFolderPath;
+                        if (!StringComparer.Ordinal.Equals(root, currentRoot))
+                        {
+                            await PublishAsync(original, () => { _manualBusy = false; _manualStatus = "The project folder changed. Review the current selection and open again."; }).ConfigureAwait(false);
+                            return;
+                        }
+                    }
                     var created = InvokeOriginalSource(() => _createManualProject!(root, scope.Token));
                     var reference = await original.AwaitAsync(created).ConfigureAwait(false);
                     var opened = InvokeOriginalSource(() => _openExistingManual!(reference));
@@ -688,15 +742,35 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 manual.Title + "\n" + manual.Summary + "\n" + manual.CheckpointLabel));
         return items.ToArray();
     }
+    private sealed record ProjectProjection(SpaceDevelopmentReferencePage? Page, IReadOnlyList<ManualProjectItem> Manual,
+        bool ManualAvailable, BuildProjectStartPreferences.Snapshot? Preferences, bool PreferencesAvailable,
+        string View, string Query, object[] Rows);
     private object[] FilteredProjectItems()
     {
-        if (_projectView == "drafts") return [];
+        if (!_metadataAvailable || _projectView == "drafts")
+        {
+            _projectProjection = null;
+            return [];
+        }
         var query = _projectQuery.Trim();
-        return UnfilteredProjectItems().Where(item => query.Length == 0 || item.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase))
+        if (_projectProjection is { } cached && ReferenceEquals(cached.Page, _page)
+            && ReferenceEquals(cached.Manual, _manualRows) && cached.ManualAvailable == _manualMetadataAvailable
+            && ReferenceEquals(cached.Preferences, _startPreferencesSnapshot)
+            && cached.PreferencesAvailable == _startPreferencesAvailable
+            && cached.View == _projectView && cached.Query == query)
+            return cached.Rows;
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var rows = UnfilteredProjectItems().Where(item => query.Length == 0 || item.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase))
             .Where(item => _projectView != "pinned" || _startPreferencesAvailable && IsPinnedProject(item.Value))
             .OrderByDescending(item => _startPreferencesAvailable ? ProjectLastOpened(item.Value) : null)
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Key, StringComparer.Ordinal)
             .Select(item => item.Value).ToArray();
+        _projectProjection = new(_page, _manualRows, _manualMetadataAvailable, _startPreferencesSnapshot,
+            _startPreferencesAvailable, _projectView, query, rows);
+        ProjectProjectionBuildCount++;
+        BuildRouteTiming.Log.Mark(RouteTimingId, "project-projection", start);
+        return rows;
     }
     private object[] MergeProjectItems() => FilteredProjectItems().Skip(_projectPage * ProjectPageSize).Take(ProjectPageSize).ToArray();
     private static string SelectionKey(object item) => item switch { ProjectItem task => task.SelectionKey, ManualProjectItem manual => manual.SelectionKey, _ => "" };
@@ -870,18 +944,16 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     /// folder editor did; nothing is created on disk until Check and create runs.</summary>
     private void DeriveTemplateFolderLocked()
     {
-        if (!SafeProjectName(_templateProjectName)) return;
-        var parent = Path.TrimEndingDirectorySeparator(_templateDestinationParent ?? string.Empty);
-        string folder;
-        if (parent.Length > 0 && Path.IsPathFullyQualified(parent)) folder = Path.Combine(parent, _templateProjectName);
-        else if (_manualFolderPath.Length > 0 && Path.IsPathFullyQualified(_manualFolderPath))
-            folder = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_manualFolderPath)) ?? string.Empty, _templateProjectName);
-        else return;
-        if (StringComparer.Ordinal.Equals(_manualFolderPath, folder)) return;
-        _manualFolderPath = folder;
+        // Every edit invalidates the exact review, including an invalid intermediate edit
+        // followed by restoring the old text. Never fall back to a previous destination.
         _templateInputRevision = checked(_templateInputRevision + 1);
         _templateReview = null;
-        _templateReviewStatus = "The target folder changed. Review the exact files for this folder again.";
+        _templateReviewStatus = "The project name or destination changed. Review the exact files for this target again.";
+        _manualFolderPath = "";
+        if (!SafeProjectName(_templateProjectName)) return;
+        var parent = Path.TrimEndingDirectorySeparator(_templateDestinationParent ?? string.Empty);
+        if (parent.Length > 0 && !parent.Any(char.IsControl) && Path.IsPathFullyQualified(parent))
+            _manualFolderPath = Path.Combine(parent, _templateProjectName);
     }
 
     /// <summary>Explains, beside the controls, why Check and create is not available yet.
@@ -891,13 +963,21 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     {
         if (_templateProjectName.Length == 0 && _manualFolderPath.Length == 0) return (false, "Enter a project name and choose the location that will contain it.");
         if (!SafeProjectName(_templateProjectName)) return (false, "Use a single folder-style project name (no path characters, up to 120 characters).");
+        var enteredParent = Path.TrimEndingDirectorySeparator(_templateDestinationParent);
+        if (enteredParent.Length == 0 || enteredParent.Any(char.IsControl) || !Path.IsPathFullyQualified(enteredParent))
+            return (false, "Choose an absolute destination location that will contain this project.");
         var full = Path.TrimEndingDirectorySeparator(_manualFolderPath);
         if (full.Length == 0 || !Path.IsPathFullyQualified(full)) return (false, "Choose the destination location that will contain this project.");
         var parent = Path.GetDirectoryName(full);
         if (string.IsNullOrEmpty(parent)) return (false, "Choose the destination location that will contain this project.");
         try
         {
+            if (!string.Equals(Path.GetFullPath(full), Path.GetFullPath(Path.Combine(enteredParent, _templateProjectName)),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return (false, "The project name and destination no longer match the reviewed target. Review the current setup again.");
             if (!Directory.Exists(parent)) return (false, "The destination location does not exist. Choose an existing folder.");
+            if (File.Exists(full))
+                return (false, "That location already contains a file called \u201c" + _templateProjectName + "\u201d. Choose another name or destination.");
             if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any())
                 return (false, "That location already contains a folder called \u201c" + _templateProjectName + "\u201d. Choose another name or destination.");
             return (true, "");
@@ -951,7 +1031,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         long actionGeneration;
         DeveloperProjectTemplateOption? selected;
         TemplateReview? reviewed;
-        string projectName, folderPath;
+        string projectName, folderPath, projectBrief;
         long inputRevision;
         lock (_gate)
         {
@@ -959,6 +1039,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             selected = _templateOptions.SingleOrDefault(option => IsSelectedTemplate(option) && CurrentTemplateQuery().Matches(option));
             reviewed = _templateReview;
             projectName = _templateProjectName;
+            projectBrief = _projectBrief;
             folderPath = _manualFolderPath;
             inputRevision = _templateInputRevision;
             if (command == "dev.templates.create")
@@ -984,7 +1065,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 if (command == "dev.templates.review")
                 {
                     var prepared = await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _templateMaterializer.PrepareAsync(selected, projectName, token))).ConfigureAwait(false);
+                        _templateMaterializer.PrepareAsync(selected, projectName, token, projectBrief))).ConfigureAwait(false);
                     await PublishAsync(original, () =>
                     {
                         _templateBusy = false;
@@ -1024,6 +1105,36 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     !StringComparer.Ordinal.Equals(reviewed.FolderPath, folderPath) ||
                     !StringComparer.Ordinal.Equals(reviewed.ProjectName, projectName))
                     throw new InvalidOperationException("The template review changed before setup. Review the exact files again.");
+                // A fresh profile may not have configured Files yet. Complete the original
+                // explicit Files setup and validate containment BEFORE any project folder effect.
+                if (_prepareProjectDestination is not null)
+                {
+                    await PublishAsync(original, () => _templateProjectStatus =
+                        "Checking the Files workspace. On first use, choose an empty workspace folder that contains the selected project destination.").ConfigureAwait(false);
+                    var refusal = await original.AwaitAsync(InvokeOriginalSource(() =>
+                        _prepareProjectDestination(this, folderPath, true, token))).ConfigureAwait(false);
+                    if (refusal is not null)
+                    {
+                        await PublishAsync(original, () => { _templateBusy = false; _templateProjectStatus = refusal; }).ConfigureAwait(false);
+                        return;
+                    }
+                }
+                original.DemandPublication(); token.ThrowIfCancellationRequested();
+                string? targetRefusal;
+                lock (_gate)
+                {
+                    var validation = ValidateCreationTarget();
+                    targetRefusal = _templateInputRevision != inputRevision ||
+                        !StringComparer.Ordinal.Equals(folderPath, _manualFolderPath) ||
+                        !StringComparer.Ordinal.Equals(projectName, _templateProjectName)
+                        ? "The project setup changed. Review the current inputs and create again."
+                        : validation.Valid ? null : validation.Message;
+                }
+                if (targetRefusal is not null)
+                {
+                    await PublishAsync(original, () => { _templateBusy = false; _templateProjectStatus = targetRefusal; }).ConfigureAwait(false);
+                    return;
+                }
                 // A285: the named child folder is created by this action inside the chosen
                 // parent; the user never pre-creates it. If setup later fails, any partially
                 // created empty folder stays inspectable and a retry reuses it (validation
@@ -1033,11 +1144,13 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     _registerTemplateProject!(folderPath, reviewed.Materialization, token))).ConfigureAwait(false);
                 await original.AwaitAsync(InvokeOriginalSource(() =>
                     _openTemplateProject!(reference, reviewed.Materialization))).ConfigureAwait(false);
-                await PublishAsync(original, () =>
-                {
-                    _templateBusy = false;
-                    _templateProjectStatus = "The project setup completed and opened in Build. Check the Workbench template import status for each file's Home CREATE and cold-read outcome.";
-                }).ConfigureAwait(false);
+                // Successful production open intentionally deactivates this landing. Do not
+                // attempt a stale publication into it (or convert a real successful open
+                // into a retained action failure). A still-mounted host may show the status.
+                lock (_gate) _templateBusy = false;
+                if (IsCurrent(actionGeneration))
+                    await PublishAsync(original, () => _templateProjectStatus =
+                        "The project setup completed and opened in Build. Check the Workbench template import status for each file's Home CREATE and cold-read outcome.").ConfigureAwait(false);
             }
             catch (OperationCanceledException error)
             {
@@ -1109,13 +1222,23 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         });
         return ValueTask.CompletedTask;
     }
-    private Task PublishAsync(DesktopOriginalWorkLifetime.Original original, Action publish)
+    private Task PublishAsync(DesktopOriginalWorkLifetime.Original original, Action publish, long? readSequence = null)
     {
         var actual = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
         {
             original.DemandPublication();
-            InvokeOriginalSource(() => { lock (_gate) publish(); return true; });
-            NotifyOriginal(original);
+            var published = InvokeOriginalSource(() =>
+            {
+                lock (_gate)
+                {
+                    // A superseded read still settles its actual producer (including failures),
+                    // but may neither replace the newer list nor trigger a stale render.
+                    if (readSequence is { } sequence && _readSequence != sequence) return false;
+                    publish();
+                    return true;
+                }
+            });
+            if (published) NotifyOriginal(original);
         }).GetTask());
         return original.AwaitAsync(actual);
     }
@@ -1147,7 +1270,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     public Task CloseAndDrainAsync() { DemandExternalOriginalRetirementJoin(); return _work.CloseAndDrainAsync(); }
     private Task StopOriginalPresentationAsync()
     {
-        lock (_gate) { _active = false; _generation++; _metadataAvailable = false; }
+        lock (_gate) { _active = false; _generation++; _metadataAvailable = false; _projectProjection = null; }
         return _hostClose ??= _host?.CloseOriginalAsync() ?? Task.CompletedTask;
     }
     private async Task DetachOriginalPresentationAsync()

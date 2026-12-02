@@ -431,6 +431,90 @@ public sealed class FilesWorkspaceSetupTests
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
         Skip = "Actual Linux Home/Files custody fixture.")]
+    public async Task Explicit_missing_workspace_replacement_finishes_and_preserves_old_files()
+    {
+        await using var rig = new Rig(); await rig.StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var scratch = Path.GetDirectoryName(rig.Empty)!;
+        var home = Path.Combine(scratch, "profile-home");
+        Directory.CreateDirectory(Path.Combine(home, "Documents"));
+        rig.Files.HomeDirectoryOverride = home;
+        rig.Files.ApplicationDataFallbackDirectory = Path.Combine(scratch, "app-data");
+        var original = await rig.Files.ConfigureDefaultWorkspaceAsync(rig.Home.LocalStoreOwnership, ct);
+        Assert.NotNull(original);
+        var old = original.Configuration;
+        File.WriteAllText(Path.Combine(old.RootDirectory, "Boards", "keep.txt"), "owner data");
+
+        // Move beyond the bounded recovery search (outside the fixture profile home).
+        var archived = Path.Combine(scratch, ".archived-owner-workspace");
+        Directory.Move(old.RootDirectory, archived);
+        var observation = await rig.Files.ObserveWorkspaceRootAsync(ct);
+        Assert.True(observation.RequiresRecoveryChoice);
+        Assert.Empty(observation.DiscoveredRoots);
+
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(Limit);
+        var replacement = await rig.Files.ReplaceMissingWorkspaceRootAsync(rig.Home.LocalStoreOwnership, bounded.Token);
+        Assert.NotEqual(old.StoreId, replacement.Configuration.StoreId);
+        Assert.Equal(old.RootDirectory, replacement.Configuration.RootDirectory);
+        Assert.Equal("owner data", File.ReadAllText(Path.Combine(archived, "Boards", "keep.txt")));
+        Assert.False(File.Exists(Path.Combine(old.RootDirectory, "Boards", "keep.txt")));
+        Assert.Equal(replacement.Configuration.StoreId, (await rig.Files.GetConfigurationAsync(ct))!.StoreId);
+        Assert.NotNull(await rig.Home.LocalStoreOwnership.GetVerifiedAsync("files", replacement.Configuration.StoreId.ToString("D")));
+        Assert.Equal(FilesWorkspaceRootState.Configured, (await rig.Files.ObserveWorkspaceRootAsync(ct)).State);
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
+        Skip = "Actual Linux Home/Files custody fixture.")]
+    public async Task Explicit_replacement_refuses_a_discoverable_moved_workspace()
+    {
+        await using var rig = new Rig(); await rig.StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var scratch = Path.GetDirectoryName(rig.Empty)!;
+        var home = Path.Combine(scratch, "profile-home");
+        Directory.CreateDirectory(Path.Combine(home, "Documents"));
+        rig.Files.HomeDirectoryOverride = home;
+        rig.Files.ApplicationDataFallbackDirectory = Path.Combine(scratch, "app-data");
+        var original = await rig.Files.ConfigureDefaultWorkspaceAsync(rig.Home.LocalStoreOwnership, ct);
+        Assert.NotNull(original);
+        var moved = Path.Combine(home, "moved");
+        Directory.Move(original.Configuration.RootDirectory, moved);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rig.Files.ReplaceMissingWorkspaceRootAsync(rig.Home.LocalStoreOwnership, ct));
+        Assert.False(Directory.Exists(original.Configuration.RootDirectory));
+        Assert.True(Directory.Exists(Path.Combine(moved, ".9to1-files")));
+        Assert.Equal(original.Configuration.StoreId, (await rig.Files.ReadRecordedConfigurationAsync(ct))!.StoreId);
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
+        Skip = "Actual Linux Home/Files custody fixture.")]
+    public async Task Explicit_replacement_refuses_existing_folder_with_missing_metadata()
+    {
+        await using var rig = new Rig(); await rig.StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var scratch = Path.GetDirectoryName(rig.Empty)!;
+        var home = Path.Combine(scratch, "profile-home");
+        Directory.CreateDirectory(Path.Combine(home, "Documents"));
+        rig.Files.HomeDirectoryOverride = home;
+        rig.Files.ApplicationDataFallbackDirectory = Path.Combine(scratch, "app-data");
+        var original = await rig.Files.ConfigureDefaultWorkspaceAsync(rig.Home.LocalStoreOwnership, ct);
+        Assert.NotNull(original);
+        var root = original.Configuration.RootDirectory;
+        var state = Path.Combine(root, ".9to1-files", "drive.json");
+        var retained = state + ".retained";
+        File.Move(state, retained);
+        File.WriteAllText(Path.Combine(root, "Boards", "keep.txt"), "owner data");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rig.Files.ReplaceMissingWorkspaceRootAsync(rig.Home.LocalStoreOwnership, ct));
+        Assert.Contains("still exists", error.Message);
+        Assert.False(File.Exists(state));
+        Assert.True(File.Exists(retained));
+        Assert.Equal("owner data", File.ReadAllText(Path.Combine(root, "Boards", "keep.txt")));
+        Assert.Equal(original.Configuration.StoreId, (await rig.Files.ReadRecordedConfigurationAsync(ct))!.StoreId);
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
+        Skip = "Actual Linux Home/Files custody fixture.")]
     public async Task A_profile_that_never_had_a_workspace_is_never_shown_the_missing_folder_choice()
     {
         await using var rig = new Rig(); await rig.StartAsync();

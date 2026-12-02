@@ -26,7 +26,7 @@ public sealed class CanvasCuiWorkspaceTests
         // Exercise the actual authored control through the canonical evaluator.
         // An unrecognised binding discards its computed out value.
         var shell = WorkspaceShell();
-        var controls = shell.Children.Single(component => component.AuthoredId == "canvas-document-controls");
+        var controls = shell.Children.Single(component => component.AuthoredId == "canvas-view-controls");
         var control = controls.Children.Single(component => component.AuthoredId == controlId);
         var authoredBinding = Assert.IsType<CuiBindingValue>(control.Properties["Interactive"]);
         Assert.Equal(binding, authoredBinding.Path);
@@ -101,6 +101,33 @@ public sealed class CanvasCuiWorkspaceTests
         workspace.PropertyChanged += (_, _) => notifications++;
         workspace.RefreshAvailability();
         Assert.Equal(1, notifications);
+    }
+
+    [Fact]
+    public void Presentation_reports_real_selected_tool_and_deduplicates_view_zoom_without_action_authority()
+    {
+        using var tools = new CanvasToolState(_ => new(true, "test"), _ => { });
+        using var workspace = new CanvasCuiWorkspace((_, _) => throw new InvalidOperationException("No dispatch expected"), _ => false, tools);
+        Assert.True(workspace.TryGetValue("SelectToolSelected", out var selected));
+        Assert.Equal(true, selected);
+        tools.Select(CanvasPrimaryTool.Pan);
+        Assert.True(workspace.TryGetValue("SelectToolSelected", out selected));
+        Assert.Equal(false, selected);
+        Assert.True(workspace.TryGetValue("PanToolSelected", out selected));
+        Assert.Equal(true, selected);
+        Assert.True(workspace.TryGetValue("ViewZoomLabel", out var label));
+        Assert.Equal("100%", label);
+        var changes = 0;
+        workspace.PropertyChanged += (_, args) => { if (args.PropertyName == "ViewZoomLabel") changes++; };
+        workspace.RefreshViewZoom(1.2);
+        workspace.RefreshViewZoom(1.20001); // pan / resize or same displayed percentage
+        workspace.RefreshViewZoom(double.NaN);
+        Assert.Equal(1, changes);
+        Assert.True(workspace.TryGetValue("ViewZoomLabel", out label));
+        Assert.Equal("120%", label);
+        workspace.RefreshViewZoom(1);
+        Assert.Equal(2, changes);
+        Assert.False(workspace.IsActionAvailable("9to1.Canvas.View.ZoomIn"));
     }
 
     private static CuiComponent WorkspaceShell()

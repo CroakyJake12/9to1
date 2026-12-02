@@ -377,7 +377,7 @@ def _refuse_base_export(module, prefix, keep_vars):
 
 
 def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
-                    device="cpu", dtype=torch.float32, chunk_rows=256):
+                    device="cpu", dtype=torch.float32, chunk_rows=256, kernel_candidates=()):
     """Build a mapped native text graph; caller retains store lifetime/permits.
 
     CPU accepts float32/float64. Explicit cuda:0 accepts only FP32 inside an
@@ -387,6 +387,10 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
     download, or inference-offload path is invoked.
     """
     device = torch.device(device)
+    if type(kernel_candidates) not in (list, tuple):
+        raise ValueError("Kernel candidates require explicit option names")
+    if kernel_candidates and str(device) != "cpu":
+        raise ValueError("Kernel candidates are CPU-only until physical qualification")
     cuda_admission, kernel_policy = None, None
     if device.type == "cpu" and device.index is None:
         if dtype not in (torch.float32, torch.float64):
@@ -645,6 +649,11 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
     if any(p.requires_grad and id(p) not in allowed_trainable for p in model.parameters()):
         raise ValueError("A frozen base parameter was left trainable")
     backend_manifest = _backend_source_manifest()
+    if kernel_candidates:
+        from transformers.models.qwen4_exp import modeling_qwen4_exp as native
+        from .native_kernel_candidates import install_qwen4exp_candidates
+        backend_manifest["kernel_dispatch"] = install_qwen4exp_candidates(
+            model, native, kernel_candidates, device=device, check_compute=check_compute)
     model.alora_loader_report = {
         "schema": 1, "kind": "qwen4exp-gguf-native-text-candidate",
         "source_identity": store.source_identity,

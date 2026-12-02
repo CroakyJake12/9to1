@@ -8,7 +8,7 @@ namespace HavenOS.Apps.Browse;
 
 internal sealed partial class BrowseEngineViewport
 {
-    private bool _observedTabSearchOpen;
+    private bool _observedTabSearchOpen, _observedTabNameOpen, _observedTabGroupMoveOpen;
     private Control? _tabSearchReturnFocus;
     private long _tabSearchFocusEpoch;
 
@@ -17,8 +17,13 @@ internal sealed partial class BrowseEngineViewport
         if (args.Handled || args.Source is not Control source || _findKeyScope is not { } scope) return;
         var ancestors = source.GetSelfAndVisualAncestors().OfType<Control>()
             .TakeWhile(control => !ReferenceEquals(control, scope)).ToArray();
-        if (!ancestors.Any(control => control.Name == "BrowseCaptionDragRegion") ||
-            ancestors.Any(control => control is Button or TextBox or SelectingItemsControl or MenuBase)) return;
+        // The authored strip includes padding above the caption buttons and the
+        // unused space beside the tabs. All of that is title-bar chrome, not just
+        // the small central spacer. Keep every actual control and tab hit region
+        // out of the native move gesture.
+        if (!ancestors.Any(control => control.Name is "BrowseCaptionDragRegion" or "BrowseTabStrip") ||
+            ancestors.Any(control => control is Button or TextBox or SelectingItemsControl or MenuBase or Thumb or ScrollBar ||
+                control.Name is "BrowseTabRow" or "BrowseTabSearchOverlay" or "BrowseWindowMenu")) return;
         args.Handled = _workspace.HandleCaptionPointer(args);
     }
 
@@ -42,6 +47,13 @@ internal sealed partial class BrowseEngineViewport
             .Any(item => item is IFocusScope or OverlayPopupHost)) return;
         try
         {
+            if (_workspace.TabNameOpen && source.Name == "BrowseTabNameInput" &&
+                args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.None)
+            {
+                if (_workspace.IsActionAvailable("9to1.Browse.ApplyTabName") == true)
+                { args.Handled = true; await _workspace.DispatchAsync("9to1.Browse.ApplyTabName", null); }
+                return;
+            }
             if (IsTabSearchGesture(args))
             {
                 const string command = "9to1.Browse.ToggleTabSearch";
@@ -88,6 +100,33 @@ internal sealed partial class BrowseEngineViewport
 
     private static TextBox? SearchQuery(CuiSceneHost scope) => scope.GetVisualDescendants().OfType<TextBox>()
         .FirstOrDefault(control => control.Name == "BrowseTabSearchQuery" && control.IsEffectivelyVisible);
+
+    private async void ObserveTabNameFocus()
+    {
+        if (_observedTabNameOpen == _workspace.TabNameOpen && _observedTabGroupMoveOpen == _workspace.TabGroupMoveOpen) return;
+        _observedTabNameOpen = _workspace.TabNameOpen; _observedTabGroupMoveOpen = _workspace.TabGroupMoveOpen;
+        if ((!_observedTabNameOpen && !_observedTabGroupMoveOpen) || _findKeyScope is not { } scope || !_workspace.IsReady) return;
+        try
+        {
+            await _workspace.FocusFindControlAsync(() =>
+            {
+                if (!ReferenceEquals(scope, _findKeyScope)) return;
+                if (_workspace.TabGroupMoveOpen)
+                {
+                    scope.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
+                        control.Name == "BrowseJoinContextGroupButton" && control.IsEffectivelyVisible &&
+                        control.IsEffectivelyEnabled)?.Focus(NavigationMethod.Tab);
+                    return;
+                }
+                if (!_workspace.TabNameOpen) return;
+                var input = scope.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(control =>
+                    control.Name == "BrowseTabNameInput" && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
+                if (input is not null) { input.Focus(NavigationMethod.Tab); input.SelectAll(); }
+            });
+        }
+        catch (Exception failure)
+        { System.Diagnostics.Trace.TraceError("Browse retained its tab-name focus operation: {0}", failure); }
+    }
 
     private async void ObserveTabSearchFocus()
     {

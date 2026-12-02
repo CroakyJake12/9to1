@@ -26,10 +26,10 @@ public sealed class BoardsDatabasePresentationTests
     [InlineData("Cancel", false)]
     [InlineData("Recover", false)]
     [InlineData("Replace", true)]
-    public async Task Actual_inline_menu_previews_and_inserts_Data_with_real_record_edit_and_reopen(string placement, bool pane)
+    public async Task Actual_inline_recovery_menu_links_retained_Data_with_real_record_edit_and_reopen(string placement, bool pane)
     {
         var root = Path.Combine(Path.GetTempPath(), "boards-data-surface-" + Guid.NewGuid().ToString("N"));
-        using var source = new BoardsDatabaseInsertionTests.Source();
+        await using var source = new BoardsDatabaseInsertionTests.Source();
         var theme = TestUiThread.Run(() => (BoardsTheme.Mode, CuiSurfacePaletteCatalog.ActiveTheme, Application.Current!.RequestedThemeVariant));
         TestUiThread.Run(() =>
         {
@@ -56,19 +56,17 @@ public sealed class BoardsDatabasePresentationTests
                 page.Blocks.Add(new RichBoardBlock { Id = "last", Text = "Last stays last" });
                 seed.MarkDirty(); await seed.SaveAsync();
             }
-            BoardsViewModel? targetModel = null;
-            source.BeforeReturn = async () =>
-            {
-                var data = source.Created!; var table = data.Snapshot.Tables.Single();
-                var field = table.RelationalSchema!.Fields.Single(field => field.Name == "Name").FieldID;
-                await data.CreateRecordAsync(table.Id, new Dictionary<Guid, DataScalarRecordValue>
-                    { [field] = new(DataCellKind.Text, JsonSerializer.SerializeToElement("Database seed record")) });
-                if (placement == "Recover") await Dispatcher.UIThread.InvokeAsync(() => targetModel!.PageBlocks[1].Text = "Newer original content");
-            };
+            // Existing Data belongs to the disposable fixture, not to a new
+            // authoring action in Boards. Exercise its retained link recovery.
+            var data = await source.SeedExistingAsync(); var table = data.Snapshot.Tables.Single();
+            var nameField = table.RelationalSchema!.Fields.Single(field => field.Name == "Name").FieldID;
+            await data.CreateRecordAsync(table.Id, new Dictionary<Guid, DataScalarRecordValue>
+                { [nameField] = new(DataCellKind.Text, JsonSerializer.SerializeToElement("Database seed record")) });
             var opening = TestUiThread.Run(() => BoardsWritablePresentation.OpenLocalDocumentAsync(documents, id,
                 (_, _) => Task.CompletedTask, embeddedArtifactHost: source));
             BoardsTabberInsertionTests.OnUi(() => opening); var presentation = await opening;
-            Window? window = null; HavenBoardDatabaseReference? reference = null; string? blockId = null;
+            Window? window = null; BoardsViewModel? targetModel = null;
+            HavenBoardDatabaseReference? reference = null; string? blockId = null;
             try
             {
                 TestUiThread.Run(() =>
@@ -85,31 +83,37 @@ public sealed class BoardsDatabasePresentationTests
                     BoardsTabberLifetimeTests.Settle(window, () => (insert = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
                         ToolbarBuilder.HasInsertMenu(button) && button.GetVisualAncestors().OfType<Border>().Any(border =>
                             border.Tag is BlockReorderRow row && row.BlockId == anchor))) is not null);
-                    var target = presentation.ViewModel.ToolbarTarget; Assert.Equal(pageId, target.SelectedPageId);
-                    targetModel = target;
+                    var target = targetModel = presentation.ViewModel.ToolbarTarget; Assert.Equal(pageId, target.SelectedPageId);
+                    if (placement != "Cancel")
+                        BoardsDatabaseInsertionTests.RetainLegacyPending(target, data,
+                            rowId: placement == "Recover" ? anchor : null, placement: BlockInsertionPlacement.Replace);
                     var adapter = Assert.IsType<ContractSessionAdapter>(target.Session); var before = adapter.Snapshot;
                     Click(window, insert!);
                     var menu = Assert.IsType<InsertMenuContext>(ToolbarBuilder.InsertMenuFor(insert!));
                     var choice = placement is "Cancel" or "Recover" ? "Replace" : placement;
                     Click(window, BoardsCuiControlFinder.FindByAutomationId<Control>(menu.Popup.Child!, "Insert" + choice)!);
                     Assert.Equal(choice, target.InsertionPreview!.Placement.ToString());
-                    window.KeyTextInput("New database");
-                    BoardsTabberLifetimeTests.Settle(window, () => menu.Search.Text == "New database");
+                    var actionLabel = placement == "Cancel" ? "Data-linked block" : "Link created database";
+                    window.KeyTextInput(actionLabel);
+                    BoardsTabberLifetimeTests.Settle(window, () => menu.Search.Text == actionLabel);
                     var item = menu.Popup.Child!.GetVisualDescendants().OfType<Button>()
-                        .Single(button => AutomationProperties.GetName(button) == "Insert New database");
-                    Assert.True(item.IsEffectivelyEnabled);
+                        .Single(button => AutomationProperties.GetName(button) == "Insert " + actionLabel);
                     if (placement == "Cancel")
                     {
+                        Assert.False(item.IsEffectivelyEnabled);
+                        Assert.Contains("authorised Data source picker", AutomationProperties.GetHelpText(item));
                         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
                         window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null); Dispatcher.UIThread.RunJobs();
                         Assert.False(menu.Popup.IsOpen); Assert.Null(target.InsertionPreview);
                         Assert.Equal(0, source.Creates); Assert.Equal(before, adapter.Snapshot); Assert.False(adapter.CanUndo); return;
                     }
+                    Assert.True(item.IsEffectivelyEnabled);
                     if (placement == "Replace" && !pane) Capture(window, "database-replace-preview");
-                    Click(window, item); BoardsTabberInsertionTests.Await(menu.WhenActionsIdleAsync());
-                    Assert.False(menu.Popup.IsOpen); Assert.Null(target.InsertionPreview); Assert.Equal(1, source.Creates);
                     if (placement == "Recover")
                     {
+                        menu.Close();
+                        target.PageBlocks[1].Text = "Newer original content";
+                        BoardsTabberInsertionTests.Await(target.InsertKindAsync("database-retry"));
                         Assert.True(target.HasPendingDatabaseLink); Assert.Equal("Newer original content", target.PageBlocks[1].Text);
                         BoardsTabberInsertionTests.Await(adapter.SaveAsync().AsTask()); before = adapter.Snapshot;
                         Button? retryInsert = null;
@@ -125,8 +129,14 @@ public sealed class BoardsDatabasePresentationTests
                             .Single(button => AutomationProperties.GetName(button) == "Insert Link created database");
                         Assert.True(retry.IsEffectivelyEnabled); Click(window, retry);
                         BoardsTabberInsertionTests.Await(retryMenu.WhenActionsIdleAsync());
-                        Assert.False(target.HasPendingDatabaseLink); Assert.Equal(1, source.Creates);
+                        Assert.False(target.HasPendingDatabaseLink); Assert.Equal(0, source.Creates);
                         Assert.Equal("Newer original content", target.PageBlocks[1].Text);
+                    }
+                    else
+                    {
+                        Click(window, item); BoardsTabberInsertionTests.Await(menu.WhenActionsIdleAsync());
+                        Assert.False(menu.Popup.IsOpen); Assert.Null(target.InsertionPreview);
+                        Assert.Equal(0, source.Creates);
                     }
                     var block = Assert.Single(target.PageBlocks, block => block.Kind == "database");
                     blockId = block.Id; reference = block.Database;
@@ -156,6 +166,11 @@ public sealed class BoardsDatabasePresentationTests
                 {
                     if (window is not null)
                         foreach (var view in window.GetVisualDescendants().OfType<DataRecordViewControl>()) view.DiscardDrafts();
+                    // The only transient pending state was seeded by this fixture.
+                    // Release it on a failed assertion so close can drain normally;
+                    // the disposable Data original remains owned by source.
+                    if (targetModel?.HasPendingDatabaseLink == true)
+                        BoardsDatabaseInsertionTests.SetLegacyState(targetModel, "_pendingDatabase", null);
                     window?.Close();
                 });
                 BoardsTabberInsertionTests.OnUi(() => presentation.DisposeAsync().AsTask());
@@ -167,11 +182,11 @@ public sealed class BoardsDatabasePresentationTests
             else
             {
                 Assert.Equal(reference, pageSaved.Blocks.Single(block => block.Id == blockId).Database);
-                await using var data = await source.OpenDatabaseAsync(reference!.WorkbookID);
-                Assert.Equal(reference.StoreID, data.Reference.StoreID);
+                await using var reopenedData = await source.OpenDatabaseAsync(reference!.WorkbookID);
+                Assert.Equal(reference.StoreID, reopenedData.Reference.StoreID);
                 // Records map stable row identities; values live in the canonical sheet cells.
-                var name = data.Snapshot.Tables.Single().RelationalSchema!.Fields.Single(field => field.Name == "Name").FieldID;
-                Assert.Equal("Edited through actual embedded Data", Assert.Single(data.Project(reference.ViewID).Rows).Cells[name]!.Value);
+                var name = reopenedData.Snapshot.Tables.Single().RelationalSchema!.Fields.Single(field => field.Name == "Name").FieldID;
+                Assert.Equal("Edited through actual embedded Data", Assert.Single(reopenedData.Project(reference.ViewID).Rows).Cells[name]!.Value);
                 Assert.DoesNotContain("Edited through actual embedded Data", JsonSerializer.Serialize(reopened.Document));
             }
         }

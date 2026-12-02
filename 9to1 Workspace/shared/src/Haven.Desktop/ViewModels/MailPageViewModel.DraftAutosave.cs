@@ -9,12 +9,12 @@ public sealed partial class MailPageViewModel
     private AsyncRelayCommand? _closeComposeSafeCommand;
     private AsyncRelayCommand? _discardDraftCommand;
 
-    public AsyncRelayCommand CloseComposeSafeCommand => _closeComposeSafeCommand ??= new(CloseComposeAfterAutosaveAsync);
-    public AsyncRelayCommand DiscardDraftCommand => _discardDraftCommand ??= new(DiscardDraftAsync);
+    public AsyncRelayCommand CloseComposeSafeCommand => _closeComposeSafeCommand ??= new(CloseComposeAfterAutosaveAsync, () => CanEditCompose);
+    public AsyncRelayCommand DiscardDraftCommand => _discardDraftCommand ??= new(DiscardDraftAsync, () => CanEditCompose);
 
     public void NotifyComposeChanged()
     {
-        if (!IsComposeOpen || !CanSaveDraft) return;
+        if (!CanEditCompose || !IsComposeOpen || !CanSaveDraft) return;
         CancelPendingDraftAutosave();
         var source = new CancellationTokenSource();
         _draftAutosaveCancellation = source;
@@ -36,20 +36,26 @@ public sealed partial class MailPageViewModel
 
     private async Task CloseComposeAfterAutosaveAsync()
     {
+        if (!CanEditCompose) return;
+        var generation = ComposeGeneration;
         IsSendConfirmationOpen = false;
         CancelPendingDraftAutosave();
         if (HasMeaningfulComposeContent() && CanSaveDraft && !await SavePartialDraftAsync(CancellationToken.None)) return;
+        if (!CanPublishCompose(generation)) return;
         IsComposeOpen = false;
     }
 
     private async Task DiscardDraftAsync()
     {
+        if (!CanEditCompose) return;
+        var generation = ComposeGeneration;
         CancelPendingDraftAutosave();
         if (_composeLocalDraftId is { } localDraftId)
         {
             try
             {
                 var result = await _mail.DiscardDraftAsync(localDraftId, CancellationToken.None);
+                if (!CanPublishCompose(generation)) return;
                 if (!result.Succeeded)
                 {
                     ApplyComposeFailure(result);
@@ -58,7 +64,7 @@ public sealed partial class MailPageViewModel
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                ApplyComposeFailure(ex);
+                if (CanPublishCompose(generation)) ApplyComposeFailure(ex);
                 return;
             }
         }
@@ -67,6 +73,7 @@ public sealed partial class MailPageViewModel
             try
             {
                 var result = await _mail.DeleteDraftAsync(SelectedAccount.AccountId, _composeDraftId, CancellationToken.None);
+                if (!CanPublishCompose(generation)) return;
                 if (!result.Succeeded)
                 {
                     ApplyComposeFailure(result);
@@ -75,7 +82,7 @@ public sealed partial class MailPageViewModel
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                ApplyComposeFailure(ex);
+                if (CanPublishCompose(generation)) ApplyComposeFailure(ex);
                 return;
             }
         }
@@ -86,15 +93,19 @@ public sealed partial class MailPageViewModel
 
     private async Task<bool> SavePartialDraftAsync(CancellationToken cancellationToken)
     {
+        if (!CanEditCompose) return false;
         if (!HasMeaningfulComposeContent()) return true;
         var draft = BuildAutosaveDraft();
         if (draft is null) return false;
+        var generation = ComposeGeneration;
 
         await _draftAutosaveGate.WaitAsync(cancellationToken);
         try
         {
+            if (!CanPublishCompose(generation)) return false;
             ComposeStatus = "Saving…";
             var result = await _mail.SaveDraftAsync(draft, cancellationToken);
+            if (!CanPublishCompose(generation)) return false;
             if (!result.Succeeded)
             {
                 ApplyComposeFailure(result);
@@ -111,7 +122,7 @@ public sealed partial class MailPageViewModel
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ApplyComposeFailure(ex);
+            if (CanPublishCompose(generation)) ApplyComposeFailure(ex);
             return false;
         }
         finally
@@ -122,7 +133,7 @@ public sealed partial class MailPageViewModel
 
     private MailDraft? BuildAutosaveDraft()
     {
-        if (SelectedAccount is null) return null;
+        if (!CanEditCompose || SelectedAccount is null) return null;
         var invalidAddress = FirstInvalidAddress(ComposeTo, ComposeCc, ComposeBcc);
         if (invalidAddress is not null)
         {

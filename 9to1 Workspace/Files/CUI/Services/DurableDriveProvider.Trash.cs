@@ -9,7 +9,8 @@ public sealed partial class DurableDriveProvider
     public async Task<FilesPage<FilesTrashEntry>> ListTrashForOriginalStoreAsync(Guid expectedStoreId,
         string search, string? pageToken, int limit, CancellationToken cancellationToken = default)
     {
-        if (search.Length > 256 || limit is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(limit));
+        ArgumentNullException.ThrowIfNull(search);
+        if (limit is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(limit));
         var state = await _store.ReadExistingAsync(cancellationToken).ConfigureAwait(false);
         RequireOriginalReadStore(state, expectedStoreId);
         var items = state.Items.Where(entry => entry.Deleted && entry.DeletedAt is not null &&

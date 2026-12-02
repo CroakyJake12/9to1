@@ -14,9 +14,11 @@ public sealed partial class BrowseChrome
     }
     public bool CanUngroupSelectedTab => CanManageTabGroups &&
         _tabs.FirstOrDefault(tab => tab.Id == _selectedTabId) is { } selected && TryGetGroupId(selected.Group, out _);
-    public bool CanMoveSelectedTabToGroup(Guid groupId)
+    public bool CanMoveSelectedTabToGroup(Guid groupId) => CanMoveTabToGroup(_selectedTabId, groupId);
+
+    public bool CanMoveTabToGroup(Guid tabId, Guid groupId)
     {
-        if (!CanManageTabGroups || _tabs.FirstOrDefault(tab => tab.Id == _selectedTabId) is not { } selected || !IsGroupable(selected)) return false;
+        if (!CanManageTabGroups || _tabs.FirstOrDefault(tab => tab.Id == tabId) is not { } selected || !IsGroupable(selected)) return false;
         var group = _tabGroups.FirstOrDefault(item => item.Id == groupId);
         if (group is null) return false;
         if (StringComparer.Ordinal.Equals(selected.Group, group.Id.ToString("D"))) return false;
@@ -203,6 +205,12 @@ public sealed partial class BrowseChrome
     public Task<BrowseChromeSnapshot> CreateTabGroupAsync(string name, CancellationToken token = default) =>
         RetainContentTransition(() => CreateTabGroupCoreAsync(name, token), token);
 
+    public Task<BrowseChromeSnapshot> CreateTabGroupForTabAsync(Guid tabId, string name, CancellationToken token = default) =>
+        RetainContentTransition(() => CreateTabGroupCoreAsync(name, token, tabId), token);
+
+    public Task<BrowseChromeSnapshot> UngroupTabAsync(Guid tabId, CancellationToken token = default) =>
+        RetainContentTransition(() => UngroupTabCoreAsync(tabId, token), token);
+
     /// <summary>Joins the exact tabs selected by a native center drop. Existing membership is
     /// retained if one row already belongs to a group; unrelated groups are never merged implicitly.</summary>
     public Task<BrowseChromeSnapshot> GroupTabsAsync(Guid firstTabId, Guid secondTabId, string name = "New group",
@@ -247,6 +255,9 @@ public sealed partial class BrowseChrome
     public Task<BrowseChromeSnapshot> MoveSelectedTabToGroupAsync(Guid groupId, CancellationToken token = default) =>
         RetainContentTransition(() => MoveTabToGroupCoreAsync(_selectedTabId, groupId, token), token);
 
+    public Task<BrowseChromeSnapshot> MoveTabToGroupAsync(Guid tabId, Guid groupId, CancellationToken token = default) =>
+        RetainContentTransition(() => MoveTabToGroupCoreAsync(tabId, groupId, token), token);
+
     public Task<BrowseChromeSnapshot> RenameTabGroupAsync(Guid groupId, string name, CancellationToken token = default) =>
         RetainContentTransition(() => RenameTabGroupCoreAsync(groupId, name, token), token);
 
@@ -259,11 +270,11 @@ public sealed partial class BrowseChrome
     public Task<BrowseChromeSnapshot> DissolveTabGroupAsync(Guid groupId, CancellationToken token = default) =>
         RetainContentTransition(() => DissolveTabGroupCoreAsync(groupId, token), token);
 
-    private async Task<BrowseChromeSnapshot> CreateTabGroupCoreAsync(string name, CancellationToken token)
+    private async Task<BrowseChromeSnapshot> CreateTabGroupCoreAsync(string name, CancellationToken token, Guid? tabId = null)
     {
         ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
         DemandGroupPersistence(); var normalized = NormalizeGroupName(name);
-        var selected = RequireTab(_selectedTabId);
+        var selected = RequireTab(tabId ?? _selectedTabId);
         if (!IsGroupable(selected)) throw new InvalidOperationException("Only standard tabs outside Home can join a tab group.");
         var id = Guid.NewGuid(); var key = id.ToString("D");
         DissolveTabFromGroup(selected);

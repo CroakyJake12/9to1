@@ -48,6 +48,12 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     [ThreadStatic] private static List<SpacesHomePage>? _sourceCallbacks;
     private bool _active;
     private long _generation;
+    private HomeBindingRefresh? _bindingRefreshOwner;
+    private sealed class HomeBindingRefresh(long generation)
+    {
+        internal readonly long Generation = generation;
+        internal bool Pending = true;
+    }
     private long _sidebarItemsReadSequence;
     private Task? _hostClose;
     private Task<CuiSceneAvailability>? _exactOriginalShow;
@@ -223,20 +229,75 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
 
     private void OnControllerStateChanged(SpacesHomeViewState state)
     {
-        long generation;
         lock (_gate)
         {
             if (!_active || _work.IsRetiring) return;
+            // These are per-event state transitions, not redundant presentation.
             if (!state.SidebarCollapsed) _sidebarAutoCollapsed = false;
             SynchronizeConversationScope();
-            generation = _generation;
-            _ = RunHomeOriginal(async original =>
+            if (_bindingRefreshOwner is { } retained && retained.Generation == _generation)
+            { retained.Pending = true; return; }
+            // A slow UI dispatcher must not turn each controller notification
+            // into another retained original and exhaust the page's capacity.
+            var owner = _bindingRefreshOwner = new HomeBindingRefresh(_generation);
+            try
             {
-                original.BindPublicationGuard(() => IsCurrent(generation));
-                using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
-                    original.RunAcceptedPublicationCallback(_bindings.Refresh)).GetTask()).ConfigureAwait(false);
-            });
+                _ = RunHomeOriginal(original => DrainBindingRefreshesAsync(original, owner));
+            }
+            catch
+            {
+                if (ReferenceEquals(_bindingRefreshOwner, owner)) _bindingRefreshOwner = null;
+                throw;
+            }
+        }
+    }
+
+    private async Task DrainBindingRefreshesAsync(DesktopOriginalWorkLifetime.Original original, HomeBindingRefresh owner)
+    {
+        try
+        {
+            original.BindPublicationGuard(() => IsCurrent(owner.Generation));
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(_bindingRefreshOwner, owner)) break;
+                    if (!owner.Pending || !IsCurrent(owner.Generation))
+                    {
+                        _bindingRefreshOwner = null;
+                        break;
+                    }
+                    // Reserve this publication even if dispatcher admission fails;
+                    // an ordinary failure must not create an unbounded retry loop.
+                    owner.Pending = false;
+                }
+                Task? publication = null;
+                try
+                {
+                    publication = Dispatcher.UIThread.InvokeAsync(() =>
+                        original.RunAcceptedPublicationCallback(() =>
+                        {
+                            lock (_gate)
+                            {
+                                if (!ReferenceEquals(_bindingRefreshOwner, owner) || !IsCurrent(owner.Generation)) return;
+                                // This callback reads the latest controller state,
+                                // so it also covers every hint received while queued.
+                                // A hint raised by Refresh itself schedules one follow-up.
+                                owner.Pending = false;
+                                _bindings.Refresh();
+                            }
+                        })).GetTask();
+                    await original.AwaitAsync(publication).ConfigureAwait(false);
+                }
+                catch (Exception error) { original.Capture(publication, error); }
+            }
+            original.ThrowRetained();
+        }
+        finally
+        {
+            lock (_gate)
+                if (ReferenceEquals(_bindingRefreshOwner, owner)) _bindingRefreshOwner = null;
         }
     }
 
@@ -258,6 +319,27 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         }
         if (path == "spaces.layoutColumns")
         { lock (_gate) value = ResponsiveSidebarColumns; return true; }
+        if (path is "spaces.railPadding" or "spaces.railGap" or "spaces.railButtonSize"
+            or "spaces.railCornerRadius" or "spaces.navRowHeight" or "spaces.catalogueCardWidth")
+        {
+            lock (_gate)
+            {
+                var compact = _sidebarViewportWidth < 760;
+                var catalogueWidth = WorkspaceOwnsContextualNavigation || _controller.State.SidebarCollapsed
+                    ? (compact ? 220 : 300)
+                    : (compact ? 120 : _sidebarViewportWidth < 1000 ? 220 : 300);
+                value = path switch
+                {
+                    "spaces.railPadding" => compact ? "3 12" : "7 15",
+                    "spaces.railGap" => compact ? 10 : 13,
+                    "spaces.railButtonSize" => compact ? 36 : 43,
+                    "spaces.railCornerRadius" => compact ? 11 : 14,
+                    "spaces.navRowHeight" => compact ? 44 : 40,
+                    _ => catalogueWidth
+                };
+                return true;
+            }
+        }
         if (TryGetTaskSidebarValue(path, out value)) return true;
         if (path == "spaces.hasOrganisationDestinations")
         { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsOrganisationDestinations(selection.Id); return true; }
@@ -421,7 +503,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                         InvokeOriginalSource(() => _controller.ReportWorkspaceActionRefusal("The requested Space is unavailable."));
                         break;
                     }
-                    await original.AwaitAsync(InvokeOriginalSource(() => _controller.SelectSpaceAsync(id, token))).ConfigureAwait(false);
+                    if (!await original.AwaitAsync(InvokeOriginalSource(() => _controller.SelectSpaceAsync(id, token))).ConfigureAwait(false)) break;
                 }
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.OpenSpaceAsync(id, token))).ConfigureAwait(false);
                 break;
@@ -462,7 +544,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 InvokeOriginalSource(() => _controller.SetQuery(string.Empty));
                 break;
             case "spaces.select":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.SelectSpaceAsync(id, token))).ConfigureAwait(false);
+                if (!await original.AwaitAsync(InvokeOriginalSource(() => _controller.SelectSpaceAsync(id, token))).ConfigureAwait(false)) break;
+                original.DemandPublication();
                 // The owner's Spaces entry journey is direct: selecting a Space in the icon-only
                 // rail opens that Space's conversation in the same gesture. The Space summary is
                 // a management view, never a mandatory interstitial in front of a chat.
@@ -511,6 +594,15 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 break;
             case "spaces.toggle-space-overflow":
                 InvokeOriginalSource(_controller.ToggleSpaceOverflow);
+                break;
+            case "spaces.close-space-switcher":
+                InvokeOriginalSource(_controller.CloseSpaceSwitcher);
+                break;
+            case "spaces.close-space-overflow":
+                InvokeOriginalSource(_controller.CloseSpaceOverflow);
+                break;
+            case "spaces.open-manager":
+                InvokeOriginalSource(_controller.OpenManage);
                 break;
             case "spaces.manage":
                 // Presentation-only manager open/return. It never mutates the registry, never
@@ -653,11 +745,11 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
 
     /// <summary>Called by the native Spaces owner right after a REAL chat/workspace publication has
     /// succeeded and become current (mounted into this region, set as root content, and projected).
-    /// It exits the presentation-only manager idempotently so the freshly published workspace is
+    /// It dismisses the manager and transient navigation surfaces idempotently so the freshly published workspace is
     /// revealed instead of remaining behind the management surface. A refused, canceled or merely
     /// queue-admitted navigation never reaches this point, so the manager and the previous view stay
     /// intact. It never touches the mounted content, the draft, the selection or the registry.</summary>
-    internal void NotifyNavigationPublished() => _controller.CloseManage();
+    internal void NotifyNavigationPublished() => _controller.CompleteNavigationPresentation();
 
     /// <summary>Detaches the workspace Root has retired from the authored region and restores the
     /// selected Space summary. A non-matching <paramref name="expected"/> leaves the live

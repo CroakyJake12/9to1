@@ -321,7 +321,7 @@ internal sealed partial class DataSpreadsheetSurface
     private void DrawAdvanced(HavenDrawingContext context, double opacity)
     {
         if (Bounds.Width <= HeaderWidth || Bounds.Height <= HeaderHeight) return;
-        context.Add(new HavenFillRoundedRectCommand(Bounds, new HavenTokenBrush("SurfaceRaised"), 8, opacity));
+        context.Add(new HavenFillRoundedRectCommand(Bounds, new HavenTokenBrush("SurfaceRaised"), 0, opacity));
         context.Add(new HavenFillRoundedRectCommand(new HavenRect(Bounds.X, Bounds.Y, Bounds.Width, HeaderHeight), new HavenTokenBrush("Surface"), 0, opacity));
         context.Add(new HavenFillRoundedRectCommand(new HavenRect(Bounds.X, Bounds.Y, HeaderWidth, Bounds.Height), new HavenTokenBrush("Surface"), 0, opacity));
 
@@ -337,7 +337,7 @@ internal sealed partial class DataSpreadsheetSurface
             var width = ColumnWidthAt(column);
             var rect = new HavenRect(x, Bounds.Y, width, HeaderHeight);
             context.Add(new HavenStrokeRoundedRectCommand(rect, gridPen, 0, opacity));
-            DrawText(context, ColumnName(column), new HavenRect(x + 6, Bounds.Y + 7, Math.Max(8, width - 12), HeaderHeight - 8), 11, 650, "TextSecondary", opacity);
+            DrawText(context, ColumnName(column), new HavenRect(x + 6, Bounds.Y + 10, Math.Max(8, width - 12), HeaderHeight - 10), 11, 550, "TextSecondary", opacity);
         }
 
         foreach (var row in rows)
@@ -346,7 +346,7 @@ internal sealed partial class DataSpreadsheetSurface
             var height = RowHeightAt(row);
             var rowHeader = new HavenRect(Bounds.X, y, HeaderWidth, height);
             context.Add(new HavenStrokeRoundedRectCommand(rowHeader, gridPen, 0, opacity));
-            DrawText(context, (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), new HavenRect(Bounds.X + 6, y + 8, HeaderWidth - 12, Math.Max(8, height - 8)), 10, 600, "TextSecondary", opacity);
+            DrawText(context, (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), new HavenRect(Bounds.X + 6, y + 10, HeaderWidth - 12, Math.Max(8, height - 10)), 10, 550, "TextSecondary", opacity);
             foreach (var column in columns)
             {
                 var x = Bounds.X + ColumnScreenX(column);

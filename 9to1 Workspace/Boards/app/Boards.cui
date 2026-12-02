@@ -24,13 +24,13 @@
   <Page>
     <Container Type="Grid" ColumnSizes="256 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceMaterial}">
       <!-- One document identity menu on both standalone and embedded Boards. -->
-      <Container Type="Overlay" ID="TopBar" Row="0" Column="0" ColumnSpan="2" Padding="12 6" Background="Transparent" BorderWidth="0">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="6" MaxWidth="580" HorizontalAlignment="Left" VerticalAlignment="Center">
+      <Container Type="Overlay" ID="TopBar" Row="0" Column="0" ColumnSpan="2" Padding="24 8" Background="Transparent" BorderWidth="0">
+        <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="14">
+          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="4" Width="232" MaxWidth="232" HorizontalAlignment="Left" VerticalAlignment="Center">
             <Image ID="BoardsAppIcon" Column="0" Source="ownerbrand:boards" Width="24" Height="24" VerticalAlignment="Center" AccessibleName="Boards" />
             <Container Type="Vertical Stack" Column="1" CellGap="1">
               <Container Type="Menu" ID="BoardSwitcherMenu" HorizontalAlignment="Left">
-                <Button Type="Menu Item" ID="BoardSwitcher" Content="{Binding BoardMenuTitle, fallback=Boards ▾}" Padding="8 4" MaxWidth="340" FontWeight="SemiBold" IconSize="18" IconGlyph="{Binding BoardIconGlyph}" IsEnabled="{Binding CanOpenBoardMenu}" Interactive="{Binding CanOpenBoardMenu}" AccessibleName="Current Board actions" Tooltip="{Binding BoardTitle}">
+                <Button Type="Menu Item" ID="BoardSwitcher" Content="{Binding BoardMenuTitle, fallback=Boards ▾}" Padding="8 4" MaxWidth="340" FontSize="13" FontWeight="SemiBold" IconSize="18" IconGlyph="{Binding BoardIconGlyph}" IsEnabled="{Binding CanOpenBoardMenu}" Interactive="{Binding CanOpenBoardMenu}" AccessibleName="Current Board actions" Tooltip="{Binding BoardTitle}">
             <Button Type="Menu Item" ID="BoardSwitcherSave" Content="Save" Action="SaveBoard" Shortcut="Ctrl+S" IsEnabled="{Binding CanSaveBoard}" Interactive="{Binding CanSaveBoard}" AccessibleName="Save this board" ToolTip="Save this board (Ctrl+S)" />
             <Button Type="Menu Item" ID="BoardSwitcherSaveAs" Content="Save As…" Action="SaveAsBoard" Shortcut="Ctrl+Shift+S" IsEnabled="{Binding CanSaveAs}" Interactive="{Binding CanSaveAs}" AccessibleName="Save this board to a file you choose" ToolTip="Save this board to a file you choose (Ctrl+Shift+S)" />
             <Button Type="Menu Item" ID="BoardSwitcherCreate" Content="New Board…" Action="NewBoard" IsEnabled="{Binding CanCreateBoard}" Interactive="{Binding CanCreateBoard}" AccessibleName="Create a separate Board" />
@@ -63,7 +63,8 @@
             <Button ID="UndoButton" Column="2" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Undo" Interactive="{Binding CanUndo}" AccessibleName="Undo" Tooltip="Undo (Ctrl+Z)" ><Image Source="icon:undo" Width="18" Height="18" AccessibleName="Undo" /></Button>
             <Button ID="RedoButton" Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Redo" Interactive="{Binding CanRedo}" AccessibleName="Redo" Tooltip="Redo (Ctrl+Y)" ><Image Source="icon:redo" Width="18" Height="18" AccessibleName="Redo" /></Button>
           </Container>
-          <Container Type="Horizontal Stack" ID="TopBarRight" Column="1" CellGap="8" VerticalAlignment="Center">
+          <Text ID="NativePageBreadcrumb" Column="1" Text="{Binding PageBreadcrumb}" Active="{Binding ShowEditor}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" AccessibleName="Current board and page" />
+          <Container Type="Horizontal Stack" ID="TopBarRight" Column="2" CellGap="8" VerticalAlignment="Center">
             <!-- BOARD-UI-001 (18 November specification): Edit/View, the layout lock and snapping are
                  direct controls of the ONE compact toolbar now (BoardsAdaptiveToolbar.cui:
                  AdaptiveFixedActions with EditViewToggle, plus the Page disclosure for layout lock,
@@ -86,23 +87,23 @@
            Gated with the board surface: while the Boards splash is showing there is no current
            board, so its title, save state and page list must not remain on screen (owner report
            28 October: the sidebar kept showing the last board's name and pages on the splash). -->
-      <Container padding="8 8" Type="Overlay" ID="NavPane" Row="1" Column="0"
-                   Background="{Resource CuiPanel2Brush}" BorderThickness="0 0 1 0" BorderBrush="{Resource CuiLineBrush}" Active="{Binding ShowEditor}">
-        <Container Type="Grid" RowSizes="Auto Auto Auto 1fr Auto" CellGap="6">
+      <Container padding="14 8" Type="Overlay" ID="NavPane" Row="1" Column="0"
+                   Background="{Resource CuiPanelBrush}" BorderThickness="0" Active="{Binding ShowEditor}">
+        <Container Type="Grid" RowSizes="Auto Auto Auto 1fr Auto" CellGap="8">
           <Container Type="Vertical Stack" ID="BoardSwitcherHeader" Row="0" CellGap="6" Active="{Binding BoardRenameVisible}">
             <Text Text="Rename board" FontWeight="SemiBold" />
             <Input Type="Text" ID="BoardTitleBox" Value="{Binding BoardTitle, mode=TwoWay}" SubmitAction="FinishBoardRename" AccessibleName="Board title" />
             <Button Content="Done" Action="FinishBoardRename" AccessibleName="Finish renaming board" />
           </Container>
-          <Input id="NavSearchBox" Row="1" Height="38" MinHeight="38" accessible-name="Search this Board" placeholdertext="Search this Board" margin="0 0 4 0" padding="12 9" cornerradius="18" background="{Resource CuiPanel2Brush}" foreground="{Resource CuiTextBrush}" borderwidth="0" Type="Text" ID="NavSearchBox" />
+          <Input id="NavSearchBox" Row="1" Height="36" MinHeight="36" accessible-name="Search this Board" placeholdertext="Search this Board" margin="0 5 0 2" padding="10 6" cornerradius="18" background="{Resource CuiPanel2Brush}" foreground="{Resource CuiTextBrush}" borderwidth="0" Type="Text" ID="NavSearchBox" />
           <Button ID="NavNewPageButton" Row="2" Content="+ New page" Action="AddPage" Height="30" Padding="6 0"
                   HorizontalAlignment="Stretch" AccessibleName="New page" ToolTip="Add a page to the current section"
                   IsEnabled="{Binding CanEdit}" />
           <Container verticalalignment="Stretch" Type="Overlay" Row="3" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6">
             <Container Type="Vertical Stack" ID="NavHost" />
           </Container>
-          <Container Type="Menu" Row="4" Margin="0 8 0 0">
-            <Button Type="Menu Item" Content="+ Add" Width="168" HorizontalAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="Bold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="14 9" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
+          <Container Type="Menu" Row="4" Margin="0 8 0 4" Padding="0">
+            <Button Type="Menu Item" Content="+ Add" Width="184" HorizontalAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="SemiBold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
               <Button Type="Menu Item" Content="New page in this section" Action="AddPage" AccessibleName="Create a page in the current section" />
               <Button Type="Menu Item" Content="New section" Action="AddSection" AccessibleName="Create a new section in this Board" />
               <Button Type="Menu Item" Content="Attach existing Write document…" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
@@ -148,10 +149,10 @@
         <!-- BOARD-UI-001 (18 November): the compact toolbar row stays presented in BOTH modes on native
              pages - Edit/View lives in it and is the route back from View. ShowNativeAuthoring (edit-mode
              only) still drives the native editing surface itself, but must not hide this row. -->
-        <Container Type="Grid" Row="1" Active="{Binding ShowCompactToolbar}" ID="FormattingToolbar" Margin="16 4 14 4" Background="Transparent">
+        <Container Type="Grid" Row="1" Active="{Binding ShowCompactToolbar}" ID="FormattingToolbar" Margin="18 6 18 6" Background="Transparent">
           <Container Type="Overlay" ID="ToolbarHost" HorizontalAlignment="Stretch" />
         </Container>
-        <Container Type="Vertical Stack" ID="ContextHost" Row="2" Active="{Binding AdaptivePropertiesVisible}" MaxHeight="220" VerticalScrolling="True" Padding="12 6" Background="Transparent">
+        <Container Type="Vertical Stack" ID="ContextHost" Row="2" Active="{Binding AdaptivePropertiesVisible}" MaxHeight="220" VerticalScrolling="True" Padding="14 12" Margin="18 4 18 8" CellGap="8" CornerRadius="13" Background="{Resource CuiFloatingSurfaceMaterial}">
           <Container Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 6">
             <Text Text="Properties" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Button Column="1" Content="Close" Action="CloseAdaptiveProperties" AccessibleName="Close properties" />
@@ -253,7 +254,7 @@
             </Container>
           </If>
         </Container>
-        <Container horizontalalignment="Stretch" cornerradius="22" padding="20 12" margin="16 6 14 12" Type="Overlay" ID="PageCard" Row="3" Background="{Resource CuiSurfaceMaterial}" BorderWidth="0">
+        <Container horizontalalignment="Stretch" cornerradius="14" padding="18 20" margin="18 6 18 12" Type="Overlay" ID="PageCard" Row="3" Background="{Resource CuiSurfaceMaterial}" BorderWidth="0">
           <Container verticalalignment="Stretch" horizontalalignment="Stretch" Type="Overlay" ID="EditorScroll" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6" Background="Transparent">
             <Container Type="Grid" ID="PageSurface">
               <!-- The 760-unit readable column the Boards reference defines ("This mock-up defines a
@@ -288,7 +289,7 @@
                       <Image ID="PageIconImage" Source="{Binding PageIconSource}" Width="26" Height="26" Active="{Binding PageIconIsVector}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Container>
                   </Button>
-                  <Input ID="PageTitleBox" Type="Text" AccessibleName="Page title" Value="{Binding PageTitle, fallback=Welcome}" WriteBack="False" FontSize="28" FontWeight="Bold" Padding="0" Background="Transparent" CornerRadius="0" BorderWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                  <Input ID="PageTitleBox" Type="Text" AccessibleName="Page title" Value="{Binding PageTitle, fallback=Welcome}" WriteBack="False" FontSize="35" FontWeight="Bold" Padding="0" Background="Transparent" CornerRadius="0" BorderWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                 </Container>
                 <Text ID="EmbeddedPageStatus" Text="{Binding EmbeddedPageMessage}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding EmbeddedPageUnavailable}" AccessibleName="Embedded artifact page status" />
                 <Container Type="Vertical Stack" ID="EmbeddedArtifactHost" />
@@ -305,9 +306,12 @@
           </Container>
         </Container>
       </Container>
-      <Container Type="Vertical Stack" ID="LandingHost" Row="1" Column="1" Active="{Binding IsLanding}" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6" Padding="32 28" Background="Transparent" CellGap="12">
-        <Text Text="Your boards" FontSize="30" FontWeight="Bold" />
-        <Text Text="Open a saved workspace or create a new board." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+      <Container Type="Vertical Stack" ID="LandingHost" Row="1" Column="0" ColumnSpan="2" Active="{Binding IsLanding}" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6" Padding="32 28" Background="Transparent" CellGap="16">
+        <Container Type="Vertical Stack" CellGap="6">
+          <Text Text="9to1 Boards" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Your boards" FontSize="30" FontWeight="Bold" />
+          <Text Text="Open a saved workspace or create a new board." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
         <!-- Where the boards actually live. The status used to say only "Saved locally", which left
              the owner searching an empty-looking Boards folder; the real path is named here and in
              the board status, and Save As remains the explicit way to write elsewhere. -->
@@ -317,11 +321,28 @@
              row at three different heights, so the row read as three unrelated controls rather than one
              action group. One authored height here; the field keeps its own surface treatment because a
              text field is not a button. -->
-        <Container Type="Wrap" CellGap="8">
-          <Button ID="LandingCreateBoard" Content="Create a board" Action="NewBoard" Interactive="{Binding CanEdit}" AccessibleName="Create a new board" Height="36" VerticalAlignment="Center" />
-          <Button ID="LandingOpenBoard" Content="Open a board…" Action="OpenBoard" Interactive="{Binding CanEdit}" AccessibleName="Open an existing board" Height="36" VerticalAlignment="Center" />
-          <Input ID="LandingSearchBox" Type="Text" PlaceholderText="Search boards and recent pages" AccessibleName="Search boards and recent pages" Width="300" Height="36" MinHeight="36" VerticalContentAlignment="Center" Value="{Binding LandingSearchQuery}" WriteBack="True" />
+        <!-- Atlas launch-choices / blank-template. Cards expose only the production routes. -->
+        <Container Type="Wrap" CellGap="18">
+          <Button ID="LandingCreateBoard" Action="NewBoard" Interactive="{Binding CanEdit}" AccessibleName="Create a new board" Width="236" Height="206" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" CornerRadius="14">
+            <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Container Type="Overlay" Width="48" Height="48" CornerRadius="24" Background="{Resource CuiAccentSoftBrush}">
+                <Text Text="+" FontSize="29" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentInkBrush}" />
+              </Container>
+              <Text Text="Create a board" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+              <Text Text="Start from scratch" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button ID="LandingOpenBoard" Action="OpenBoard" Interactive="{Binding CanEdit}" AccessibleName="Open an existing board" Width="236" Height="206" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" CornerRadius="14">
+            <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Container Type="Overlay" Width="48" Height="48" CornerRadius="24" Background="{Resource CuiAccentSoftBrush}">
+                <Text Text="↗" FontSize="29" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentInkBrush}" />
+              </Container>
+              <Text Text="Open a board…" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+              <Text Text="Choose a saved board" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" />
+            </Container>
+          </Button>
         </Container>
+        <Input ID="LandingSearchBox" Type="Text" PlaceholderText="Search boards and recent pages" AccessibleName="Search boards and recent pages" MaxWidth="420" HorizontalAlignment="Left" Width="300" Height="36" MinHeight="36" VerticalContentAlignment="Center" Value="{Binding LandingSearchQuery}" WriteBack="True" />
         <Text Text="{Binding RecentBoardStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Recent boards status" />
         <Text Text="Recent boards" FontSize="20" FontWeight="SemiBold" Margin="0 14 0 0" />
         <If Condition="{Binding RecentBoardsLoaded, fallback=false}">
@@ -335,7 +356,7 @@
                    inventing a Boards-only colour. The icon was also cross-aligned to the centre of a card whose
                    text is left-aligned (measured icon centre x 847 against the title pill centre x 761, device
                    pixels), which is what made it look like it belonged to nothing; it leads the card now. -->
-              <Container Type="Vertical Stack" Width="280" Padding="16" Margin="0 0 0 8" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="10" CellGap="8" Role="listitem">
+              <Container Type="Vertical Stack" Width="280" Padding="16" Margin="0 0 0 8" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" CornerRadius="14" CellGap="8" Role="listitem">
                 <!-- The Board's own identity icon (canonical v2 line 9421) is read from the saved document, so a
                      Board the owner marked with an emoji shows that emoji on its card and every other Board keeps
                      the maintained catalog mark. Two elements rather than one: an Image whose source the host
@@ -368,7 +389,7 @@
                    at 571, i.e. the content was centred in a full-width grey bar. Left-aligning the inner stack
                    did nothing (a Button places its content by its own content alignment), which is why this
                    attribute is on the button and not the stack. -->
-              <Button Action="OpenRecentPage" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12" AccessibleName="Open recent page">
+              <Button Action="OpenRecentPage" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderWidth="0" AccessibleName="Open recent page">
                 <!-- Measured (2 Nov frame 229): this stack was cross-aligned to the centre of the row, so a
                      four-line page summary started ~330 device pixels (166 logical) inside a full-width row
                      and the empty grey to its left read as a mistake rather than as padding. -->
@@ -400,7 +421,7 @@
       <!-- The impact confirmation the requirement asks for: the counts are read through the same session
            operation the action performs, so what is stated here cannot disagree with what happens. -->
       <Container Type="Overlay" ID="TrashConfirmBackdrop" Row="1" Column="0" ColumnSpan="2" Active="{Binding IsTrashConfirmOpen}" Background="#88000000" BorderWidth="0">
-        <Container Type="Overlay" ID="TrashConfirmPanel" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="18" CornerRadius="18" BorderWidth="0">
+        <Container Type="Overlay" ID="TrashConfirmPanel" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="20" CornerRadius="14" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
           <Container Type="Grid" RowSizes="Auto Auto Auto Auto" CellGap="12">
             <Text ID="TrashConfirmTitle" Row="0" Text="{Binding TrashConfirmTitle}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" AccessibleName="Trash confirmation title" />
             <Text ID="TrashConfirmImpact" Row="1" Text="{Binding TrashConfirmImpact}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="What would move to the Trash" />
@@ -413,7 +434,7 @@
         </Container>
       </Container>
       <Container Type="Overlay" ID="TrashPanelBackdrop" Row="1" Column="0" ColumnSpan="2" Active="{Binding IsTrashPanelOpen}" Background="#88000000" BorderWidth="0">
-        <Container Type="Overlay" ID="TrashPanel" Width="560" Height="520" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="18" CornerRadius="18" BorderWidth="0">
+        <Container Type="Overlay" ID="TrashPanel" Width="560" Height="520" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="20" CornerRadius="14" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
           <Container Type="Grid" RowSizes="Auto 1fr Auto" CellGap="10">
             <Container Type="Horizontal Stack" Row="0" CellGap="8" VerticalAlignment="Center">
               <Container Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
@@ -422,7 +443,7 @@
               </Container>
               <Button ID="TrashPanelClose" Content="Close" Action="CloseTrashPanel" AccessibleName="Close Trash" Padding="10 6" CornerRadius="10" />
             </Container>
-            <Container Type="Vertical Stack" Row="1" CellGap="8">
+            <Container Type="Vertical Stack" Row="1" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False">
               <If Condition="{Binding HasTrashEntries}">
                 <Container Type="Vertical Stack" CellGap="6" Role="list" AccessibleName="Trashed pages">
                   <Repeat Source="{Binding TrashEntries}" As="entry" Key="{Binding entry.PageId}" Panel="Vertical Stack">

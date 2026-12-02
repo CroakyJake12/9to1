@@ -133,6 +133,13 @@ class CheckpointPublisherTests(unittest.TestCase):
             replace(self.publisher, purpose="real_training")
         self.assertEqual(self.store.verify_attempt(self.attempt).artifacts, ())
 
+    def test_invalid_optional_performance_refuses_before_artifact_publication(self):
+        snapshot, record = self.sample()
+        record["performance"] = {"schema": 1}
+        with self.assertRaises(CustodyError):
+            self.publisher.publish(snapshot, record)
+        self.assertEqual(self.store.verify_attempt(self.attempt).artifacts, ())
+
     def test_mixed_publications_and_tampered_references_are_rejected_before_decode(self):
         first = self.publisher.publish(*self.sample())
         second = self.publisher.publish(*self.sample())

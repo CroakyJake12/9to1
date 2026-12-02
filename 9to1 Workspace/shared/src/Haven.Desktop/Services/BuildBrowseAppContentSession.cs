@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
@@ -15,8 +17,9 @@ namespace Haven.Desktop.Services;
 /// A distinct Build (Dev) source-workspace presentation per tab. The normal Build landing
 /// (<c>9to1://dev</c>) presents the real <see cref="DeveloperSavedProjectsPage"/> saved-project
 /// picker; selecting a project opens the REAL <see cref="DeveloperProjectWorkbenchPage"/> for the
-/// exact resolved canonical project + Task/Run/context. A project-open address opens the workbench
-/// directly. It creates no project, task, grant or readiness, and borrows the shared canonical
+/// exact resolved canonical project, with the existing Task/Run/context only for an agent entry.
+/// A manual project-open address restores the same saved project through its original manual
+/// resolution/read owners. It creates no project, task, grant or readiness, and borrows the shared canonical
 /// Dev/coordinator/Files owners. It admits the genuine same-process Home/Files shell (no Files UI),
 /// retains/joins its ORIGINAL task, and revalidates the ACTUAL authenticated profile before/after
 /// acquisitions and on live access. Missing or foreign identity refuses publication before any effect.
@@ -42,6 +45,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     private Func<string, CancellationToken, Task<DeveloperProjectReference>>? _manualEntryAgent;
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
+    private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
     private readonly object _gate = new();
@@ -51,6 +55,9 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     private Task? _initialization, _close, _admission;
     private DeveloperProjectWorkbenchPage? _page;
     private DeveloperSavedProjectsPage? _landing;
+    private AppContentAddress _address;
+    private long _projectOpenGeneration;
+    private readonly string _routeTimingId = Guid.NewGuid().ToString("N");
     private volatile bool _published, _closing, _workbenchMode;
 
     private readonly CuiThemePreferenceContext? _interfaceTheme;
@@ -63,7 +70,11 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         CancellationTokenSource lifetime, Func<BrowseNavigationIntent, Task, bool>? queueNavigation,
         CuiThemePreferenceContext? interfaceTheme = null, IVersionedSettingsStore? startSettings = null)
     {
-        _request = request; _location = location;
+        // The catalogue and canonical resolver must observe the same metadata producer.
+        // Equal project IDs from different stores are not a valid composition.
+        if (!development.IsBoundToOriginalWorkspaceStore(workspaces))
+            throw new ArgumentException("Build requires the original canonical development workspace store.", nameof(workspaces));
+        _request = request; _location = location; _address = request.Address;
         _workspaces = workspaces; _development = development; _canonical = canonical; _factory = factory;
         _spaces = spaces ?? throw new ArgumentNullException(nameof(spaces));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -113,7 +124,8 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     internal void AttachTemplateProjectAgents(DeveloperProjectCatalog catalog,
         DeveloperProjectTemplateMaterializer materializer,
         Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>> register,
-        Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task> open)
+        Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task> open,
+        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null)
     {
         ArgumentNullException.ThrowIfNull(catalog); ArgumentNullException.ThrowIfNull(materializer);
         ArgumentNullException.ThrowIfNull(register); ArgumentNullException.ThrowIfNull(open);
@@ -121,6 +133,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         {
             _templateCatalog = catalog; _templateMaterializer = materializer;
             _templateEntryAgent = register; _templateOpenAgent = open;
+            _prepareProjectDestination = prepareProjectDestination;
         }
     }
 
@@ -134,7 +147,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         get { lock (_gate) return _manualEntryAgent; }
     }
 
-    public AppContentAddress Address => _request.Address;
+    public AppContentAddress Address { get { lock (_gate) return _address; } }
     public string Title => "Build";
     public string IconKey => "code";
     public event EventHandler? StateChanged;
@@ -179,17 +192,35 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             if (_initialization is not null) return _initialization;
             DemandAlive();
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _initialization = InitializeDriverAsync(gate.Task, cancellationToken);
+            _initialization = InitializeDriverAsync(gate.Task, cancellationToken, Stopwatch.GetTimestamp());
             gate.SetResult(); return _initialization;
         }
     }
 
-    private async Task InitializeDriverAsync(Task gate, CancellationToken caller)
+    private async Task InitializeDriverAsync(Task gate, CancellationToken caller, long started)
     {
         await gate.ConfigureAwait(false);
-        var dispatch = Dispatcher.UIThread.InvokeAsync<Task>(() => InitializeOnUiAsync(caller)).GetTask();
-        var work = await dispatch.ConfigureAwait(false);
-        await work.ConfigureAwait(false);
+        try
+        {
+            var dispatch = Dispatcher.UIThread.InvokeAsync<Task>(() =>
+            {
+                BuildRouteTiming.Log.Mark(_routeTimingId, "initialization-ui-dispatched", started);
+                return InitializeOnUiAsync(caller);
+            }).GetTask();
+            var work = await dispatch.ConfigureAwait(false);
+            await work.ConfigureAwait(false);
+            BuildRouteTiming.Log.Mark(_routeTimingId, "initialization-completed", started);
+        }
+        catch (OperationCanceledException)
+        {
+            BuildRouteTiming.Log.Mark(_routeTimingId, "initialization-cancelled", started);
+            throw;
+        }
+        catch
+        {
+            BuildRouteTiming.Log.Mark(_routeTimingId, "initialization-failed", started);
+            throw;
+        }
     }
 
     private async Task InitializeOnUiAsync(CancellationToken caller)
@@ -201,9 +232,12 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
 
         // Admit the genuine same-process Home/Files shell (no Files UI) and retain/join its
         // ORIGINAL task. A non-blank profile label is never authorization by itself.
+        var phase = Stopwatch.GetTimestamp();
         _admission = Borrowed.AdmitOriginalShellInitializationAsync(token);
         await _admission;
+        phase = BuildRouteTiming.Log.Mark(_routeTimingId, "shell-admission", phase);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
+        phase = BuildRouteTiming.Log.Mark(_routeTimingId, "shell-revalidation", phase);
         DemandAlive(); token.ThrowIfCancellationRequested();
 
         // Normal Build landing: present the real saved-project picker. Selecting a saved project
@@ -221,46 +255,63 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
                 _token, _token,
                 actual => { if (retained is not null && !ReferenceEquals(retained, actual)) throw new InvalidOperationException("The Build landing factory acquired multiple different partial pages."); retained = actual; _landing = actual; },
                 ManualEntryAgent, _templateCatalog, _templateMaterializer,
-                _templateEntryAgent, _templateOpenAgent);
+                _templateEntryAgent, _templateOpenAgent, _prepareProjectDestination);
             if (!ReferenceEquals(retained, landing))
                 throw new InvalidOperationException("The SAME Build landing page was not retained before publication.");
+            landing.RouteTimingId = _routeTimingId;
+            phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-construction", phase);
             await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
+            phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-prepublication-revalidation", phase);
             _view.Child = landing;
             landing.BindInterfaceTheme(_interfaceTheme);
             if (_startPreferences is { } preferences) landing.ConfigureStartPreferences(preferences);
             await landing.ActivateAsync(token);
+            phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-activation", phase);
             await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
             DemandAlive(); token.ThrowIfCancellationRequested();
             _published = true;
+            BuildRouteTiming.Log.Mark(_routeTimingId, "landing-final-revalidation", phase);
             CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
             return;
         }
 
-        if (_location.TaskId == Guid.Empty || _location.ContextId == Guid.Empty)
+        if (_location.IsManualProject)
+        {
+            // Restore through exactly the same no-AI path as selecting this saved project.
+            // The address supplies identity only; it does not replay template imports or commands.
+            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token);
+            return;
+        }
+
+        if (_location.TaskId == Guid.Empty || _location.ExecutionId == Guid.Empty || _location.ContextId == Guid.Empty)
             throw new UnauthorizedAccessException("Build project-open requires the exact canonical Task/Run/context.");
 
+        var openGeneration = BeginProjectOpen(token);
         var reference = _location.ProjectReference;
         var resolved = await ResolveAsync(reference, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
+        DemandCurrentProjectOpen(openGeneration, token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
 
         var snapshot = await _canonical.GetAsync(_location.TaskId, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
+        DemandCurrentProjectOpen(openGeneration, token);
         if (snapshot is null)
             throw new UnauthorizedAccessException("The canonical Task for this Build project is unavailable.");
         if (snapshot.ExecutionId != _location.ExecutionId || snapshot.ContextId != _location.ContextId)
             throw new UnauthorizedAccessException("The requested Task/Run/context does not match the current canonical Task.");
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
 
-        await AcquireWorkbenchAsync(resolved, snapshot, token);
+        await AcquireWorkbenchAsync(resolved, snapshot, openGeneration, token);
     }
 
     /// <summary>Acquires the real compiled-CUI workbench for the exact resolved canonical project and
     /// Task/Run/context. EVERY acquired candidate (including one that fails activation) is retained
     /// as an owner and drained at close; the published live page is set only after successful
     /// activation and the visible swap, so a failed activation keeps the prior usable landing.</summary>
-    private async Task<DeveloperProjectWorkbenchPage> AcquireWorkbenchAsync(DeveloperResolvedProject resolved, TaskExecutionSnapshot snapshot, CancellationToken token)
+    private async Task<DeveloperProjectWorkbenchPage> AcquireWorkbenchAsync(DeveloperResolvedProject resolved,
+        TaskExecutionSnapshot snapshot, long openGeneration, CancellationToken token)
     {
+        var address = BuildBrowseAppContentAddress.For(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId);
+        DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
         DeveloperProjectWorkbenchPage? retained = null;
         var page = _factory.CreateOriginal(resolved, snapshot,
@@ -276,14 +327,72 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             throw new InvalidOperationException("The SAME Build workbench page was not retained before publication.");
         page.BindInterfaceTheme(_interfaceTheme);
         await page.ActivateAsync(token);
-        await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
-        _view.Child = page;
-        _workbenchMode = true;
-        lock (_gate) _page = page; // Published only after successful activation/swap.
-        _published = true;
-        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+        await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
+        PublishWorkbench(page, address, openGeneration, token);
         return page;
+    }
+
+    private long BeginProjectOpen(CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandAlive(); token.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (_page is { HasUnsavedWork: true })
+                throw new InvalidOperationException("Keep the current project open until its unsaved or pending work is settled.");
+            return ++_projectOpenGeneration;
+        }
+    }
+
+    private void DemandCurrentProjectOpen(long generation, CancellationToken token)
+    {
+        DemandAlive(); token.ThrowIfCancellationRequested();
+        lock (_gate)
+            if (_projectOpenGeneration != generation)
+                throw new InvalidOperationException("A different project open was selected; the earlier project was not published.");
+    }
+
+    private async Task RevalidateProjectOpenAsync(DeveloperProjectReference reference, long generation, CancellationToken token)
+    {
+        DemandCurrentProjectOpen(generation, token);
+        // Activation/readiness can await. Refuse saved project/root/repository metadata that became
+        // stale during that wait, then revalidate the genuine borrowed actor before the visible swap.
+        await ResolveAsync(reference, token);
+        DemandCurrentProjectOpen(generation, token);
+        await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
+        DemandCurrentProjectOpen(generation, token);
+    }
+
+    private void PublishWorkbench(DeveloperProjectWorkbenchPage page, AppContentAddress address,
+        long generation, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandCurrentProjectOpen(generation, token);
+        var previousPage = _page;
+        if (previousPage is { HasUnsavedWork: true })
+            throw new InvalidOperationException("The current project acquired unsaved or pending work; its view has been retained.");
+        var previousView = _view.Child;
+        try
+        {
+            _view.Child = page;
+            DemandCurrentProjectOpen(generation, token);
+            lock (_gate)
+            {
+                DemandCurrentProjectOpen(generation, token);
+                _page = page;
+                _address = address;
+                _workbenchMode = true;
+                _published = true;
+            }
+        }
+        catch
+        {
+            if (ReferenceEquals(_view.Child, page)) _view.Child = previousView;
+            throw;
+        }
+        previousPage?.Deactivate();
+        // The host persists the address observed from this same successful publication.
+        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
     }
 
     private void RetainWorkbench(DeveloperProjectWorkbenchPage page)
@@ -308,16 +417,17 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         if (snapshot.TaskId != view.Link.TaskId || snapshot.ExecutionId != view.Link.ExecutionId ||
             snapshot.ContextId != view.ContextReferenceId)
             throw new InvalidDataException("The saved task context does not match its recorded reference.");
+        var openGeneration = BeginProjectOpen(token);
         // Revalidate the real coordinator still agrees before opening the workbench.
         var current = await _canonical.GetAsync(view.Link.TaskId, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
+        DemandCurrentProjectOpen(openGeneration, token);
         if (current is null || current.ExecutionId != view.Link.ExecutionId || current.ContextId != view.ContextReferenceId)
             throw new UnauthorizedAccessException("The canonical Task for this saved project changed; refresh the saved entry.");
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
 
         // Swap to the real workbench only after successful activation. Deactivate the picker here;
         // its full retirement happens at session close (never from inside its own callback).
-        var openedPage = await AcquireWorkbenchAsync(view.Project, snapshot, token);
+        var openedPage = await AcquireWorkbenchAsync(view.Project, snapshot, openGeneration, token);
         try
         {
             await RecordSuccessfulOpenAsync(BuildProjectStartIdentity.ForTask(
@@ -329,8 +439,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     /// <summary>Manual (no-AI) open of a normally saved project. It resolves the REAL workspace-
     /// store identity (no Task/Run/context/model, no generation, no fabricated context) and opens the
     /// SAME compiled-CUI workbench in manual mode. Read/tree/search operate on the actual saved root;
-    /// edits and process execution fail closed (they require a separate current authorized Task/
-    /// execution authority).</summary>
+    /// edits and process execution retain their separate original Home/Files approval owners.</summary>
     private Task OpenExistingManualProjectAsync(DeveloperProjectReference reference)
     {
         DemandAlive();
@@ -345,11 +454,14 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         DemandAlive();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, _token);
         var token = linked.Token;
+        var address = BuildBrowseAppContentAddress.ForManual(reference);
+        var openGeneration = BeginProjectOpen(token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
+        DemandCurrentProjectOpen(openGeneration, token);
         var resolved = await ResolveAsync(reference, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
+        DemandCurrentProjectOpen(openGeneration, token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
-        var openedPage = await AcquireManualWorkbenchAsync(resolved, token, template);
+        var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template);
         try { await RecordSuccessfulOpenAsync(BuildProjectStartIdentity.ForManual(reference), openedPage, token); }
         finally { if (_landing is { } landing) landing.Deactivate(); }
     }
@@ -378,9 +490,11 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     /// <summary>Acquires the SAME compiled-CUI workbench in manual mode for the exact resolved saved
     /// project. Every acquired candidate (including a failed activation) is retained and drained at
     /// close; the published live page is set only after successful activation and swap.</summary>
-    private async Task<DeveloperProjectWorkbenchPage> AcquireManualWorkbenchAsync(DeveloperResolvedProject resolved, CancellationToken token,
+    private async Task<DeveloperProjectWorkbenchPage> AcquireManualWorkbenchAsync(DeveloperResolvedProject resolved,
+        AppContentAddress address, long openGeneration, CancellationToken token,
         DeveloperProjectTemplateMaterialization? template = null)
     {
+        DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
         DeveloperProjectWorkbenchPage? retained = null;
         var page = _factory.CreateManual(resolved,
@@ -396,6 +510,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             throw new InvalidOperationException("The SAME Build manual workbench page was not retained before publication.");
         page.BindInterfaceTheme(_interfaceTheme);
         await page.ActivateAsync(token);
+        DemandCurrentProjectOpen(openGeneration, token);
         if (template is not null)
         {
             try { await page.CreateTemplateProjectFilesAsync(template, token); }
@@ -407,13 +522,14 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
                 // exception again during close/drain; unretained startup errors propagate.
             }
         }
-        await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
-        DemandAlive(); token.ThrowIfCancellationRequested();
-        _view.Child = page;
-        _workbenchMode = true;
-        lock (_gate) _page = page;
-        _published = true;
-        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+        if (template is { ProviderId: "9to1.starters", TemplateId: "start-ai" } && !page.HasRetainedTemplateImportFailure)
+        {
+            var brief = template.Files.Single(file => file.RelativePath == "PROJECT-BRIEF.md").Text;
+            if (!page.TrySetValue("MissionObjective", brief)) throw new InvalidOperationException("Could not populate the AI project objective.");
+            await page.DispatchAsync("dev.layout.mission", null, token);
+        }
+        await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
+        PublishWorkbench(page, address, openGeneration, token);
         return page;
     }
 
@@ -461,22 +577,22 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
 
     private async Task<DeveloperResolvedProject> ResolveAsync(DeveloperProjectReference reference, CancellationToken token)
     {
-        var stored = await _workspaces.GetAsync(reference.WorkspaceId, token);
-        if (!stored.Succeeded || stored.Value is null)
-            throw new UnauthorizedAccessException("The saved workspace for this Build project is unavailable.");
-        var workspace = stored.Value;
-        if (workspace.WorkspaceId != reference.WorkspaceId || workspace.Revision != reference.WorkspaceRevision)
-            throw new InvalidDataException("The workspace changed; reopen its current Build reference before acting.");
-        var project = workspace.Projects.SingleOrDefault(value => value.ProjectId == reference.ProjectId);
-        if (project is null || project.Revision != reference.ProjectRevision)
-            throw new UnauthorizedAccessException("The canonical Build project is unavailable or changed.");
-        var root = workspace.Roots.SingleOrDefault(value => value.RootId == reference.RootId);
-        if (root is null || !project.RootIds.Contains(reference.RootId))
-            throw new UnauthorizedAccessException("The selected Build root does not belong to the project.");
-
+        // One original canonical resolution already validates the workspace shape, revision,
+        // project membership/revision, root and repository against a single observed store value.
+        // Reading the same workspace again in the UI route only duplicates IO and can compare
+        // two different observations. The prepublication call still performs a fresh resolution.
+        var phase = Stopwatch.GetTimestamp();
         var resolvedResult = await _development.ResolveAsync(reference, token);
+        BuildRouteTiming.Log.Mark(_routeTimingId, "project-canonical-resolution", phase);
         if (!resolvedResult.Succeeded || resolvedResult.Value is null)
-            throw new UnauthorizedAccessException(resolvedResult.Error?.Message ?? "The canonical Build project could not be resolved.");
+        {
+            var message = resolvedResult.Error?.Message ?? "The canonical Build project could not be resolved.";
+            if (resolvedResult.Error?.Code == DeveloperOperationErrorCode.RevisionConflict)
+                throw new InvalidDataException(message);
+            throw new UnauthorizedAccessException(message);
+        }
+        if (resolvedResult.Value.Reference != reference)
+            throw new InvalidDataException("A different canonical Build project reference was returned.");
         return resolvedResult.Value;
     }
 
@@ -500,6 +616,9 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         {
             if (_close is not null) return _close;
             _closing = true; _published = false;
+            // A late Recent-store result may settle before the picker has drained. The live
+            // workbench must no longer expose bindings from the instant the route withdraws.
+            _page?.WithdrawPublication();
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _close = CloseDriverAsync(gate.Task); gate.SetResult(); return _close;
         }
@@ -641,4 +760,27 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     internal void RequestRetirement() => DemandExternalJoin();
     private void DemandAlive() { ObjectDisposedException.ThrowIf(_closing, this); _token.ThrowIfCancellationRequested(); }
     private void DemandExternalJoin() => CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
+}
+
+/// <summary>Opt-in EventPipe/ETW timings for the original Build route. Durations describe
+/// real phase completions, not readiness grants or click-to-render measurements. Correlation
+/// IDs are ephemeral; no profile, project, source, path or exception message is emitted.</summary>
+[EventSource(Name = "9to1-Build-Route")]
+internal sealed class BuildRouteTiming : EventSource
+{
+    internal static readonly BuildRouteTiming Log = new();
+
+    [NonEvent]
+    internal long Mark(string attempt, string phase, long started)
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (IsEnabled())
+            Phase(attempt, phase, (long)Stopwatch.GetElapsedTime(started, now).TotalMicroseconds,
+                Dispatcher.UIThread.CheckAccess());
+        return now;
+    }
+
+    [Event(1, Level = EventLevel.Informational)]
+    public void Phase(string attempt, string phase, long elapsedMicroseconds, bool completedOnUiThread) =>
+        WriteEvent(1, attempt, phase, elapsedMicroseconds, completedOnUiThread);
 }

@@ -25,8 +25,8 @@ _NATIVE_RUNTIME_REL = "/.local/share/unsloth-custom-20261014/native-venv/bin/pyt
 # Python/runtime dependency pins used by the deployed service are separately
 # attested by the broker. Only the pinned module inside the archive is invoked.
 _BOOTSTRAP = """
-import fcntl, hashlib, os, runpy, stat, sys
-path, digest, site, role, attempt, gpu = sys.argv[1:]
+import fcntl, hashlib, os, stat, sys
+path, digest, site, role, attempt, gpu, installed = sys.argv[1:]
 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
 with os.fdopen(fd, 'rb') as f:
     info = os.fstat(f.fileno())
@@ -39,15 +39,16 @@ immutable = os.memfd_create('dulche-joint-code', os.MFD_CLOEXEC | os.MFD_ALLOW_S
 with os.fdopen(immutable, 'wb') as code:
     code.write(exact)
     code.flush()
-    del exact
     # Stable Linux uapi values; some Python builds omit fcntl seal names.
     fcntl.fcntl(immutable, getattr(fcntl, 'F_ADD_SEALS', 1033), 0x0f)
     if fcntl.fcntl(immutable, getattr(fcntl, 'F_GET_SEALS', 1034)) & 0x0f != 0x0f:
         raise RuntimeError('Could not seal the admitted code archive')
     sys.path[:] = [f'/proc/self/fd/{immutable}', *sys.path, site]
     os.environ.update(CUDA_VISIBLE_DEVICES=gpu, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
-    sys.argv = ['custody.v8_registered_rank', role, '--attempt', attempt, '--gpu-uuid', gpu]
-    runpy.run_module('custody.v8_registered_rank', run_name='__main__')
+    from custody.v8_supervised_bootstrap import dispatch_installed
+    raise SystemExit(dispatch_installed(installed, bundle=exact, archive_path=f'/proc/self/fd/{immutable}',
+                                        role=role, attempt_id=attempt, gpu_uuid=gpu,
+                                        inbound=sys.stdin.buffer, outbound=sys.stdout.buffer))
 """
 
 
@@ -58,6 +59,7 @@ class RegisteredEndpoint:
     archive_sha256: str
     dependency_root: str
     gpu_uuid: str
+    installed_supervisor: object = None
 
 
 def _path(path):
@@ -68,14 +70,22 @@ def _path(path):
 
 
 def _process(endpoint, role, attempt):
+    from .v8_supervised_bootstrap import InstalledSupervisor, encode_installation, verify_installation
     if (type(endpoint) is not RegisteredEndpoint or not isinstance(endpoint.archive_sha256, str)
             or not _SHA.fullmatch(endpoint.archive_sha256) or type(endpoint.gpu_uuid) is not str
             or not _UUID.fullmatch(endpoint.gpu_uuid)):
         raise CustodyError("The registered v8 endpoint has no exact runtime, source and GPU identity.")
+    installed = endpoint.installed_supervisor
+    rank = 1 if role == "tail" else 0
+    registration = installed.registration() if type(installed) is InstalledSupervisor else None
+    verify_installation(installed, registration, rank)
+    if (role not in installed.roles or endpoint.archive_sha256 != installed.bundle_sha256
+            or endpoint.gpu_uuid != registration.runtime_bindings[rank][3]):
+        raise CustodyError("The installed supervisor differs from this exact endpoint role.")
     return ("/usr/bin/env", "-u", "LD_PRELOAD", "-u", "LD_LIBRARY_PATH",
             _path(endpoint.runtime), "-I", "-S", "-B", "-c", _BOOTSTRAP,
             _path(endpoint.archive), endpoint.archive_sha256, _path(endpoint.dependency_root),
-            role, attempt, endpoint.gpu_uuid)
+            role, attempt, endpoint.gpu_uuid, encode_installation(installed))
 
 
 def owned_endpoint_argv(*, registration_id, attempt_id, native, guest, approved_home,

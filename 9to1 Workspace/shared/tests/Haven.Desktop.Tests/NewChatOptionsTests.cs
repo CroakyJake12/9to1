@@ -1,7 +1,9 @@
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -236,8 +238,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.LoadConversationAsync(conversation); page.SelectModel(model);
             await scope.PrepareComposerAsync(token);
             holdRead = true;
-            OptionsChatControl<Button>(scope.Composer, "settings-button").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var opening = scope.Composer.CaptureOriginalActionSettlement();
+            scope.OptionsOpener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var opening = scope.Tools.CaptureOriginalActionSettlement();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.False(opening.IsCompleted);
             Assert.Null(scope.Composer.OptionsPopup);
@@ -286,17 +288,32 @@ public sealed partial class ChatCloudPermissionCallerTests
             page.ComposerInput.SetSelection(draft.Length - 3, draft.Length);
             var selection = (page.ComposerInput.SelectionStart, page.ComposerInput.SelectionLength, page.ComposerInput.CaretIndex);
             var id = page.ConversationId;
-            var opener = OptionsChatControl<Button>(scope.Composer, "settings-button");
+            var opener = scope.OptionsOpener;
             var panel = await scope.OpenOptionsAsync(token);
-            var response = Assert.Single(panel.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Prefer text"));
-            response.BringIntoView(); scope.Window.UpdateLayout();
+            var presentation = OptionsChatControl<MenuItem>(panel, "options-presentation");
+            presentation.BringIntoView(); scope.Window.UpdateLayout();
+            Assert.True(presentation.Focus());
+            var menuOwner = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(presentation));
+            menuOwner.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            menuOwner.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            for (var pass = 0; pass < 3; pass++)
+            {
+                Dispatcher.UIThread.RunJobs(); menuOwner.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(1, token);
+            }
+            Assert.True(presentation.IsSubMenuOpen);
+            var response = Assert.Single(presentation.Items.OfType<MenuItem>(),
+                item => item.Name == "options-response-prefer-text" || AutomationProperties.GetAutomationId(item) == "options-response-prefer-text");
             Assert.True(response.Focus());
-            response.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var submenuOwner = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(response));
+            submenuOwner.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            submenuOwner.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             await scope.Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
             scope.Window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); scope.Window.UpdateLayout();
             Assert.Equal(GenerativeUiResponseMode.PreferText, scope.Composer.Source.ResponseMode);
             Assert.Same(panel, scope.Composer.OptionsPopup!.Child);
-            Assert.Same(response, TopLevel.GetTopLevel(panel)!.FocusManager?.GetFocusedElement());
+            Assert.False(presentation.IsSubMenuOpen);
+            Assert.Same(presentation, TopLevel.GetTopLevel(panel)!.FocusManager?.GetFocusedElement());
             Assert.Equal(draft, page.ComposerInput.Text);
             Assert.Equal(selection, (page.ComposerInput.SelectionStart, page.ComposerInput.SelectionLength, page.ComposerInput.CaretIndex));
 
@@ -386,6 +403,8 @@ public sealed partial class ChatCloudPermissionCallerTests
     {
         internal readonly Window Window = new() { Content = page, Width = 1000, Height = 760 };
         internal ChatComposerCuiView Composer => Assert.Single(page.GetVisualDescendants().OfType<ChatComposerCuiView>());
+        internal ChatConversationToolsCuiView Tools => Assert.Single(page.GetVisualDescendants().OfType<ChatConversationToolsCuiView>());
+        internal Button OptionsOpener => OptionsChatControl<Button>(Tools, "chat-tools-options");
         internal Exception? TestFailure, ObservedCloseFailure, ExpectedOriginalCause;
         internal Action? Release;
         internal readonly List<Task> AdditionalOriginals = [];
@@ -395,14 +414,16 @@ public sealed partial class ChatCloudPermissionCallerTests
             Window.Activate();
             Window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); Window.UpdateLayout();
             await Composer.InitializeAsync(token).WaitAsync(TimeSpan.FromSeconds(15), token);
+            await Tools.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.NotNull(Composer.Source.ConversationActions);
             Window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); Window.UpdateLayout();
         }
         internal async Task<Control> OpenOptionsAsync(CancellationToken token)
         {
             Composer.RefreshSurface();
-            OptionsChatControl<Button>(Composer, "settings-button").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.True(OptionsOpener.IsEffectivelyVisible);
+            OptionsOpener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Tools.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
             Window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); Window.UpdateLayout();
             Assert.True(Composer.OptionsPopup?.IsOpen);
             return Assert.IsAssignableFrom<Control>(Composer.OptionsPopup!.Child);

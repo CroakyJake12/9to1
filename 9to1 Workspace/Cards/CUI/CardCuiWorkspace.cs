@@ -21,16 +21,25 @@ public interface ICardCuiRichEditor
 }
 
 /// <summary>Must persist personal review evidence through the current caller's
-/// canonical review owner; Study linking must use its existing policy.</summary>
+/// canonical review owner; Study linking must use its existing policy. The
+/// expected revision comes from the revealed card, never a refreshed read.</summary>
 public interface ICardCuiReviewOwner
 {
     Task<CardReviewWriteReceipt> RateCurrentAsync(Guid setId, Guid cardId,
-        CardReviewRating rating, CancellationToken cancellationToken);
+        int expectedCardRevision, CardReviewRating rating, CancellationToken cancellationToken);
+
+    bool HasPendingReview => false;
+
+    Task<CardReviewWriteReceipt> CheckPendingAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new CardReviewWriteReceipt(false, "ReviewNotPending"));
 }
 
 public sealed record CardReviewWriteReceipt(
     bool Committed, string Code,
-    CardStudyEvidenceState StudyState = CardStudyEvidenceState.StudyNotConfirmed);
+    CardStudyEvidenceState StudyState = CardStudyEvidenceState.StudyNotConfirmed)
+{
+    public CardReviewRating? Rating { get; init; }
+}
 
 /// <summary>Actual native UI owner must show a destructive impact preview and
 /// collect user approval; permission is checked separately by the canonical
@@ -129,7 +138,17 @@ public sealed class CardCuiWorkspace(
     public string RecoveryPosition => RecoveryPage is { } page
         ? $"Deleted cards {page.Offset + (page.Items.Count > 0 ? 1 : 0)}–{page.Offset + page.Items.Count}"
         : "No deleted cards";
-    public bool CanRate => !_busy && reviews is not null && _navigation.Current is not null;
+    public bool CanRate => !_busy && reviews is not null
+        && !reviews.HasPendingReview && _navigation.Mode == CardInteractionMode.View
+        && _navigation.HasRevealedCurrentBack;
+    public bool CanCheckReview => !_busy && reviews?.HasPendingReview == true;
+    public string ReviewHint => reviews?.HasPendingReview == true
+        ? "A rating is pending. Check its result before submitting another rating."
+        : _navigation.Current is null ? "Select a card to review."
+        : _navigation.Mode != CardInteractionMode.View ? "Switch to View to review this card."
+        : reviews is null ? "Personal review storage is unavailable."
+        : !_navigation.HasRevealedCurrentBack ? "Reveal Back before rating this card revision."
+        : "Ratings describe your own recall, not a measured examination score.";
     public bool CanPrevious => !_busy && _navigation.Index > 0;
     public bool CanNext => !_busy && _navigation.Index >= 0
         && _navigation.Index < _navigation.Count - 1;
@@ -187,6 +206,7 @@ public sealed class CardCuiWorkspace(
             "CanPreviousRecoveryPage" => CanPreviousRecoveryPage,
             "RecoveryNames" => RecoveryNames, "SelectedRecoveryIndex" => SelectedRecoveryIndex,
             "RecoveryPosition" => RecoveryPosition, "CanRate" => CanRate,
+            "ReviewHint" => ReviewHint, "CanCheckReview" => CanCheckReview,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
             _ => null,
@@ -196,7 +216,8 @@ public sealed class CardCuiWorkspace(
             or "GroupModeLabel" or "GroupNames" or "SelectedGroupIndex"
             or "CanGroup" or "CanSelectGroup" or "SideLabel"
             or "PreviousPreview" or "NextPreview" or "ContentHint" or "PositionLabel"
-            or "CanOpen" or "CanChangeMode" or "CanFlip" or "CanEdit" or "CanRate"
+            or "CanOpen" or "CanChangeMode" or "CanFlip" or "CanEdit" or "CanRate" or "ReviewHint"
+            or "CanCheckReview"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -219,7 +240,7 @@ public sealed class CardCuiWorkspace(
             Changed();
             return true;
         }
-        if (path != "SearchText" || value is not string text || text.Length > 256)
+        if (path != "SearchText" || value is not string text)
             return false;
         _navigation.SetSearch(text);
         Changed();
@@ -243,6 +264,7 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.RecoveryNext" => CanNextRecoveryPage,
         "9to1.Cards.RecoveryPrevious" => CanPreviousRecoveryPage,
         "9to1.Cards.RateRed" or "9to1.Cards.RateAmber" or "9to1.Cards.RateGreen" => CanRate,
+        "9to1.Cards.CheckReview" => CanCheckReview,
         _ => false,
     });
 
@@ -322,6 +344,11 @@ public sealed class CardCuiWorkspace(
                     case "9to1.Cards.RateAmber":
                     case "9to1.Cards.RateGreen":
                         await RateAsync(command, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.CheckReview":
+                        CardReviewWriteReceipt checkedReview = await reviews!.CheckPendingAsync(cancellationToken)
+                            .ConfigureAwait(false);
+                        _status = DescribeReview(checkedReview, checkedReview.Rating);
                         break;
                 }
             }
@@ -507,10 +534,22 @@ public sealed class CardCuiWorkspace(
             ? CardReviewRating.Red : action.EndsWith("Amber", StringComparison.Ordinal)
                 ? CardReviewRating.Amber : CardReviewRating.Green;
         CardReviewWriteReceipt receipt = await reviews!.RateCurrentAsync(_set!.SetId,
-            card.CardId, rating, token).ConfigureAwait(false);
-        _status = CardReviewStatusPresentation.Describe(rating,
-            new CardReviewWriteSummary(receipt.Committed, receipt.Code, receipt.StudyState));
+            card.CardId, card.Revision, rating, token).ConfigureAwait(false);
+        _status = DescribeReview(receipt, rating);
     }
+
+    private static string DescribeReview(CardReviewWriteReceipt receipt, CardReviewRating? rating) =>
+        receipt.Code switch
+        {
+            "ReviewPending" when !receipt.Committed =>
+                "Rating pending. Check result before submitting another rating.",
+            "ReviewedCardChanged" when !receipt.Committed =>
+                "Review not saved: the card has changed. Open the latest version and reveal Back before rating.",
+            "ReviewNotPending" when !receipt.Committed => "No rating is pending.",
+            _ when rating is { } value => CardReviewStatusPresentation.Describe(value,
+                new CardReviewWriteSummary(receipt.Committed, receipt.Code, receipt.StudyState)),
+            _ => "The review owner did not return the captured rating.",
+        };
 
     private void Changed() => PropertyChanged?.Invoke(this,
         new PropertyChangedEventArgs(string.Empty));

@@ -336,7 +336,12 @@ public sealed partial class UserPreferencesService
                 // AppearanceChanged may refresh a surface-specific TidalBackground,
                 // whose legacy palette aliases share the app CUI brushes. Republish the
                 // canonical Home palette last so that callback cannot overwrite it.
-                CuiThemeScopeApplier.ApplyGlobalTheme(activeTheme, accessibility: _homeAccessibilityPresentation,
+                // Until Home supplies an authoritative snapshot, publish the
+                // saved legacy font into the same CUI settings consumed by
+                // scoped chrome. Preserve all other live accessibility values.
+                var accessibility = _homeAccessibilityPresentation
+                    ?? (CuiThemeResourceApplier.PublishedAccessibility with { InterfaceFontFamilyOverride = _preferences.FontFamilyName });
+                CuiThemeScopeApplier.ApplyGlobalTheme(activeTheme, accessibility: accessibility,
                     appearanceOverride: cuiAppearance, accentPreference: activeAccent, customTheme: _homeCustomThemePresentation);
                 application.RequestedThemeVariant = cuiAppearance is CuiAppearance.Dark or CuiAppearance.SuperDark
                     ? ThemeVariant.Dark

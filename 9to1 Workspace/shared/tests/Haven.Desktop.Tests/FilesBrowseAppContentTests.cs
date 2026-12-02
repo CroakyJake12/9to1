@@ -9,6 +9,7 @@ using HavenOS.Apps.Browse;
 using HavenOS.Files.NativeHost;
 using HavenOS.Files.NativeUI;
 using HavenOS.Home.Core;
+using HavenOS.Home.PermissionsTrustNotifications;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop.Tests;
@@ -47,11 +48,29 @@ public sealed class FilesBrowseAppContentTests
             Assert.False(await Task.Run(() => first.TryPrepareToCloseAsync(token), token));
             Assert.Null(first.OriginalClose); Assert.True(first.IsPublicationCurrent); Assert.Same(firstView, first.OriginalNativeView);
             name.Text = "";
+            // Another real, Home-reviewed write invalidates both idle listings. The
+            // stale revision must still refuse an effect, but not read-only retirement.
+            var browser = home.Provider.GetRequiredService<FilesNativeBrowserService>();
+            var permissions = home.Provider.GetRequiredService<HomePermissionTrustService>();
+            var page = await browser.ListAsync(workspace.Actor, workspace.Configuration.AppFolders["write"].Value, token: token);
+            var reviewed = await browser.PrepareNativeMutationAsync(page, null, workspace.Actor,
+                "CreateFolder", "Intervening committed write", () => true, "files-close-stale-regression", token);
+            Assert.True((await permissions.DecideAsync(reviewed.Approval.RequestId, HomeApprovalChoice.Accept,
+                cancellationToken: token)).Succeeded);
+            Assert.True((await browser.ApplyNativeMutationAsync(reviewed, token)).Operation!.IsSuccess);
+            var stale = await Assert.ThrowsAsync<InvalidOperationException>(() => browser.RevalidateAsync(page, workspace.Actor, token));
+            Assert.Equal("The displayed Files folder changed.", stale.Message);
+            name.Text = "Still unsaved";
+            Assert.False(await Task.Run(() => first.TryPrepareToCloseAsync(token), token));
+            Assert.Equal("Still unsaved", name.Text);
+            name.Text = "";
             Assert.True(await Task.Run(() => first.TryPrepareToCloseAsync(token), token));
             var close = first.CloseAndDrainAsync(); Assert.Same(close, first.CloseAndDrainAsync()); Assert.Same(close, first.OriginalClose);
             await close;
             Assert.True(first.CanRetireOriginalView); Assert.False(first.IsPublicationCurrent);
             Assert.True(second.IsPublicationCurrent); Assert.Same(secondView, second.OriginalNativeView);
+            Assert.True(await Task.Run(() => second.TryPrepareToCloseAsync(token), token));
+            await second.CloseAndDrainAsync(); Assert.True(second.CanRetireOriginalView);
             Assert.Null(home.Home.OriginalCloseTask);
         }
         finally

@@ -168,7 +168,8 @@ internal static class UnifiedWorkspaceSessionProjection
             RecentlyClosedTabs = ReadOnly(current.ClosedTabs.Select(item => new WorkspaceClosedTabSnapshot(
                 item.Tab.Id, item.Tab.Title, item.Tab.Address, item.Tab.ProfileId!,
                 Guid.TryParse(item.Tab.Group, out var group) ? group : null, item.Index,
-                item.EngineOverride?.ToString(), item.Tab.IsPinned ?? false, item.Tab.UpdatedAt)).ToArray()),
+                item.EngineOverride?.ToString(), item.Tab.IsPinned ?? false, item.Tab.UpdatedAt)
+                { TitleOverride = item.Tab.TitleOverride }).ToArray()),
             UpdatedAt = latestUpdate
         };
         return original with

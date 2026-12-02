@@ -5,15 +5,19 @@
     <Action name="OpenRecentWork" command="assistants.work.open" parameter="{Binding work}" />
   </Actions>
   <Page id="assistants-home-page" AccessibleName="Your Assistants" Background="{Resource CuiWorkspaceBrush}">
-    <Container id="assistants-home-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="16,24" CellGap="24">
+    <Container id="assistants-home-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="32,24,32,18" CellGap="24">
       <Container id="assistants-home-content" Type="Vertical Stack" MaxWidth="1120" HorizontalAlignment="Stretch" CellGap="24">
         <Container Type="Vertical Stack" CellGap="10">
-          <Text Text="Your collaborators" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="Pick up where you left off." FontSize="28" FontWeight="Bold" TextWrapping="Wrap" />
-          <Text Text="Each Assistant keeps its Main conversation and the context you have shared." FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Container Type="Wrap" CellGap="8">
-            <Button id="assistant-create" action="assistants.create.start" AccessibleName="Create an Assistant" Interactive="{Binding CanCreate}" AccentRole="Primary" Padding="14,10">Create Assistant</Button>
-            <Button id="assistants-refresh" action="assistants.refresh" Interactive="{Binding CanRefresh}" Padding="14,10">Refresh</Button>
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
+            <Container Type="Vertical Stack" CellGap="7">
+              <Text Text="Your collaborators" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Pick up where you left off." FontSize="30" FontWeight="900" TextWrapping="Wrap" />
+              <Text Text="Each Assistant keeps its Main conversation and the context you have shared." FontSize="14" FontWeight="650" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container Column="1" Type="Vertical Stack" CellGap="8" VerticalAlignment="Top">
+              <Button id="assistant-create" action="assistants.create.start" AccessibleName="Create an Assistant" Interactive="{Binding CanCreate}" AccentRole="Primary" MinHeight="40" CornerRadius="14" Padding="16,9" FontSize="14" FontWeight="750">Create Assistant</Button>
+              <Button id="assistants-refresh" action="assistants.refresh" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="14" Padding="10,6">Refresh</Button>
+            </Container>
           </Container>
           <Text id="assistants-status" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistants status" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="assistants-error" Text="{Binding Error}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistants error" Active="{Binding HasError}" />
@@ -21,18 +25,18 @@
         <If Condition="{Binding HasAssistants}">
           <Container Type="Vertical Stack" CellGap="14">
             <Text FontSize="18" FontWeight="Bold">Your Assistants</Text>
-            <Container Type="Wrap">
+            <Container Type="Wrap" CellGap="14">
               <Repeat Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">
-                <Container id="assistant-home-card" Type="Grid" Width="288" MinHeight="224" RowSizes="Auto 1fr Auto" Padding="18" Margin="0,0,12,12" CellGap="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+                <Container id="assistant-home-card" Type="Grid" Width="338" MinHeight="250" RowSizes="Auto 1fr Auto" Padding="20" CellGap="12" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                   <Container Type="Grid" ColumnSizes="44 1fr" CellGap="12">
                     <Object Type="AssistantAvatar" Text="{Binding assistant.AvatarKey}" Width="44" Height="44" HorizontalAlignment="Left" AccessibleName="{Binding assistant.AvatarLabel}" />
                     <Container Type="Vertical Stack" Column="1" CellGap="5" VerticalAlignment="Center">
-                      <Text Text="{Binding assistant.Name}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap" />
+                      <Text Text="{Binding assistant.Name}" FontSize="18" FontWeight="850" TextWrapping="Wrap" />
                       <Text Text="{Binding assistant.ActivityLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" AccessibleName="Assistant activity" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
                   </Container>
-                  <Text Row="1" Text="{Binding assistant.Description}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="10" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
+                  <Text Row="1" Text="{Binding assistant.Description}" FontSize="14" FontWeight="650" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
                     <Container Type="Grid" ColumnSizes="22 1fr" CellGap="8" VerticalAlignment="Center">
                       <Object Type="AssistantAvatar" Text="{Binding assistant.AvatarKey}" Width="22" Height="22" AccessibleName="{Binding assistant.AvatarLabel}" />
                       <Text Column="1" Text="Main" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -50,10 +54,10 @@
             <Text Text="Give it a name and a purpose, then choose what it can access. Its conversations and work stay together." FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Else>
-        <Container Type="Vertical Stack" CellGap="14" Active="{Binding HasRecentConversations}">
-          <Text FontSize="18" FontWeight="Bold">Recent conversations</Text>
+        <Container Type="Vertical Stack" CellGap="14" Active="{Binding HasRecentConversations}" Padding="15" CornerRadius="19" Background="{Resource CuiPanelBrush}">
+          <Text FontSize="15" FontWeight="850">Recent conversations</Text>
           <Repeat Source="{Binding RecentConversations}" As="conversation" Key="{Binding conversation.Id}">
-            <Container Type="Grid" ColumnSizes="1fr Auto" Padding="14" Margin="0,0,0,8" CellGap="12" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+            <Container Type="Grid" ColumnSizes="1fr Auto" Padding="14" Margin="0,0,0,8" CellGap="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="19">
               <Container Type="Vertical Stack" CellGap="5">
                 <Text Text="{Binding conversation.AssistantName}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
                 <Button action="OpenRecentConversation" Text="{Binding conversation.Title}" Interactive="{Binding conversation.CanOpen}" HorizontalAlignment="Left" Padding="0" Chromeless="True" FontWeight="SemiBold" />
@@ -62,10 +66,10 @@
             </Container>
           </Repeat>
         </Container>
-        <Container Type="Vertical Stack" CellGap="14" Active="{Binding HasActiveWork}">
-          <Text FontSize="18" FontWeight="Bold">Work in progress</Text>
+        <Container Type="Vertical Stack" CellGap="14" Active="{Binding HasActiveWork}" Padding="15" CornerRadius="19" Background="{Resource CuiPanelBrush}">
+          <Text FontSize="15" FontWeight="850">Work in progress</Text>
           <Repeat Source="{Binding ActiveWork}" As="work" Key="{Binding work.Id}">
-            <Container Type="Vertical Stack" Padding="16" Margin="0,0,0,8" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+            <Container Type="Vertical Stack" Padding="16" Margin="0,0,0,8" CellGap="8" Background="{Resource CuiWorkspaceBrush}" CornerRadius="19">
               <Button action="OpenRecentWork" Text="{Binding work.Title}" Interactive="{Binding work.CanOpen}" HorizontalAlignment="Left" Chromeless="True" Padding="0" FontWeight="SemiBold" />
               <Text Text="{Binding work.StatusLabel}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>

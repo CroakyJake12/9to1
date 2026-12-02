@@ -31,6 +31,7 @@ class CandidateTests(unittest.TestCase):
         self.guard_runtime = self.root / "guard-runtime"
         (self.guard_runtime / "serve").mkdir(parents=True)
         (self.guard_runtime / "serve/thermal_guard.py").write_text("# frozen fixture")
+        (self.guard_runtime / "serve/thermal_guard.py").chmod(0o600)
         self.rtx = {"id": "rtx5080", "thermal_policy_version": "active-cooling-v1",
                     "warn_c": 75, "stop_c": 80, "core_grace_s": 10, "core_emergency_c": 85,
                     "memory_stop_c": 80, "allow_simulated": False, "jump_min_c": 75}
@@ -166,6 +167,11 @@ class CandidateTests(unittest.TestCase):
         with patch.object(pooled_runtime, "_guard_unit", return_value=unit), patch.object(pooled_runtime, "Path", side_effect=paths):
             pin = pooled_runtime.capture_guard(path)
             self.assertEqual(pin.unit, cfg["guard_unit"])
+            module = self.guard_runtime / "serve/thermal_guard.py"
+            module.chmod(0o660)
+            with self.assertRaisesRegex(RuntimeError, "module differs"):
+                pooled_runtime.capture_guard(path)
+            module.chmod(0o600)
             unit["BindsTo"] = "rtx-fixture.service"
             with self.assertRaisesRegex(RuntimeError, "both existing"):
                 pooled_runtime.capture_guard(path)

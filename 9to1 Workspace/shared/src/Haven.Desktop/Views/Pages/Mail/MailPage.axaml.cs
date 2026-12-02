@@ -130,18 +130,26 @@ public sealed partial class MailPage : UserControl, IDisposable
 
     private async void OnCloseComposeClick(object? sender, RoutedEventArgs e)
     {
+        var generation = _viewModel.ComposeGeneration;
+        if (!_viewModel.CanPublishCompose(generation)) return;
         await ComposeEditor.FlushAsync();
+        if (!_viewModel.CanPublishCompose(generation)) return;
         await _viewModel.CloseComposeSafelyAsync();
     }
 
     private async void OnRequestSendClick(object? sender, RoutedEventArgs e)
     {
+        var generation = _viewModel.ComposeGeneration;
+        if (!_viewModel.CanPublishCompose(generation)) return;
         await ComposeEditor.FlushAsync();
+        if (!_viewModel.CanPublishCompose(generation)) return;
         _viewModel.RequestSendAfterEditorFlush();
     }
 
     private async void OnAddAttachmentClick(object? sender, RoutedEventArgs e)
     {
+        var generation = _viewModel.ComposeGeneration;
+        if (!_viewModel.CanPublishCompose(generation)) return;
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage is null) return;
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -151,9 +159,11 @@ public sealed partial class MailPage : UserControl, IDisposable
         });
         foreach (var file in files)
         {
+            if (!_viewModel.CanPublishCompose(generation)) return;
             await using var stream = await file.OpenReadAsync();
             using var memory = new MemoryStream();
             await stream.CopyToAsync(memory);
+            if (!_viewModel.CanPublishCompose(generation)) return;
             _viewModel.AddComposeAttachment(file.Name, GuessContentType(file.Name), memory.ToArray());
         }
     }

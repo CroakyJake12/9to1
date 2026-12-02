@@ -208,6 +208,100 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Visible_retry_action_keeps_the_prior_answer_and_its_draft_on_the_original_branch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        var model = rig.Provider.Model.Model with { Name = "dulche-local:visible-retry", Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = (_, _) => Task.FromResult(false);
+        var store = new RegenerationStore(latest: true);
+        var directory = Directory.CreateTempSubdirectory("native-visible-retry-").FullName;
+        var page = CreateRegenerationPage(rig, store, directory);
+        try
+        {
+            await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await page.LoadConversationAsync(store.Conversation);
+            page.SelectModel(model);
+            var scene = MessageActionScene(page);
+            var row = scene.Messages.GetItem(store.Response.Id.ToString("N"));
+            PressNativeMessageAction(row.GetComponent<Haven.UI.Components.Button>("MessageRetry"));
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.Equal(ResponseRegenerationMode.NewBranch, store.PreparedMode);
+            Assert.Equal(store.OriginalBranch.Id, store.PreparedBranch.ParentBranchId);
+            Assert.Contains(store.Response, store.BranchMessages(store.OriginalBranch.Id));
+            Assert.Equal(store.Input, Assert.Single(store.Invocations).ExistingInput);
+            Assert.DoesNotContain(store.MessageWrites, item => item.Message.Role == MessageRole.User);
+            Assert.Equal("NEXT_DRAFT", store.Drafts[store.OriginalBranch.Id].Content);
+            Assert.Contains(store.PendingAttachment.Id, JsonSerializer.Deserialize<Guid[]>(store.Drafts[store.OriginalBranch.Id].AttachmentIdsJson)!);
+            Assert.Null(store.Attachments.Single(item => item.Id == store.PendingAttachment.Id).MessageId);
+        }
+        finally
+        {
+            page.RequestRetirement();
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Message_sources_show_only_the_selected_inputs_recorded_files_and_withdraw_after_navigation(bool navigate)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        var store = new RegenerationStore(latest: true);
+        var directory = Directory.CreateTempSubdirectory("native-message-sources-").FullName;
+        var page = CreateRegenerationPage(rig, store, directory);
+        try
+        {
+            await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await page.LoadConversationAsync(store.Conversation);
+            store.HeldSourceRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var scene = MessageActionScene(page);
+            var row = scene.Messages.GetItem(store.Response.Id.ToString("N"));
+            Assert.False(row.GetComponent<Haven.UI.Components.Button>("MessageRead").GetValue(Haven.UI.HavenProperties.Enabled));
+            PressNativeMessageAction(row.GetComponent<Haven.UI.Components.Button>("MessageMenu"));
+            var popup = Assert.Single(scene.Root.Children.OfType<Haven.UI.Components.PopupMenu>());
+            PressNativeMessageAction(popup.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>().Single(button => button.Content == "Sources"));
+            await store.SourceReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            if (navigate) await page.StartFreshConversationAsync();
+            store.HeldSourceRead.TrySetResult(store.Attachments.Where(item => item.MessageId == store.Input.Id).ToArray());
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            if (navigate)
+                Assert.DoesNotContain(scene.Root.DescendantsAndSelf(), element => element.Name == "ChatModalOverlay");
+            else
+            {
+                var card = Assert.Single(scene.Root.DescendantsAndSelf().OfType<Haven.UI.Components.Container>(), element => element.Name == "ChatModalCard");
+                var description = string.Join("\n", card.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content));
+                Assert.Contains("ORIGINAL_ATTACHMENT.txt", description, StringComparison.Ordinal);
+                Assert.DoesNotContain("PENDING_ATTACHMENT", description, StringComparison.Ordinal);
+                Assert.Contains("do not establish that the response cited each file", description, StringComparison.Ordinal);
+                Assert.Equal("NEXT_DRAFT", page.ComposerInput.Text);
+                Assert.Equal(store.PendingAttachment.Id, Assert.Single(page.PendingComposerAttachments).Id);
+            }
+        }
+        finally
+        {
+            store.HeldSourceRead?.TrySetResult(store.Attachments.Where(item => item.MessageId == store.Input.Id).ToArray());
+            page.RequestRetirement();
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static ChatHavenScene MessageActionScene(NewChatPage page) =>
+        (ChatHavenScene)typeof(NewChatPage).GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+
+    private static void PressNativeMessageAction(Haven.UI.Components.Button button)
+    {
+        var keyboard = Assert.IsAssignableFrom<Haven.UI.IHavenKeyboardInputTarget>(button);
+        Assert.True(keyboard.KeyDown(new Haven.UI.HavenKeyInput(Haven.UI.HavenKey.Enter, Haven.UI.HavenKeyModifiers.None)));
+        Assert.True(keyboard.KeyUp(new Haven.UI.HavenKeyInput(Haven.UI.HavenKey.Enter, Haven.UI.HavenKeyModifiers.None)));
+    }
+
     private static Task InvokeNativeRegeneration(NewChatPage page, ChatMessage response, ResponseRegenerationMode mode) =>
         (Task)typeof(NewChatPage).GetMethod("RegenerateResponseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [response, mode])!;
 
@@ -246,6 +340,9 @@ public sealed partial class ChatCloudPermissionCallerTests
         public IMessageAttachmentService AttachmentService { get; }
         private readonly Dictionary<Guid, List<ChatMessage>> _messages = [];
         private Guid _current;
+        public TaskCompletionSource SourceReadEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<MessageAttachment>>? HeldSourceRead { get; set; }
+        public IReadOnlyList<ChatMessage> BranchMessages(Guid branchId) => _messages[branchId].ToArray();
 
         public RegenerationStore(bool latest)
         {
@@ -274,7 +371,7 @@ public sealed partial class ChatCloudPermissionCallerTests
                 "GetDraftAsync" => Task.FromResult(Drafts.GetValueOrDefault(((Guid?)args![1])!.Value)),
                 "SaveDraftAsync" => SaveDraft((ConversationDraft)args![0]!),
                 "DeleteDraftAsync" => DeleteDraft(((Guid?)args![1])!.Value),
-                "GetAttachmentsAsync" => Task.FromResult<IReadOnlyList<MessageAttachment>>(Attachments.Where(item => args![1] is not Guid id || item.MessageId == id).ToArray()),
+                "GetAttachmentsAsync" => ReadAttachments(args![1] as Guid?),
                 "UpsertAttachmentAsync" => Associate((MessageAttachment)args![0]!),
                 "SetCurrentBranchAsync" => SelectBranch((Guid)args![1]!),
                 _ => throw new InvalidOperationException("Unexpected regeneration production call: " + name)
@@ -285,6 +382,15 @@ public sealed partial class ChatCloudPermissionCallerTests
             AttachmentService = NativeComposerProxy<IMessageAttachmentService>((name, args) => name == "BuildPromptContextAsync"
                 ? AttachmentContext((IReadOnlyCollection<Guid>?)args![1])
                 : throw new InvalidOperationException("Unexpected regeneration attachment call: " + name));
+        }
+        private Task<IReadOnlyList<MessageAttachment>> ReadAttachments(Guid? messageId)
+        {
+            if (messageId is not null && HeldSourceRead is { } held)
+            {
+                SourceReadEntered.TrySetResult();
+                return held.Task;
+            }
+            return Task.FromResult<IReadOnlyList<MessageAttachment>>(Attachments.Where(item => messageId is null || item.MessageId == messageId).ToArray());
         }
         private ConversationBranch CurrentBranch() => _current == OriginalBranch.Id ? OriginalBranch : PreparedBranch;
         private Task SaveDraft(ConversationDraft draft) { Drafts[draft.BranchId!.Value] = draft; return Task.CompletedTask; }

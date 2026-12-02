@@ -133,7 +133,7 @@ public static class HomeAppHubCatalogue
          new("present", "Present", "Slides and presentations", "present", 9),
          new("boards", "Boards", "Pages, ideas and ink", "boards", 23),
          new("canvas", "Canvas", "Drawing and spatial work", "canvas", 18),
-         new("flow", "Flow", "Connected reports and binders", "link"),
+         new("flow", "Flow", "Continuous documents and connected sources", "link"),
          new("decks", "Decks", "Cards and personal review", "layers", RegisteredKey: "cards"),
          new("forms", "Forms", "Forms, quizzes and responses", "forms", 26)]),
         new("experiment", "Experiment", "Try, evaluate and explore", "flask",

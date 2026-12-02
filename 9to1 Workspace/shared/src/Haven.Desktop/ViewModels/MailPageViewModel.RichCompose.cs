@@ -12,6 +12,7 @@ public sealed partial class MailPageViewModel
 
     public void SetComposeRichBody(string html, string plainText)
     {
+        if (!CanEditCompose) return;
         var htmlChanged = !string.Equals(ComposeHtmlBody, html, StringComparison.Ordinal);
         var textChanged = !string.Equals(ComposeBody, plainText, StringComparison.Ordinal);
         if (htmlChanged) ComposeHtmlBody = html;

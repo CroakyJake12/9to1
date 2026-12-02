@@ -141,9 +141,25 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         Dispatcher.UIThread.VerifyAccess();
         lock (_gate)
         {
-            if (!_published || _closing || _publishedChatRoute is not { } route ||
+            if (!_published || _closing || _token.IsCancellationRequested || _publishedChatRoute is not { } route ||
                 !ReferenceEquals(route.Page, _chatPage)) return null;
             return new(route.Page, route.Page.ConversationId, route.Page.ModelSelectionRevision);
+        }
+    }
+
+    internal Haven.Application.Haven.HavenTopBarModelInfo? ReadSelectedChatModelPresentation(
+        OriginalModelTarget target, AuthenticatedResourceActor actor,
+        Haven.Application.Haven.HavenModelProjectionSnapshot? homeSnapshot)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (!_published || _closing || _token.IsCancellationRequested || actor != _historyOriginalActor ||
+                !string.Equals(actor.ProfileId, _request.ProfileId, StringComparison.Ordinal) ||
+                _publishedChatRoute is not { } route || !ReferenceEquals(route.Page, target.Page) ||
+                !ReferenceEquals(_chatPage, target.Page) || target.Page.ConversationId != target.ConversationId ||
+                target.Page.ModelSelectionRevision != target.SelectionRevision) return null;
+            return target.Page.ReadModelPresentation(actor, target.SelectionRevision, homeSnapshot);
         }
     }
 
@@ -238,8 +254,24 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 if (_closing) throw new OperationCanceledException();
                 _stateChangedHandlerSpaces = OnSpacesStateChanged;
                 page.Controller.StateChanged += _stateChangedHandlerSpaces;
+                // A bare explicit Space location must never be replaced by the previous
+                // selection. Keep unavailable targets at their original address; actual
+                // registry or selection persistence failures are not successful diagnostics.
+                var requestedSegments = _request.Address.ResourceSegments;
+                var explicitSpace = requestedSegments.Count == 2 && requestedSegments[0] == "selected";
                 if (TryParseSelectedSpace(_request.Address, out var selectedSpaceId))
-                    await page.Controller.SelectSpaceAsync(selectedSpaceId, token);
+                {
+                    if (explicitSpace && await registry.ReadExistingAsync(selectedSpaceId, token) is not { IsArchived: false })
+                        throw new SavedConversationUnavailable("The requested Space is missing or archived.", spaceTarget: true);
+                    if (!await page.Controller.SelectSpaceAsync(selectedSpaceId, token) && explicitSpace)
+                    {
+                        if (await registry.ReadExistingAsync(selectedSpaceId, token) is not { IsArchived: false })
+                            throw new SavedConversationUnavailable("The requested Space is missing or archived.", spaceTarget: true);
+                        throw new InvalidOperationException("Could not restore the requested Space selection.");
+                    }
+                }
+                else if (explicitSpace)
+                    throw new SavedConversationUnavailable("The requested Space address is invalid.", spaceTarget: true);
                 var openInitialWorkspace = false;
                 // Saved Chat routes carry a canonical ConversationId, including the
                 // existing legacy workspace migration. Restore it before publishing
@@ -296,6 +328,22 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 // Extension contributions belong to the same admitted initial selection. Join their
                 // first read here so a later presentation toggle never has to initialize the sidebar.
                 await page.RefreshSidebarItemsAsync(token);
+            }
+            catch (SavedConversationUnavailable unavailable)
+            {
+                // A deleted, moved or incompatible saved target is a settled route result.
+                // Retire acquired controls before presenting it; actual cleanup failures
+                // remain failures of this original initialization and must still block close.
+                if (_stateChangedHandlerSpaces is not null)
+                    page.Controller.StateChanged -= _stateChangedHandlerSpaces;
+                try { await ((IAsyncDisposable)page).DisposeAsync(); }
+                catch (Exception cleanupFailure)
+                {
+                    throw new AggregateException("The unavailable Spaces target's partial view did not retire cleanly.",
+                        unavailable, cleanupFailure);
+                }
+                _spacesPage = null;
+                await PresentUnavailableConversationAsync(unavailable.Message, token, unavailable.SpaceTarget);
             }
             catch (Exception initializationFailure)
             {
@@ -427,6 +475,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             if (_spacesPage is IAsyncDisposable spacesDisposable)
                 try { await spacesDisposable.DisposeAsync(); }
                 catch (Exception error) { failures.Add(error); }
+            if (_unavailableConversationHost is { } unavailableHost)
+                try { await unavailableHost.CloseOriginalAsync(); _unavailableConversationHost = null; }
+                catch (Exception error) { failures.Add(error); }
             lock (_gate) { _chatPage = null; _publishedChatRoute = null; _publishedDetailsRoute = null; _publishedBuilderRoute = null; }
             _chatsBySpace.Clear();
             _spacesPage = null;
@@ -516,7 +567,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         internal static UnavailableSceneBindings Instance { get; } = new();
         public bool TryGetValue(string path, out object? value) { value = null; return false; }
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) =>
-            ValueTask.FromException(new InvalidOperationException("A failed-retirement diagnostic admits no actions."));
+            ValueTask.FromException(new InvalidOperationException("An unavailable scene admits no actions."));
     }
 
     private void OnSpacesStateChanged(SpacesHomeViewState state)
@@ -702,7 +753,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
 #if !ANDROID
                     await RetireAssistantPresentationOnUiAsync();
 #endif
-                    if (_studyPage?.HasDraft == true) { ReportWorkspaceActionRefusal("Create the subject or clear its name before leaving Study."); return; }
+                    if (_studyPage?.HasDraft == true) { ReportWorkspaceActionRefusal("Save or clear the Study draft before leaving this view."); return; }
                     await ExecuteActionOnUiAsync(action, linked.Token);
                 }
                 finally { ExecutingCommand.Value = previous; }
@@ -1808,7 +1859,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             await OpenStudySidebarAsync(sidebarItemId, token);
             return;
         }
-        if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Create the subject or clear its name before leaving Study.");
+        if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
         var initialActor = await ReadSidebarHomeActorAsync(token);
         if (_spacesPage?.Controller.State.Selection is not { } selection)
             throw new SpacesWorkspaceActionRefusal("Select a Space before opening one of its sidebar items.");
@@ -1945,7 +1996,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     try
                     {
                         if (_studyPage?.HasDraft == true)
-                            throw new SpacesWorkspaceActionRefusal("Create the subject or clear its name before leaving Study.");
+                            throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
                         if (command == "spaces.new-chat") await NewConversationOnUiAsync((Guid)target, linked.Token);
                         else if (command is "spaces.open-groups" or "spaces.open-specialists")
                             await WithCurrentEditorPreparationAsync(() => OpenOrganisationOnUiAsync((Guid)target,

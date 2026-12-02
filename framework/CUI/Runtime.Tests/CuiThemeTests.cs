@@ -47,7 +47,7 @@ public sealed class CuiThemeTests
     [InlineData("#405BD2")]
     [InlineData("#E78D32")]
     [InlineData("#999999")]
-    public void Glow_dark_fields_follow_the_scoped_hue_without_becoming_accent_fills(string accent)
+    public void Glow_dark_fields_follow_the_v6_saturated_hue_with_deep_surfaces(string accent)
     {
         var palette = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Glow, accent);
         Assert.Equal(Color.Parse(accent), palette.AccentSecondary);
@@ -58,29 +58,29 @@ public sealed class CuiThemeTests
         else
         {
             Assert.InRange(Math.Abs(source.H - field.H), 0, 2);
-            Assert.InRange(field.S, .20, .44);
+            Assert.InRange(field.S, .80, .97);
         }
         foreach (var surface in new[] { palette.TideBase, palette.TideColour, palette.Panel, palette.Panel2, palette.ButtonHover })
             Assert.True(CuiContrast.Ratio(palette.Muted, surface) >= 4.5);
         var bright = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Bright, CuiTheme.Glow, accent);
-        Assert.Equal(Colors.White, bright.TideBase);
+        Assert.InRange(bright.TideBase.ToHsl().L, .952, .958);
     }
 
     [Theory]
-    [InlineData("#405BD2", "#11131D", "#181C2A", "#1E2234")]
-    [InlineData("#E78D32", "#1F170F", "#2C2116", "#37291B")]
-    [InlineData("#999999", "#171717", "#212121", "#292929")]
-    public void Glow_dark_material_uses_the_v5_reference_samples(string accent, string background, string panel, string raised)
+    [InlineData("#405BD2", "#071555", "#061144", "#081860", "#C0C4D8")]
+    [InlineData("#E78D32", "#572E05", "#462504", "#633505", "#DBCCBD")]
+    [InlineData("#999999", "#2E2E2E", "#252525", "#343434", "#CCCCCC")]
+    public void Glow_dark_material_uses_the_final_v6_reference_samples(string accent, string background, string panel, string raised, string muted)
     {
         var palette = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Glow, accent);
-        // Samples are from Atlas v5 buildGlowMaterial at brightness/contrast 50.
+        // Samples were evaluated directly from final V6 buildGlowMaterial at levels 50/50.
         // A one-channel rounding tolerance permits the native colour conversion.
         Match(background, palette.TideBase);
         Match(panel, palette.Panel);
         Match(raised, palette.Panel2);
-        Assert.Equal(Colors.White, palette.Text);
-        Assert.Equal(Color.Parse("#DED5CF"), palette.TextSoft);
-        Assert.Equal(Color.Parse("#C7BDB6"), palette.Muted);
+        Assert.Equal(Color.Parse("#F5F5FF"), palette.Text);
+        Match(muted, palette.TextSoft);
+        Match(muted, palette.Muted);
 
         static void Match(string expected, Color actual)
         {
@@ -101,7 +101,7 @@ public sealed class CuiThemeTests
         Assert.Same(field, resources["CuiShellMaterial"]);
         Assert.Same(field, resources["CuiWorkspaceMaterial"]);
         Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiChromeMaterial"]).Color.A);
-        Assert.All(new[] { field.FieldTop, field.FieldBottom, field.Light }, colour => Assert.InRange(colour.ToHsl().S, .20, .44));
+        Assert.All(new[] { field.FieldTop, field.FieldBottom, field.Light }, colour => Assert.InRange(colour.ToHsl().S, .80, .97));
         Assert.All(new[] { field.FieldTop, field.FieldBottom, field.Light }, colour => Assert.True(CuiContrast.Ratio(palette.Muted, colour) >= 4.5));
         Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiFloatingSurfaceMaterial"]).Color);
         Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiPopupSurfaceBrush"]).Color);
@@ -184,7 +184,7 @@ public sealed class CuiThemeTests
     }
 
     [Fact]
-    public void Non_glow_themes_change_interaction_treatment_without_changing_text_colours()
+    public void Non_glow_themes_keep_their_material_and_interaction_character()
     {
         CuiSurfacePaletteCatalog.OverrideAccent = false;
         CuiSurfacePaletteCatalog.AccentOverride = null;
@@ -194,11 +194,11 @@ public sealed class CuiThemeTests
         var retro = For(CuiTheme.Retro, "Chat", CuiAppearance.Dark);
         Assert.NotEqual(glow.ButtonHover, retro.ButtonHover);
         Assert.NotEqual(glow.Line, retro.Line);
-        Assert.Equal(Color.Parse("#F8F8FC"), retro.Text);
+        Assert.Equal(Color.Parse("#FFDC94"), retro.Text); // V6 Amber Console reading ink.
 
         var playful = For(CuiTheme.Playful, "Chat", CuiAppearance.Dark);
         Assert.NotEqual(retro.ButtonHover, playful.ButtonHover);
-        Assert.True(playful.Panel.A == 0xFF, "Playful panels should be fully opaque.");
+        Assert.InRange(playful.Panel.A, (byte)234, (byte)235); // V6's 92% tonal panel.
 
         var bubble = For(CuiTheme.Bubble, "Chat", CuiAppearance.Dark);
         Assert.True(bubble.Panel.A < glow.Panel.A, "Bubble panels should be more translucent than Glow.");
@@ -712,11 +712,11 @@ public sealed class CuiThemeTests
     }
 
     [Fact]
-    public void Playful_theme_has_opaque_panels()
+    public void Playful_theme_has_the_v6_tonal_panel_opacity()
     {
         CuiSurfacePaletteCatalog.ActiveTheme = CuiTheme.Playful;
         var dark = CuiSurfacePaletteCatalog.For("Chat", CuiAppearance.Dark);
-        Assert.True(dark.Panel.A == 0xFF, "Playful panels should be fully opaque.");
+        Assert.InRange(dark.Panel.A, (byte)234, (byte)235); // V6 buildReferenceMaterial uses alpha .92.
         CuiSurfacePaletteCatalog.ActiveTheme = CuiTheme.Glow;
     }
 

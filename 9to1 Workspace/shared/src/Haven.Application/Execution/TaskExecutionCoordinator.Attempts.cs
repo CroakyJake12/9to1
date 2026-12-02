@@ -38,14 +38,30 @@ public sealed partial class TaskExecutionCoordinator
         var authority = RequireAuthority();
         if (contextId == Guid.Empty || executionId == Guid.Empty)
             throw new ArgumentException("Canonical context and execution identities are required.");
+        var queuedInput = custody?.OriginalQueuedInput;
+        if (queuedInput is not null)
+        {
+            await stage.Await(() => ValidateOriginalQueuedAdmissionAsync(queuedInput, cancellationToken)).ConfigureAwait(false);
+            if (executionId != queuedInput.Intent.ExecutionId || contextId != queuedInput.Parent.ContextId ||
+                await stage.Await(() => repository.GetAsync(queuedInput.Queued.TaskId, cancellationToken)).ConfigureAwait(false) is not null)
+                throw new InvalidOperationException("The exact queued Task/run is already present or its input identity changed; automatic replay is refused.");
+        }
         var now = _time.GetUtcNow();
-        var proposed = new TaskExecutionSnapshot(Guid.NewGuid(), contextId, executionId,
+        var proposed = new TaskExecutionSnapshot(queuedInput?.Queued.TaskId ?? Guid.NewGuid(), contextId, executionId,
             SensitiveTextRedactor.Redact(promptSummary, 240), TaskExecutionLifecycle.Running, durability,
             1, [], [], [], NormalizeScopes(requestedPermissionScopes), null, now, now);
         if (custody is not null) custody.ProposedBinding = proposed;
         var owner = await stage.Await(() => authority.AuthorizeStartAsync(proposed, cancellationToken)).ConfigureAwait(false);
         ValidateOwner(proposed, owner);
-        proposed = proposed with { OwnerBinding = owner };
+        proposed = proposed with
+        {
+            OwnerBinding = owner,
+            ParentQueuedFollowUp = queuedInput is null ? null : new TaskRunParentQueuedFollowUp(
+                queuedInput.Parent.TaskId, queuedInput.Parent.ExecutionId, queuedInput.Queued.TaskId,
+                queuedInput.Intent.InputRevision, queuedInput.Intent.InputSha256)
+        };
+        if (queuedInput is not null)
+            await stage.Await(() => ValidateOriginalQueuedAdmissionAsync(queuedInput, cancellationToken)).ConfigureAwait(false);
         if (custody is not null)
         {
             custody.ProposedBinding = proposed;
@@ -62,6 +78,8 @@ public sealed partial class TaskExecutionCoordinator
             BindOriginalInvocation(custody, acknowledged, alreadyRegistered: true);
         }
         RetainOriginalBeginProcessResult(stage, acknowledged, custody);
+        if (queuedInput is not null)
+            await stage.Await(() => RecordOriginalQueuedChildBeginAsync(queuedInput, acknowledged, cancellationToken)).ConfigureAwait(false);
         if (HasSealedOriginalProcessProducerAdmission || cancellationToken.IsCancellationRequested)
         {
             // The actual CAS acknowledged despite withdrawal. Preserve that SAME task/run and
@@ -710,8 +728,28 @@ public sealed partial class TaskExecutionCoordinator
     private async Task<TaskExecutionSnapshot> PersistOriginalWriteOnlyAsync(TaskExecutionSnapshot snapshot, CancellationToken cancellationToken,
         Action<Task>? retainActualRepositoryWrite = null, bool owningProcessCleanup = false)
     {
+        var proposed = PrepareOriginalCheckpoint(snapshot);
+        var stage = TaskRunProcessStageCustody.CurrentFor(this);
+        var actualWrite = stage is null ? repository.UpsertAsync(proposed, cancellationToken)
+            : stage.Invoke(() => repository.UpsertAsync(proposed, cancellationToken), owningProcessCleanup);
+        if (actualWrite is null) throw new InvalidOperationException("The canonical repository returned no actual write Task.");
+        stage?.RetainSource(actualWrite);
+        retainActualRepositoryWrite?.Invoke(actualWrite);
+        try { await actualWrite.ConfigureAwait(false); }
+        catch (Exception) when (actualWrite.IsFaulted && actualWrite.Exception is { })
+        {
+            // The actual repository Task owns every direct cause; preserve faulted-OCE
+            // and sibling custody at the async persistence boundary. No retry is inferred.
+            throw actualWrite.Exception;
+        }
+        ObserveOriginalActionAcknowledgedSnapshot(proposed);
+        return proposed;
+    }
+
+    private static TaskExecutionSnapshot PrepareOriginalCheckpoint(TaskExecutionSnapshot snapshot)
+    {
         if (snapshot.PersistenceRevision < 0) throw new InvalidDataException("The persisted task revision is invalid.");
-        var proposed = snapshot with
+        return snapshot with
         {
             PersistenceRevision = checked(snapshot.PersistenceRevision + 1),
             Plan = Array.AsReadOnly(snapshot.Plan.Select(node => node with
@@ -734,21 +772,6 @@ public sealed partial class TaskExecutionCoordinator
                 Candidate = attempt.Candidate with { RequiredCapabilities = Array.AsReadOnly(attempt.Candidate.RequiredCapabilities.ToArray()) }
             }).ToArray())
         };
-        var stage = TaskRunProcessStageCustody.CurrentFor(this);
-        var actualWrite = stage is null ? repository.UpsertAsync(proposed, cancellationToken)
-            : stage.Invoke(() => repository.UpsertAsync(proposed, cancellationToken), owningProcessCleanup);
-        if (actualWrite is null) throw new InvalidOperationException("The canonical repository returned no actual write Task.");
-        stage?.RetainSource(actualWrite);
-        retainActualRepositoryWrite?.Invoke(actualWrite);
-        try { await actualWrite.ConfigureAwait(false); }
-        catch (Exception) when (actualWrite.IsFaulted && actualWrite.Exception is { })
-        {
-            // The actual repository Task owns every direct cause; preserve faulted-OCE
-            // and sibling custody at the async persistence boundary. No retry is inferred.
-            throw actualWrite.Exception;
-        }
-        ObserveOriginalActionAcknowledgedSnapshot(proposed);
-        return proposed;
     }
 
     private void PublishAcknowledgedSnapshot(TaskExecutionSnapshot proposed)

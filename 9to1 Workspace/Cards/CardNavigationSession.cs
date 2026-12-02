@@ -31,6 +31,7 @@ public sealed class CardNavigationSession
 {
     private CardSet? _set;
     private CardEntry[] _visible = [];
+    private readonly HashSet<(Guid CardId, int Revision)> _revealedBacks = [];
     private string _search = string.Empty;
     private string? _groupKey;
     private Guid? _selected;
@@ -48,6 +49,10 @@ public sealed class CardNavigationSession
     public int Index => _selected is null ? -1 :
         Array.FindIndex(_visible, card => card.CardId == _selected.Value);
     public CardEntry? Current => Index >= 0 ? _visible[Index] : null;
+    // Reveal eligibility belongs to the exact card content in this interaction
+    // session. It is not a rating, saved progress, or proof of proficiency.
+    public bool HasRevealedCurrentBack => Current is { } card
+        && _revealedBacks.Contains((card.CardId, card.Revision));
     public IReadOnlyList<string> GroupNames => _set is null ? [] :
         CardSetOperations.Group(_set, _preferences.Grouping, _preferences.CustomGroupKey)
             .Keys.Order(StringComparer.Ordinal).ToArray();
@@ -61,16 +66,28 @@ public sealed class CardNavigationSession
     public void Load(CardSet set)
     {
         CardSetOperations.Validate(set);
+        CardEntry? previous = Current;
         bool changedSet = _set is null || _set.SetId != set.SetId;
         _set = set;
         if (changedSet)
         {
+            _revealedBacks.Clear();
             _groupKey = null;
             _selected = null;
             _front = true;
             _mode = CardInteractionMode.View;
         }
+        else
+        {
+            // An earlier reveal must not enable rating of revised content,
+            // including an edit to a card that is not currently focused.
+            var activeRevisions = set.Cards.Where(card => !card.IsDeleted)
+                .Select(card => (card.CardId, card.Revision)).ToHashSet();
+            _revealedBacks.RemoveWhere(revealed => !activeRevisions.Contains(revealed));
+        }
         Refresh();
+        if (previous?.CardId != Current?.CardId || previous?.Revision != Current?.Revision)
+            _front = true;
     }
 
     public void ApplyPreferences(CardViewPreferences preferences)
@@ -85,7 +102,7 @@ public sealed class CardNavigationSession
             || !string.Equals(_preferences.CustomGroupKey, preferences.CustomGroupKey, StringComparison.Ordinal);
         _preferences = preferences;
         if (groupingChanged) _groupKey = null;
-        Refresh();
+        Refresh(retainFocusedGroup: groupingChanged);
     }
 
     public void SetGrouping(CardGroupingKind kind, string? customGroupKey = null)
@@ -101,9 +118,8 @@ public sealed class CardNavigationSession
     public void SetSearch(string search)
     {
         ArgumentNullException.ThrowIfNull(search);
-        if (search.Length > 256)
-            throw new CardOperationException(CardFailureCode.InvalidState,
-                "Card search input is limited to 256 characters.");
+        // This is an in-process ordinal substring lookup, not a provider
+        // request or persisted field. Preserve the complete search phrase.
         _search = search.Trim();
         Refresh();
     }
@@ -122,13 +138,17 @@ public sealed class CardNavigationSession
         if (!Enum.IsDefined(mode))
             throw new CardOperationException(CardFailureCode.InvalidState,
                 "Unknown Cards interaction mode.");
+        if (_mode != mode && mode == CardInteractionMode.View)
+            _front = true;
         _mode = mode;
     }
 
     public bool Flip()
     {
-        if (Current is null) return false;
+        if (Current is not { } card) return false;
         _front = !_front;
+        if (!_front && _mode == CardInteractionMode.View)
+            _revealedBacks.Add((card.CardId, card.Revision));
         return true;
     }
 
@@ -165,7 +185,7 @@ public sealed class CardNavigationSession
             index < 0 ? 0 : index + 1, _visible.Length, _front, _preferences);
     }
 
-    private void Refresh()
+    private void Refresh(bool retainFocusedGroup = false)
     {
         if (_set is null)
         {
@@ -176,14 +196,26 @@ public sealed class CardNavigationSession
 
         IReadOnlyDictionary<string, IReadOnlyList<CardEntry>> groups =
             CardSetOperations.Group(_set, _preferences.Grouping, _preferences.CustomGroupKey);
+        // Grouping is a view preference, not a new review selection.
+        // Resolve the current visible identity in the new grouping before
+        // choosing its default. Explicit SelectGroup still controls scope.
+        if (retainFocusedGroup && _selected is Guid selected)
+        {
+            foreach (var group in groups)
+            {
+                if (group.Value.Any(card => card.CardId == selected))
+                {
+                    _groupKey = group.Key;
+                    break;
+                }
+            }
+        }
         string[] ordered = groups.Keys.Order(StringComparer.Ordinal).ToArray();
         if (_groupKey is null || !groups.ContainsKey(_groupKey))
             _groupKey = ordered.FirstOrDefault();
 
         _visible = _groupKey is null ? [] : groups[_groupKey]
-            .Where(card => _search.Length == 0
-                || card.Front.SearchText.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                || card.Back.SearchText.Contains(_search, StringComparison.OrdinalIgnoreCase))
+            .Where(card => CardSetOperations.MatchesSearch(card, _search))
             .ToArray();
 
         if (_visible.Length == 0)

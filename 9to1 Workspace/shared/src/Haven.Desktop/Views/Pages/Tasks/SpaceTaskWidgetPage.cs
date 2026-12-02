@@ -59,6 +59,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private TaskRunOriginalTaskPermissionReview? _permissionReview;
     private bool _permissionOpen, _permissionPending, _permissionResponded;
     private long _permissionSequence;
+    private const string PermissionReviewChangedStatus = "The permission request changed or could not be authorized. Refresh and review it again.";
     private string _permissionStatus = "";
     private SpaceDeveloperView? _developerView;
     private string _instruction = "", _status = "";
@@ -114,6 +115,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         var controls = new CuiControlRegistry();
         controls.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
         controls.BindAuthoredControl("task-composer-mount", _ => _composerView);
+        MountWorkspaceWriteReview(controls);
         _host = new CuiSceneHost(controls);
         AutomationProperties.SetAutomationId(this, "SpaceCanonicalTaskWidget");
         AutomationProperties.SetName(this, "Space task and development workspace");
@@ -207,7 +209,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                 original.DemandPublication();
                 if (!_subscribed)
                     InvokeOriginalSource(() => { _canonical.SnapshotChanged += OnSnapshotChanged; _canonical.RunActivityInvalidated += OnRunActivityInvalidated; _subscribed = true;
-                        _permissionChanges = _canonical.WatchOriginalTaskPermissionChanges(OnPermissionInvalidated); return true; });
+                        _permissionChanges = _canonical.WatchOriginalTaskPermissionChanges(OnPermissionInvalidated);
+                        SubscribeWorkspaceWriteChanges(); return true; });
             }
             await RefreshOriginalAsync(original, generation, scope.Token).ConfigureAwait(false);
             await original.AwaitAsync(_composerView.InitializeAsync(scope.Token)).ConfigureAwait(false);
@@ -234,14 +237,22 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
 
     private async Task RefreshOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
     {
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        token.ThrowIfCancellationRequested();
         original.DemandPublication();
-        var actual = InvokeOriginalSource(() => ReadOriginalTaskContextAsync(token, OwnNestedOriginalSource));
+        // A view borrows these admitted reads; closing it cannot cancel the shared Task owner.
+        var sourceToken = CancellationToken.None;
+        var actual = InvokeOriginalSource(() => ReadOriginalTaskContextAsync(sourceToken, OwnNestedOriginalSource));
         var observation = await original.AwaitAsync(actual).ConfigureAwait(false);
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        token.ThrowIfCancellationRequested();
         SpaceDeveloperView? project = null;
         if (_development is not null && _projectReferenceId is { } id)
         {
             original.DemandPublication();
-            project = await original.AwaitAsync(InvokeOriginalSource(() => _development.OpenAsync(_spaceId, id, token, OwnNestedOriginalSource))).ConfigureAwait(false);
+            project = await original.AwaitAsync(InvokeOriginalSource(() => _development.OpenAsync(_spaceId, id, sourceToken, OwnNestedOriginalSource))).ConfigureAwait(false);
+            if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+            token.ThrowIfCancellationRequested();
             if (project.Task.Snapshot?.TaskId != observation.Snapshot?.TaskId ||
                 project.Task.Snapshot?.ExecutionId != observation.Snapshot?.ExecutionId ||
                 project.Task.Snapshot?.ContextId != observation.Snapshot?.ContextId ||
@@ -251,8 +262,10 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             // Present that fresh canonical revision, including acknowledged actions/checkpoint.
             observation = project.Task;
         }
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
             original.DemandPublication();
             if (observation.Snapshot is { } snapshot)
             {
@@ -265,7 +278,12 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             ReconcilePermissionReview(observation);
             NotifyOriginal(original, generation);
         }).GetTask()).ConfigureAwait(false);
-        await RefreshOriginalRunControlsAsync(original, generation, observation, token).ConfigureAwait(false);
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        token.ThrowIfCancellationRequested();
+        await RefreshOriginalRunControlsAsync(original, generation, observation, sourceToken).ConfigureAwait(false);
+        if (!original.IsPublicationCurrent || !IsCurrent(generation)) return;
+        token.ThrowIfCancellationRequested();
+        await RefreshWorkspaceWriteReviewAsync(original, generation, observation, sourceToken).ConfigureAwait(false);
     }
 
     private void OnSnapshotChanged(object? sender, TaskExecutionSnapshot snapshot)
@@ -376,7 +394,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                     {
                         if (_permissionSequence != sequence) return;
                         ClosePermissionReview();
-                        _permissionStatus = "The permission request changed or could not be authorized. Refresh and review it again.";
+                        _permissionStatus = PermissionReviewChangedStatus;
                         NotifyOriginal(original, generation);
                     }).GetTask()).ConfigureAwait(false);
                 }
@@ -492,6 +510,10 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                 acknowledged.TaskId == current.TaskId && acknowledged.ExecutionId == current.ExecutionId &&
                 acknowledged.ContextId == current.ContextId)
                 _permissionStatus = PermissionDecisionStatus(acknowledged.Decision);
+            else
+                // This refresh retired the old sequence, so its held review cannot
+                // later publish feedback. Retain the reason at the retirement owner.
+                _permissionStatus = PermissionReviewChangedStatus;
             return;
         }
         if (oldId is null || observation.PermissionReview is not { } refreshed || refreshed.Request.Id != oldId)
@@ -548,6 +570,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         if (task.State == TaskExecutionLifecycle.Cancelled) return "Stopped";
         if (task.State == TaskExecutionLifecycle.Failed) return "Failed";
         if (_composerView.Source.IsPassPaused) return "Paused";
+        if (_workspaceWriteAvailable is { CanRespond: true }) return "Waiting for file approval";
         if (view?.PermissionReview is { CanRespond: true }) return "Waiting for approval";
         if (task.State == TaskExecutionLifecycle.Suspended && task.RecoveryObservation is not null) return "Recovery needed";
         return task.State switch
@@ -566,7 +589,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         var wide = CuiInterfaceScale.LogicalWidth(args.NewSize.Width, CuiInterfaceScale.For(_host)) >= 880;
         if (_reviewWide == wide) return;
         _reviewWide = wide;
-        foreach (var path in new[] { "ReviewColumns", "ReviewSecondaryColumn", "ReviewSecondaryRow" })
+        foreach (var path in new[] { "ReviewColumns", "ReviewSecondaryColumn", "ReviewSecondaryRow",
+            "WorkspaceWriteColumns", "WorkspaceWriteAfterColumn", "WorkspaceWriteAfterRow" })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(path));
     }
 
@@ -621,9 +645,13 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryGetWorkspaceWriteValue(path, out value)) return true;
         if (TryGetTaskHistoryValue(path, out value)) return true;
         var view = _observation; var task = view?.Snapshot;
         var overview = GetTaskOverview(task);
+        var hasPermissionNotice = !_permissionOpen && _active && !_work.IsRetiring &&
+            _permissionStatus == PermissionReviewChangedStatus && task is not null &&
+            task.TaskId == _originalTaskId && task.ExecutionId == _originalRunId && task.ContextId == _conversationId;
         value = path switch
         {
             "Title" => view?.Title ?? "Task",
@@ -698,6 +726,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                 ? $"Action {actionReview.Request.ActionId:D}; request {actionReview.Request.Id:D}; task {actionReview.CanonicalTaskContext.TaskId:D}; run {actionReview.CanonicalTaskContext.ExecutionId:D}; context {actionReview.CanonicalTaskContext.ContextId:D}"
                 : "",
             "PermissionStatus" => _permissionStatus,
+            "HasPermissionNotice" => hasPermissionNotice,
+            "PermissionNotice" => hasPermissionNotice ? _permissionStatus : "",
             "CanReviewPermission" => IsActionAvailable("task.review-permission") == true,
             "CanRespondPermission" => IsActionAvailable("task.allow-permission") == true,
             "CanClosePermission" => _permissionOpen && !_permissionPending && !_work.IsRetiring,
@@ -717,7 +747,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             "Recovery" or "Continuation" or "CanPauseOriginal" or "CanStopOriginal" or "CanResumeOriginal" or
             "HasPermissionReview" or "PermissionOpen" or "PermissionTitle" or "PermissionQuestion" or "PermissionRequester" or
             "PermissionProvider" or "PermissionSensitivity" or "PermissionInputs" or "PermissionAllowedActions" or
-            "PermissionContinuation" or "PermissionAction" or "PermissionStatus" or "CanReviewPermission" or
+            "PermissionContinuation" or "PermissionAction" or "PermissionStatus" or "HasPermissionNotice" or "PermissionNotice" or "CanReviewPermission" or
             "CanRespondPermission" or "CanClosePermission" or "Instruction" or "CanSubmit" or "FollowUps" or "Project" or "CanOpenDev" or "Status";
     }
     public bool TrySetValue(string path, object? value)
@@ -751,6 +781,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                     _permissionReview is { CanRespond: true } && _permissionSelection is not null &&
                     _permissionSelection.Snapshot is not null && PermissionActionDeclared(command),
                 "task.close-permission" => _permissionOpen && !_permissionPending,
+                "task.review-workspace-write" or "task.allow-workspace-write" or "task.deny-workspace-write" or "task.close-workspace-write"
+                    => IsWorkspaceWriteActionAvailable(command),
                 "task.steer" or "task.queue" => _runControlCommand is not { HasLiveWork: true } &&
                     (command == "task.queue" || _observation?.Snapshot is
                         { State: not (TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed) }) &&
@@ -765,6 +797,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     {
         lock (_gate) if (_viewCloseLease is not null) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This task operation is unavailable.");
+        if (IsWorkspaceWriteCommand(command)) return DispatchWorkspaceWriteAsync(command, cancellationToken);
         if (HistoryPanel(command) is not null) return DispatchTaskHistoryAsync(command, cancellationToken);
         long generation; lock (_gate) generation = _generation;
         string capturedInstruction; long instructionVersion;
@@ -1042,6 +1075,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         var permissionChanges = Interlocked.Exchange(ref _permissionChanges, null);
         InvokeOriginalSource(() => { permissionChanges?.Dispose(); return true; });
         var failures = new List<Exception>();
+        try { DisposeWorkspaceWriteChanges(); } catch (Exception error) { failures.Add(error); }
         RequestOriginalResumeObservationRetirement(failures); // Request every observer, never the business producer.
         Task? nativeClose = null, hostClose = null;
         try { _composerClose ??= _composerView.CloseAsync(); } catch (Exception error) { failures.Add(error); }

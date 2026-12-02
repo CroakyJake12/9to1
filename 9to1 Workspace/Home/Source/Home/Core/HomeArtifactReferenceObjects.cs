@@ -80,7 +80,7 @@ public sealed class HomeArtifactReferenceObjectHandler(HomePreparedArtifactRefer
         var reference = Read(source.ObjectId, source.Content);
         var resolved = prepared.GetAcquired();
         if (resolved.Source != reference) throw new UnauthorizedAccessException("The displayed object differs from the authorized reference acquisition.");
-        var text = new XElement("TextBlock", new XAttribute("id", "artifact-" + source.ObjectId.ToString("N")),
+        var text = new XElement("Text", new XAttribute("id", "artifact-" + source.ObjectId.ToString("N")),
             new XAttribute("text", resolved.DisplayName + " · " + resolved.ArtifactType), new XAttribute("text-wrapping", "Wrap"),
             new XAttribute("accessible-name", "Referenced artifact: " + resolved.DisplayName));
         var referenceFields = new HashSet<string>(["spaceId", "spaceRevision", "context", "filesRevisionId"], StringComparer.Ordinal);

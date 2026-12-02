@@ -181,6 +181,50 @@ public sealed class ChatSidebarHavenSceneTests
         Assert.Equal(HavenVisibility.Collapsed, scene.FilesHeading.GetValue(HavenProperties.Visibility));
     }
 
+    [Fact]
+    public void Sidebar_unchanged_rows_do_not_rebind_and_reordering_preserves_identity()
+    {
+        using var scene = new ChatSidebarHavenScene();
+        var chats = Enumerable.Range(0, 150)
+            .Select(index => new ChatSidebarEntry(ChatSidebarEntryKind.Conversation,
+                Guid.NewGuid(), $"Chat {index}", false, false, false)).ToArray();
+        scene.SetRows([], [], [], chats);
+        var original = scene.ChatRows.Items.ToArray();
+        var writes = scene.RowBindingWrites;
+        scene.SetRows([], [], [], chats.Select(row => row with { }).ToArray());
+        Assert.Equal(writes, scene.RowBindingWrites);
+
+        var reordered = chats.Reverse().ToArray();
+        reordered[10] = reordered[10] with { Title = "Changed" };
+        scene.SetRows([], [], [], reordered);
+        Assert.Equal(writes + 1, scene.RowBindingWrites);
+        Assert.Same(original[139], scene.ChatRows.Items[10]);
+        Assert.Equal("Changed", scene.ChatRows.Items[10].GetComponent<HavenButton>("Open").Content);
+        Assert.Same(original[0], scene.ChatRows.Items[149]);
+    }
+
+    [Fact]
+    public void Sidebar_scope_is_restored_only_for_chat_and_groups_stay_hidden_after_refresh()
+    {
+        using var scene = new ChatSidebarHavenScene();
+        scene.SetSpaceScope("Project");
+        scene.SetRows([], [], [], []);
+        Assert.Equal("Project", scene.SpacePicker.Content);
+        Assert.Equal(HavenVisibility.Collapsed, scene.GroupsHeading.GetValue(HavenProperties.Visibility));
+        Assert.Equal(HavenVisibility.Collapsed, scene.NewGroup.GetValue(HavenProperties.Visibility));
+
+        scene.SetMode(HavenMode.Study);
+        scene.SetRows([], [], [], []);
+        Assert.Equal("Study", scene.SpacePicker.Content);
+        Assert.Equal(HavenVisibility.Visible, scene.GroupsHeading.GetValue(HavenProperties.Visibility));
+        Assert.Equal(HavenVisibility.Visible, scene.GroupRows.GetValue(HavenProperties.Visibility));
+
+        scene.SetMode(HavenMode.Chat);
+        scene.SetRows([], [], [], []);
+        Assert.Equal("Project", scene.SpacePicker.Content);
+        Assert.Equal(HavenVisibility.Collapsed, scene.GroupRows.GetValue(HavenProperties.Visibility));
+    }
+
     private static void Click(HavenInputRouter router, HavenElement element)
     {
         var point = new HavenPoint(element.Bounds.X + element.Bounds.Width / 2, element.Bounds.Y + element.Bounds.Height / 2);

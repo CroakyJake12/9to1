@@ -124,10 +124,154 @@ public sealed class DataProductionTests : IDisposable
 
         var imported = await service.ImportAsync(exported, CancellationToken.None);
         Assert.Equal("Results & Notes", imported.Sheets[0].Name);
+        Assert.Equal("Results & Notes", imported.Queries[0].Visual.Source);
+        Assert.Equal("SELECT * FROM \"Results & Notes\";", imported.Queries[0].Sql);
         Assert.Equal("Ada & Bob", imported.Sheets[0].GetCell(1, 0)?.Value);
         Assert.Equal("42.5", imported.Sheets[0].GetCell(1, 1)?.Value);
         Assert.Equal("=B2*2", imported.Sheets[0].GetCell(1, 2)?.Formula);
         Assert.Contains("Formatting, charts, drawings, macros and external links are not imported", imported.Metadata["compatibilityNote"], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("A1", true, 0, 0)]
+    [InlineData("XFD1048576", true, 1048575, 16383)]
+    [InlineData("XFE1", false, 0, 0)]
+    [InlineData("A1048577", false, 0, 0)]
+    [InlineData("A+1", false, 0, 0)]
+    [InlineData("A01", false, 0, 0)]
+    [InlineData("Å1", false, 0, 0)]
+    [InlineData("ZZZZZZZZZZ1", false, 0, 0)]
+    public void Xlsx_cell_references_are_bounded_and_ascii(string reference, bool valid, int row, int column)
+    {
+        Assert.Equal(valid, DataXlsxFormatService.TryParseCellReference(reference, out var actualRow, out var actualColumn));
+        Assert.Equal(row, actualRow);
+        Assert.Equal(column, actualColumn);
+    }
+
+    [Fact]
+    public async Task Xlsx_import_retains_explicit_text_and_formula_cache_through_native_save_and_reopen()
+    {
+        var service = new DataXlsxFormatService();
+        var source = DataWorkbook.Create("Typed");
+        source.Sheets[0].SetCell(0, 0, "00123", kind: DataCellKind.Text);
+        source.Sheets[0].SetCell(0, 1, "hello", "=A1", DataCellKind.Formula);
+        var path = Path.Combine(_paths.DataDirectory, "typed.xlsx");
+        await service.ExportAsync(source, path, CancellationToken.None);
+        RewritePart(path, "xl/worksheets/sheet1.xml", xml =>
+        {
+            XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var cell = xml.Descendants(ns + "c").First();
+            cell.SetAttributeValue("t", "str");
+            cell.Elements().Remove();
+            cell.Add(new XElement(ns + "v", "00123"));
+        });
+        var imported = await service.ImportAsync(path, CancellationToken.None);
+        Assert.Equal(DataCellKind.Text, imported.Sheets[0].GetCell(0, 0)!.Kind);
+        Assert.Equal("00123", imported.Sheets[0].GetCell(0, 0)!.Value);
+        Assert.Equal("hello", imported.Sheets[0].GetCell(0, 1)!.Metadata["xlsxCachedValue"]);
+        var repository = new DataWorkbookRepository(_paths);
+        await repository.SaveAsync(imported, "Import", CancellationToken.None);
+        var reopened = await new DataWorkbookRepository(_paths).LoadAsync(imported.Id, CancellationToken.None);
+        Assert.Equal("00123", reopened!.Sheets[0].GetCell(0, 0)!.Value);
+        Assert.Equal(DataCellKind.Text, reopened.Sheets[0].GetCell(0, 0)!.Kind);
+        Assert.Equal("=A1", reopened.Sheets[0].GetCell(0, 1)!.Formula);
+    }
+
+    [Theory]
+    [InlineData("missing-sheet")]
+    [InlineData("invalid-reference")]
+    [InlineData("duplicate-reference")]
+    [InlineData("invalid-shared-string")]
+    public async Task Xlsx_import_rejects_partial_or_ambiguous_data(string fault)
+    {
+        var service = new DataXlsxFormatService();
+        var source = DataWorkbook.Create("Malformed");
+        source.Sheets[0].SetCell(0, 0, "original", kind: DataCellKind.Text);
+        var path = Path.Combine(_paths.DataDirectory, "malformed.xlsx");
+        await service.ExportAsync(source, path, CancellationToken.None);
+        if (fault == "missing-sheet")
+        {
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Update);
+            archive.GetEntry("xl/worksheets/sheet1.xml")!.Delete();
+        }
+        else
+        {
+            RewritePart(path, "xl/worksheets/sheet1.xml", xml =>
+            {
+                XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                var cell = xml.Descendants(ns + "c").Single();
+                if (fault == "invalid-reference") cell.SetAttributeValue("r", "XFE1");
+                else if (fault == "duplicate-reference") cell.AddAfterSelf(new XElement(cell));
+                else
+                {
+                    cell.SetAttributeValue("t", "s");
+                    cell.Elements().Remove();
+                    cell.Add(new XElement(ns + "v", "99"));
+                }
+            });
+        }
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(path, CancellationToken.None));
+        Assert.Empty(await new DataWorkbookRepository(_paths).ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Repository_read_refuses_oversized_current_without_overwriting_or_hiding_it()
+    {
+        var repository = new DataWorkbookRepository(_paths);
+        var workbook = DataWorkbook.Create("Oversized");
+        var saved = await repository.SaveAsync(workbook, "First", CancellationToken.None);
+        using (var file = File.OpenWrite(saved.CurrentPath)) file.SetLength(64L * 1024 * 1024 + 1);
+        await Assert.ThrowsAsync<InvalidDataException>(() => repository.LoadAsync(workbook.Id, CancellationToken.None));
+        Assert.Equal(64L * 1024 * 1024 + 1, new FileInfo(saved.CurrentPath).Length);
+    }
+
+    [Fact]
+    public async Task Repository_edit_after_reopen_preserves_revision_and_rejects_stale_edits()
+    {
+        var repository = new DataWorkbookRepository(_paths);
+        var workbook = DataWorkbook.Create("Editable");
+        workbook.Sheets[0].SetCell(0, 0, "00123", kind: DataCellKind.Text);
+        await repository.SaveAsync(workbook, "Create", CancellationToken.None);
+        var active = (await repository.LoadAsync(workbook.Id, CancellationToken.None))!;
+        var stale = (await repository.LoadAsync(workbook.Id, CancellationToken.None))!;
+        active.Sheets[0].SetCell(0, 1, "7", kind: DataCellKind.Number);
+        active.Sheets[0].SetCell(0, 2, "14", "=B1*2", DataCellKind.Formula);
+        var saved = await repository.SaveAsync(active, "Edit", CancellationToken.None);
+        stale.Sheets[0].SetCell(0, 0, "changed", kind: DataCellKind.Text);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.SaveAsync(stale, "Stale edit", CancellationToken.None));
+        var reopened = (await new DataWorkbookRepository(_paths).LoadAsync(workbook.Id, CancellationToken.None))!;
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(active.RevisionId, reopened.RevisionId);
+        Assert.Equal("00123", reopened.Sheets[0].GetCell(0, 0)!.Value);
+        Assert.Equal("7", reopened.Sheets[0].GetCell(0, 1)!.Value);
+        Assert.Equal("=B1*2", reopened.Sheets[0].GetCell(0, 2)!.Formula);
+    }
+
+    [Fact]
+    public async Task Repository_read_refuses_linked_workbook_current()
+    {
+        if (!OperatingSystem.IsLinux()) return; // Link creation privilege differs on other hosts.
+        var repository = new DataWorkbookRepository(_paths);
+        var workbook = DataWorkbook.Create("Linked");
+        var saved = await repository.SaveAsync(workbook, "Create", CancellationToken.None);
+        var outside = Path.Combine(_paths.DataDirectory, "outside.json");
+        File.Move(saved.CurrentPath, outside);
+        File.CreateSymbolicLink(saved.CurrentPath, outside);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.LoadAsync(workbook.Id, CancellationToken.None));
+        Assert.True(File.Exists(outside));
+        Assert.NotNull(new FileInfo(saved.CurrentPath).LinkTarget);
+    }
+
+    private static void RewritePart(string path, string part, Action<XDocument> edit)
+    {
+        using var archive = ZipFile.Open(path, ZipArchiveMode.Update);
+        var entry = archive.GetEntry(part)!;
+        XDocument xml;
+        using (var stream = entry.Open()) xml = XDocument.Load(stream);
+        edit(xml);
+        entry.Delete();
+        using var output = archive.CreateEntry(part).Open();
+        xml.Save(output);
     }
 
     [Fact]

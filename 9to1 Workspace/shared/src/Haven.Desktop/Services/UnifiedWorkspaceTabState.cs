@@ -58,8 +58,15 @@ internal static class UnifiedWorkspaceTabState
         // survives as a fresh-admission request; replaying that token is never authority.
         try { parsed = BoardsBrowseAppContentAddress.WithoutPreparedCapability(parsed); }
         catch (FormatException) { return false; }
+        string? titleOverride = null;
+        if (state[Property] is JsonObject originalContent && originalContent["TitleOverride"] is { } titleNode)
+        {
+            if (!TryString(titleNode, out titleOverride) || titleOverride is null || titleOverride.Length is < 1 or > 120 ||
+                titleOverride.Any(char.IsControl)) return false;
+        }
         projected = new(tab.Id, tab.Title, parsed.Value, BrowserTabPrivacy.Standard,
-            tab.GroupId?.ToString("D") ?? string.Empty, tab.UpdatedAt) { ProfileId = profile, IsPinned = tab.IsPinned };
+            tab.GroupId?.ToString("D") ?? string.Empty, tab.UpdatedAt)
+        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = titleOverride };
         return true;
     }
 
@@ -85,9 +92,12 @@ internal static class UnifiedWorkspaceTabState
             if (state.ContainsKey(Property) && !TryProject(existing, current.ProfileId, out _))
                 throw new InvalidDataException("A newer or invalid tab state cannot be overwritten.");
         }
+        if (current.TitleOverride is { } titleOverride && (titleOverride.Length is < 1 or > 120 || titleOverride.Any(char.IsControl)))
+            throw new InvalidDataException("A custom tab label must contain 1 to 120 printable characters.");
         state[Property] = new JsonObject
         {
-            ["Version"] = 1, ["Address"] = address.Value, ["ProfileId"] = current.ProfileId
+            ["Version"] = 1, ["Address"] = address.Value, ["ProfileId"] = current.ProfileId,
+            ["TitleOverride"] = current.TitleOverride
         };
         var appKey = address.Namespace switch
         {

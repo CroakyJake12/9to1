@@ -286,7 +286,7 @@ public sealed partial class App
         {
             Dispatcher.UIThread.VerifyAccess();
             if (_closed) return;
-            _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null;
+            ReleaseStartupHarness(restoreWindowCaption: true);
             var window = TopLevel.GetTopLevel(this) as Window;
             if (window is not null)
                 ShowStartupFailure(window, correlationId, exception);
@@ -331,31 +331,6 @@ public sealed partial class App
             }
         }
 
-        private void ShowStartupLoading()
-        {
-            Dispatcher.UIThread.VerifyAccess();
-            if (Content is not null) return;
-            var application = Avalonia.Application.Current;
-            if (application is not null && !application.Resources.TryGetResource("CuiBackgroundBrush", application.ActualThemeVariant, out _))
-                CuiNativeHost.InitialisePrimitiveTheme(application, "Home", CakeOS.Cui.Themes.CuiAppearance.Dark);
-            var model = new CuiViewModel();
-            model.Set("Status", "Loading 9to1 Haven…");
-            var loader = new CuiControlLoader();
-            const string markup = "<Cui><Theme Name=\"user_preference\"><Page AccessibleName=\"9to1 Haven loading\"><Container Type=\"Vertical Stack\" CellGap=\"12\" Padding=\"24\"><Text Text=\"{Binding Status}\" FontSize=\"24\" FontWeight=\"Bold\" Foreground=\"{Resource CuiTextBrush}\" /><Text Text=\"Checking required Home services and authentication…\" Foreground=\"{Resource CuiTextSoftBrush}\" /></Container></Page></Theme></Cui>";
-            loader.SetBindingContext(model);
-            loader.SetActionDispatcher(model);
-            var (root, diagnostics) = loader.LoadMarkup(markup, "StartupLoading.cui");
-            if (root is null || diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
-            {
-                loader.Dispose();
-                throw new InvalidDataException("The canonical startup-loading CUI did not produce a usable control: " +
-                    string.Join("; ", diagnostics));
-            }
-            loader.WireBindings(root);
-            _startupLoadingLoader = loader;
-            Content = root;
-        }
-
         private async Task InitializeCoreAsync(Task start, CancellationToken token)
         {
             await start;
@@ -371,6 +346,13 @@ public sealed partial class App
             using var source = CloudflareOriginalExecutionGuard.EnterOriginal(this);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _appLifetime, _windowLifetime, _startupCancellation.Token);
             var currentToken = linked.Token;
+            var startupClock = System.Diagnostics.Stopwatch.StartNew();
+            void Stage(string name, string message)
+            {
+                WriteStartupStageDiagnostic("workspace/" + name + ": +" + startupClock.ElapsedMilliseconds + "ms");
+                PublishStartupStage(message);
+            }
+            Stage("profile", "Opening your profile…");
             _actor = await ObserveActorAsync(currentToken);
             _boardReadSource = new NativeHomeFilesBoardReadSource(
                 _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>(), _actor);
@@ -381,6 +363,7 @@ public sealed partial class App
                 _boardDocumentWriteOwner = filesBrowser.CreateOriginalBoardDocumentWriteOwner(boardPhysicalOwner);
                 _boardWriteSource = new NativeHomeFilesBoardWriteSource(filesBrowser, _boardDocumentWriteOwner, _actor);
             }
+            Stage("services", "Connecting your local workspace services…");
             var availability = await CheckAsync(currentToken);
             if (availability.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(availability.Message);
             DemandCurrent();
@@ -389,11 +372,13 @@ public sealed partial class App
                 new HomeThemeScope(HomeDataScope.DeviceLocal, _actor.ProfileId), UserPreferencesService.ProjectLegacyHomeTheme,
                 lifetime => new ValueTask<bool>(ObserveAppearanceAuthorityAsync(lifetime)),
                 callback => Dispatcher.UIThread.Post(callback), userPreferences.ApplyHomeThemePresentation);
+            Stage("appearance", "Applying your appearance settings…");
             await Track(_homeTheme.RefreshAsync(currentToken));
             if (IsAcceptedStartupRetirement(currentToken)) return;
             currentToken.ThrowIfCancellationRequested(); DemandCurrent();
             // First-run gate: a fresh profile must complete (or recover) onboarding before normal
             // Home/Browse publication. Returning completed profiles bypass directly.
+            Stage("welcome", "Restoring your workspace setup…");
             await RunFirstRunOnboardingGateAsync(_actor.ProfileId, currentToken);
             if (IsAcceptedStartupRetirement(currentToken)) return;
             currentToken.ThrowIfCancellationRequested(); DemandCurrent();
@@ -401,6 +386,7 @@ public sealed partial class App
             await Track(_services.GetRequiredService<KeybindingService>().LoadAsync(currentToken));
             if (IsAcceptedStartupRetirement(currentToken)) return;
             currentToken.ThrowIfCancellationRequested(); DemandCurrent();
+            Stage("session", "Reading your saved tabs…");
             var restored = await Track(coordinator.LoadAsync(currentToken));
             if (IsAcceptedStartupRetirement(currentToken)) return;
             currentToken.ThrowIfCancellationRequested(); DemandCurrent();
@@ -442,12 +428,19 @@ public sealed partial class App
             var present = PresentBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var write = WriteBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var mesh = MeshBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
+            var games = GamesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime, actualTheme.Context,
+                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement));
+            var data = DataBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
+            var automations = AutomationsBrowseAppContentFactory.BindOriginalSameProcess(
+                _services, _home, _actualWindow, _appLifetime, _windowLifetime);
             var modes = _services.GetRequiredService<IModeRegistry>();
             // The SAME production registration helper builds the genuine native-app set (files, spaces,
             // dev, boards, canvas, present); legacy callers retain their existing registration set.
             // Chat is canonicalized to the Spaces Chat resource by HomeLaunchRouteResolver before admission.
             var apps = new NativeAppContentRegistry(modes,
-                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, build, boards, canvas, present, write, mesh), () => IsCurrent);
+                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, build, boards, canvas, present, write, mesh, games)
+                    .Append(DataBrowseAppContentFactory.Registration(data))
+                    .Append(AutomationsBrowseAppContentFactory.Registration(automations)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
             var home = new UnifiedHomeContentFactory(modes, CreateDashboard,
@@ -535,14 +528,17 @@ public sealed partial class App
                     .ObserveOriginPermission(tab, engine, origin, kind),
                 _services.GetRequiredService<BrowserDownloadTransport>(), _services.GetRequiredService<IBrowserNativeDownloadService>());
 #endif
+            Stage("tabs", "Restoring your open tabs…");
             _chromeCreation = Track(BrowseChrome.CreateAsync(_services.GetRequiredService<IAppPaths>(), engines,
-                _services.GetRequiredService<IBrowserAutomationService>(), currentToken, apps, home, _actor.ProfileId, persistence));
+                _services.GetRequiredService<IBrowserAutomationService>(), currentToken, apps, home, _actor.ProfileId, persistence,
+                deferBackgroundRestoration: true));
             _chrome = await _chromeCreation;
+            Stage("chrome", "Opening the workspace…");
             DemandCurrent();
             _sharedGateway = new HavenGateway(this);
             _workspace = new BrowseNativeWorkspace(_chrome, _ => IsCurrent,
                 CaptureOriginalDownloadFilesService(), sharedContext: new SharedHostContext(this), tabIconSource: TabIconSource,
-                windowControls: new UnifiedWindowControls(this),
+                windowControls: _startupCaption ??= new UnifiedWindowControls(this),
                 tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
@@ -554,12 +550,13 @@ public sealed partial class App
             controlRegistry.RegisterImageSourceResolver((source, target) =>
                 source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
                     ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
-            _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null;
+            ReleaseStartupHarness();
             _scene = new CuiSceneHost(controlRegistry);
             _scene.AttachedToVisualTree += OnOriginalBrowseSceneAttached;
             ComposeSharedFrame();
             _sceneInitialization = Track(_scene.ShowAsync(scene, currentToken));
             var ready = await _sceneInitialization;
+            Stage("ready", "Workspace ready");
             RefreshSelectedAppPresentation();
             _workspace.ObserveReadiness(ready);
             if (ready.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(ready.Message);
@@ -659,7 +656,7 @@ public sealed partial class App
             var failures = new List<Exception>();
             try
             {
-                try { _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null; }
+                try { ReleaseStartupHarness(restoreWindowCaption: true); }
                 catch (Exception exception) { failures.Add(exception); }
                 try { await run; }
                 catch (Exception exception) { failures.Add(exception); }
@@ -1599,12 +1596,12 @@ public sealed partial class App
                 }
                 else if (!_startupRetirement && _close is null && _activePreparation is { } weak && !weak.IsCurrent)
                     throw new CloseVetoException();
-                await Join(_initialization);
+                await TimeOriginalCloseStageAsync("unified retirement: initialization", Join(_initialization));
                 try
                 {
                     if (_workspace is not null) _workspaceClose = _workspace.DisposeAsync().AsTask();
                     else if (_chrome is not null) _workspaceClose = _chrome.DisposeAsync().AsTask();
-                    if (_workspaceClose is not null) await _workspaceClose;
+                    if (_workspaceClose is not null) await TimeOriginalCloseStageAsync("unified retirement: browser owners", _workspaceClose);
                 }
                 catch (BrowseCloseVetoException) when (!_startupRetirement && _chrome?.OriginalClose is null)
                 {
@@ -1629,13 +1626,13 @@ public sealed partial class App
                 KeyDown -= OnWorkspaceKeyDown;
                 if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                 if (_workspace is not null) _workspace.PropertyChanged -= OnSelectedAppPresentationChanged;
-                try { _startupLoadingLoader?.Dispose(); _startupLoadingLoader = null; }
+                try { ReleaseStartupHarness(); }
                 catch (Exception error) { AddAppCause(failures, error); }
                 // A failed CreateAsync can retain an owner whose own cleanup failed.
                 // A null returned owner is therefore not proof that producers stopped.
                 var producersStopped = _workspaceClose is { IsCompletedSuccessfully: true } ||
                     (_chromeCreation is null && _chrome is null);
-                await JoinSharedPanelSettlementAsync(failures);
+                await TimeOriginalCloseStageAsync("unified retirement: shared panels", JoinSharedPanelSettlementAsync(failures));
                 if (producersStopped)
                 {
                     // Browser admission/commands and native engines have drained. Only
@@ -1659,7 +1656,11 @@ public sealed partial class App
                     await Join(_sessionClose);
                 }
                 Task[] originals; lock (_gate) originals = _sources.ToArray();
-                foreach (var original in originals) await Join(original);
+                foreach (var original in originals)
+                {
+                    if (!original.IsCompletedSuccessfully) WriteOriginalCloseDiagnostic("unified retirement: retained " + original.GetType() + " status=" + original.Status);
+                    await Join(original);
+                }
                 ThrowAppCauses(failures);
                 _closed = true;
             }

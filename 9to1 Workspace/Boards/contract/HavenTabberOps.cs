@@ -13,10 +13,10 @@ public static class HavenTabberOps
             foreach (var block in page.Blocks.Where(block => block.Kind == HavenRichBlockKind.Tabber))
             {
                 var tabs = block.Tabber ?? throw new InvalidDataException("Tabber panes are missing.");
-                if (page.PageType != HavenRichPageTypes.Native || page.TabberOwnerBlockId is not null || tabs.Panes.Count is < 1 or > 32 ||
+                if (page.PageType != HavenRichPageTypes.Native || page.TabberOwnerBlockId is not null || tabs.Panes.Count < 1 ||
                     tabs.Panes.Select(pane => pane.Id).Distinct().Count() != tabs.Panes.Count ||
                     !tabs.Panes.Any(pane => pane.Id == tabs.SelectedPaneId))
-                    throw new InvalidDataException("A Tabber requires one to thirty-two unique panes and a valid selection; nested Tabbers are not supported.");
+                    throw new InvalidDataException("A Tabber requires at least one unique pane and a valid selection; nested Tabbers are not supported.");
                 foreach (var pane in tabs.Panes)
                 {
                     var content = section.Pages.SingleOrDefault(item => item.Id == pane.PageId);
@@ -51,7 +51,6 @@ public static class HavenTabberOps
         var section = notes.Sections.Single(item => item.Pages.Any(page => page.Id == pageID));
         var block = section.Pages.Single(page => page.Id == pageID).Blocks.Single(item => item.Id == blockID);
         var tabs = block.Tabber ?? throw new InvalidOperationException("Tabber missing.");
-        if (tabs.Panes.Count >= 32) throw new InvalidOperationException("This Tabber already contains 32 panes.");
         var title = "Tab " + (tabs.Panes.Count + 1);
         var page = new HavenRichPage { Title = title, ParentPageId = pageID, TabberOwnerBlockId = blockID,
             Blocks = [HavenRichBlock.Paragraph()] };
@@ -79,6 +78,25 @@ public static class HavenTabberOps
                 if (pane.Title == name) return;
                 tabs.Panes[index] = pane with { Title = name };
                 section.Pages.Single(page => page.Id == pane.PageId).Title = name;
+                break;
+            case "move-left":
+                if (index == 0) return;
+                (tabs.Panes[index - 1], tabs.Panes[index]) = (pane, tabs.Panes[index - 1]);
+                break;
+            case "move-right":
+                if (index == tabs.Panes.Count - 1) return;
+                (tabs.Panes[index], tabs.Panes[index + 1]) = (tabs.Panes[index + 1], pane);
+                break;
+            case "duplicate":
+                var original = section.Pages.Single(page => page.Id == pane.PageId);
+                var copy = JsonSerializer.Deserialize<HavenRichPage>(JsonSerializer.Serialize(original))!;
+                HavenRichNotesOps.FreshPageIds(copy);
+                copy.ParentPageId = pageID;
+                copy.TabberOwnerBlockId = blockID;
+                section.Pages.Add(copy);
+                var duplicate = pane with { Id = "pane-" + Guid.NewGuid().ToString("N"), PageId = copy.Id };
+                tabs.Panes.Insert(index + 1, duplicate);
+                tabs.SelectedPaneId = duplicate.Id;
                 break;
             case "remove":
                 if (tabs.Panes.Count == 1) throw new InvalidOperationException("Keep at least one pane in the Tabber.");

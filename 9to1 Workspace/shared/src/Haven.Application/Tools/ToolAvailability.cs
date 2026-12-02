@@ -14,7 +14,7 @@ namespace Haven.Application;
 /// <summary>
 /// Lists the supported tool runtime kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin }
+public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock }
 
 /// <summary>
 /// Represents tool availability context and keeps its related state and behavior together.
@@ -31,6 +31,14 @@ public sealed record ToolAvailabilityContext(
     bool BrowserInteractiveHostAvailable,
     bool AutomationHostAvailable)
 {
+    /// <summary>Discovery only. Set by the actual canonical Task composition when
+    /// its registered workspace owner can issue an individual native write review.
+    /// Ordinary callers retain the default false; this supplies no effect permission.</summary>
+    public bool OriginalWorkspaceWriteReviewAvailable { get; init; }
+
+    // The actual host must opt in only when it has the native clock execution owner.
+    public bool NativeClockAvailable { get; init; }
+
     /// <summary>
     /// Reports whether existing workspace applies to the current state.
     /// </summary>
@@ -221,6 +229,8 @@ public sealed class ToolAvailabilityPlanner
         PlanComputer(context, sources.Computer, definitions, routes, reasons, capabilities);
         PlanBrowser(context, sources.BrowserBackground, sources.BrowserInteractive, definitions, routes, reasons, capabilities);
         PlanAutomations(context, sources.Automation, sources.ReusableTasks, definitions, routes, reasons, capabilities);
+        if (context.NativeClockAvailable && !RuntimeSafetyState.IsSafeMode)
+            Add(NativeClock.Definition(), ToolRuntimeKind.NativeClock, definitions, routes);
         PlanMcp(sources.Mcp ?? [], definitions, routes);
         PlanCalendar(sources.Calendar ?? [], definitions, routes);
         PlanPlugins(sources.Plugins ?? [], definitions, routes);
@@ -245,7 +255,9 @@ public sealed class ToolAvailabilityPlanner
                 continue;
             }
             var allowed = WorkspaceReadTools.Contains(definition.Name)
-                || WorkspaceMutationTools.Contains(definition.Name) && context.FilePermission is PermissionMode.AutoSafe or PermissionMode.FullAccess
+                || WorkspaceMutationTools.Contains(definition.Name) &&
+                    (context.FilePermission is PermissionMode.AutoSafe or PermissionMode.FullAccess ||
+                        context.FilePermission == PermissionMode.Ask && context.OriginalWorkspaceWriteReviewAvailable)
                 || definition.Name == "run_tests" && context.CommandPermission is PermissionMode.AutoSafe or PermissionMode.FullAccess
                 || definition.Name == "run_command" && context.CommandPermission == PermissionMode.FullAccess;
             if (allowed)
@@ -265,7 +277,7 @@ public sealed class ToolAvailabilityPlanner
             }
             else reasons[definition.Name] = definition.Name switch
             {
-                "write_file" or "replace_in_file" or "apply_change_set" => $"Tool '{definition.Name}' requires Auto Safe or Full Access file permission.",
+                "write_file" or "replace_in_file" or "apply_change_set" => $"Tool '{definition.Name}' requires an original Task file-review owner for Ask, or Auto Safe or Full Access file permission.",
                 "run_tests" => "Tool 'run_tests' requires Auto Safe or Full Access command permission.",
                 "run_command" => "Tool 'run_command' requires Full Access command permission.",
                 _ => $"Tool '{definition.Name}' has no explicit availability policy and was disabled."

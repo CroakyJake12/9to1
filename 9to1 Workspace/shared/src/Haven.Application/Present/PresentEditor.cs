@@ -735,9 +735,22 @@ public sealed partial class PresentEditor
 
     private void Restore(string snapshot)
     {
-        Document = JsonSerializer.Deserialize<PresentDocument>(snapshot, SnapshotOptions)
+        var current = Document;
+        var restored = JsonSerializer.Deserialize<PresentDocument>(snapshot, SnapshotOptions)
             ?? throw new InvalidDataException("The presentation history snapshot could not be restored.");
-        Document.Normalize();
+        if (restored.Id != current.Id)
+            throw new InvalidOperationException("Presentation history belongs to a different document.");
+        // Undo/redo and text cancellation restore content, not the repository's
+        // acknowledged revision or recovery state. A save may have completed
+        // since this snapshot was captured.
+        restored.Version = current.Version;
+        restored.Recovery = current.Recovery;
+        if (current.Metadata.TryGetValue("lastSaveReason", out var reason))
+            restored.Metadata["lastSaveReason"] = reason;
+        else
+            restored.Metadata.Remove("lastSaveReason");
+        restored.Normalize();
+        Document = restored;
         Document.UpdatedAt = _timeProvider.GetUtcNow();
         EnsureSelectionIsValid();
     }

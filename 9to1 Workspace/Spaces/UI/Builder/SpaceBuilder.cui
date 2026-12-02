@@ -3,6 +3,7 @@
     <Action name="AssignGraphContextSource" command="space-builder.graph-context.assign" parameter="{Binding graphSource.input}" />
     <Action name="AttachBoardsSource" command="space-builder.source.attach" parameter="{Binding source.input}" />
     <Action name="AttachFilesSource" command="space-builder.files.attach" parameter="{Binding file.input}" />
+    <Action name="InspectSavedFilesReference" command="space-builder.files.inspect" parameter="{Binding context.inspect}" />
     <Action name="RemoveContextSource" command="space-builder.source.remove" parameter="{Binding context.id}" />
     <Action name="MoveContextSourceUp" command="space-builder.source.move-up" parameter="{Binding context.moveUp}" />
     <Action name="MoveContextSourceDown" command="space-builder.source.move-down" parameter="{Binding context.moveDown}" />
@@ -59,6 +60,7 @@
                 <Text text="{Binding context.label}" foreground="{Resource CuiTextBrush}" />
                 <Text text="{Binding context.revision}" foreground="{Resource CuiTextSoftBrush}" />
                 <Text text="{Binding context.policy}" foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="space-builder-inspect-saved-file" content="Inspect saved reference" action="InspectSavedFilesReference" Interactive="{Binding context.canInspect}" accessible-name="Inspect this saved Files reference through its original owner" />
                 <Button id="space-builder-remove-files-reference" content="Remove reference" action="RemoveContextSource" Interactive="{Binding builder.canEdit}" accessible-name="Remove this Files reference without deleting its file" />
               </Container>
             </Repeat>

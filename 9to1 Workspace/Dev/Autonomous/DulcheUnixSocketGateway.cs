@@ -387,18 +387,27 @@ public sealed class DulcheUnixSocketGateway : IDeveloperModelGateway, IDisposabl
         int memoryFloorMiB,
         long diskFloorGiB)
     {
+        // Existing review/delegation callers retain their non-retryable contract.
+        try { DemandAutonomousAdmission(status, memoryFloorMiB, diskFloorGiB); }
+        catch (DeveloperResourceAdmissionDeferredException exception)
+        { throw new InvalidOperationException(exception.Message, exception); }
+    }
+
+    public static void DemandAutonomousAdmission(
+        DeveloperDulcheStatus status, int memoryFloorMiB, long diskFloorGiB)
+    {
         ArgumentNullException.ThrowIfNull(status);
         if (!status.Phase.Equals("ready", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Dulche service phase is '{status.Phase}', not ready.");
         if (status.StopAll)
             throw new InvalidOperationException("Dulche stop-all is active; autonomous admission is paused.");
         if (status.Resources.HostAvailableMiB < memoryFloorMiB)
-            throw new InvalidOperationException(
-                $"Host available memory ({status.Resources.HostAvailableMiB} MiB) is below the safety floor ({memoryFloorMiB} MiB).");
+            throw new DeveloperResourceAdmissionDeferredException(
+                DeveloperAdmissionResource.MemoryMiB, status.Resources.HostAvailableMiB, memoryFloorMiB);
         var diskFloorBytes = diskFloorGiB * 1024L * 1024L * 1024L;
         if (status.Resources.DiskFreeBytes < diskFloorBytes)
-            throw new InvalidOperationException(
-                $"Free disk space ({status.Resources.DiskFreeBytes / (1024L * 1024L * 1024L)} GiB) is below the safety floor ({diskFloorGiB} GiB).");
+            throw new DeveloperResourceAdmissionDeferredException(
+                DeveloperAdmissionResource.DiskBytes, status.Resources.DiskFreeBytes, diskFloorBytes);
     }
 
     private static int? TryReadInt(JsonNode? node)

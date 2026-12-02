@@ -19,6 +19,32 @@ namespace HavenOS.Browse.Host.Tests;
 
 public sealed class ChatComposerActionShelfTests
 {
+    [Fact]
+    public void Atlas_compact_and_expanded_geometry_follows_the_original_draft_and_viewport()
+    {
+        var source = new Source { Draft = "" };
+        var bindings = new ChatComposerBindings(source);
+        bindings.SetViewportWidth(820);
+        Assert.True(bindings.TryGetValue("Composer.SurfacePadding", out var padding));
+        Assert.Equal(new Thickness(16, 10), Assert.IsType<Thickness>(padding));
+        Assert.True(bindings.TryGetValue("Composer.SurfaceRadius", out var radius));
+        Assert.Equal(new CornerRadius(27), Assert.IsType<CornerRadius>(radius));
+        Assert.True(bindings.TryGetValue("Composer.DraftMinimumHeight", out var height));
+        Assert.Equal(32d, Assert.IsType<double>(height));
+        source.Draft = "Preserve my original draft";
+        Assert.True(bindings.TryGetValue("Composer.SurfacePadding", out padding));
+        Assert.Equal(new Thickness(16, 14, 16, 12), Assert.IsType<Thickness>(padding));
+        Assert.True(bindings.TryGetValue("Composer.SurfaceRadius", out radius));
+        Assert.Equal(new CornerRadius(24), Assert.IsType<CornerRadius>(radius));
+        Assert.True(bindings.TryGetValue("Composer.DraftMinimumHeight", out height));
+        Assert.Equal(44d, Assert.IsType<double>(height));
+        bindings.SetViewportWidth(360);
+        Assert.True(bindings.TryGetValue("Composer.SurfacePadding", out padding));
+        Assert.Equal(new Thickness(12, 10), Assert.IsType<Thickness>(padding));
+        Assert.Equal("Preserve my original draft", source.Draft);
+        Assert.Equal(0, source.Mutations);
+    }
+
     [Theory]
     [InlineData(false, false, false, false, false)]
     [InlineData(false, true, false, true, false)]

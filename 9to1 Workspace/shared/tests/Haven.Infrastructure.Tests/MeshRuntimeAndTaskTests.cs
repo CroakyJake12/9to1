@@ -22,6 +22,42 @@ public sealed class MeshRuntimeAndTaskTests
         Assert.Throws<ArgumentException>(() => MeshRemoteModelProvider.EncodeRoute(deviceId, MeshRemoteModelProvider.MeshProviderId, "recursive"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemoteModelResponseMustComeFromRequestedPeer(bool wrongPeerSuccess)
+    {
+        var peer = Peer();
+        var other = peer with { DeviceId = Guid.NewGuid(), DisplayName = "Other paired PC", PublicKeyFingerprint = new string('e', 64) };
+        var transport = new FakeTransport();
+        await using var coordinator = CreateFullCoordinator(transport, peer, new FakeRuntime(), new FakeTaskExecutor(), other);
+        await coordinator.InitialiseAsync(CancellationToken.None);
+        transport.Observe(peer);
+        transport.Observe(other);
+
+        transport.OnSend = (target, kind, payload) =>
+        {
+            if (kind != "runtime.model.complete.request") return;
+            Assert.Equal(peer.DeviceId, target);
+            using var wireRequest = JsonDocument.Parse(payload);
+            var requestId = wireRequest.RootElement.GetProperty("RequestId").GetGuid();
+            // Both devices are trusted. Only the addressed device may settle this RPC.
+            transport.Emit(other.DeviceId, "runtime.rpc.response", JsonSerializer.Serialize(new
+            {
+                RequestId = requestId, Success = wrongPeerSuccess, Payload = "wrong peer", Error = "wrong peer failure"
+            }));
+            transport.Emit(peer.DeviceId, "runtime.rpc.response", JsonSerializer.Serialize(new
+            {
+                RequestId = requestId, Success = true, Payload = "correct peer", Error = (string?)null
+            }));
+        };
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var route = MeshRemoteModelProvider.EncodeRoute(peer.DeviceId, "ollama", "local-model");
+        var request = new OllamaChatRequest(route, [new OllamaMessage("user", "test")], EffortLevel.Medium);
+        Assert.Equal("correct peer", await coordinator.CompleteRemoteModelAsync(route, request, cancellation.Token));
+    }
+
     [Fact]
     public async Task ModelInventoryRequiresExplicitTargetGrant()
     {
@@ -131,10 +167,10 @@ public sealed class MeshRuntimeAndTaskTests
 
     private static MeshTaskEnvelope Envelope(Guid sourceId) => new(Guid.NewGuid(), sourceId, LocalId, "Reason about this", [], [], $"test:{Guid.NewGuid():N}", DateTimeOffset.UtcNow, HavenSurface.Tasks);
 
-    private static MeshCoordinator CreateFullCoordinator(FakeTransport transport, MeshPeerRecord peer, FakeRuntime runtime, FakeTaskExecutor taskExecutor)
+    private static MeshCoordinator CreateFullCoordinator(FakeTransport transport, MeshPeerRecord peer, FakeRuntime runtime, FakeTaskExecutor taskExecutor, MeshPeerRecord? otherPeer = null)
     {
         var identity = new MeshLocalIdentity(LocalId, "Local PC", MeshDeviceClass.Desktop, CapabilityPlatform.Windows, new string('d', 64), DateTimeOffset.UtcNow.AddDays(-1));
-        var state = new MeshPersistentState(MeshPersistentState.CurrentVersion, identity, [peer], [], [], []);
+        var state = new MeshPersistentState(MeshPersistentState.CurrentVersion, identity, otherPeer is null ? [peer] : [peer, otherPeer], [], [], []);
         var store = new MemoryStateStore(state);
         var secrets = new MemorySecrets();
         secrets.Values[LocalId] = "test-secret";
@@ -237,6 +273,7 @@ public sealed class MeshRuntimeAndTaskTests
         public bool IsRunning { get; private set; }
         public string? LocalEndpoint { get; private set; } = "127.0.0.1:45000";
         public List<(Guid PeerId, string Kind, string Payload)> Sent { get; } = [];
+        public Action<Guid, string, string>? OnSend { get; set; }
         public Task StartAsync(MeshLocalIdentity localIdentity, string privateKey, CancellationToken cancellationToken) { IsRunning = true; return Task.CompletedTask; }
         public Task StopAsync(CancellationToken cancellationToken) { IsRunning = false; return Task.CompletedTask; }
         public Task SetPairingChallengeAsync(MeshPairingChallenge? challenge, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -244,7 +281,7 @@ public sealed class MeshRuntimeAndTaskTests
         public Task<MeshTransportPeer> PairAsync(string endpoint, Guid challengeId, string verificationCode, string expectedRemoteFingerprint, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ConnectAsync(MeshPeerRecord peer, CancellationToken cancellationToken) { ConnectionChanged?.Invoke(peer.DeviceId, MeshConnectionState.Connected); return Task.CompletedTask; }
         public Task DisconnectAsync(Guid peerDeviceId, CancellationToken cancellationToken) { ConnectionChanged?.Invoke(peerDeviceId, MeshConnectionState.Disconnected); return Task.CompletedTask; }
-        public Task SendAsync(Guid peerDeviceId, string kind, string payload, CancellationToken cancellationToken) { Sent.Add((peerDeviceId, kind, payload)); return Task.CompletedTask; }
+        public Task SendAsync(Guid peerDeviceId, string kind, string payload, CancellationToken cancellationToken) { Sent.Add((peerDeviceId, kind, payload)); OnSend?.Invoke(peerDeviceId, kind, payload); return Task.CompletedTask; }
         public void Observe(MeshPeerRecord peer)
         {
             PeerObserved?.Invoke(new MeshTransportPeer(peer.DeviceId, peer.DisplayName, peer.DeviceClass, peer.Platform, peer.PublicKeyFingerprint, peer.LastKnownEndpoint ?? "127.0.0.1:45001", []));

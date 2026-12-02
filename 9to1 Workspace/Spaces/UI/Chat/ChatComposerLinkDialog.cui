@@ -1,0 +1,41 @@
+<Cui id="spaces.chat.composer.link" version="1">
+  <Actions>
+    <Action name="link.apply" command="link.apply" />
+    <Action name="link.cancel" command="link.cancel" />
+  </Actions>
+  <!-- The native portal provides only modality and placement. The entire dialog,
+       including its scrim, fields, validation and actions, is authored here. -->
+  <Container id="link-dialog-overlay" Type="Overlay" Background="#66000000"
+             Width="{Binding Link.ViewportWidth}" Height="{Binding Link.ViewportHeight}">
+    <Container id="link-dialog-card" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="16"
+               Width="{Binding Link.CardWidth}" MaxHeight="{Binding Link.CardMaxHeight}"
+               Padding="20" CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}"
+               HorizontalAlignment="Center" VerticalAlignment="Center" accessible-name="{Binding Link.Title}">
+      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+        <Text Text="{Binding Link.Title}" FontSize="20" FontWeight="750" VerticalAlignment="Center" />
+        <Button id="link-dialog-close" Column="1" Action="link.cancel" Content="×" Width="40" Height="40"
+                BorderWidth="0" CornerRadius="20" accessible-name="Close link editor" Tooltip="Close link editor" />
+      </Container>
+      <Container id="link-dialog-fields" Row="1" Type="Vertical Stack" CellGap="8" MinHeight="0"
+                 VerticalScrolling="True" HorizontalScrolling="False">
+        <Text Text="Text" FontSize="13" FontWeight="650" />
+        <Input id="link-dialog-text" Type="Text" Value="{Binding Link.Text}" MinHeight="44"
+               IsEnabled="{Binding Link.CanEdit}" accessible-name="Link text" />
+        <Text Text="Address" FontSize="13" FontWeight="650" Margin="0 8 0 0" />
+        <Input id="link-dialog-address" Type="Text" Value="{Binding Link.Address}" MinHeight="44"
+               IsEnabled="{Binding Link.CanEdit}" placeholdertext="https://example.com" accessible-name="Link address" />
+        <Text Text="Use an http, https or mailto address." FontSize="12"
+              Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Text id="link-dialog-error" Text="{Binding Link.Error}" IsVisible="{Binding Link.HasError}"
+              FontSize="13" FontWeight="650" TextWrapping="Wrap" accessible-name="Link validation" />
+      </Container>
+      <Container Row="2" Type="Wrap" HorizontalAlignment="Right" CellGap="8">
+        <Button id="link-dialog-cancel" Action="link.cancel" Content="Cancel" MinHeight="44"
+                accessible-name="Cancel link formatting" />
+        <Button id="link-dialog-apply" Action="link.apply" Content="{Binding Link.ApplyLabel}" MinHeight="44"
+                IsEnabled="{Binding Link.CanEdit}" Background="{Resource CuiAccentPrimaryBrush}"
+                accessible-name="{Binding Link.ApplyLabel}" />
+      </Container>
+    </Container>
+  </Container>
+</Cui>

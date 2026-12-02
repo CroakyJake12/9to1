@@ -5,6 +5,7 @@
     <RootNamespace>HavenOS.Files.NativeUI</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="HavenOS.Files.NativeUI.Tests" />
     <ProjectReference Include="../NativeHost/HavenOS.Files.NativeHost.csproj" />
     <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <EmbeddedResource Include="../Source/Files/src/Files.App/Assets/FolderIcon.png" LogicalName="HavenOS.Files.NativeUI.Assets.FolderIcon.png" />

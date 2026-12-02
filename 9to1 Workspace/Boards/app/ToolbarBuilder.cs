@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
+using CakeOS.Apps.Boards.Contract;
 using System.Runtime.CompilerServices;
 using Avalonia.VisualTree;
 
@@ -61,6 +62,7 @@ public static class ToolbarBuilder
         // Overlay hosting with the framework light dismiss replaced by Boards-owned outside-press closing.
         // Measured on this platform: with light dismiss on, presses aimed at a drawn menu row never reached
         // the row and the insertion route could not be completed at all (see BoardsPopupHosting).
+        var preferenceContext = BoardsTheme.SurfaceThemeContext;
         var popup = new Popup { PlacementTarget = button, Placement = PlacementMode.Bottom };
         BoardsPopupHosting.ConfigureOverlayPopup(popup);
         // A manually owned Popup needs the trigger's logical theme ancestry.
@@ -94,7 +96,7 @@ public static class ToolbarBuilder
                 Avalonia.Threading.Dispatcher.UIThread.Post(Report, Avalonia.Threading.DispatcherPriority.Loaded);
             };
         }
-        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), MinWidth = 300, MaxWidth = 420,
+        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), MinWidth = 329, MaxWidth = 420,
             Height = 384, MaxHeight = 384 };
         var search = new TextBox { PlaceholderText = "Search blocks and styles…", Height = 36, MinHeight = 36,
             Margin = new Thickness(0, 0, 0, 8) };
@@ -145,6 +147,13 @@ public static class ToolbarBuilder
         }, RoutingStrategies.Tunnel);
         void Fill(string filter)
         {
+            // Refill also runs after the owner surface's render scope has returned. Borrow the
+            // actual attached trigger's palette, not a process-wide standalone Light fallback.
+            using var palette = BoardsTheme.UseSurface(button, preferenceContext);
+            CuiPropertyPresentation.Set(search, "Foreground", BoardsTheme.TextBrush,
+                CuiPropertyLevel.Instance, "Boards insertion search text");
+            CuiPropertyPresentation.Set(search, "Background", BoardsTheme.CardBrush,
+                CuiPropertyLevel.Instance, "Boards insertion search surface");
             context.RetireDestination();
             list.Children.Clear();
             if (context.AnchorBlockId is not null && context.Owner is null) return;
@@ -162,10 +171,12 @@ public static class ToolbarBuilder
                     search.Focus();
                 }));
             }
+            AddGroup(list, "Data", [("Data-linked block", "data-linked")], vm, popup, filter, context);
             if (vm.DatabaseBlocks.IsAvailable)
             {
-                AddGroup(list, "Database", [("New database", "database"), ("Tab View", "database-tabs"),
-                    ("Timeline View", "database-timeline")], vm, popup, filter, context);
+                if (context.AnchorBlockId is null && vm.FindBlock(vm.SelectedBlockId) is { Kind: "database", Database: not null })
+                    AddGroup(list, "Linked Data view", [("Table view", "database-tabs"),
+                        ("Timeline view", "database-timeline")], vm, popup, filter, context);
                 if (vm.HasPendingDatabaseLink)
                     AddGroup(list, "Recovery", [("Link created database", "database-retry")], vm, popup, filter, context);
             }
@@ -193,7 +204,7 @@ public static class ToolbarBuilder
         {
             foreach (var row in list.GetVisualDescendants().OfType<Button>())
             {
-                SetQuietToolbarControl(row, selected: false, "Boards insertion menu item state");
+                SetQuietToolbarControl(row, selected: false, "Boards insertion menu item state", button);
                 CuiPropertyPresentation.SetSelected(row, false);
             }
         };
@@ -239,7 +250,9 @@ public static class ToolbarBuilder
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Padding = new Thickness(8, 6),
+                Padding = new Thickness(8, 7),
+                FontSize = 13,
+                FontWeight = FontWeight.SemiBold,
             };
             // The shared CUI button alignment resource is centred and is written at Theme level, so the
             // assignment above loses to it. Measured 1 November on the running app, every insert row sat
@@ -248,7 +261,7 @@ public static class ToolbarBuilder
             // CUI's own property precedence instead of leaving the centred default in place.
             CuiPropertyPresentation.Set(item, "HorizontalContentAlignment", HorizontalAlignment.Left,
                 CuiPropertyLevel.Instance, "Boards insertion menu row alignment");
-            SetQuietToolbarControl(item, selected: false, "Boards insertion menu item");
+            SetQuietToolbarControl(item, selected: false, "Boards insertion menu item", context.Popup.PlacementTarget as Control);
             // Keyboard and pointer position must be visible. Measured 1 November on the running app: five
             // Down presses moved focus out of the search field and an item did activate, yet no row ever
             // showed a state, so a keyboard-only user could not see where they were. The cue is the same
@@ -257,7 +270,7 @@ public static class ToolbarBuilder
             void ReconcileRowState()
             {
                 var chosen = item.IsKeyboardFocusWithin || item.IsPointerOver;
-                SetQuietToolbarControl(item, selected: chosen, "Boards insertion menu item state");
+                SetQuietToolbarControl(item, selected: chosen, "Boards insertion menu item state", context.Popup.PlacementTarget as Control);
                 CuiPropertyPresentation.SetSelected(item, chosen);
             }
             item.PointerEntered += (_, _) => ReconcileRowState();
@@ -275,8 +288,9 @@ public static class ToolbarBuilder
             InsertMenuContext.AttachRowCues(item);
             CuiPropertyPresentation.Attach(item);
             Avalonia.Automation.AutomationProperties.SetName(item, "Insert " + label);
-            if (context.AnchorBlockId is not null &&
-                vm.RelativeInsertionUnavailableReason(tag, context.AnchorBlockId, context.Placement) is { } unavailable)
+            var unavailable = tag == "data-linked" ? HavenRichNotesOps.DataLinkedInsertionUnavailableReason :
+                context.AnchorBlockId is not null ? vm.RelativeInsertionUnavailableReason(tag, context.AnchorBlockId, context.Placement) : null;
+            if (unavailable is not null)
             {
                 item.IsEnabled = false;
                 ToolTip.SetTip(item, unavailable);
@@ -327,8 +341,9 @@ public static class ToolbarBuilder
         return row;
     }
 
-    private static void SetQuietToolbarControl(Control control, bool selected, string source)
+    private static void SetQuietToolbarControl(Control control, bool selected, string source, Control? paletteOwner = null)
     {
+        using var palette = BoardsTheme.UseSurface(paletteOwner);
         CuiPropertyPresentation.Set(control, "Foreground", BoardsTheme.TextBrush,
             CuiPropertyLevel.Instance, source + " text");
         CuiPropertyPresentation.Set(control, "Background", selected ? BoardsTheme.CardBrush : Brushes.Transparent,

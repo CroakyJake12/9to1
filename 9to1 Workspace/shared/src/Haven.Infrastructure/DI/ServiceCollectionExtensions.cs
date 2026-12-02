@@ -94,6 +94,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ProviderUsageCaptureBuffer>();
         services.AddSingleton<IProviderPricingService, ProviderPricingService>();
         services.AddSingleton<IModelUsageRepository, ModelUsageRepository>();
+        services.AddSingleton<IConversationApprovalPolicyStore, SqliteConversationApprovalPolicyStore>();
+        services.AddSingleton<ConversationApprovalPolicyService>();
         services.AddSingleton<ConversationRepository>();
         services.AddSingleton<UsageTrackingConversationRepository>();
         services.AddSingleton<IConversationRepository>(provider => provider.GetRequiredService<UsageTrackingConversationRepository>());

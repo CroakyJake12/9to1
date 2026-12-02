@@ -119,3 +119,11 @@ public interface ITaskExecutionRepository
     Task<TaskExecutionSnapshot?> GetByContextAsync(Guid contextId, CancellationToken cancellationToken);
     Task<IReadOnlyList<TaskExecutionSnapshot>> GetResumableAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>Optional atomic checkpoint publication. False proves that this exact write
+/// made no change because its revision/identity precondition no longer matched. An I/O,
+/// cancellation or lost-acknowledgement failure must throw, never become false.</summary>
+public interface ITaskExecutionCompareExchangeRepository
+{
+    Task<bool> TryUpsertAsync(TaskExecutionSnapshot snapshot, CancellationToken cancellationToken);
+}

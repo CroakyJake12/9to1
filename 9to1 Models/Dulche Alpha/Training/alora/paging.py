@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import numpy as np
 import torch
+import weakref
 from torch import nn
 from torch.nn import functional as F
 from torch.autograd.function import once_differentiable
 
 from .compute import check_compute, compute_scope, current_compute_callback
+from .frozen_cache import borrow_matrix, current_cache
+from .pinned_prefetch import current_prefetch
 
 _FLOAT_DTYPES = frozenset((torch.float16, torch.bfloat16, torch.float32, torch.float64))
 
@@ -45,8 +48,8 @@ def _shape(ref):
     return shape
 
 
-def _array_tensor(array, shape, *, device, dtype):
-    """Accept the store's owned decode buffer without silently copying bad layouts."""
+def _validated_array(array, shape, dtype):
+    """Validate the store's owned decode buffer before any device transfer."""
     if (type(array) is not np.ndarray or array.dtype != np.float32
             or array.shape != shape or not array.flags.c_contiguous
             or not array.flags.owndata):
@@ -58,11 +61,23 @@ def _array_tensor(array, shape, *, device, dtype):
     maximum = torch.finfo(dtype).max
     if maximum < float(np.finfo(np.float32).max) and array.size and np.any(np.abs(array) > maximum):
         raise ValueError("Frozen values cannot be represented by the selected compute dtype.")
+    return array
+
+
+def _array_tensor(array, shape, *, device, dtype):
+    """Accept the store's owned decode buffer without silently copying bad layouts."""
+    array = _validated_array(array, shape, dtype)
     check_compute(device=device)
     return torch.from_numpy(array).to(device=device, dtype=dtype)
 
 
 def _materialize(store, ref, *, device, dtype):
+    pipeline = current_prefetch()
+    if (pipeline is not None and current_cache() is None
+            and torch.device(device) == pipeline.device and dtype == torch.float32):
+        value = pipeline.take(store, ref)
+        if value is not None:
+            return value
     return _array_tensor(store.read(ref), _shape(ref), device=device, dtype=dtype)
 
 
@@ -91,29 +106,35 @@ class _FrozenLinear(torch.autograd.Function):
         ctx.ref = ref
         ctx.input_dtype = x.dtype
         ctx.input_device = x.device
-        weight = _materialize(store, ref, device=x.device, dtype=x.dtype)
-        # Custom Function.forward records no internal autograd operations. Neither
-        # x nor this temporary decoded weight is saved for the backward pass.
-        check_compute(device=x.device)
-        return F.linear(x, weight)
+        cache = current_cache()
+        if cache is not None:
+            ctx.cache_ref = weakref.ref(cache)
+        with borrow_matrix(cache, store, ref, device=x.device, dtype=x.dtype,
+                           load=lambda: _materialize(store, ref, device=x.device, dtype=x.dtype)) as weight:
+            # No base tensor is saved in the autograd context. An optional cache
+            # has its own independently bounded lifetime and source checks.
+            check_compute(device=x.device)
+            return F.linear(x, weight)
 
     @staticmethod
     @once_differentiable
     def backward(ctx, grad_output):
         with compute_scope(ctx.callback, device=ctx.input_device):
             check_compute(device=ctx.input_device)
-            weight = _materialize(ctx.store, ctx.ref,
-                                  device=ctx.input_device, dtype=ctx.input_dtype)
-            check_compute(device=ctx.input_device)
-            grad_input = torch.matmul(grad_output.to(dtype=ctx.input_dtype), weight)
+            cache = ctx.cache_ref() if hasattr(ctx, "cache_ref") else None
+            with borrow_matrix(cache, ctx.store, ctx.ref, device=ctx.input_device, dtype=ctx.input_dtype,
+                               load=lambda: _materialize(ctx.store, ctx.ref, device=ctx.input_device,
+                                                         dtype=ctx.input_dtype)) as weight:
+                check_compute(device=ctx.input_device)
+                grad_input = torch.matmul(grad_output.to(dtype=ctx.input_dtype), weight)
         return grad_input, None, None
 
 
 def frozen_linear(x, store, ref):
-    """Apply one immutable matrix; backward re-reads/revalidates its exact source.
+    """Apply one immutable matrix; backward revalidates its exact source.
 
-    Only the input is differentiable. Higher-order derivatives are deliberately
-    unsupported and refused by once_differentiable.
+    Without an admitted cache, backward rematerializes as before. Only the
+    input is differentiable; higher-order derivatives remain unsupported.
     """
     _input(x, width=_shape(ref)[1])
     return _FrozenLinear.apply(x, store, ref)
@@ -167,7 +188,18 @@ class PagedLinear(nn.Module):
 
     def forward(self, x):
         _input(x, width=self.in_features, device=self.device, dtype=self.dtype)
-        outputs = [frozen_linear(x, self.store, ref) for ref in self._refs]
+        pipeline = current_prefetch()
+        if (pipeline is None or current_cache() is not None
+                or self.device != pipeline.device or self.dtype != torch.float32):
+            outputs = [frozen_linear(x, self.store, ref) for ref in self._refs]
+        else:
+            outputs = []
+            for index, ref in enumerate(self._refs):
+                outputs.append(frozen_linear(x, self.store, ref))
+                if index + 1 < len(self._refs):
+                    upcoming = self._refs[index + 1]
+                    pipeline.stage(self.store, upcoming, lambda: torch.from_numpy(
+                        _validated_array(self.store.read(upcoming), _shape(upcoming), self.dtype)))
         return outputs[0] if len(outputs) == 1 else torch.cat(outputs, dim=-1)
 
 

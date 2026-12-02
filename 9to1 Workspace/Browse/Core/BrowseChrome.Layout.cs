@@ -59,6 +59,8 @@ public sealed partial class BrowseChrome
             throw new InvalidOperationException("The current selected, receiving, and companion tabs must be standard tabs, with no split already open.");
         var receiving = RequireTab(receivingTabId);
         var other = RequireTab(otherTabId);
+        await EnsureRestoredTabInitializedAsync(receiving, token).ConfigureAwait(false);
+        await EnsureRestoredTabInitializedAsync(other, token).ConfigureAwait(false);
         _paneTabIds.Clear(); _paneTabIds.Add(receiving.Id); _paneTabIds.Add(other.Id);
         _activeSplitViewId = Guid.NewGuid();
         if (!_paneTabIds.Contains(_selectedTabId)) _selectedTabId = receiving.Id;
@@ -99,6 +101,8 @@ public sealed partial class BrowseChrome
             _status = "Open another standard tab before splitting the view.";
             return Publish();
         }
+        await EnsureRestoredTabInitializedAsync(selected, token).ConfigureAwait(false);
+        await EnsureRestoredTabInitializedAsync(second, token).ConfigureAwait(false);
         _paneTabIds.Clear(); _paneTabIds.Add(selected.Id); _paneTabIds.Add(second.Id);
         _activeSplitViewId = Guid.NewGuid();
         return await SavePaneLayoutCoreAsync("Split view opened. Both panes keep their original tabs and sessions.", token).ConfigureAwait(false);
@@ -193,6 +197,7 @@ public sealed partial class BrowseChrome
 
     private void SelectTabPresentation(Guid tabId)
     {
+        Interlocked.Increment(ref _selectionRequestVersion);
         CaptureActiveSplitView();
         _selectedTabId = tabId;
         var split = _splitViews.SingleOrDefault(item => item.PaneTabIds.Contains(tabId));

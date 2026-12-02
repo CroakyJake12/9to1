@@ -32,14 +32,15 @@ public sealed class BoardsDatabaseBlocks : IAsyncDisposable
     public bool HasUnsavedDrafts => Volatile.Read(ref _draftOwners).Any(view => view.HasUnsavedDrafts);
     private void PublishDraftOwners() => Volatile.Write(ref _draftOwners, _views.Values.Select(entry => entry.View).ToArray());
 
-    public async Task<HavenBoardDatabaseReference> CreateAsync(DataRecordViewKind kind, CancellationToken token = default)
+    public Task<HavenBoardDatabaseReference> CreateAsync(DataRecordViewKind kind, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(_disposed || _prepared, this);
-        var session = await (_source ?? throw new InvalidOperationException("Data is unavailable in this host."))
-            .CreateDatabaseAsync("Untitled database", token).ConfigureAwait(false);
-        lock (_gate) _sessions[session.Reference.WorkbookID] = Task.FromResult(session);
-        var view = session.Snapshot.RecordViews.First(item => item.Kind == kind);
-        return new(session.Reference.StoreID, session.Reference.WorkbookID, view.TableID, view.ViewID);
+        token.ThrowIfCancellationRequested();
+        // This compatibility entry point can be retained by a stale menu or
+        // caller. Refuse before obtaining a Data session or creating an artifact.
+        return Task.FromException<HavenBoardDatabaseReference>(new BoardsFailureException(
+            BoardsFailureCode.UnsupportedBlockType, "Boards.Database.Create", null,
+            HavenRichNotesOps.DataLinkedInsertionUnavailableReason));
     }
 
     private Task<DataRecordSession> OpenAsync(HavenBoardDatabaseReference reference, CancellationToken token = default)

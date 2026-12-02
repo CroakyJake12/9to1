@@ -78,6 +78,14 @@ public sealed class NativeAccountObservationFenceTests
             window.Show(); window.UpdateLayout();
             Control Find(string name) => mounted.Root.GetVisualDescendants().OfType<Control>().Single(c => c.Name == name);
             var welcome = Find("onboarding-welcome"); var status = mounted.Root.GetVisualDescendants().OfType<Control>().Single(c => c.Name != null && c.Name.StartsWith("onboarding-status"));
+            // Exercise the actual production mount and every welcome icon, not a fake resolver.
+            var iconIds = new[] { 5, 6, 7, 8, 9, 10, 14, 17 };
+            foreach (var id in iconIds)
+            {
+                var icon = Assert.IsType<Image>(Find("onboarding-atlas-image-" + id));
+                Assert.IsType<Avalonia.Media.DrawingImage>(icon.Source);
+                Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
+            }
             var stepPosition = welcome.TranslatePoint(default, mounted.Root)!.Value;
             var statusPosition = status.TranslatePoint(default, mounted.Root)!.Value;
             Assert.True(welcome.Bounds.Height > 100);

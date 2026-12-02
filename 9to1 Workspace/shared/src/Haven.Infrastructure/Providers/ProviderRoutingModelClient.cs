@@ -145,6 +145,8 @@ public sealed class ProviderRoutingModelClient(
         return descriptor.Model with
         {
             Name = requestName,
+            DisplayName = descriptor.Label,
+            ProviderIdentity = new(descriptor.ProviderId, descriptor.Name, descriptor.IsLocal),
             Family = family,
             Capabilities = descriptor.Capabilities
         };

@@ -589,16 +589,38 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private async Task<bool> ImportFromPathCoreAsync(string sourcePath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
-        if (Document is not null && _dirty
+        // Keep the original editor identity across the save preflight as well as
+        // conversion. Saving may acknowledge this revision while another editor
+        // has already become current.
+        var document = Document;
+        var documentId = document?.Id;
+        var generation = _editGeneration;
+        bool IsOriginalEditor() => ReferenceEquals(Document, document)
+            && Document?.Id == documentId && _editGeneration == generation;
+        if (document is not null && (_dirty || document.Recovery.HasUnsavedRecovery)
             && !await SaveAsync("Autosave before import", cancellationToken))
         {
             return false;
         }
+        if (!CanPublishOriginal) return false;
+        if (!IsOriginalEditor())
+        {
+            Publish(() => _route.SetStatus("The open document changed before import. Its current content remains open; retry the import when ready."));
+            return false;
+        }
+
+        var version = document?.Version;
+        bool CanReplaceEditor() => IsOriginalEditor() && Document?.Version == version
+            && !_dirty && Document?.Recovery.HasUnsavedRecovery != true;
+        var nativeCopy = Path.GetExtension(sourcePath).Equals(
+            WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase);
+        var importDescription = (nativeCopy ? "Created native copy from " : "Imported ") + Path.GetFileName(sourcePath);
+        var importedSaved = false;
 
         try
         {
             NotesDocument imported;
-            if (Path.GetExtension(sourcePath).Equals(WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase))
+            if (nativeCopy)
             {
                 if (_nativePackageStore is null)
                 {
@@ -618,23 +640,52 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     return false;
                 }
                 imported = package.Value ?? throw new InvalidDataException("The native package service returned no document.");
+                // Import creates a separate native artifact. The package codec and
+                // ordinary Open retain the source identity; only this copy gets a
+                // new repository identity and starts its own saved revision history.
+                imported.Id = Guid.NewGuid();
+                imported.Version = 0;
+                imported.CreatedAt = DateTimeOffset.UtcNow;
+                imported.UpdatedAt = imported.CreatedAt;
+                imported.Recovery = new NotesRecoveryState();
+                imported.Revisions.Add(new NotesRevision
+                {
+                    Kind = NotesRevisionKind.Imported,
+                    Summary = importDescription,
+                    Author = Environment.UserName,
+                    CreatedAt = imported.CreatedAt
+                });
             }
             else
             {
                 imported = await ObserveOriginalAsync(() => _formats.ImportAsync(sourcePath, cancellationToken));
             }
+            if (!CanPublishOriginal) return false;
+            if (!CanReplaceEditor())
+            {
+                Publish(() => _route.SetStatus("The open document changed during import. Its current content remains open; save your changes and retry the import."));
+                return false;
+            }
             var save = await ObserveOriginalAsync(() => _repository.SaveAsync(
                 imported,
-                "Imported " + Path.GetFileName(sourcePath),
+                importDescription,
                 cancellationToken));
             imported.Version = save.Version;
+            importedSaved = true;
+            if (!CanPublishOriginal) return false;
             await RefreshDocumentsAsync(cancellationToken);
             if (!CanPublishOriginal) return false;
+            if (!CanReplaceEditor())
+            {
+                Publish(() => _route.SetStatus(importDescription
+                    + ". Saved locally in the document library; the current document changed and remains open. Save its changes before opening the imported document."));
+                return false;
+            }
             Document = imported;
             _documentIndex = IndexOfDocument(imported.Id);
             _dirty = false;
             Publish(() => _route.SetDocument(imported, _documentIndex, _documents.Count));
-            Publish(() => _route.SetStatus("Imported " + Path.GetFileName(sourcePath)));
+            Publish(() => _route.SetStatus(importDescription));
             Publish(() => _bus.Fire("Write.Document.Imported"));
             return true;
         }
@@ -645,7 +696,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus("Couldnâ€™t import this document: " + ex.Message));
+            Publish(() => _route.SetStatus(importedSaved
+                ? "The imported document was saved locally, but could not be opened: " + ex.Message
+                : "Couldn’t import this document: " + ex.Message));
             return false;
         }
     }
@@ -658,14 +711,29 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private async Task<bool> ExportToPathCoreAsync(string destinationPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
-        if (Document is null)
+        var document = Document;
+        if (document is null)
             return false;
 
-        if (_dirty && !await SaveAsync("Save before export", cancellationToken))
+        var documentId = document.Id;
+        var generation = _editGeneration;
+        if ((_dirty || document.Recovery.HasUnsavedRecovery)
+            && !await SaveAsync("Save before export", cancellationToken))
             return false;
+        if (!CanPublishOriginal) return false;
+        if (!ReferenceEquals(Document, document) || Document?.Id != documentId || generation != _editGeneration)
+        {
+            Publish(() => _route.SetStatus("The open document changed before export. Retry the export from the document you want to save."));
+            return false;
+        }
 
         try
         {
+            // Exporters may await fonts, media or their destination before reading
+            // more content. Their content and metadata must describe one revision.
+            var snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The Write document could not be snapshotted for export.");
             if (Path.GetExtension(destinationPath).Equals(WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 if (_nativePackageStore is null)
@@ -673,7 +741,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     Publish(() => _route.SetStatus("Native .9to1w export is unavailable because its package service is not registered."));
                     return false;
                 }
-                var package = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(Document, destinationPath, cancellationToken));
+                var package = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(snapshot, destinationPath, cancellationToken));
                 if (!package.IsSuccess)
                 {
                     var error = package.Error;
@@ -688,9 +756,13 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             }
             else
             {
-                await ObserveOriginalAsync(() => _formats.ExportAsync(Document, destinationPath, cancellationToken));
+                await ObserveOriginalAsync(() => _formats.ExportAsync(snapshot, destinationPath, cancellationToken));
             }
-            Publish(() => _route.SetStatus(BuildExportStatus(destinationPath)));
+            var changed = !ReferenceEquals(Document, document) || Document?.Id != documentId
+                || generation != _editGeneration || document.Version != snapshot.Version;
+            Publish(() => _route.SetStatus(BuildExportStatus(destinationPath)
+                + $" · {snapshot.Title} v{snapshot.Version}"
+                + (changed ? " · The current document has changed since this export started." : string.Empty)));
             Publish(() => _bus.Fire("Write.Document.Exported"));
             return true;
         }
@@ -717,7 +789,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
 
         var files = await ObserveOriginalAsync(() => top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import a Write document",
+            Title = "Create native copy",
             AllowMultiple = false,
             FileTypeFilter = BuildFileTypes(GetImportExtensions())
         }));

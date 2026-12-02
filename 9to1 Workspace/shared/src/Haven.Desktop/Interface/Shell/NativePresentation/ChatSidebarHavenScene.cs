@@ -61,6 +61,8 @@ internal sealed class ChatSidebarHavenScene : IDisposable
     private readonly DynamicUI _dynamicUi;
     private readonly Dictionary<string, Dictionary<string, DynamicUIItem>> _items = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, ChatSidebarEntry> _entryState = [];
+    private readonly Dictionary<(string Location, string Id), ChatSidebarEntry> _publishedRows = [];
+    internal long RowBindingWrites { get; private set; }
     private IReadOnlyList<ChatSidebarFileEntry> _fileEntries = [];
     private PopupMenu? _activePopup;
     private HavenMode _mode = HavenMode.Chat;
@@ -130,13 +132,13 @@ internal sealed class ChatSidebarHavenScene : IDisposable
     {
         _mode = mode;
         var modeName = ModeName(mode);
-        SpacePicker.Content = _spaceName ?? modeName;
+        SpacePicker.Content = EffectiveSpaceName ?? modeName;
         SpacePicker.Accessibility.AccessibleName = "Current Space selector";
         SearchToggle.Accessibility.AccessibleName = mode == HavenMode.Chat
             ? "Search chats, groups and files"
             : $"Search {modeName}";
         GroupsHeading.Content = GroupName(mode, plural: true);
-        ChatsHeading.Content = _spaceName ?? (mode switch
+        ChatsHeading.Content = EffectiveSpaceName ?? (mode switch
         {
             HavenMode.Study => "Study Chats",
             HavenMode.Tasks => "Task Chats",
@@ -149,6 +151,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         NewChat.Content = NewChatLabel(mode);
         NewGroup.Content = string.Empty;
         NewGroup.Accessibility.AccessibleName = $"Create {GroupName(mode, plural: false)}";
+        ApplyGroupVisibility();
         SetHeadingVisibility(FilesHeading, mode == HavenMode.Chat);
         FilesEmpty.SetValue(HavenProperties.Visibility, mode == HavenMode.Chat && FileRows.Items.Count == 0 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
@@ -175,7 +178,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         SyncRows("ChatRows", chats);
         SetHeadingVisibility(PinnedHeading, pinned.Count > 0);
         SetHeadingVisibility(UnreadHeading, unread.Count > 0);
-        SetHeadingVisibility(GroupsHeading, true);
+        ApplyGroupVisibility();
         SetHeadingVisibility(FilesHeading, _mode == HavenMode.Chat);
         FilesEmpty.SetValue(HavenProperties.Visibility, _mode == HavenMode.Chat && files.Count == 0 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SetHeadingVisibility(ChatsHeading, true);
@@ -190,18 +193,25 @@ internal sealed class ChatSidebarHavenScene : IDisposable
     public void SetSpaceScope(string? spaceName)
     {
         _spaceName = spaceName;
-        var scoped = spaceName is not null;
-        SpacePicker.Content = spaceName ?? ModeName(_mode);
+        SpacePicker.Content = EffectiveSpaceName ?? ModeName(_mode);
         SpacePicker.Accessibility.AccessibleName = "Current Space selector";
-        ChatsHeading.Content = spaceName ?? (_mode switch
+        ChatsHeading.Content = EffectiveSpaceName ?? (_mode switch
         {
             HavenMode.Study => "Study Chats",
             HavenMode.Tasks => "Task Chats",
             _ => "Chats"
         });
-        GroupsHeading.SetValue(HavenProperties.Visibility, scoped ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-        NewGroup.SetValue(HavenProperties.Visibility, scoped ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-        GroupRows.SetValue(HavenProperties.Visibility, scoped ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        ApplyGroupVisibility();
+    }
+
+    private string? EffectiveSpaceName => _mode == HavenMode.Chat ? _spaceName : null;
+
+    private void ApplyGroupVisibility()
+    {
+        var visibility = EffectiveSpaceName is null ? HavenVisibility.Visible : HavenVisibility.Collapsed;
+        GroupsHeading.SetValue(HavenProperties.Visibility, visibility);
+        NewGroup.SetValue(HavenProperties.Visibility, visibility);
+        GroupRows.SetValue(HavenProperties.Visibility, visibility);
     }
 
     public void SetNewChatBusy(bool busy) =>
@@ -272,13 +282,16 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         {
             _dynamicUi.DeleteItem(location, stale);
             byId.Remove(stale);
+            _publishedRows.Remove((location, stale));
         }
 
+        var runtime = _dynamicUi.GetRuntime(location);
         for (var index = 0; index < entries.Count; index++)
         {
             var entry = entries[index];
             var id = InstanceId(entry);
-            var values = Values(entry);
+            var key = (location, id);
+            var changed = !_publishedRows.TryGetValue(key, out var previous) || previous != entry;
             if (!byId.TryGetValue(id, out var item))
             {
                 var template = entry.Kind switch
@@ -287,7 +300,8 @@ internal sealed class ChatSidebarHavenScene : IDisposable
                     ChatSidebarEntryKind.File => "ChatSidebarFileRow",
                     _ => "ChatSidebarConversationRow"
                 };
-                item = _dynamicUi.CreateItem(template, location, id, values, index);
+                item = _dynamicUi.CreateItem(template, location, id, Values(entry), index);
+                changed = true;
                 byId[id] = item;
                 switch (entry.Kind)
                 {
@@ -304,12 +318,18 @@ internal sealed class ChatSidebarHavenScene : IDisposable
             }
             else
             {
-                item.SetVariables(values);
-                var currentIndex = _dynamicUi.GetRuntime(location).Items.ToList().IndexOf(item);
-                if (currentIndex != index) _dynamicUi.MoveItem(location, id, index);
+                if (changed) item.SetVariables(Values(entry));
+                // Most refreshes retain order. Do not copy and scan the entire list for every row.
+                if (index >= runtime.Items.Count || !ReferenceEquals(runtime.Items[index], item))
+                    _dynamicUi.MoveItem(location, id, index);
             }
             _entryState[entry.Id] = entry;
-            RefreshAccessibility(item, entry);
+            if (changed)
+            {
+                RefreshAccessibility(item, entry);
+                _publishedRows[key] = entry;
+                RowBindingWrites++;
+            }
         }
     }
 
@@ -549,6 +569,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         _activePopup?.Dismiss();
         _activePopup = null;
         _entryState.Clear();
+        _publishedRows.Clear();
         _items.Clear();
     }
 }

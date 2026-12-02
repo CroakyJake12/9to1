@@ -9,11 +9,14 @@
   <Theme Name="user_preference">
     <Page id="space-tasks-dashboard" accessible-name="Tasks and recorded progress">
       <Container id="tasks-overlay" Type="Overlay Float">
-      <Container id="tasks-dashboard-scroll" Type="Vertical Stack" Padding="24" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
-        <Container Type="Horizontal Stack" CellGap="12">
-          <Text id="tasks-heading" text="Tasks" font-size="26" font-weight="Bold" />
+      <Container id="tasks-dashboard-scroll" Type="Vertical Stack" Padding="32,28,32,30" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20" MinHeight="54">
+          <Container Type="Vertical Stack" CellGap="6">
+            <Text Text="Agent" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="tasks-heading" text="Your work" font-size="27" font-weight="900" />
+          </Container>
           <If Condition="{Binding CanChangeScope}">
-            <Container Type="Menu" Background="{Resource CuiTransparentBrush}">
+            <Container Column="1" Type="Menu" VerticalAlignment="Center" Background="{Resource CuiTransparentBrush}">
               <Button id="tasks-overflow" Type="Menu Item" content="…" accessible-name="Task list options" Tooltip="Task list options">
                 <Button Type="Menu Item" content="Shown Tasks" accessible-name="Shown Tasks">
                   <Button id="tasks-overflow-only" Type="Menu Item" content="Task Space Only" action="tasks.scope-only" ToggleType="Radio" Checked="{Binding IsTaskSpaceOnly}" />
@@ -24,20 +27,24 @@
           </If>
         </Container>
         <Text id="tasks-scope" text="{Binding ScopeLabel}" foreground="{Resource CuiTextSoftBrush}" accessible-name="Shown task scope" />
-        <Text id="tasks-new-work-heading" text="Delegate a new task" font-size="18" font-weight="SemiBold" />
-        <Input id="tasks-new-instruction" Type="Text" AcceptsReturn="True" SubmitAction="SubmitNewTask" Value="{Binding Instruction}" placeholdertext="Describe a new, one-off task…" MinHeight="76" Interactive="{Binding CanEditInstruction}" accessible-name="New task instruction" />
-        <Container id="tasks-new-work-actions" Type="Wrap" CellGap="8">
-          <Button id="tasks-delegate" action="tasks.delegate" content="Delegate task" Interactive="{Binding CanDelegate}" accessible-name="Start this explicit new task" />
-          <Button id="tasks-new-blank" action="tasks.blank" content="New blank task" Interactive="{Binding CanOpenBlank}" accessible-name="Open a new blank task" />
-          <Button id="tasks-refresh" action="tasks.refresh" content="Refresh tasks" Interactive="{Binding CanRefresh}" accessible-name="Refresh this task list" />
+        <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="17" Padding="20" CellGap="16">
+          <Text id="tasks-new-work-heading" text="Delegate a new task" font-size="16" font-weight="850" />
+          <Input id="tasks-new-instruction" Type="Text" AcceptsReturn="True" SubmitAction="SubmitNewTask" Value="{Binding Instruction}" placeholdertext="Describe a new, one-off task…" MinHeight="104" Interactive="{Binding CanEditInstruction}" accessible-name="New task instruction" />
+          <Container id="tasks-new-work-actions" Type="Wrap" CellGap="10">
+            <Button id="tasks-delegate" action="tasks.delegate" content="Delegate task" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" Interactive="{Binding CanDelegate}" accessible-name="Start this explicit new task" />
+            <Button id="tasks-new-blank" action="tasks.blank" content="New blank task" MinHeight="40" CornerRadius="14" Padding="16,9" Interactive="{Binding CanOpenBlank}" accessible-name="Open a new blank task" />
+            <Button id="tasks-refresh" action="tasks.refresh" content="Refresh tasks" MinHeight="40" CornerRadius="14" Padding="16,9" Interactive="{Binding CanRefresh}" accessible-name="Refresh this task list" />
+          </Container>
+          <Text id="tasks-one-off-note" text="Reusable and scheduled work belongs in Automations." foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
         </Container>
-        <Text id="tasks-one-off-note" text="Reusable and scheduled work belongs in Automations." foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Text id="tasks-existing-heading" text="Existing work" font-size="18" font-weight="SemiBold" />
-        <Button id="tasks-details-toggle" action="ToggleTaskDetails" content="Show/hide task details" accessible-name="Show or hide diagnostic details for the displayed tasks" />
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16">
+          <Text id="tasks-existing-heading" text="Existing work" font-size="16" font-weight="850" VerticalAlignment="Center" />
+          <Button id="tasks-details-toggle" Column="1" action="ToggleTaskDetails" content="Show/hide task details" MinHeight="40" CornerRadius="14" accessible-name="Show or hide diagnostic details for the displayed tasks" />
+        </Container>
         <If Condition="!{Binding HasRows}">
           <Text id="tasks-empty" text="{Binding EmptyLabel}" TextWrapping="Wrap" />
         </If>
-        <Container id="tasks-recent-rows" Type="Vertical Stack" CellGap="10" MinHeight="40" Background="{Resource CuiTransparentBrush}" accessible-name="Existing canonical task tiles">
+        <Container id="tasks-recent-rows" Type="Vertical Stack" CellGap="0" MinHeight="40" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Existing canonical task tiles">
           <Container Type="Context Menu">
             <Button id="tasks-context-scope" Type="Menu Item" content="Shown Tasks" Interactive="{Binding CanChangeScope}">
               <Button id="tasks-context-only" Type="Menu Item" content="Task Space Only" action="tasks.scope-only" ToggleType="Radio" Checked="{Binding IsTaskSpaceOnly}" />
@@ -45,25 +52,31 @@
             </Button>
           </Container>
           <Repeat id="tasks-tile-repeat" Source="{Binding Rows}" As="task" Key="{Binding task.id}">
-            <Container id="tasks-tile" Type="Vertical Stack" Padding="16" CellGap="8" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="14" accessible-name="{Binding task.accessibleName}">
-              <Button id="tasks-tile-open" action="OpenExistingTask" content="{Binding task.title}" HorizontalAlignment="Stretch" MinHeight="40" accessible-name="{Binding task.openLabel}" Tooltip="{Binding task.title}" />
-              <If Condition="{Binding task.completed}">
-                <Text id="tasks-tile-completed" text="{Binding task.status}" foreground="{Resource CuiSuccessBrush}" font-weight="SemiBold" accessible-name="{Binding task.status}" />
-              </If>
-              <If Condition="!{Binding task.completed}">
-                <If Condition="{Binding task.permissionPrimary}">
-                  <Text id="tasks-tile-permission-status" text="{Binding task.status}" foreground="{Resource CuiInformationBrush}" font-weight="SemiBold" TextWrapping="Wrap" accessible-name="{Binding task.status}" />
-                </If>
-                <If Condition="!{Binding task.permissionPrimary}">
-                  <Text id="tasks-tile-status" text="{Binding task.status}" font-weight="SemiBold" TextWrapping="Wrap" accessible-name="{Binding task.status}" />
-                </If>
-              </If>
-              <If Condition="{Binding task.hasPermissionReview}">
-                <Button id="tasks-tile-review-permission" action="ReviewTaskPermission" content="Review permission" accessible-name="Review the actual pending permission for this task" />
-              </If>
-              <Text id="tasks-tile-origin" text="{Binding task.origin}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Text id="tasks-tile-summary" text="{Binding task.summary}" TextWrapping="Wrap" />
-              <Text id="tasks-tile-progress" text="{Binding task.progress}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Container id="tasks-tile" Type="Vertical Stack" Padding="13,15" CellGap="12" Background="{Resource CuiPanelBrush}" accessible-name="{Binding task.accessibleName}">
+              <Container Type="Grid" ColumnSizes="3fr 2fr" CellGap="16">
+                <Container Type="Vertical Stack" CellGap="5">
+                  <Button id="tasks-tile-open" action="OpenExistingTask" content="{Binding task.title}" HorizontalAlignment="Stretch" MinHeight="36" FontSize="14" FontWeight="750" HorizontalContentAlignment="Left" Chromeless="True" Padding="0" accessible-name="{Binding task.openLabel}" Tooltip="{Binding task.title}" />
+                  <Text id="tasks-tile-summary" text="{Binding task.summary}" FontSize="14" TextWrapping="Wrap" />
+                  <Text id="tasks-tile-origin" text="{Binding task.origin}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                </Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="8">
+                  <Container id="tasks-tile-state" Type="Vertical Stack" HorizontalAlignment="Left" Padding="9,5" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="0" CornerRadius="14">
+                    <If Condition="{Binding task.completed}">
+                      <Text id="tasks-tile-completed" text="{Binding task.status}" foreground="{Resource CuiSuccessBrush}" font-size="12" font-weight="650" TextWrapping="Wrap" accessible-name="{Binding task.status}" />
+                    </If>
+                    <If Condition="!{Binding task.completed}">
+                      <Text id="tasks-tile-status" text="{Binding task.status}" font-size="12" font-weight="650" TextWrapping="Wrap" accessible-name="{Binding task.status}" />
+                    </If>
+                  </Container>
+                  <If Condition="{Binding task.hasPermissionReview}">
+                    <Container id="tasks-tile-permission" Type="Vertical Stack" CellGap="6">
+                      <Text id="tasks-tile-waiting" text="{Binding task.waiting}" foreground="{Resource CuiInformationBrush}" TextWrapping="Wrap" accessible-name="{Binding task.waiting}" />
+                      <Button id="tasks-tile-review-permission" action="ReviewTaskPermission" content="Review permission" accessible-name="Review the actual pending permission for this task" />
+                    </Container>
+                  </If>
+                  <Text id="tasks-tile-progress" text="{Binding task.progress}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                </Container>
+              </Container>
               <If Condition="{Binding DetailsOpen}">
                 <Container id="tasks-tile-details" Type="Vertical Stack" CellGap="6" accessible-name="Task diagnostics">
                   <Text id="tasks-tile-observation" text="{Binding task.observationText}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -71,6 +84,7 @@
                   <Text id="tasks-tile-identity" text="{Binding task.identity}" foreground="{Resource CuiTextSoftBrush}" font-size="11" TextWrapping="Wrap" accessible-name="Canonical task and run identities" />
                 </Container>
               </If>
+              <Container Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />
             </Container>
           </Repeat>
         </Container>

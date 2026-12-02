@@ -24,6 +24,294 @@ namespace Haven.Desktop.Tests;
 
 public sealed class ChatConversationToolsTests
 {
+    [Fact]
+    public Task Action_graph_renders_recorded_nonadjacent_parent_arrows_and_full_native_text() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 900, 1, token);
+        var task = RecordedTask(Guid.NewGuid(), 5);
+        var ids = task.Plan.Select(node => node.ActionId).ToArray();
+        const string fullTitle = "Keep this complete recorded description, including details that are too long for a compact graph label.";
+        task = task with
+        {
+            Plan =
+            [
+                task.Plan[0] with { ParentActionId = null, State = TaskPlanNodeState.Completed },
+                task.Plan[1] with { ParentActionId = ids[3], State = TaskPlanNodeState.WaitingSafeBoundary },
+                task.Plan[2] with { ParentActionId = ids[0], Summary = fullTitle, State = TaskPlanNodeState.Running },
+                task.Plan[3] with { ParentActionId = null, State = TaskPlanNodeState.Failed },
+                task.Plan[4] with { ParentActionId = ids[0], State = TaskPlanNodeState.Pending }
+            ]
+        };
+        rig.Scene.BindScopedTaskSummary(() => task);
+        var before = rig.State();
+        await rig.OpenAsync("advanced");
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        await rig.ClickToolsAsync(Find<Button>(panel, "chat-conversation-graph"));
+        var image = Find<Image>(panel, "chat-action-graph-image");
+        var graph = Assert.IsType<ChatActionGraphImage>(image.Source);
+        Assert.True(image.IsEffectivelyVisible && image.Bounds.Width > 0 && image.Bounds.Height > 0);
+        Assert.Equal(task.TaskId, graph.Projection.TaskId);
+        Assert.Equal(ids, graph.Projection.Steps.Select(step => step.ActionId));
+        Assert.Equal(new[] { (ids[3], ids[1]), (ids[0], ids[2]), (ids[0], ids[4]) },
+            graph.Projection.Links.Select(link => (link.ParentId, link.ChildId)));
+        Assert.Equal(new[] { "Completed", "Waiting", "Recorded: running", "Failed", "Pending" },
+            graph.Projection.Steps.Select(step => step.State));
+        Assert.DoesNotContain(graph.Projection.Steps, step => step.Diagnostic.Length > 0);
+        Assert.NotEmpty(Assert.IsType<DrawingGroup>(graph.Drawing).Children);
+        Assert.Contains("5 steps and 3 links", AutomationProperties.GetName(image));
+        foreach (var step in graph.Projection.Steps)
+        {
+            var label = Assert.Single(VisibleGraphText(panel), text => text.Text == step.Label);
+            Assert.Equal(TextWrapping.Wrap, label.TextWrapping);
+            Assert.Contains(AuthoredCuiControls.Enumerate(panel), control =>
+                control.IsEffectivelyVisible && AutomationProperties.GetName(control) == step.AccessibleName);
+        }
+        Assert.Contains(VisibleGraphText(panel), text => text.Text == "Recorded parent: step 4 → step 2.");
+        Assert.Same(popup, rig.CurrentPopup());
+        rig.AssertOnlyPopup(popup); rig.AssertPanelFits(panel);
+        Assert.Equal(before, rig.State());
+        CaptureGraph(rig, "action-graph-parent-links");
+
+        // The text equivalent is part of the actual scrolling card, not just a
+        // projection or a tooltip that truncates the recorded description.
+        var fullLabel = Assert.Single(VisibleGraphText(panel), text => text.Text == "3. " + fullTitle);
+        fullLabel.BringIntoView();
+        await rig.SettleAsync();
+        var scroll = Assert.Single(panel.GetVisualDescendants().OfType<ScrollViewer>(),
+            item => item.IsEffectivelyVisible);
+        Assert.True(scroll.Offset.Y > 0);
+        CaptureGraph(rig, "action-graph-recorded-text");
+        var back = Find<Button>(panel, "chat-tools-back");
+        back.BringIntoView();
+        await rig.SettleAsync();
+        var backBounds = rig.RectInWindow(back);
+        AssertInside(backBounds, rig.RectInWindow(scroll), "reachable Back button");
+        rig.Window.MouseMove(backBounds.Center);
+        rig.Window.MouseDown(backBounds.Center, MouseButton.Left);
+        rig.Window.MouseUp(backBounds.Center, MouseButton.Left);
+        await rig.Scene.ToolsView.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10), token);
+        await rig.SettleAsync();
+        Assert.Same(popup, rig.CurrentPopup());
+        // A hidden CUI cell is detached from native layout. Avalonia resets each
+        // detached descendant's effective visibility from its own IsVisible, so
+        // the retained Image flag alone cannot prove what the user can still see.
+        Assert.False(Find<Control>(panel, "conversation-tools-container-065").IsVisible);
+        Assert.DoesNotContain(image, panel.GetVisualDescendants());
+        Assert.Null(TopLevel.GetTopLevel(image));
+        Assert.Same(ChatActionGraphImage.Empty, image.Source);
+        Assert.Equal("Advanced Options", Find<TextBlock>(panel, "conversation-tools-text-005").Text);
+        var graphButton = Find<Button>(panel, "chat-conversation-graph");
+        Assert.True(graphButton.IsEffectivelyVisible);
+        Assert.Same(TopLevel.GetTopLevel(panel), TopLevel.GetTopLevel(graphButton));
+        CaptureGraph(rig, "action-graph-back-to-advanced");
+        await rig.ClickToolsAsync(Find<Button>(panel, "chat-tools-close"));
+        Assert.False(popup.IsOpen);
+        Assert.True(rig.Bubble("advanced").IsFocused);
+        Assert.Equal(before, rig.State());
+    });
+
+    [Fact]
+    public Task Action_graph_updates_in_place_and_clears_unlinked_and_empty_recorded_scopes() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 900, 1, token);
+        TaskExecutionSnapshot? observed = RecordedTask(Guid.NewGuid(), 3);
+        rig.Scene.BindScopedTaskSummary(() => observed);
+        var before = rig.State();
+        await rig.OpenAsync("advanced");
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        await rig.ClickToolsAsync(Find<Button>(panel, "chat-conversation-graph"));
+        var image = Find<Image>(panel, "chat-action-graph-image");
+        var originalImage = Assert.IsType<ChatActionGraphImage>(image.Source);
+        var back = Find<Button>(panel, "chat-tools-back");
+        Assert.True(back.Focus());
+        var previous = Assert.IsType<TaskExecutionSnapshot>(observed);
+        observed = previous with
+        {
+            PersistenceRevision = previous.PersistenceRevision + 1,
+            State = TaskExecutionLifecycle.Completed,
+            Plan = previous.Plan.Select(node => node with { State = TaskPlanNodeState.Completed }).ToArray()
+        };
+        rig.Scene.BindScopedTaskSummary(() => observed);
+        await rig.SettleAsync();
+        var updated = Assert.IsType<ChatActionGraphImage>(image.Source);
+        Assert.NotSame(originalImage, updated);
+        Assert.All(updated.Projection.Steps, step => Assert.Equal("Completed", step.State));
+        Assert.Same(popup, rig.CurrentPopup());
+        Assert.Same(image, Find<Image>(panel, "chat-action-graph-image"));
+        Assert.True(back.IsFocused, "A recorded progress update must preserve the current focus owner.");
+        Assert.Equal(before, rig.State());
+
+        observed = null; // The page's existing scope boundary supplies null for foreign/unlinked work.
+        rig.Scene.BindScopedTaskSummary(() => observed);
+        await rig.SettleAsync();
+        Assert.False(image.IsEffectivelyVisible);
+        Assert.Same(ChatActionGraphImage.Empty, image.Source);
+        Assert.Contains(VisibleGraphText(panel), text => text.Text ==
+            "No task is linked to this conversation. No action graph is recorded here.");
+        Assert.DoesNotContain(VisibleGraphText(panel), text => text.Text?.StartsWith("1. Recorded step", StringComparison.Ordinal) == true);
+        Assert.Same(popup, rig.CurrentPopup());
+        Assert.True(back.IsFocused);
+
+        observed = previous with { Plan = [], PersistenceRevision = previous.PersistenceRevision + 2 };
+        rig.Scene.BindScopedTaskSummary(() => observed);
+        await rig.SettleAsync();
+        Assert.False(image.IsEffectivelyVisible);
+        Assert.Contains(VisibleGraphText(panel), text => text.Text ==
+            "This task has no recorded plan steps or parent links yet.");
+        Assert.True(back.IsFocused);
+        Assert.Equal(before, rig.State());
+    });
+
+    [Fact]
+    public Task Action_graph_keeps_invalid_records_inspectable_without_inventing_links_or_breaking_pinned_rows() => WithRealRenderer(async token =>
+    {
+        await using var rig = await ToolsRig.CreateAsync(1000, 900, 1, token);
+        var task = RecordedTask(Guid.NewGuid(), 11);
+        var ids = task.Plan.Select(node => node.ActionId).ToArray();
+        task = task with
+        {
+            Plan =
+            [
+                task.Plan[0] with { ParentActionId = null },
+                task.Plan[1] with { ParentActionId = ids[0] },
+                task.Plan[2] with { ParentActionId = Guid.NewGuid() },
+                task.Plan[3] with { ParentActionId = ids[3] },
+                task.Plan[4] with { ParentActionId = ids[5] },
+                task.Plan[5] with { ParentActionId = ids[4] },
+                task.Plan[6] with { ParentActionId = null },
+                task.Plan[7] with { ActionId = ids[6], ParentActionId = ids[0] },
+                task.Plan[8] with { ParentActionId = ids[6] },
+                task.Plan[9] with { ActionId = Guid.Empty, ParentActionId = ids[0] },
+                task.Plan[10] with { ParentActionId = Guid.Empty }
+            ]
+        };
+        rig.Scene.BindScopedTaskSummary(() => task);
+        var before = rig.State();
+        await rig.OpenAsync("advanced");
+        var popup = rig.CurrentPopup();
+        var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+        await rig.ClickToolsAsync(Find<Button>(panel, "chat-conversation-graph"));
+        var graph = Assert.IsType<ChatActionGraphImage>(Find<Image>(panel, "chat-action-graph-image").Source);
+        Assert.Equal(11, graph.Projection.Steps.Count);
+        Assert.Equal(11, graph.Projection.Steps.Select(step => step.Key).Distinct().Count());
+        var link = Assert.Single(graph.Projection.Links);
+        Assert.Equal((ids[0], ids[1]), (link.ParentId, link.ChildId));
+        Assert.Equal(9, graph.Projection.ProblemCount);
+        Assert.Contains("outside this plan", graph.Projection.Steps[2].Diagnostic);
+        Assert.Contains("same step", graph.Projection.Steps[3].Diagnostic);
+        Assert.All(graph.Projection.Steps.Skip(4).Take(2), step => Assert.Contains("cycle", step.Diagnostic));
+        Assert.All(graph.Projection.Steps.Skip(6).Take(2), step => Assert.Contains("more than once", step.Diagnostic));
+        Assert.Contains("duplicated", graph.Projection.Steps[8].Diagnostic);
+        Assert.Contains("identity is missing", graph.Projection.Steps[9].Diagnostic);
+        Assert.Contains("parent identity is missing", graph.Projection.Steps[10].Diagnostic);
+        foreach (var step in graph.Projection.Steps)
+            Assert.Contains(VisibleGraphText(panel), text => text.Text == step.Label);
+        Assert.Equal(9, VisibleGraphText(panel).Count(text =>
+            graph.Projection.Steps.Any(step => step.Diagnostic.Length > 0 && text.Text == step.Diagnostic)));
+        Assert.True(Find<TextBlock>(panel, "chat-action-graph-problems").IsEffectivelyVisible);
+
+        // Both live Repeat trees receive the same malformed input. Opening Pinned
+        // Summary verifies duplicate canonical IDs still create separate native rows.
+        await rig.OpenAsync("pinned");
+        Assert.Same(popup, rig.CurrentPopup());
+        foreach (var node in task.Plan)
+            Assert.Single(VisibleGraphText(panel), text => text.Text == node.Summary);
+        rig.AssertOnlyPopup(popup); rig.AssertPanelFits(panel);
+        Assert.Equal(before, rig.State());
+    });
+
+    [Theory]
+    [InlineData(400, 1d)]
+    [InlineData(720, 1.75d)]
+    public Task Action_graph_uses_owner_brushes_and_reflows_on_live_scale_without_replacing_the_popup(int width, double scale) =>
+        WithRealRenderer(async token =>
+        {
+            await using var rig = await ToolsRig.CreateAsync(width, 1100, scale, token);
+            var task = RecordedTask(Guid.NewGuid(), 2);
+            rig.Scene.BindScopedTaskSummary(() => task);
+            await rig.OpenAsync("advanced");
+            var popup = rig.CurrentPopup();
+            var panel = Assert.IsAssignableFrom<Control>(popup.Child);
+            await rig.ClickToolsAsync(Find<Button>(panel, "chat-conversation-graph"));
+            var image = Find<Image>(panel, "chat-action-graph-image");
+            var host = Assert.IsType<CuiSceneHost>(rig.Scene.ToolsView.Content);
+            var draft = rig.Scene.Input.Text;
+            var selection = (rig.Scene.Input.SelectionStart, rig.Scene.Input.SelectionLength);
+            var close = Find<Button>(panel, "chat-tools-close");
+            Assert.True(close.IsFocused);
+            var first = Assert.IsType<ChatActionGraphImage>(image.Source);
+            Assert.Equal(scale, first.InterfaceScale);
+            Assert.InRange(Math.Abs(image.Bounds.Width - first.Size.Width), 0, .1);
+            CaptureGraph(rig, $"action-graph-dark-{width}");
+
+            var ownText = new SolidColorBrush(Colors.Yellow);
+            var ownLink = new SolidColorBrush(Colors.Cyan);
+            host.Resources["CuiTextBrush"] = ownText;
+            host.Resources["CuiAccentBrush"] = ownLink;
+            await rig.SettleAsync();
+            var owned = Assert.IsType<ChatActionGraphImage>(image.Source);
+            Assert.Same(ownText, owned.Palette.Text);
+            Assert.Same(ownLink, owned.Palette.Link);
+            Assert.NotSame(first, owned);
+
+            var newScale = scale + .25;
+            CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
+                accessibility: new() { DisplayScale = newScale }, appearanceOverride: CuiAppearance.Bright);
+            await rig.SettleAsync();
+            var scaled = Assert.IsType<ChatActionGraphImage>(image.Source);
+            Assert.Same(ownText, scaled.Palette.Text);
+            Assert.Same(ownLink, scaled.Palette.Link);
+            Assert.Equal(newScale, scaled.InterfaceScale);
+            Assert.InRange(Math.Abs(image.Bounds.Width - scaled.Size.Width), 0, .1);
+            Assert.InRange(Math.Abs(image.Bounds.Height - scaled.Size.Height), 0, .1);
+            Assert.Equal(newScale * 12, Assert.Single(VisibleGraphText(panel), text => text.Text == "1. Recorded step 1").FontSize);
+
+            host.Resources.Remove("CuiTextBrush");
+            host.Resources.Remove("CuiAccentBrush");
+            await rig.SettleAsync();
+            var light = Assert.IsType<ChatActionGraphImage>(image.Source);
+            Assert.True(host.TryFindResource("CuiTextBrush", out var currentText));
+            Assert.True(host.TryFindResource("CuiAccentBrush", out var currentLink));
+            Assert.Same(currentText, light.Palette.Text);
+            Assert.Same(currentLink, light.Palette.Link);
+            Assert.Same(image, Find<Image>(panel, "chat-action-graph-image"));
+            Assert.Same(popup, rig.CurrentPopup());
+            Assert.True(close.IsFocused);
+            Assert.Equal(draft, rig.Scene.Input.Text);
+            Assert.Equal(selection, (rig.Scene.Input.SelectionStart, rig.Scene.Input.SelectionLength));
+            rig.AssertOnlyPopup(popup); rig.AssertPanelFits(panel);
+            CaptureGraph(rig, $"action-graph-light-scaled-{width}");
+
+            var bindings = Assert.IsType<ChatConversationHeaderBindings>(typeof(ChatHavenScene)
+                .GetField("_headerBindings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Scene));
+            var notifications = 0;
+            bindings.PropertyChanged += (_, _) => notifications++;
+            var originalClose = rig.Scene.ToolsView.CloseAsync();
+            await originalClose.WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.Same(originalClose, rig.Scene.ToolsView.CloseAsync());
+            var retiredNotifications = notifications;
+            host.Resources["CuiTextBrush"] = new SolidColorBrush(Colors.Magenta);
+            await rig.SettleAsync();
+            Assert.Equal(retiredNotifications, notifications);
+            Assert.False(popup.IsOpen);
+        });
+
+    private static IEnumerable<TextBlock> VisibleGraphText(Control panel) =>
+        AuthoredCuiControls.Enumerate(panel).OfType<TextBlock>().Where(text =>
+            text.IsEffectivelyVisible && TopLevel.GetTopLevel(text) is not null);
+
+    private static void CaptureGraph(ToolsRig rig, string name)
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var frame = rig.Window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        var directory = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR");
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        Directory.CreateDirectory(directory);
+        frame.Save(Path.Combine(directory, name + ".png"));
+    }
 
     [Fact]
     public Task Old_options_close_cannot_reclaim_focus_from_synchronously_reopened_options() =>

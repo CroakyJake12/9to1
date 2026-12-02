@@ -238,6 +238,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     public event EventHandler? AssistantCatalogueRequested;
 
     public string? SelectedModelName => _selectedModel?.Name;
+    public string? SelectedModelLabel => _selectedModel?.Label;
     public ModelDescriptor? SelectedModel => _selectedModel;
     /// <summary>The actual model-client source this page discovers/sends through. Normal and
     /// Overlay chat must both receive the same routed <see cref="IProviderModelClient"/> from
@@ -359,6 +360,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         ArgumentNullException.ThrowIfNull(model);
         _modelSelectionRevision++;
         _hasCommittedHomeRoute = false;
+        _appliedHomeModelProjection = null;
         _committedHomeModelName = null;
         // A ModelDescriptor argument carries no current discovery provenance. Bind the
         // selection to the CURRENT successful catalogue snapshot: a name still offered by the
@@ -395,7 +397,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // retry merely because the backend would still refuse to dispatch. This publishes ONLY
         // the send gate: the full RefreshVisualState also re-syncs the transcript, which would
         // queue unrelated background scroll publication work on a retry that changed no message.
-        await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(PublishOriginalModelGateVisual));
+        await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+        {
+            if (catalogueGeneration != Volatile.Read(ref _modelCatalogueGeneration)) return;
+            _modelSelectionRevision++;
+            ModelChanged?.Invoke(this, EventArgs.Empty);
+            PublishOriginalModelGateVisual();
+        }));
         // Baseline direct provider route: the canonical shared Dulche/default runtime
         // catalogue (DulcheErrorCode.ProviderUnavailable at its own typed boundary) remains
         // the wider, still-open gate. Only a demonstrably expected provider connectivity or
@@ -419,6 +427,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (catalogueGeneration != Volatile.Read(ref _modelCatalogueGeneration)) return;
                 _modelAvailability = ChatModelAvailability.Unavailable;
                 _modelAvailabilityCause = decision.Cause;
+                _modelSelectionRevision++;
+                ModelChanged?.Invoke(this, EventArgs.Empty);
                 SetProjectionStatus(ModelUnavailableStatus);
                 PublishOriginalModelGateVisual();
             }));
@@ -427,13 +437,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
         var models = outcome.Value ?? [];
         string? homeDefault = null;
-        if (_homeModels is not null && _selectedModel is null &&
-            models.Any(model => model.Name.StartsWith(DulcheSocketModelProvider.ProviderId + ":", StringComparison.Ordinal)))
+        if (_homeModels is not null && _selectedModel is null && models.Count > 0)
         {
             var observed = await AwaitChatOriginalAsync(_homeModels.ResolveAsync(_originalPresentationGeneration, original.Token));
-            if (observed is { ScopeName: "User", Actor: { } actor, ProviderId: DulcheSocketModelProvider.ProviderId, ModelId: { } modelId } &&
+            if (observed is { ScopeName: "User", Actor: { } actor, ProviderId: { } providerId, ModelId: { } modelId } &&
+                !string.IsNullOrWhiteSpace(providerId) && !string.IsNullOrWhiteSpace(modelId) &&
                 string.Equals(observed.ScopeId, actor.ProfileId, StringComparison.Ordinal))
-                homeDefault = $"{observed.ProviderId}:{modelId}";
+                homeDefault = string.Equals(providerId, "ollama", StringComparison.OrdinalIgnoreCase)
+                    ? modelId : $"{providerId}:{modelId}";
         }
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
@@ -442,6 +453,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // An older picker's removed descriptor is no longer a member and stays unusable.
             _admittedCatalogue = models;
             _modelCatalogueCurrent = true;
+            _modelSelectionRevision++;
             if (_hasCommittedHomeRoute)
                 _selectedModel = models.FirstOrDefault(model => string.Equals(model.Name, _committedHomeModelName, StringComparison.Ordinal));
             else if (_selectedModel is null && homeDefault is not null)
@@ -1260,15 +1272,22 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private async Task RefreshSafetyStateOriginalBodyAsync()
     {
-        var snapshot = await AwaitChatOriginalAsync(_safety.GetSnapshotAsync(_conversation.Id, RequireChatOriginal().Token));
-        _safetyLocked = snapshot.State == ConversationSafetyState.Locked;
-        _scene.SetSafetyLocked(_safetyLocked);
-        // The safety lock is ONE dimension of the send gate. Reassert the model-availability
-        // dimension immediately: SetSafetyLocked's draft-text rule must never re-enable Send
-        // while the selected model is not positively available.
-        PublishOriginalModelGateVisual();
-        if (_safetyLocked)
-            SetProjectionStatus("This conversation is safety-locked after three confirmed safety flags. Sending, editing, branching and regeneration are disabled; deletion remains available.");
+        var original = RequireChatOriginal();
+        var snapshot = await AwaitChatOriginalAsync(_safety.GetSnapshotAsync(_conversation.Id, original.Token));
+        // Send cleanup can arrive on a provider continuation. The row actions invalidate
+        // the native scene synchronously, so join this actual owner's UI publication.
+        var publication = Scene.Dispatcher.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
+        {
+            _safetyLocked = snapshot.State == ConversationSafetyState.Locked;
+            _scene.SetSafetyLocked(_safetyLocked);
+            // The safety lock is ONE dimension of the send gate. Reassert the model-availability
+            // dimension immediately: SetSafetyLocked's draft-text rule must never re-enable Send
+            // while the selected model is not positively available.
+            PublishOriginalModelGateVisual();
+            if (_safetyLocked)
+                SetProjectionStatus("This conversation is safety-locked after three confirmed safety flags. Sending, editing, branching and regeneration are disabled; deletion remains available.");
+        })).GetTask();
+        await original.AwaitAsync(publication).ConfigureAwait(false);
     }
 
     private void WireScene()
@@ -1293,6 +1312,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.ComposerSource.TaskActions = new NativeTaskComposerActions(this);
         _scene.ComposerSource.ActionContextIdentity = CaptureOriginalComposerActionIdentity;
         _scene.ComposerSource.ConversationActions = new NativeConversationOptions(this);
+        _scene.ConfigureAttachQueryOwner(() => !_disposed && !_originalWork.IsRetiring);
+        _scene.AttachQueryStarted += (_, _) => _activeMention = null;
         _scene.BindScopedTaskSummary(ReadCurrentConversationTaskSummary);
         _scene.StopRequested += OnStopRequested;
         _composerInput.Invalidated += OnComposerEditCompleted;
@@ -1329,6 +1350,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (appliesCatalogueSelection && _activeMention is not null)
                 ConsumeActiveMention();
             ApplyAddSelection(selection);
+            _scene.AcknowledgeAttachQuerySelection(selection);
             AddCatalogItemSelected?.Invoke(this, selection);
             if (appliesCatalogueSelection) FocusComposer();
         };
@@ -1412,6 +1434,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void OnComposerEditCompletedOriginalBody(object? sender, EventArgs e)
     {
         if (_originalWork.IsRetiring) return;
+        if (_scene.HandleAttachQueryInput()) { _activeMention = null; return; }
         if (ChatMentionQueryParser.TryParse(_composerInput.Text, _composerInput.CaretIndex, out var mention))
         {
             _activeMention = mention;
@@ -2145,7 +2168,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         var followLatest = IsFollowingLatest();
         PruneGeneratedSurfaces();
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, _selectedModel?.Name);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         var sceneMessages = _messages.Select(BuildSceneMessage).ToArray();
         DemandOriginalChatCurrent();
         _scene.SyncMessages(sceneMessages);
@@ -2510,7 +2533,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 RefreshMessages();
                 break;
             case ChatMessageAction.Regenerate:
-                ShowRegenerateChoices(message);
+                // A deliberate retry is a new branch-bound attempt. The earlier answer and
+                // its confirmed tool records stay on their original branch.
+                await AwaitChatOriginalAsync(RegenerateResponseAsync(message, ResponseRegenerationMode.NewBranch));
+                break;
+            case ChatMessageAction.Sources:
+                await ShowMessageSourcesOriginalBodyAsync(message);
                 break;
             case ChatMessageAction.Branch:
                 ShowBranchChoices(message);
@@ -2633,35 +2661,93 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
     }
 
-    private Task BranchIntoNewChatAsync(ChatMessage throughMessage) => RunChatNestedOriginalAsync(() => BranchIntoNewChatOriginalBodyAsync(throughMessage));
+    private Task BranchIntoNewChatAsync(ChatMessage throughMessage,
+        (Conversation Source, Guid? BranchId, long Generation, ChatMessage[] Prefix)? review = null) =>
+        RunChatNestedOriginalAsync(() => BranchIntoNewChatOriginalBodyAsync(throughMessage, review));
 
-    private async Task BranchIntoNewChatOriginalBodyAsync(ChatMessage throughMessage)
+    private async Task BranchIntoNewChatOriginalBodyAsync(ChatMessage throughMessage,
+        (Conversation Source, Guid? BranchId, long Generation, ChatMessage[] Prefix)? review)
     {
+        static bool SameSource(Conversation expected, Conversation actual) =>
+            expected.Id == actual.Id && expected.Mode == actual.Mode && expected.Kind == actual.Kind &&
+            expected.SpaceId == actual.SpaceId && expected.ContainerId == actual.ContainerId &&
+            expected.LessonId == actual.LessonId && expected.Title == actual.Title &&
+            expected.IsTemporary == actual.IsTemporary && expected.IsArchived == actual.IsArchived;
+
+        if (review is { } issued && (!SameSource(issued.Source, _conversation) || issued.Generation != _originalPresentationGeneration))
+        {
+            SetProjectionStatus("The source conversation changed. Review the branch again.");
+            return;
+        }
         if (!MayOrganizeSavedChat("branch it into another chat")) return;
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.branch"))) return;
         await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
-        var index = _messages.FindIndex(message => message.Id == throughMessage.Id);
-        if (index < 0) return;
+        var index = _messages.FindIndex(message => message == throughMessage);
+        if (index < 0 || throughMessage.ConversationId != _conversation.Id || _isSending) return;
         var source = _conversation;
+        var generation = _originalPresentationGeneration;
+        var prefix = _messages.Take(index + 1).ToArray();
+        if (_conversationProduction is null)
+        {
+            SetProjectionStatus("Branching is unavailable until the saved source records can be verified.");
+            return;
+        }
+        var attachments = await AwaitChatOriginalAsync(_conversationProduction.GetAttachmentsAsync(source.Id, null, RequireChatOriginal().Token));
+        var includedIds = prefix.Select(message => message.Id).ToHashSet();
+        if (attachments.Any(item => item.MessageId is { } id && includedIds.Contains(id)))
+        {
+            SetProjectionStatus("This branch contains file sources. Source copying is not yet available; the original chat and draft are unchanged.");
+            return;
+        }
+        var storedSource = await AwaitChatOriginalAsync(_conversations.GetAsync(source.Id, RequireChatOriginal().Token));
+        if (storedSource is null || !SameSource(source, storedSource))
+        {
+            SetProjectionStatus("The saved source conversation changed. Reload it and review the branch again.");
+            return;
+        }
+        var sourceBranch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(source.Id, RequireChatOriginal().Token));
+        if (review is { } branchReview && branchReview.BranchId != sourceBranch?.Id)
+        {
+            SetProjectionStatus("The source branch changed. Review the branch again.");
+            return;
+        }
+        // The source snapshot has now survived the awaited file/scope/branch reads.
+        // Timestamp-only updates do not change the review; its visible scope and prefix do.
+        if (!SameSource(source, _conversation) || generation != _originalPresentationGeneration ||
+            (review is { } confirmed && (!SameSource(confirmed.Source, _conversation) || confirmed.Generation != generation)) ||
+            !prefix.SequenceEqual(_messages.Take(prefix.Length)) || _isSending)
+        {
+            SetProjectionStatus("The source conversation changed. Review the branch again.");
+            return;
+        }
+        if (review is null)
+        {
+            var description = $"From: {source.Title}\nDestination: Branch of {source.Title}\nSame Space, group and lesson scope.\n\n{prefix.Length} included messages through the selected message. No attached file sources are recorded for these messages. No model or tool will run.\n\n";
+            description += string.Join("\n", prefix.TakeLast(8).Select(item =>
+                $"{item.Role}: {item.Content[..Math.Min(item.Content.Length, 100)]}{(item.Content.Length > 100 ? "…" : "")}"));
+            if (prefix.Length > 8) description += $"\n({prefix.Length - 8} earlier messages also included.)";
+            _scene.ShowChoicePrompt("Review new chat branch", description,
+                [("Create branch", () => _ = BranchIntoNewChatAsync(throughMessage, (source, sourceBranch?.Id, generation, prefix)))]);
+            return;
+        }
+        if (!review.Value.Prefix.SequenceEqual(prefix))
+        {
+            SetProjectionStatus("The included history changed. Review the branch again.");
+            return;
+        }
         var now = DateTimeOffset.UtcNow;
         var branch = new Conversation(
             Guid.NewGuid(), source.Mode, source.Kind, $"Branch of {source.Title}", source.ContainerId, source.LessonId,
-            false, source.IsTemporary, now, now, ParentConversationId: source.Id);
-        var copies = _messages.Take(index + 1)
+            false, source.IsTemporary, now, now, ParentConversationId: source.Id, SpaceId: source.SpaceId);
+        var copies = prefix
             .Select((message, order) => message with { Id = Guid.NewGuid(), ConversationId = branch.Id, CreatedAt = now.AddTicks(order) })
             .ToArray();
         await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(branch, RequireChatOriginal().Token));
         foreach (var copy in copies) await AwaitChatOriginalAsync(_conversations.AddMessageAsync(copy, RequireChatOriginal().Token));
-        ++_originalPresentationGeneration;
-        _conversation = branch;
-        RecordOriginalConversationTransition();
-        ClearPendingPersistedAttachmentsFromComposer();
-        _messages.Clear();
-        _messages.AddRange(copies);
-        ClearGeneratedSurfaces();
-        RefreshMessages();
-        ConversationStateChanged?.Invoke(this, EventArgs.Empty);
-        FocusComposer();
+        // Use the canonical load path: it flushes the outgoing draft and transfers composer
+        // ownership only after the exact snapshot is acknowledged. Manual reassignment
+        // left the source draft owner and attached references behind in the new branch.
+        await AwaitChatOriginalAsync(LoadConversationAsync(branch));
     }
 
     private Task ShowExistingChatPickerAsync(ChatMessage sourceMessage) => RunChatNestedOriginalAsync(() => ShowExistingChatPickerOriginalBodyAsync(sourceMessage));
@@ -2670,13 +2756,18 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         if (!MayOrganizeSavedChat("continue it in another chat")) return;
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.branch-existing"))) return;
-        var recent = (await AwaitChatOriginalAsync(_conversations.GetRecentAsync(_conversation.Mode, 12, RequireChatOriginal().Token)))
-            .Where(item => item.Id != _conversation.Id && !item.IsArchived && !item.IsTemporary)
+        var source = _conversation;
+        var recent = (await AwaitChatOriginalAsync(_conversations.GetRecentAsync(source.Mode, 50, RequireChatOriginal().Token)))
+            .Where(item => IsEligibleBranchDestination(source, item))
+            .Take(12)
             .ToArray();
+        if (source != _conversation || !_messages.Contains(sourceMessage)) return;
         var choices = recent
             .Select<Conversation, (string Label, Action Action)>(conversation =>
                 (string.IsNullOrWhiteSpace(conversation.Title) ? "Untitled chat" : conversation.Title,
-                    () => _ = ContinueInExistingChatAsync(conversation, sourceMessage)))
+                    () => _scene.ShowChoicePrompt("Continue with message text",
+                        $"Destination: {conversation.Title}\n\nOnly the selected message text will be placed in an empty draft. Existing history, drafts and file sources will not be replaced. Nothing will be sent.",
+                        [("Continue", () => _ = ContinueInExistingChatAsync(conversation, sourceMessage))])))
             .ToArray();
         if (choices.Length == 0)
         {
@@ -2690,13 +2781,44 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private async Task ContinueInExistingChatOriginalBodyAsync(Conversation target, ChatMessage sourceMessage)
     {
-        if (!MayOrganizeSavedChat("continue it in another chat") || target.IsTemporary ||
-            sourceMessage.ConversationId != _conversation.Id) return;
+        var source = _conversation;
+        if (!MayOrganizeSavedChat("continue it in another chat") || _isSending ||
+            !IsEligibleBranchDestination(source, target) || sourceMessage.ConversationId != source.Id ||
+            !_messages.Contains(sourceMessage)) return;
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.branch-existing"))) return;
+        var currentTarget = await AwaitChatOriginalAsync(_conversations.GetAsync(target.Id, RequireChatOriginal().Token));
+        if (currentTarget is null || !IsEligibleBranchDestination(source, currentTarget))
+        {
+            SetProjectionStatus("The destination changed or is no longer in this conversation's scope.");
+            return;
+        }
+        if (_conversationProduction is null)
+        {
+            SetProjectionStatus("The destination draft cannot be verified. No text was transferred.");
+            return;
+        }
+        var destinationBranch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(currentTarget.Id, RequireChatOriginal().Token));
+        var destinationDraft = await AwaitChatOriginalAsync(_conversationProduction.GetDraftAsync(currentTarget.Id, destinationBranch?.Id, RequireChatOriginal().Token));
+        if (destinationDraft is not null && (!string.IsNullOrEmpty(destinationDraft.Content) ||
+            !HasNoSavedBranchDraftAttachments(destinationDraft.AttachmentIdsJson)))
+        {
+            SetProjectionStatus("The destination already has unsent work. No text was transferred.");
+            return;
+        }
         await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
-        if (sourceMessage.ConversationId != _conversation.Id || !MayOrganizeSavedChat("continue it in another chat")) return;
-        await AwaitChatOriginalAsync(LoadConversationAsync(target));
+        if (source != _conversation || !_messages.Contains(sourceMessage) || _isSending) return;
+        var composerRevision = Volatile.Read(ref _originalComposerRevision);
+        await AwaitChatOriginalAsync(LoadConversationAsync(currentTarget));
+        if (_conversation.Id != currentTarget.Id || OriginalDraftInputOwner.Id != currentTarget.Id ||
+            Volatile.Read(ref _originalComposerRevision) != composerRevision ||
+            !CanFillBranchDestinationDraft(_composerInput.Text, _pendingAttachmentIds.Count,
+                _scene.HasQueuedComposerMessages || !_taskAttachments.IsEmpty))
+        {
+            SetProjectionStatus("The destination already has unsent work. Its draft is unchanged; the original message remains in its source chat.");
+            return;
+        }
         SetDraft(sourceMessage.Content);
+        await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
         ConversationStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -2807,6 +2929,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         IReadOnlyList<ConversationContextEntry> entries = [];
         try
         {
+            if (_scene.ComposerSource.ConversationActions is NativeConversationOptions options)
+                await options.ObserveApprovalOriginalAsync();
             if (_conversation.IsTemporary)
                 entries = CurrentTemporaryCompactions().Select(compaction => compaction.Summary).ToArray();
             else
@@ -2827,7 +2951,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         }
         if (_conversation.Id != conversationId || _disposed) return;
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, _selectedModel?.Name);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         _scene.SetConversationSummaries(entries);
         var mapped = entries.Select(entry => new ChatSceneContextEntry(
             entry.Id,
@@ -3008,7 +3132,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void PublishProjectionState()
     {
         DemandOriginalChatCurrent();
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, _selectedModel?.Name);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         _scene.SetTemporaryControl(_conversation.Mode == HavenMode.Chat && _conversation.Kind == ConversationKind.Chat,
             _conversation.IsTemporary);
         // Rebuilding the projection snapshots every message on each stream delta.

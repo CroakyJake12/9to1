@@ -15,12 +15,25 @@ public class CuiMaterialBorder : Border
     private MaterialLayer? _materialLayer;
     private Border? _hoverLayer;
     internal Color? HoverTint { get; private set; }
+    internal IBrush? HoverOutline { get; private set; }
 
     internal void SetHoverTint(Color? tint)
     {
         if (HoverTint == tint) return;
         HoverTint = tint;
-        if (tint is null)
+        RefreshHoverLayer();
+    }
+
+    internal void SetHoverOutline(IBrush? brush)
+    {
+        if (Equals(HoverOutline, brush)) return;
+        HoverOutline = brush;
+        RefreshHoverLayer();
+    }
+
+    private void RefreshHoverLayer()
+    {
+        if (HoverTint is null && HoverOutline is null)
         {
             if (_hoverLayer is not null) _hoverLayer.IsVisible = false;
             return;
@@ -36,7 +49,9 @@ public class CuiMaterialBorder : Border
             };
             VisualChildren.Insert(_materialLayer is null ? 0 : 1, _hoverLayer);
         }
-        _hoverLayer.Background = new SolidColorBrush(tint.Value);
+        _hoverLayer.Background = HoverTint is { } tint ? new SolidColorBrush(tint) : null;
+        _hoverLayer.BorderBrush = HoverOutline;
+        _hoverLayer.BorderThickness = new Thickness(HoverOutline is null ? 0 : 1.5);
         _hoverLayer.CornerRadius = CornerRadius;
         _hoverLayer.IsVisible = true;
         InvalidateArrange();

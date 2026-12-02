@@ -56,6 +56,131 @@ public sealed class CardNavigationSessionTests
     }
 
     [Fact]
+    public void RevealEligibilityFollowsCardRevisionAndSurvivesReturningToFront()
+    {
+        var session = new CardNavigationSession();
+        session.Load(Deck());
+        Assert.False(session.HasRevealedCurrentBack);
+
+        Assert.True(session.Flip());
+        Assert.True(session.HasRevealedCurrentBack);
+        Assert.True(session.Flip());
+        Assert.True(session.FrontVisible);
+        Assert.True(session.HasRevealedCurrentBack);
+
+        Assert.True(session.Move(1));
+        Assert.False(session.HasRevealedCurrentBack);
+        Assert.True(session.Move(-1));
+        Assert.True(session.FrontVisible);
+        Assert.True(session.HasRevealedCurrentBack);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LoadingChangedFocusedContentRequiresRevealOfItsNewRevision(bool returnToFront)
+    {
+        CardSet set = Deck();
+        CardEntry reviewed = set.Cards[0];
+        var session = new CardNavigationSession();
+        session.Load(set);
+        session.Flip();
+        if (returnToFront) session.Flip();
+        Assert.True(session.HasRevealedCurrentBack);
+
+        CardSet edited = CardSetOperations.BulkEditSides(set,
+            [new(reviewed.CardId, reviewed.Revision, Back: Side("Revised answer"))],
+            set.Revision, CardInteractionMode.Edit);
+        session.Load(edited);
+
+        Assert.Equal(reviewed.CardId, session.SelectedCardId);
+        Assert.Equal(reviewed.Revision + 1, session.Current!.Revision);
+        Assert.True(session.FrontVisible);
+        Assert.False(session.HasRevealedCurrentBack);
+        Assert.True(session.Flip());
+        Assert.True(session.HasRevealedCurrentBack);
+    }
+
+    [Fact]
+    public void EditingAnotherCardAndRenamingSetRetainRevealedUnchangedContent()
+    {
+        CardSet set = Deck();
+        var session = new CardNavigationSession();
+        session.Load(set);
+        session.Flip();
+        CardEntry other = set.Cards[1];
+        CardSet edited = CardSetOperations.BulkEditSides(set,
+            [new(other.CardId, other.Revision, Back: Side("Another answer"))],
+            set.Revision, CardInteractionMode.Edit);
+        edited = CardSetOperations.RenameSet(edited, "Renamed set",
+            edited.Revision, CardInteractionMode.Edit);
+
+        session.Load(edited);
+
+        Assert.Equal(set.Cards[0].CardId, session.SelectedCardId);
+        Assert.False(session.FrontVisible);
+        Assert.True(session.HasRevealedCurrentBack);
+    }
+
+    [Fact]
+    public void AnUnfocusedCardCannotReuseRevealAfterItsAnswerChanges()
+    {
+        CardSet set = Deck();
+        CardEntry first = set.Cards[0];
+        var session = new CardNavigationSession();
+        session.Load(set);
+        session.Flip();
+        session.Move(1);
+        session.Flip();
+        CardSet edited = CardSetOperations.BulkEditSides(set,
+            [new(first.CardId, first.Revision, Back: Side("Changed while away"))],
+            set.Revision, CardInteractionMode.Edit);
+
+        session.Load(edited);
+
+        Assert.True(session.HasRevealedCurrentBack);
+        Assert.True(session.Move(-1));
+        Assert.True(session.FrontVisible);
+        Assert.False(session.HasRevealedCurrentBack);
+    }
+
+    [Fact]
+    public void ViewingBackInEditModeDoesNotCountAsRevealingAnAnswerForReview()
+    {
+        var session = new CardNavigationSession();
+        session.Load(Deck());
+        session.SetMode(CardInteractionMode.Edit);
+        session.Flip();
+        Assert.False(session.FrontVisible);
+        Assert.False(session.HasRevealedCurrentBack);
+
+        session.SetMode(CardInteractionMode.View);
+
+        Assert.True(session.FrontVisible);
+        Assert.False(session.HasRevealedCurrentBack);
+        Assert.True(session.Flip());
+        Assert.True(session.HasRevealedCurrentBack);
+    }
+
+    [Fact]
+    public void OpeningAnotherSetCannotReuseRevealForTheSameCardIdentity()
+    {
+        CardSet original = Deck();
+        var session = new CardNavigationSession();
+        session.Load(original);
+        session.Flip();
+        Assert.True(session.HasRevealedCurrentBack);
+
+        session.Load(original with { SetId = Guid.NewGuid(), ArtifactId = Guid.NewGuid() });
+
+        Assert.Equal(original.Cards[0].CardId, session.SelectedCardId);
+        Assert.True(session.FrontVisible);
+        Assert.False(session.HasRevealedCurrentBack);
+        session.Load(original);
+        Assert.False(session.HasRevealedCurrentBack);
+    }
+
+    [Fact]
     public void HorizontalPreferencesUseHorizontalArrows()
     {
         var session = new CardNavigationSession(new(CardNavigationDirection.Horizontal));
@@ -96,6 +221,69 @@ public sealed class CardNavigationSessionTests
     }
 
     [Fact]
+    public void RegroupingFollowsFocusedCardAcrossNonFirstGroups()
+    {
+        CardSet set = Deck();
+        string before = CardSetOperations.ExportJson(set);
+        var session = new CardNavigationSession();
+        session.Load(set);
+        Assert.True(session.Move(1));
+        Assert.True(session.Move(1));
+        Assert.True(session.Flip());
+        Guid selected = set.Cards[2].CardId;
+
+        session.SetGrouping(CardGroupingKind.Subject);
+        Assert.Equal("Chemistry", session.SelectedGroup);
+        Assert.Equal(selected, session.SelectedCardId);
+        Assert.False(session.FrontVisible);
+        Assert.True(session.HasRevealedCurrentBack);
+
+        session.SetGrouping(CardGroupingKind.Topic);
+        Assert.Equal("Solutions", session.SelectedGroup);
+        Assert.Equal(selected, session.SelectedCardId);
+        session.SetGrouping(CardGroupingKind.Custom, "paper");
+        Assert.Equal("Paper 1", session.SelectedGroup);
+        Assert.Equal(selected, session.SelectedCardId);
+        Assert.Equal(2, session.Window().Position);
+        Assert.Equal(before, CardSetOperations.ExportJson(set));
+    }
+
+    [Fact]
+    public void RegroupingRetainsFilteredFocusAndExplicitGroupSelectionStillWorks()
+    {
+        CardSet set = Deck();
+        var session = new CardNavigationSession();
+        session.Load(set);
+        session.SetSearch("gametes");
+        Guid selected = set.Cards[1].CardId;
+        Assert.Equal(selected, session.SelectedCardId);
+        session.SetGrouping(CardGroupingKind.Custom, "paper");
+        Assert.Equal("Paper 2", session.SelectedGroup);
+        Assert.Equal(selected, session.SelectedCardId);
+        Assert.Equal("gametes", session.SearchText);
+        Assert.Equal(1, session.Count);
+
+        Assert.True(session.SelectGroup("Paper 1"));
+        Assert.Null(session.SelectedCardId);
+        Assert.Equal(0, session.Count);
+        session.SetSearch("");
+        Assert.Equal(set.Cards[0].CardId, session.SelectedCardId);
+    }
+
+    [Fact]
+    public void RegroupingWithNoFocusedCardRetainsEmptySearch()
+    {
+        var session = new CardNavigationSession();
+        session.Load(Deck());
+        session.SetSearch("absent");
+        session.SetGrouping(CardGroupingKind.Topic);
+        Assert.Null(session.SelectedCardId);
+        Assert.Equal(0, session.Count);
+        Assert.Equal("absent", session.SearchText);
+        Assert.True(session.FrontVisible);
+    }
+
+    [Fact]
     public void ChangingOrientationRetainsActiveSubjectAndFocusedCard()
     {
         CardSet set = Deck();
@@ -130,6 +318,31 @@ public sealed class CardNavigationSessionTests
         session.SetSearch("osmo");
         Assert.Equal(set.Cards[2].CardId, session.SelectedCardId);
         Assert.True(session.Window().FrontVisible);
+    }
+
+    [Fact]
+    public void LongSearchMatchesExactFullPhraseWithoutTruncationOrMutation()
+    {
+        string prefix = new string('x', 512);
+        string query = prefix + " exact ending";
+        CardSet empty = CardSetOperations.Create("owner:personal", "Long passages");
+        CardSet set = CardSetOperations.AddCards(empty,
+            [(Side(prefix + " other ending"), Side("No match")),
+             (Side("Prompt"), Side(query))], empty.Revision, CardInteractionMode.Edit);
+        string before = CardSetOperations.ExportJson(set);
+        var session = new CardNavigationSession();
+        session.Load(set);
+
+        session.SetSearch(query.ToUpperInvariant());
+        Assert.Equal(query.ToUpperInvariant(), session.SearchText);
+        Assert.Equal(set.Cards[1].CardId, session.SelectedCardId);
+        Assert.Equal(1, session.Count);
+        session.SetSearch(prefix + " absent ending");
+        Assert.Equal(0, session.Count);
+        Assert.Null(session.SelectedCardId);
+        session.SetSearch("");
+        Assert.Equal(2, session.Count);
+        Assert.Equal(before, CardSetOperations.ExportJson(set));
     }
 
     [Fact]

@@ -52,6 +52,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     internal interface IOriginalChatModelTarget
     {
         IBrowseAppContentSession OriginalSession { get; }
+        HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor, HavenModelProjectionSnapshot? homeSnapshot = null);
         void Apply(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor);
         HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor);
     }
@@ -62,6 +63,28 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         Dispatcher.UIThread.VerifyAccess();
         return originalSession is RegisteredSession registered
             ? registered.CaptureOriginalChatModelTarget(tabId, profileId) : null;
+    }
+
+    /// <summary>Synchronous projection through the current registered owner; no page
+    /// unwrapping, catalogue refresh, route mutation or fallback over an unavailable Chat.</summary>
+    internal static HavenTopBarModelInfo? ReadSelectedModelPresentation(BrowseChrome? chrome,
+        AuthenticatedResourceActor actor, Func<bool> isCurrent, HavenModelProjectionSnapshot? homeSnapshot,
+        HavenTopBarModelInfo? homePresentation = null)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!isCurrent()) return null;
+        var fallback = homeSnapshot is { Actor: { } homeActor } && homeActor == actor
+            ? homePresentation ?? homeSnapshot.ToPresentation() : null;
+        if (chrome is null) return isCurrent() ? fallback : null;
+        var tab = chrome.State.SelectedTabId;
+        var session = chrome.ObserveOriginalAppContent(tab);
+        if (session is not null && (!session.IsPublicationCurrent ||
+            session is RegisteredSession registered && !registered.MatchesOriginalProfile(tab, actor.ProfileId)))
+            return null;
+        var target = session is null ? null : CaptureOriginalChatModelTarget(session, tab, actor.ProfileId);
+        var result = target is null ? fallback : target.ReadPresentation(actor, homeSnapshot);
+        return isCurrent() && chrome.State.SelectedTabId == tab &&
+            ReferenceEquals(chrome.ObserveOriginalAppContent(tab), session) ? result : null;
     }
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
@@ -163,6 +186,9 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             }
         }
 
+        internal bool MatchesOriginalProfile(Guid tabId, string profileId) =>
+            _request.TabId == tabId && string.Equals(_request.ProfileId, profileId, StringComparison.Ordinal);
+
         internal IOriginalChatModelTarget? CaptureOriginalChatModelTarget(Guid tabId, string profileId)
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -186,6 +212,23 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             : IOriginalChatModelTarget
         {
             public IBrowseAppContentSession OriginalSession => owner;
+
+            public HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor,
+                HavenModelProjectionSnapshot? homeSnapshot = null)
+            {
+                ArgumentNullException.ThrowIfNull(actor);
+                Dispatcher.UIThread.VerifyAccess();
+                using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(owner);
+                lock (owner._gate)
+                {
+                    if (!owner.MatchesOriginalProfile(tabId, profileId) ||
+                        !string.Equals(actor.ProfileId, profileId, StringComparison.Ordinal) ||
+                        !owner.IsExactOwnerCurrent(spaces, address)) return null;
+                    var result = owner.WithinOriginal(() =>
+                        spaces.ReadSelectedChatModelPresentation(target, actor, homeSnapshot));
+                    return owner.IsExactOwnerCurrent(spaces, address) ? result : null;
+                }
+            }
 
             public HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor)
             {
@@ -708,6 +751,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         private static readonly ModeDefinition Canvas = BuiltInModeSeed.Modes.Single(mode => mode.Key == "canvas");
         private static readonly ModeDefinition Write = BuiltInModeSeed.Modes.Single(mode => mode.Key == "write");
         private static readonly ModeDefinition Mesh = BuiltInModeSeed.Modes.Single(mode => mode.Key == "mesh");
+        private static readonly ModeDefinition Games = BuiltInModeSeed.Modes.Single(mode => mode.Key == "games");
         private static readonly ModeDefinition Present = BuiltInModeSeed.Modes.Single(mode => mode.Key == "present");
 
         public static IEnumerable<NativeAppContentRegistration> Build(
@@ -727,6 +771,12 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             IBrowseAppContentFactory files, IBrowseAppContentFactory spaces, IBrowseAppContentFactory build,
             IBrowseAppContentFactory? boards, IBrowseAppContentFactory? canvas, IBrowseAppContentFactory? present,
             IBrowseAppContentFactory? write, IBrowseAppContentFactory? mesh)
+            => Build(files, spaces, build, boards, canvas, present, write, mesh, null);
+
+        public static IEnumerable<NativeAppContentRegistration> Build(
+            IBrowseAppContentFactory files, IBrowseAppContentFactory spaces, IBrowseAppContentFactory build,
+            IBrowseAppContentFactory? boards, IBrowseAppContentFactory? canvas, IBrowseAppContentFactory? present,
+            IBrowseAppContentFactory? write, IBrowseAppContentFactory? mesh, IBrowseAppContentFactory? games)
         {
             ArgumentNullException.ThrowIfNull(files);
             ArgumentNullException.ThrowIfNull(spaces);
@@ -743,6 +793,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             if (present is not null) result.Add(new(Present.Id, Present.Key, HavenAppRouteKind.ModeWorkspace, present));
             if (write is not null) result.Add(new(Write.Id, Write.Key, HavenAppRouteKind.Write, write));
             if (mesh is not null) result.Add(new(Mesh.Id, Mesh.Key, HavenAppRouteKind.Mesh, mesh));
+            if (games is not null) result.Add(new(Games.Id, Games.Key, HavenAppRouteKind.ModeWorkspace, games));
             return result;
         }
     }

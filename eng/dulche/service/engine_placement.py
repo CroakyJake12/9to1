@@ -132,6 +132,44 @@ def configured_placement(model, settings=None, plan=None):
     return out
 
 
+def native_vm_observation(engine, model_id):
+    """Expose a real, model-bound VM expert tier only from live native metrics.
+
+    Allocations alone are not evidence of execution. A separate guest model is
+    not a split. The native runtime must report its own authenticated counters.
+    """
+    vm = engine.get("vm_experts")
+    if not isinstance(vm, dict) or vm.get("schema") != "thunder.vm-experts/v1":
+        return None
+    if (vm.get("model") != model_id or vm.get("state") != "ready"
+            or vm.get("primary_uuid") != "GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2"
+            or vm.get("guest_uuid") != "GPU-b15521a1-14ac-96c1-7166-44abeb5db769"
+            or vm.get("identity_verified") is not True
+            or vm.get("ownership_verified") is not True
+            or vm.get("guard_healthy") is not True):
+        return None
+    for field in ("model_sha256", "adapter_sha256"):
+        if not isinstance(vm.get(field), str) or not re.fullmatch(r"[0-9a-f]{64}", vm[field]):
+            return None
+    counters = ("guest_resident_bytes", "guest_experts", "guest_rows_completed",
+                "primary_rows_completed", "requests_completed")
+    if any(type(vm.get(k)) is not int or vm[k] <= 0 for k in counters):
+        return None
+    if vm["guest_resident_bytes"] > 16 * 2**30 or vm["guest_experts"] > 48 * 512:
+        return None
+    if type(vm.get("failed_requests")) is not int or vm["failed_requests"] < 0:
+        return None
+    return {"kind": "native_thunder_vm_experts", "physical_devices": ["rtx5080", "v100"],
+            "guest_expert_cache_mib": vm["guest_resident_bytes"] / 2**20,
+            "guest_expert_slots": vm["guest_experts"],
+            "guest_rows_completed": vm["guest_rows_completed"],
+            "primary_rows_completed": vm["primary_rows_completed"],
+            "split_requests_completed": vm["requests_completed"],
+            "split_failed_requests": vm["failed_requests"],
+            "source": "authenticated Thunder /metrics.engine.vm_experts",
+            "evidence_note": "Native runtime reports same-model expert execution on both physical GPUs; throughput and parity require separate qualification."}
+
+
 def native_observation(requested, model_id, metrics):
     engine = (metrics or {}).get("engine")
     if not isinstance(engine, dict) or engine.get("model") != model_id:
@@ -153,6 +191,9 @@ def native_observation(requested, model_id, metrics):
     }
     if isinstance(engine.get("drafting"), str):
         out["drafting"] = engine["drafting"][:64]
+    vm = native_vm_observation(engine, model_id)
+    if vm is not None:
+        out.update(vm)
     return out
 
 

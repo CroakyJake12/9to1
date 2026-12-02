@@ -108,6 +108,6 @@ public sealed partial class SpacesHomePage
         if (toggle) InvokeOriginalSource(_controller.ToggleSidebar);
         else if (columnsChanged)
             InvokeOriginalSource(() => PropertyChanged?.Invoke(this,
-                new PropertyChangedEventArgs("spaces.layoutColumns")));
+                new PropertyChangedEventArgs(null)));
     }
 }

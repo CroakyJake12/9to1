@@ -22,6 +22,7 @@ using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Automations;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Desktop.Views.Shell;
+using Haven.Core;
 using Haven.SharedHeader;
 using HavenOS.Home;
 using HavenOS.Home.Core;
@@ -53,7 +54,7 @@ public sealed partial class App
             public bool NotificationsSupported => _host._services.GetService<HavenNotificationService>() is not null;
             public bool ProfileSupported => _host._services.GetService<NativeCakeAccountUiOwner>() is not null;
             public IHavenSharedControlGateway? SharedControls => _host._sharedGateway;
-            public HavenTopBarModelInfo? ModelInfo => _host._modelInfo;
+            public HavenTopBarModelInfo? ModelInfo => _host.ReadCurrentModelInfo();
 
             // IHavenProfileDataContext: genuine, optional ownership only. The principal display
             // name comes from the SAME current signed-in native CAKE account session (synchronous
@@ -113,11 +114,74 @@ public sealed partial class App
             private readonly UnifiedWorkspaceHost _host = host;
 
             public Task<HavenSharedOpenResult> OpenModelPickerAsync(CancellationToken cancellationToken = default) =>
-                _host.OpenModelPickerPanelAsync(cancellationToken);
+                _host.ReportSharedOpenAsync("model", _host.OpenModelPickerPanelAsync(cancellationToken));
             public Task<HavenSharedOpenResult> OpenNotificationsAsync(CancellationToken cancellationToken = default) =>
-                _host.OpenNotificationsPanelAsync(cancellationToken);
+                _host.ReportSharedOpenAsync("notifications", _host.OpenNotificationsPanelAsync(cancellationToken));
             public Task<HavenSharedOpenResult> OpenProfileAsync(CancellationToken cancellationToken = default) =>
-                _host.OpenProfilePanelAsync(cancellationToken);
+                _host.ReportSharedOpenAsync("profile", _host.OpenProfilePanelAsync(cancellationToken));
+        }
+
+        /// <summary>Owner report 30 November 2026: an activated model control that refuses without
+        /// any trace reads as a missing picker. Every shared-surface settlement now keeps actual
+        /// evidence: refusals write one bounded diagnostic line and publish one retained live
+        /// notification naming the surface, refusal code and the genuine message; a later success
+        /// dismisses that same live card. The underlying result is returned unchanged so Browse's
+        /// own ledger still joins the exact refusal.</summary>
+        private async Task<HavenSharedOpenResult> ReportSharedOpenAsync(string surface, Task<HavenSharedOpenResult> open)
+        {
+            var result = await open.ConfigureAwait(false);
+            if (result.Opened)
+            {
+                await DismissSharedOpenNoticeAsync(surface).ConfigureAwait(false);
+                return result;
+            }
+            var code = string.IsNullOrWhiteSpace(result.Code) ? "Denied" : result.Code;
+            var message = string.IsNullOrWhiteSpace(result.Message)
+                ? "The " + surface + " control did not open for the current 9to1 session."
+                : result.Message;
+            Console.Error.WriteLine($"[9to1 shared-open refused] surface={surface} code={code}: {message}");
+            await PublishSharedOpenNoticeAsync(surface, code, message).ConfigureAwait(false);
+            return result;
+        }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> _sharedOpenNoticeIds = new(StringComparer.Ordinal);
+
+        private async Task PublishSharedOpenNoticeAsync(string surface, string code, string message)
+        {
+            var service = _services.GetService<HavenNotificationService>();
+            if (service is null) return;
+            var id = _sharedOpenNoticeIds.GetOrAdd(surface, static _ => Guid.NewGuid());
+            var now = DateTimeOffset.UtcNow;
+            var title = surface switch
+            {
+                "model" => "Model picker unavailable",
+                "notifications" => "Notifications unavailable",
+                _ => "Profile unavailable"
+            };
+            try
+            {
+                await service.PublishAsync(new Haven.Core.HavenNotification(
+                    id, HavenNotificationKind.Failure, HavenNotificationPriority.Warning,
+                    "haven.host.shared-controls", "9to1", title, title + " · " + code + " — " + message,
+                    IsLive: true, IsRead: false, IsDismissed: false, RequiresAttention: true,
+                    "shared-open:" + surface, new HavenNavigationTarget(), [], now, now), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception diagnosticFailure)
+            {
+                Console.Error.WriteLine($"[9to1 shared-open notice failed] surface={surface}: {diagnosticFailure.Message}");
+            }
+        }
+
+        private async Task DismissSharedOpenNoticeAsync(string surface)
+        {
+            if (!_sharedOpenNoticeIds.TryRemove(surface, out var id)) return;
+            var service = _services.GetService<HavenNotificationService>();
+            if (service is null) return;
+            try { await service.DismissAsync(id, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception diagnosticFailure)
+            {
+                Console.Error.WriteLine($"[9to1 shared-open notice dismiss failed] surface={surface}: {diagnosticFailure.Message}");
+            }
         }
 
         /// <summary>Admission outcome for re-observing the current authenticated Home actor after
@@ -253,6 +317,9 @@ public sealed partial class App
                 _shellBindings = shellBindings;
                 _sharedPanelHost = FindNamedContainer(loaded.Root, SharedPanelHostId);
                 Content = loaded.Root;
+                // Observe actual arranged opener geometry, including rail movement
+                // and display-scale changes. No refresh is issued for equal geometry.
+                loaded.Root.LayoutUpdated += (_, _) => shellBindings.UpdateCompactPlacement();
                 // Populate the genuine selected-model projection for the top-bar cluster under the
                 // host lifecycle; the real route read is retained so close joins its settlement.
                 Track(RefreshModelInfoAsync(ModelProjectionToken));
@@ -462,6 +529,21 @@ public sealed partial class App
         /// the top-bar cluster. It is populated from the REAL Home provider/route repository and is
         /// never fabricated; absent the genuine composition it stays null (truthful unavailable).</summary>
         private HavenTopBarModelInfo? _modelInfo;
+        private HavenModelProjectionSnapshot? _modelProjectionSnapshot;
+
+        private HavenTopBarModelInfo? ReadCurrentModelInfo()
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            var actor = _actor;
+            var chrome = _chrome;
+            if (actor is null || !IsCurrent) return null;
+            var home = _modelProjectionSnapshot;
+            if (home is null || home.Actor != actor || home.Generation != Volatile.Read(ref _modelProjectionGeneration))
+                home = null;
+            return NativeAppContentRegistry.ReadSelectedModelPresentation(chrome, actor,
+                () => IsCurrent && _actor == actor && ReferenceEquals(_chrome, chrome),
+                home, home is null ? null : _modelInfo);
+        }
 
         /// <summary>Host-lifetime-linked cancellation for model-projection reads/publishes. It is
         /// derived from the app/window lifetime tokens AND is additionally cancelled/disposed at
@@ -506,17 +588,18 @@ public sealed partial class App
                 catch { fresh = null; }
                 if (fresh is null || read.Actor is null || fresh != read.Actor)
                 {
-                    _modelInfo = null;
+                    PublishModelProjectionAsync(new(null, null, null), generation);
                     return;
                 }
-                PublishModelProjectionAsync(read.Info, generation);
+                PublishModelProjectionAsync(read, generation);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { /* host retirement: no publish, no tracked fault */ }
         }
 
         /// <summary>The genuine model projection read plus the exact actor its snapshot was authored
         /// for (full object identity including the auth revision).</summary>
-        private sealed record ModelProjectionRead(HavenTopBarModelInfo? Info, AuthenticatedResourceActor? Actor);
+        private sealed record ModelProjectionRead(HavenTopBarModelInfo? Info, AuthenticatedResourceActor? Actor,
+            HavenModelProjectionSnapshot? Snapshot);
 
         /// <summary>Reads the ACTUAL effective model projection from the real Home/Dulche producer:
         /// the canonical profile-scoped user-chat route resolved through the real route registry/
@@ -527,7 +610,7 @@ public sealed partial class App
         {
             try
             {
-                if (!IsCurrent || _home is null) return new(null, null);
+                if (!IsCurrent || _home is null) return new(null, null, null);
                 var registry = _services.GetRequiredService<IModelProviderRegistry>();
                 var routes = new HomeVersionedModelRouteRepository(_home.StateStore);
                 // Actor-authorised, positive-revision personal route reader (never a fabricated/draft
@@ -566,10 +649,10 @@ public sealed partial class App
                     }
                 }
                 var snapshot = await _homeModelSelectionSource.ResolveAsync(generation, token);
-                return new(snapshot?.ToPresentation(), snapshot?.Actor);
+                return new(snapshot?.ToPresentation(), snapshot?.Actor, snapshot);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception) { return new(null, null); }
+            catch (Exception) { return new(null, null, null); }
         }
 
         /// <summary>Live-change handler for a canonical selected-reasoning commit on the retained shared
@@ -637,10 +720,10 @@ public sealed partial class App
         /// is written or published, so an out-of-order refresh and a retired host never publish stale
         /// or replacement-surface state. A full actor/auth-revision recheck is also required at
         /// assignment+notification, so a same-profile but superseded-auth session cannot publish.</summary>
-        private void PublishModelProjectionAsync(HavenTopBarModelInfo? info, long generation)
+        private void PublishModelProjectionAsync(ModelProjectionRead read, long generation)
         {
             if (generation != Volatile.Read(ref _modelProjectionGeneration)) return;
-            if (!IsCurrent) { _modelInfo = null; return; }
+            if (!IsCurrent) { _modelInfo = null; _modelProjectionSnapshot = null; return; }
             // Assign state AND notify on the UI thread together, so a consumer never observes a
             // published change before the matching state is assigned (and vice-versa). The genuine
             // actor/auth-revision publication fence runs in the refresh immediately before this call
@@ -651,7 +734,8 @@ public sealed partial class App
             var publish = Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (generation != Volatile.Read(ref _modelProjectionGeneration) || !IsCurrent) return;
-                _modelInfo = info;
+                _modelInfo = read.Info;
+                _modelProjectionSnapshot = read.Snapshot;
                 _workspace?.PublishModelProjectionChanged();
             }).GetTask();
             Track(publish);
@@ -1106,16 +1190,16 @@ public sealed partial class App
                             _home.Resources, _home.Broker);
                         // The single shared route-commit seam: a successful guarded CAS save notifies the
                         // retained Home-owned selection source so the genuine projection republishes live.
-                        var notifying = new RouteNotifyingModelPickerProvider(provider, async () =>
+                        var notifying = new RouteNotifyingModelPickerProvider(provider, async savedRoute =>
                         {
                             var source = _homeModelSelectionSource ?? _services.GetService<HomeModelSelectionSource>();
                             source?.NotifyRouteCommitted();
-                            if (source is not null && originalChrome is not null && originalTab is { } tab &&
+                            if (savedRoute.Category == "chat" && source is not null && originalChrome is not null && originalTab is { } tab &&
                                 originalChat is not null)
                             {
                                 var commit = Interlocked.Increment(ref _chatRouteCommitGeneration);
                                 var applied = ApplyCommittedRouteToOriginalChatAsync(source, originalChrome, tab,
-                                    originalChat, actor, commit, ModelProjectionToken);
+                                    originalChat, actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled), ModelProjectionToken);
                                 await Track(applied).ConfigureAwait(false);
                             }
                         });
@@ -1132,16 +1216,28 @@ public sealed partial class App
 
                     var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(session),
                         source: _homeModelSelectionSource, actor: actor,
-                        conversationSource: originalChat?.CreateConversationPickerSource(actor));
+                        conversationSource: originalChat?.CreateConversationPickerSource(actor),
+                        runtimeSource: new HomeDulcheModelPickerRuntime(_services.GetRequiredService<DulcheLocalClient>(),
+                            async token => await ReobserveActorAsync(actor, token) == ActorAdmissionStatus.Current &&
+                                IsPanelCurrent(generation, actor.ProfileId), ModelProjectionToken));
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);
-                    var loader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+                    // Owner repair 30 November 2026: the compact picker footer authors a settings
+                    // gear glyph and a canonical chevron. The previous bare registry resolved
+                    // neither, so every production open refused as PanelLoadFailed and the model
+                    // picker was unreachable. Register the SAME canonical vector catalogue and
+                    // packaged SVG resolver used by the other shipped CUI hosts.
+                    var pickerRegistry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+                    NineToOne.Web.BrowserCanonicalIcons.Register(pickerRegistry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+                    var loader = new CuiControlLoader(pickerRegistry);
                     incomingLoader = loader;
                     loader.SetThemePreferenceContext(theme);
+                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor);
                     loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface,
-                        () => IsPanelCurrent(generation, actor.ProfileId)));
-                    loader.SetActionDispatcher(new HomeModelPickerDispatcher(controller, this, generation, actor));
+                        () => IsPanelCurrent(generation, actor.ProfileId),
+                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }));
+                    loader.SetActionDispatcher(pickerDispatcher);
                     var loaded = loader.TryLoad(controller.Surface.Document);
                     if (loaded.Root is null || loaded.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
                     {
@@ -1162,6 +1258,7 @@ public sealed partial class App
                         return new(HavenSharedOpenResult.Refused("PanelHostUnavailable",
                             "The authored shared-panel host is unavailable."));
                     _modelSessions.Add(session); sessionTransferred = true;
+                    _ = Track(controller.ObserveRuntimeUntilSettledAsync(ModelProjectionToken));
                     HomeDiscoverModelUseResult? selection = null;
                     if (modelToUse is not null)
                         selection = await HomeDiscoverModelSelection.UseAsync(controller, modelToUse, cancellationToken);
@@ -1196,11 +1293,14 @@ public sealed partial class App
         private async Task ApplyCommittedRouteToOriginalChatAsync(HomeModelSelectionSource source,
             HavenOS.Apps.Browse.BrowseChrome chrome, Guid tab,
             NativeAppContentRegistry.IOriginalChatModelTarget target, AuthenticatedResourceActor actor,
-            long commit, CancellationToken token)
+            long commit, bool hasConfiguredModel, CancellationToken token)
         {
             try
             {
                 var snapshot = await source.ResolveAsync(commit, token);
+                // A temporary provider/catalogue failure is not an explicit clear.
+                // Keep the original selection when a committed candidate still exists.
+                if (snapshot is null && hasConfiguredModel) return;
                 var currentActor = await ObserveActorAsync(token);
                 if (currentActor is null || currentActor != actor ||
                     snapshot is not null && snapshot.Actor != actor) return;
@@ -1208,7 +1308,7 @@ public sealed partial class App
                 {
                     if (!IsCurrent || token.IsCancellationRequested || _actor != actor ||
                         commit != Volatile.Read(ref _chatRouteCommitGeneration) ||
-                        !ReferenceEquals(_chrome, chrome) || chrome.State.SelectedTabId != tab ||
+                        !ReferenceEquals(_chrome, chrome) ||
                         !ReferenceEquals(chrome.ObserveOriginalAppContent(tab), target.OriginalSession)) return;
                     target.Apply(snapshot, actor);
                 });
@@ -1220,11 +1320,11 @@ public sealed partial class App
         /// source ONLY after a real canonical route commit succeeds (the guarded CAS save). It forwards
         /// every other operation unchanged and never invents a commit. It preserves the originating
         /// actor port so the session provider's fenced route edits continue to work.</summary>
-        private sealed class RouteNotifyingModelPickerProvider(IHomeModelPickerFeatureProvider inner, Func<Task> onRouteCommitted)
+        private sealed class RouteNotifyingModelPickerProvider(IHomeModelPickerFeatureProvider inner, Func<HomeModelRouteContract, Task> onRouteCommitted)
             : IHomeModelPickerOriginalActorFeatureProvider
         {
             private readonly IHomeModelPickerFeatureProvider _inner = inner ?? throw new ArgumentNullException(nameof(inner));
-            private readonly Func<Task> _onRouteCommitted = onRouteCommitted ?? throw new ArgumentNullException(nameof(onRouteCommitted));
+            private readonly Func<HomeModelRouteContract, Task> _onRouteCommitted = onRouteCommitted ?? throw new ArgumentNullException(nameof(onRouteCommitted));
 
             public Task<HomeCoreOperationResult<HomeModelCataloguePage>> GetCatalogueAsync(string? query = null, CancellationToken cancellationToken = default) =>
                 _inner.GetCatalogueAsync(query, cancellationToken);
@@ -1235,7 +1335,7 @@ public sealed partial class App
             public async Task<HomeCoreOperationResult<HomeModelPickerSnapshot>> UpdateRouteAsync(HomeModelRouteEdit edit, CancellationToken cancellationToken = default)
             {
                 var result = await _inner.UpdateRouteAsync(edit, cancellationToken).ConfigureAwait(false);
-                if (result.Succeeded) await _onRouteCommitted().ConfigureAwait(false);
+                if (result.Succeeded) await _onRouteCommitted(edit.Route).ConfigureAwait(false);
                 return result;
             }
             public async Task<HomeCoreOperationResult<HomeModelPickerSnapshot>> UpdateRouteForActorAsync(
@@ -1244,7 +1344,7 @@ public sealed partial class App
                 var result = _inner is IHomeModelPickerOriginalActorFeatureProvider bound
                     ? await bound.UpdateRouteForActorAsync(expectedActor, edit, cancellationToken).ConfigureAwait(false)
                     : new HomeCoreOperationResult<HomeModelPickerSnapshot>(false, "Unsupported", "The underlying route owner is unavailable.");
-                if (result.Succeeded) await _onRouteCommitted().ConfigureAwait(false);
+                if (result.Succeeded) await _onRouteCommitted(edit.Route).ConfigureAwait(false);
                 return result;
             }
             public Task<HomeCoreOperationResult<object>> RetryAuditAsync(string requestId, CancellationToken cancellationToken = default) =>
@@ -1287,6 +1387,8 @@ public sealed partial class App
             : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
         {
             private bool _hasOpenPanel;
+            private Button? _modelOpener;
+            private HavenSharedPanelPlacement _compactPlacement = HavenSharedPanelPlacement.Compact(default, null, 1);
             public HomeModelPickerCuiSurface? ModelPicker { get; private set; }
             private bool IsCompactModelPicker => ModelPicker is { IsSettingsOpen: false };
             public event PropertyChangedEventHandler? PropertyChanged;
@@ -1301,12 +1403,14 @@ public sealed partial class App
                 {
                     "HasOpenPanel" => _hasOpenPanel,
                     "PanelBackdrop" => IsCompactModelPicker ? "#00000000" : "#667F7F7F",
-                    "PanelHorizontalAlignment" => IsCompactModelPicker ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-                    "PanelVerticalAlignment" => IsCompactModelPicker ? VerticalAlignment.Top : VerticalAlignment.Stretch,
-                    "PanelMargin" => IsCompactModelPicker ? new Thickness(16, 84, 16, 16) : new Thickness(16),
-                    "PanelMinWidth" => IsCompactModelPicker ? 240d : 0d,
-                    "PanelMaxWidth" => IsCompactModelPicker ? 360d : 880d,
-                    "PanelMaxHeight" => IsCompactModelPicker ? 420d : 720d,
+                    "PanelHorizontalAlignment" => HorizontalAlignment.Stretch,
+                    "PanelVerticalAlignment" => IsCompactModelPicker ? _compactPlacement.VerticalAlignment : VerticalAlignment.Stretch,
+                    "PanelMargin" => IsCompactModelPicker ? _compactPlacement.Margin : new Thickness(16),
+                    "PanelMinWidth" => 0d,
+                    // The expanded model-settings surface is the Atlas host-model-settings
+                    // page: 1120px of content plus the frame's 16px padding on each side.
+                    "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : 1152d,
+                    "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : 720d,
                     _ => null
                 };
                 return value is not null;
@@ -1316,10 +1420,43 @@ public sealed partial class App
             {
                 if (ReferenceEquals(ModelPicker, modelPicker)) return;
                 ModelPicker = modelPicker;
+                _modelOpener = null;
                 RefreshPanelPlacement();
             }
 
-            public void RefreshPanelPlacement() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            public void RefreshPanelPlacement()
+            {
+                if (IsCompactModelPicker) ReadCompactPlacement();
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            }
+
+            public void UpdateCompactPlacement()
+            {
+                if (!HasOpenPanel || !IsCompactModelPicker || !host.IsCurrent) return;
+                var previous = _compactPlacement;
+                ReadCompactPlacement();
+                if (previous == _compactPlacement) return;
+                // Only geometry changed: avoid refreshing unrelated live bindings
+                // or replacing the mounted model picker and its retained draft.
+                if (previous.Margin != _compactPlacement.Margin) Notify("PanelMargin");
+                if (previous.VerticalAlignment != _compactPlacement.VerticalAlignment) Notify("PanelVerticalAlignment");
+                if (previous.MaxWidth != _compactPlacement.MaxWidth) Notify("PanelMaxWidth");
+                if (previous.MaxHeight != _compactPlacement.MaxHeight) Notify("PanelMaxHeight");
+            }
+
+            private void Notify(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+
+            private void ReadCompactPlacement()
+            {
+                if (host.Content is not Control root || host._scene is not { } scene) return;
+                if (_modelOpener is not { IsEffectivelyVisible: true } || !_modelOpener.IsAttachedToVisualTree()
+                    || !_modelOpener.GetVisualAncestors().Contains(scene))
+                    _modelOpener = scene.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(button => button.Name == "HavenModelButton" && button.IsEffectivelyVisible);
+                Rect? anchor = _modelOpener is { } opener && opener.TranslatePoint(default, root) is { } origin
+                    ? new Rect(origin, opener.Bounds.Size) : null;
+                _compactPlacement = HavenSharedPanelPlacement.Compact(root.Bounds.Size, anchor, CuiInterfaceScale.For(root));
+            }
             public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1362,6 +1499,14 @@ public sealed partial class App
                     _host.ShowModelPickerView(command == "ShowModelSettings");
                     return;
                 }
+                if (command == "StopModelPreparationWait")
+                {
+                    // Stopping a local observer performs no model transition. Keep it
+                    // responsive even if an authentication read is currently unavailable.
+                    await Dispatch(() => _controller.ExecuteAsync(new(HomeModelPickerAction.StopModelPreparationWait),
+                        cancellationToken));
+                    return;
+                }
                 // Full current actor/admission re-validation BEFORE calling the owner, so a
                 // retired/actor-switched panel refuses before touching the owning service. The
                 // exact mounted panel/generation is re-checked AFTER the await, because the panel
@@ -1385,6 +1530,9 @@ public sealed partial class App
                     case "RefreshCatalogue":
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.RefreshCatalogue), cancellationToken));
+                        return;
+                    case "RetryModelPreparation":
+                        await Dispatch(() => _controller.ExecuteAsync(new(HomeModelPickerAction.RetryModelPreparation), cancellationToken));
                         return;
                     case "RefreshPickerConversation":
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(

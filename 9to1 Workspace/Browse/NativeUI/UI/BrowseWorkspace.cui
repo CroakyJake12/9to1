@@ -22,25 +22,67 @@
     <Action name="RejectPendingDownload" command="9to1.Browse.RejectPendingDownload" parameter="{Binding pending.Target}" />
     <Action name="ShowDownloadInFiles" command="9to1.Browse.ShowDownloadInFiles" parameter="{Binding download.Target}" />
     <Action name="RegisterDownloadDestination" command="9to1.Browse.RegisterDownloadDestination" parameter="{Binding folder.Target}" />
+    <Action name="TabContextRename" command="9to1.Browse.TabContextRename" parameter="{Binding tab.Target}" />
+    <Action name="TabContextDuplicate" command="9to1.Browse.TabContextDuplicate" parameter="{Binding tab.Target}" />
+    <Action name="TabContextReload" command="9to1.Browse.TabContextReload" parameter="{Binding tab.Target}" />
+    <Action name="TabContextPin" command="9to1.Browse.TabContextPin" parameter="{Binding tab.Target}" />
+    <Action name="TabContextMoveLeft" command="9to1.Browse.TabContextMoveLeft" parameter="{Binding tab.Target}" />
+    <Action name="TabContextMoveRight" command="9to1.Browse.TabContextMoveRight" parameter="{Binding tab.Target}" />
+    <Action name="TabContextSplit" command="9to1.Browse.TabContextSplit" parameter="{Binding tab.Target}" />
+    <Action name="TabContextUnsplit" command="9to1.Browse.TabContextUnsplit" parameter="{Binding tab.Target}" />
+    <Action name="TabContextCreateGroup" command="9to1.Browse.TabContextCreateGroup" parameter="{Binding tab.Target}" />
+    <Action name="TabContextRenameGroup" command="9to1.Browse.TabContextRenameGroup" parameter="{Binding tab.Target}" />
+    <Action name="TabContextUngroup" command="9to1.Browse.TabContextUngroup" parameter="{Binding tab.Target}" />
+    <Action name="TabContextToggleGroup" command="9to1.Browse.TabContextToggleGroup" parameter="{Binding tab.Target}" />
+    <Action name="TabContextDissolveGroup" command="9to1.Browse.TabContextDissolveGroup" parameter="{Binding tab.Target}" />
+    <Action name="TabContextCloseOthers" command="9to1.Browse.TabContextCloseOthers" parameter="{Binding tab.Target}" />
+    <Action name="TabContextCloseLeft" command="9to1.Browse.TabContextCloseLeft" parameter="{Binding tab.Target}" />
+    <Action name="TabContextCloseRight" command="9to1.Browse.TabContextCloseRight" parameter="{Binding tab.Target}" />
+    <Action name="TabContextMoveGroup" command="9to1.Browse.TabContextMoveGroup" parameter="{Binding tab.Target}" />
+    <Action name="JoinContextGroup" command="9to1.Browse.JoinContextGroup" parameter="{Binding group.Target}" />
   </Actions>
   <Page id="BrowseRoot" AccessibleName="9to1 Haven browser" OwnsBackdrop="True">
     <Container id="BrowseLayout" Type="Grid" RowSizes="Auto Auto 1fr" ColumnSizes="1fr" CellGap="0" Background="{Resource CuiWorkspaceBrush}">
-      <Container id="BrowseTabStrip" Type="Overlay" Column="0" MinHeight="{Binding Browse.TabStripMinimumHeight}" Background="{Resource CuiChromeMaterial}" AccessibleName="Open tabs" AccessibleDescription="Drag a tab to swap at either outer edge, split on either inner edge, or group in the center. Invalid privacy, profile, or pinned boundaries are refused. Keyboard move controls are also available in More tools.">
+      <Container id="BrowseTabStrip" Type="Overlay" Column="0" MinHeight="{Binding Browse.TabStripMinimumHeight}" Background="{Resource CuiChromeMaterial}" AccessibleName="Open tabs" AccessibleDescription="Drag a tab to swap at either outer edge, split on either inner edge or either side of the page, or group in the center. Invalid privacy, profile, or pinned boundaries are refused. Keyboard move controls are also available in More tools.">
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" VerticalAlignment="Center" Padding="{Binding Browse.TabStripPadding}">
-        <Container Type="Grid" ColumnSizes="Auto 1fr Auto" MaxWidth="{Binding Browse.TabClusterMaximumWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <Container id="BrowseTabCluster" Type="Grid" ColumnSizes="Auto 1fr 34" MaxWidth="{Binding Browse.TabClusterMaximumWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <If Condition="{Binding Haven.HostMarkVisible}">
             <Image id="HavenHostMark" Width="28" Height="28" Margin="0 0 12 0" VerticalAlignment="Center" AccessibleName="9to1 Haven" IsHitTestVisible="False" />
           </If>
-          <Container id="BrowseTabViewport" Type="Overlay" Column="1" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False">
-            <Repeat Source="{Binding Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
-              <Container id="BrowseTabRow" Type="Grid" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="260" Margin="{Binding Browse.TabMargin}" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
-                <Button id="BrowseTabButton" HorizontalContentAlignment="Left" action="SelectTab" Text="{Binding tab.Label}" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="36" Padding="{Binding tab.TitlePadding}" FontSize="13" FontWeight="700" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9" />
+          <Container id="BrowseTabViewport" Type="Overlay" Column="1" ClipToBounds="True" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False">
+            <Repeat Source="{Binding TabStripGroups}" As="stripGroup" Key="{Binding stripGroup.Key}" Panel="Horizontal Stack">
+              <Container id="BrowseTabPresentationGroup" Type="Horizontal Stack" CellGap="0" Margin="{Binding Browse.TabMargin}" Padding="{Binding stripGroup.Padding}" CornerRadius="11" Background="{Binding stripGroup.Background}" AccessibleDescription="{Binding stripGroup.Description}">
+              <Repeat Source="{Binding stripGroup.Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
+              <Container id="BrowseTabRow" Type="Grid" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="260" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
+                <Button id="BrowseTabButton" HorizontalContentAlignment="Left" action="SelectTab" Text="{Binding tab.Label}" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="36" Padding="{Binding tab.TitlePadding}" FontSize="14" FontWeight="{Binding tab.TitleWeight}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9" />
+                  <Container Type="Context Menu" AccessibleName="Tab actions">
+                    <Button Type="Menu Item" Content="New tab" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" />
+                    <Button Type="Menu Item" Content="{Binding tab.ContextPinLabel}" action="TabContextPin" Interactive="{Binding tab.CanContextPin}" />
+                    <Button Type="Menu Item" Content="Reload" action="TabContextReload" Interactive="{Binding tab.CanContextReload}" />
+                    <Button Type="Menu Item" Content="Rename tab…" action="TabContextRename" Interactive="{Binding tab.CanContextRename}" />
+                    <Button Type="Menu Item" Content="Duplicate tab" action="TabContextDuplicate" Interactive="{Binding tab.CanContextDuplicate}" />
+                    <Button Type="Menu Item" Content="Move tab left" action="TabContextMoveLeft" Interactive="{Binding tab.CanContextMoveLeft}" />
+                    <Button Type="Menu Item" Content="Move tab right" action="TabContextMoveRight" Interactive="{Binding tab.CanContextMoveRight}" />
+                    <Button Type="Menu Item" Content="Open in split view" action="TabContextSplit" Interactive="{Binding tab.CanContextSplit}" />
+                    <Button Type="Menu Item" Content="Separate split tabs" action="TabContextUnsplit" Interactive="{Binding tab.CanContextUnsplit}" />
+                    <Button Type="Menu Item" Content="Create group…" action="TabContextCreateGroup" Interactive="{Binding tab.CanContextCreateGroup}" />
+                    <Button Type="Menu Item" Content="Move to group…" action="TabContextMoveGroup" Interactive="{Binding tab.CanContextMoveGroup}" />
+                    <Button Type="Menu Item" Content="Remove from group" action="TabContextUngroup" Interactive="{Binding tab.CanContextUngroup}" />
+                    <Button Type="Menu Item" Content="Rename group…" action="TabContextRenameGroup" Interactive="{Binding tab.CanContextRenameGroup}" />
+                    <Button Type="Menu Item" Content="{Binding tab.ContextGroupLabel}" action="TabContextToggleGroup" Interactive="{Binding tab.CanContextToggleGroup}" />
+                    <Button Type="Menu Item" Content="Dissolve group" action="TabContextDissolveGroup" Interactive="{Binding tab.CanContextDissolveGroup}" />
+                    <Button Type="Menu Item" Content="Reopen closed tab" action="9to1.Browse.ReopenClosedTab" Interactive="{Binding Can.ReopenClosedTab}" />
+                    <Button Type="Menu Item" Content="Close other tabs" action="TabContextCloseOthers" Interactive="{Binding tab.CanContextCloseOthers}" />
+                    <Button Type="Menu Item" Content="Close tabs to the left" action="TabContextCloseLeft" Interactive="{Binding tab.CanContextCloseLeft}" />
+                    <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" Interactive="{Binding tab.CanContextCloseRight}" />
+                    <Button Type="Menu Item" Content="Close tab" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
+                  </Container>
                 <If Condition="{Binding tab.HasIcon}">
-                  <Container id="BrowseTabIconSlot" Type="Overlay" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10 0 0 0">
-                    <Image Source="{Binding tab.IconSource}" Width="16" Height="16" />
+                  <Container id="BrowseTabIconSlot" Type="Overlay" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12 0 0 0">
+                    <Image Source="{Binding tab.IconSource}" Width="17" Height="17" />
                   </Container>
                 </If>
-                <Button id="BrowseCloseTabRowButton" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="{Binding Browse.TabControlHeight}" MinHeight="32" Width="30" MinWidth="30" Padding="4 4 6 4" FontSize="16" Chromeless="True" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="8">×</Button>
+                <Button id="BrowseCloseTabRowButton" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 6 0" VerticalAlignment="Center" Padding="0" FontSize="15" Chromeless="True" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6">×</Button>
                 <Container Type="Overlay" ColumnSpan="2" IsHitTestVisible="False">
                   <Container id="BrowseTabDropSwapBeforeIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapBefore}" HorizontalAlignment="Left" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
                   <Container id="BrowseTabDropSwapAfterIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapAfter}" HorizontalAlignment="Right" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
@@ -54,13 +96,15 @@
                   <Container id="BrowseTabDropGroupIndicator" Type="Overlay" IsVisible="{Binding tab.DropGroup}" Background="{Binding tab.DropBrush}" CornerRadius="8" />
                 </Container>
               </Container>
+              </Repeat>
+              </Container>
             </Repeat>
           </Container>
-            <Button id="BrowseNewTabButton" Column="2" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" AccessibleName="New tab" Tooltip="New tab (Ctrl+T)" Height="{Binding Browse.TabControlHeight}" MinHeight="32" Width="32" MinWidth="32" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="8">+</Button>
+            <Button id="BrowseNewTabButton" Column="2" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" AccessibleName="New tab" Tooltip="New tab (Ctrl+T)" Height="34" MinHeight="34" Width="34" MinWidth="34" VerticalAlignment="Center" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="12">+</Button>
         </Container>
           <Container id="BrowseCaptionDragRegion" Type="Overlay" Column="1" MinWidth="24" Height="36" Background="Transparent" IsVisible="{Binding WindowControlsVisible}" AccessibleName="Window title area" AccessibleDescription="Drag to move the window. Double-click to maximize or restore. Right-click for window actions; Alt+Space opens the operating-system menu where supported." />
           <Container Type="Horizontal Stack" Column="2" CellGap="4" VerticalAlignment="Center">
-            <Button id="BrowseTabSearchButton" action="9to1.Browse.ToggleTabSearch" Interactive="{Binding Can.ToggleTabSearch}" AccessibleName="Search open tabs" Tooltip="{Binding TabSearchTooltip}" Width="30" Height="30" MinHeight="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/search-mode.svg" Width="18" Height="18" /></Button>
+            <Button id="BrowseTabSearchButton" action="9to1.Browse.ToggleTabSearch" Interactive="{Binding Can.ToggleTabSearch}" AccessibleName="Search open tabs" Tooltip="{Binding TabSearchTooltip}" Width="34" Height="34" MinHeight="34" MinWidth="34" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="12"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/search-mode.svg" Width="18" Height="18" /></Button>
             <Button id="BrowseOverflowButton" action="9to1.Browse.ToggleProfileMenu" Interactive="{Binding Can.ToggleProfileMenu}" AccessibleName="More tools and account" Tooltip="More tools and account" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15">⋯</Button>
             <Container Type="Horizontal Stack" CellGap="0" Margin="6 0 0 0" IsVisible="{Binding WindowControlsVisible}">
               <Button id="BrowseWindowMinimizeButton" Interactive="{Binding WindowCanMinimize}" AccessibleName="Minimize window" Tooltip="Minimize window" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6">−</Button>
@@ -72,11 +116,11 @@
       </Container>
       <Container id="BrowseNavigationBar" Type="Overlay" Row="1" Column="0" MinHeight="{Binding Browse.NavigationMinimumHeight}" Background="{Resource CuiChromeMaterial}">
         <Container Type="Grid" ColumnSizes="Auto Auto Auto 1fr Auto Auto Auto Auto" CellGap="{Binding Browse.NavigationGap}" Padding="{Binding Browse.NavigationPadding}" VerticalAlignment="Center">
-          <Button id="BrowseBackButton" action="9to1.Browse.Back" AccessibleName="Go back" Tooltip="Go back (Alt+Left)" Interactive="{Binding CanBack}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" Width="18" Height="18" /></Button>
-          <Button id="BrowseForwardButton" action="9to1.Browse.Forward" Column="1" IsVisible="{Binding Browse.HistoryControlsVisible}" AccessibleName="Go forward" Tooltip="Go forward (Alt+Right)" Interactive="{Binding CanForward}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="18" Height="18" /></Button>
+          <Button id="BrowseBackButton" action="9to1.Browse.Back" AccessibleName="Go back" Tooltip="Go back (Alt+Left)" Interactive="{Binding CanBack}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" Width="18" Height="18" /></Button>
+          <Button id="BrowseForwardButton" action="9to1.Browse.Forward" Column="1" IsVisible="{Binding Browse.HistoryControlsVisible}" AccessibleName="Go forward" Tooltip="Go forward (Alt+Right)" Interactive="{Binding CanForward}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="18" Height="18" /></Button>
           <Container Type="Overlay" Column="2" IsVisible="{Binding Browse.HistoryControlsVisible}">
-            <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding IsNotLoading}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="18" Height="18" /></Button>
-            <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding IsLoading}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="18" Height="18" /></Button>
+            <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding Browse.ReloadVisible}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="18" Height="18" /></Button>
+            <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding Browse.StopVisible}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="18" Height="18" /></Button>
           </Container>
           <Container id="BrowseOmnibox" Type="Grid" Column="3" ColumnSizes="Auto 1fr Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
             <Container Type="Menu" id="BrowseSearchModeMenu" Background="Transparent" VerticalAlignment="Center">
@@ -98,15 +142,16 @@
           <Container id="HavenSharedCluster" Type="Horizontal Stack" Column="5" CellGap="4" VerticalAlignment="Center" IsVisible="{Binding Haven.Embedded}" AccessibleName="Haven model and notifications">
             <Button id="HavenModelButton" action="9to1.Haven.OpenModel" accessible-name="{Binding Haven.ModelAccessibleName}" Tooltip="{Binding Haven.ModelTooltip}" Interactive="{Binding Haven.ModelAvailable}" Height="36" MinHeight="36" MinWidth="35" MaxWidth="{Binding Browse.ModelMaximumWidth}" Padding="{Binding Browse.ModelPadding}" HorizontalAlignment="Center" AccentRole="Primary" BorderWidth="0" CornerRadius="18">
               <Container Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-                <Image Source="avares://Haven/Assets/haven-model.svg" Width="18" Height="18" VerticalAlignment="Center" />
+                <Image Source="avares://Haven/Assets/haven-model.svg" Width="17" Height="17" VerticalAlignment="Center" />
                 <Container Type="Horizontal Stack" CellGap="6" Margin="0 0 4 0" VerticalAlignment="Center" IsVisible="{Binding Haven.ModelDetailsVisible}">
-                  <Text id="HavenModelLabel" Text="{Binding Haven.ModelDisplayName}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="13" FontWeight="700" MaxWidth="144" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                  <Text id="HavenModelEffort" Text="{Binding Haven.EffortPercent}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="12" FontWeight="700" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" />
+                  <Text id="HavenModelLabel" Text="{Binding Haven.ModelDisplayName}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="14" FontWeight="800" MaxWidth="144" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Container Type="Separator" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" Margin="2 0 0 0" />
+                  <Text id="HavenModelEffort" Text="{Binding Haven.EffortPercent}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="12" FontWeight="750" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" />
                   <Image id="HavenModelDisclosure" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/model-disclosure.svg" Width="12" Height="12" VerticalAlignment="Center" />
                 </Container>
               </Container>
             </Button>
-            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="Notifications" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="4" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="15">
+            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="Notifications" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
               <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" />
             </Button>
           </Container>
@@ -233,31 +278,36 @@
       </Container>
     </Container>
 
-    <Container id="BrowseTabSearchOverlay" Type="Grid" RowSizes="Auto Auto 1fr" Width="{Binding TabSearchWidth}" MaxHeight="{Binding TabSearchMaxHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 48 12 12" Padding="12" CellGap="8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="12" IsVisible="{Binding TabSearchOpen}" AccessibleName="Search open tabs">
-      <Container Type="Grid" ColumnSizes="1fr Auto">
+    <Container id="BrowseTabSearchOverlay" Type="Grid" RowSizes="Auto Auto 1fr" Width="{Binding TabSearchWidth}" MaxHeight="{Binding TabSearchMaxHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 43 18 12" Padding="0 0 0 12" CellGap="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" IsVisible="{Binding TabSearchOpen}" AccessibleName="Search open tabs">
+      <Container Type="Grid" ColumnSizes="1fr Auto" Margin="20 16 20 0">
         <Container Type="Vertical Stack" CellGap="2">
-          <Text Text="Open tabs" FontSize="15" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+          <Text Text="Open tabs" FontSize="18" FontWeight="800" Foreground="{Resource CuiTextBrush}" />
           <Text Text="{Binding TabSearchSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}">×</Button>
       </Container>
-      <Input id="BrowseTabSearchQuery" Row="1" Type="Text" Value="{Binding TabSearchQuery, mode=TwoWay}" PlaceholderText="Search tab titles or destinations" AccessibleName="Search tab titles or destinations" Interactive="{Binding Can.ToggleTabSearch}" MinHeight="36" />
-      <Container Type="Overlay" Row="2" VerticalScrolling="True" HorizontalScrolling="False">
+      <Input id="BrowseTabSearchQuery" Row="1" Type="Text" Value="{Binding TabSearchQuery, mode=TwoWay}" PlaceholderText="Search tab titles or destinations" AccessibleName="Search tab titles or destinations" Interactive="{Binding Can.ToggleTabSearch}" MinHeight="40" Margin="20 0 20 0" />
+      <Container Type="Overlay" Row="2" VerticalScrolling="True" HorizontalScrolling="False" Margin="10 0">
         <Container Type="Vertical Stack" CellGap="4">
           <Repeat Source="{Binding TabSearchRows}" As="searchTab" Key="{Binding searchTab.Key}" Panel="Vertical Stack">
-            <Container id="BrowseTabSearchRow" Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 4" CornerRadius="8" Background="{Binding searchTab.Background}">
-              <Button id="BrowseTabSearchResult" action="SelectSearchTab" Interactive="{Binding Can.SelectTab}" AccessibleName="{Binding searchTab.Label}" AccessibleDescription="{Binding searchTab.Description}" HorizontalContentAlignment="Stretch" Padding="10 7" Background="Transparent" Color="{Binding searchTab.Foreground}" BorderWidth="0" CornerRadius="8">
-                <Container Type="Vertical Stack" CellGap="2" IsHitTestVisible="False">
-                  <Text Text="{Binding searchTab.Label}" FontSize="13" FontWeight="700" TextTrimming="CharacterEllipsis" />
-                  <Text Text="{Binding searchTab.SearchDestination}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                  <Text Text="{Binding searchTab.SearchDetail}" FontSize="11" TextTrimming="CharacterEllipsis" />
+            <Container id="BrowseTabSearchRow" Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 4" MinHeight="66" CornerRadius="13" Background="{Binding searchTab.Background}">
+              <Button id="BrowseTabSearchResult" action="SelectSearchTab" Interactive="{Binding Can.SelectTab}" AccessibleName="{Binding searchTab.Label}" AccessibleDescription="{Binding searchTab.Description}" HorizontalContentAlignment="Stretch" Padding="12" Background="Transparent" Color="{Binding searchTab.Foreground}" BorderWidth="0" CornerRadius="13">
+                <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="12" IsHitTestVisible="False">
+                  <If Condition="{Binding searchTab.HasIcon}">
+                    <Image Source="{Binding searchTab.IconSource}" Width="32" Height="32" VerticalAlignment="Center" />
+                  </If>
+                  <Container Type="Vertical Stack" Column="1" CellGap="2">
+                    <Text Text="{Binding searchTab.Label}" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" />
+                    <Text Text="{Binding searchTab.SearchDestination}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <Text Text="{Binding searchTab.SearchDetail}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                  </Container>
                 </Container>
                 <Container Type="Context Menu" AccessibleName="Tab actions">
                   <Button Type="Menu Item" Content="Switch to tab" action="SelectSearchTab" Interactive="{Binding Can.SelectTab}" />
                   <Button Type="Menu Item" Content="{Binding searchTab.CloseLabel}" action="CloseSearchTab" Interactive="{Binding Can.CloseTabRow}" IsVisible="{Binding searchTab.CanClose}" />
                 </Container>
               </Button>
-              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0">×</Button>
+              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="24" MinWidth="24" Height="24" MinHeight="24" VerticalAlignment="Center" Margin="0 6 0 0" Padding="0" CornerRadius="6" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0">×</Button>
             </Container>
           </Repeat>
           <Container Type="Vertical Stack" IsVisible="{Binding TabSearchEmpty}" CellGap="8" Padding="4 10">
@@ -439,6 +489,25 @@
         <Text Text="{Binding ManageUsersOtherProfilesStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding ShowManageUsersOtherProfilesStatus}" />
         <Button id="BrowseManageUsersAccountButton" action="9to1.Haven.OpenProfile" Interactive="{Binding Haven.ProfileAvailable}" HorizontalContentAlignment="Stretch" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Open account settings</Button>
         <Button id="BrowseCloseManageUsersButton" action="9to1.Browse.CloseManageUsers" HorizontalContentAlignment="Stretch" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Close</Button>
+      </Container>
+    </Container>
+    <Container id="BrowseTabNameOverlay" Type="Overlay" IsVisible="{Binding TabNameOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Name a tab or group">
+      <Container Type="Vertical Stack" Width="360" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+        <Text Text="{Binding TabNameTitle}" FontSize="18" FontWeight="Bold" />
+        <Input id="BrowseTabNameInput" Type="Text" Value="{Binding TabNameText, mode=TwoWay}" AccessibleName="Name" Interactive="{Binding CanEdit}" />
+        <Container Type="Horizontal Stack" HorizontalAlignment="Right" CellGap="8">
+          <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" BorderWidth="0">Cancel</Button>
+          <Button action="9to1.Browse.ApplyTabName" Interactive="{Binding Can.ApplyTabName}" BorderWidth="0">Save</Button>
+        </Container>
+      </Container>
+    </Container>
+    <Container id="BrowseTabGroupMoveOverlay" Type="Overlay" IsVisible="{Binding TabGroupMoveOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Move tab to a group">
+      <Container Type="Vertical Stack" Width="360" MaxHeight="420" VerticalScrolling="True" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+        <Text Text="Move tab to a group" FontSize="18" FontWeight="Bold" />
+        <Repeat Source="{Binding TabGroups}" As="group" Key="{Binding group.Key}">
+          <Button id="BrowseJoinContextGroupButton" Text="{Binding group.Name}" action="JoinContextGroup" Interactive="{Binding group.CanJoinContext}" HorizontalContentAlignment="Left" BorderWidth="0" />
+        </Repeat>
+        <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" HorizontalAlignment="Right" BorderWidth="0">Cancel</Button>
       </Container>
     </Container>
   </Page>

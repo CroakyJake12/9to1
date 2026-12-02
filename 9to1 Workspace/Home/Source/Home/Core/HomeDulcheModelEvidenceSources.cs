@@ -28,12 +28,19 @@ public sealed class HomeDulchePackagedModelEvidenceSource : IHomeDulcheModelEvid
         foreach (var manifestPath in Directory.EnumerateFiles(manifestsDir, "*.json").Order(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var manifest = await ReadManifestAsync(manifestPath, cancellationToken).ConfigureAwait(false);
-            if (manifest is null) continue;
-            if (_preferredModelId is not null &&
-                !string.Equals(manifest.ModelId, _preferredModelId, StringComparison.Ordinal)) continue;
-            var evidence = await VerifyBlobAsync(manifest, cancellationToken).ConfigureAwait(false);
-            if (evidence is not null) return evidence;
+            try
+            {
+                var manifest = await ReadManifestAsync(manifestPath, cancellationToken).ConfigureAwait(false);
+                if (manifest is null) continue;
+                if (_preferredModelId is not null &&
+                    !string.Equals(manifest.ModelId, _preferredModelId, StringComparison.Ordinal)) continue;
+                var evidence = await VerifyBlobAsync(manifest, cancellationToken).ConfigureAwait(false);
+                if (evidence is not null) return evidence;
+            }
+            // A concurrently removed or unreadable candidate is not eligible. Keep
+            // looking for other independently verified installed models; never swallow cancellation.
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
         return null;
     }
@@ -60,15 +67,15 @@ public sealed class HomeDulchePackagedModelEvidenceSource : IHomeDulcheModelEvid
             using var document = await JsonDocument.ParseAsync(input, cancellationToken: cancellationToken).ConfigureAwait(false);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
-            var id = root.TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
-            var display = root.TryGetProperty("displayName", out var displayProp) ? displayProp.GetString() : null;
-            var sha = root.TryGetProperty("sha256", out var shaProp) ? shaProp.GetString() : null;
-            var blob = root.TryGetProperty("blob", out var blobProp) ? blobProp.GetString() : null;
+            var id = ReadText(root, "id");
+            var display = ReadText(root, "displayName");
+            var sha = ReadText(root, "sha256");
+            var blob = ReadText(root, "blob");
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(display)
                 || !HomeDulcheHash.IsValidSha256Hex(sha) || string.IsNullOrWhiteSpace(blob)) return null;
-            if (!root.TryGetProperty("size", out var sizeProp) || !sizeProp.TryGetInt64(out var size) || size < 8) return null;
-            var license = root.TryGetProperty("license", out var licenseProp) ? licenseProp.GetString() : null;
-            var source = root.TryGetProperty("source", out var sourceProp) ? sourceProp.GetString() : null;
+            if (!root.TryGetProperty("size", out var sizeProp) || sizeProp.ValueKind != JsonValueKind.Number || !sizeProp.TryGetInt64(out var size) || size < 8) return null;
+            var license = ReadText(root, "license");
+            var source = ReadText(root, "source");
             return new Manifest(id, display, sha!, size, blob!, license ?? "", source ?? "");
         }
         catch (JsonException)
@@ -76,6 +83,10 @@ public sealed class HomeDulchePackagedModelEvidenceSource : IHomeDulcheModelEvid
             return null;
         }
     }
+
+    private static string? ReadText(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
 
     private async ValueTask<HomeDulcheModelEvidence?> VerifyBlobAsync(Manifest manifest, CancellationToken cancellationToken)
     {

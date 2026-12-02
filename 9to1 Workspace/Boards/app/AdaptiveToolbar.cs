@@ -157,6 +157,8 @@ internal static class AdaptiveToolbar
             value = key switch
             {
                 "TextMode" => text,
+                // Keep the Format disclosure at idle; expose direct typography only for an actual text target.
+                "ContextTextMode" => capability.Text && capability.Editable,
                 "TableMode" => !target.IsDrawMode && block?.Kind == "table",
                 "ImageMode" => !target.IsDrawMode && block?.Kind == "image",
                 "OtherMode" => !target.IsDrawMode && !text && block?.Kind is not ("table" or "image"),

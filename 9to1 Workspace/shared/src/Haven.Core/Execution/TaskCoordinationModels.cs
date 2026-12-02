@@ -70,7 +70,8 @@ public enum QueuedFollowUpState
     Completed = 4,
     Failed = 5,
     Cancelled = 6,
-    PromotedToSteer = 7
+    PromotedToSteer = 7,
+    Admitting = 8
 }
 
 public sealed record TaskPlanNode(
@@ -136,7 +137,17 @@ public sealed record QueuedFollowUpTask(
     /// <summary>Exact saved text when present. A legacy display summary never reconstructs missing input.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public QueuedFollowUpTextInput? Input { get; init; }
+    /// <summary>Fixed dispatch intent. Presence never proves that a child process ran.</summary>
+    public QueuedFollowUpExecution? Execution { get; init; }
+    public string? Blocker { get; init; }
 }
+
+/// <summary>Saved identities and exact input digest, never a fresh authority or replay grant.</summary>
+public sealed record QueuedFollowUpExecution(int Schema, Guid ExecutionId, Guid UserMessageId,
+    long InputRevision, string InputSha256, DateTimeOffset ClaimedAt);
+
+public sealed record TaskRunParentQueuedFollowUp(Guid OwnerTaskId, Guid OwnerExecutionId,
+    Guid QueuedTaskId, long InputRevision, string InputSha256);
 
 /// <summary>Saved user data only, never dispatch, branch or permission authority.</summary>
 public sealed record QueuedFollowUpTextInput(
@@ -169,6 +180,9 @@ public sealed record TaskExecutionSnapshot(
     /// <summary>Fixed canonical child observations. Persisted links and scopes never issue authority.</summary>
     public IReadOnlyList<TaskRunDelegationIntent> Delegations { get; init; } = [];
     public TaskRunParentDelegation? ParentDelegation { get; init; }
+    public TaskRunParentQueuedFollowUp? ParentQueuedFollowUp { get; init; }
+    /// <summary>Direct user Stop fence for the pending/active follow-up chain.</summary>
+    public DateTimeOffset? QueueStopRequestedAt { get; init; }
 }
 
 public sealed record FollowUpDecision(

@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import struct
+import stat
 
 from .identity import IdentityError
 
@@ -342,24 +343,66 @@ def sniff_gguf(path: pathlib.Path) -> dict:
     }
 
 
-def sniff_safetensors(path: pathlib.Path) -> dict:
-    size = path.stat().st_size
-    with path.open("rb") as handle:
+def _safetensors_identity(info):
+    return {"device": info.st_dev, "inode": info.st_ino, "bytes": info.st_size,
+            "mtime_ns": info.st_mtime_ns, "ctime_ns": info.st_ctime_ns}
+
+
+def read_safetensors_snapshot(path: pathlib.Path):
+    """Return validated summary, parsed header, exact prefix/body and file identity.
+
+    Read the header once through a single nonblocking descriptor. A legitimate
+    resolved model-cache symlink remains supported; a replacement link or FIFO
+    cannot redirect or block the observed file read. No weight bytes are read.
+    """
+    observed = path.stat()
+    before = _safetensors_identity(observed)
+    if not stat.S_ISREG(observed.st_mode):
+        raise IdentityError("safetensors shard is not a regular file")
+    resolved = path.resolve(strict=True)
+    fd = os.open(resolved, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb", buffering=0) as handle:
+        opened = os.fstat(handle.fileno())
+        if not stat.S_ISREG(opened.st_mode) or _safetensors_identity(opened) != before:
+            raise IdentityError("safetensors shard changed before inspection")
         header_bytes = handle.read(8)
-    if len(header_bytes) != 8:
-        raise IdentityError("safetensors header length is truncated")
-    header_len = struct.unpack("<Q", header_bytes)[0]
-    if header_len == 0 or header_len > 128 * 1024 * 1024:
-        raise IdentityError("safetensors header length out of range")
-    with path.open("rb") as handle:
-        handle.seek(8)
-        blob = handle.read(header_len)
-    if len(blob) != header_len:
-        raise IdentityError("safetensors header body is truncated")
+        if len(header_bytes) != 8:
+            raise IdentityError("safetensors header length is truncated")
+        header_len = struct.unpack("<Q", header_bytes)[0]
+        if header_len == 0 or header_len > 128 * 1024 * 1024:
+            raise IdentityError("safetensors header length out of range")
+        if header_len > before["bytes"] - 8:
+            raise IdentityError("safetensors header body is truncated")
+        # FileIO.read may return short; collect only the exact declared header.
+        blob = bytearray()
+        while len(blob) < header_len:
+            chunk = handle.read(header_len - len(blob))
+            if not chunk:
+                raise IdentityError("safetensors header body is truncated")
+            blob.extend(chunk)
+        if _safetensors_identity(os.fstat(handle.fileno())) != before:
+            raise IdentityError("safetensors shard changed during inspection")
+    if _safetensors_identity(path.stat()) != before:
+        raise IdentityError("safetensors shard changed during inspection")
+    blob = bytes(blob)
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise IdentityError(f"duplicate safetensors JSON member {key!r}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise IdentityError(f"nonfinite safetensors JSON constant {value}")
+
     try:
-        parsed = json.loads(blob.decode("utf-8"))
+        parsed = json.loads(blob.decode("utf-8"), object_pairs_hook=unique,
+                            parse_constant=reject_constant)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise IdentityError(f"safetensors header is not valid JSON: {exc}") from exc
+    size = before["bytes"]
     if not isinstance(parsed, dict):
         raise IdentityError("safetensors header must be a JSON object")
 
@@ -441,12 +484,20 @@ def sniff_safetensors(path: pathlib.Path) -> dict:
     if cursor != buffer_len:
         raise IdentityError("safetensors tensor regions do not cover the whole data buffer")
 
-    return {
+    # Check the path again after potentially expensive structural validation.
+    if _safetensors_identity(path.stat()) != before:
+        raise IdentityError("safetensors shard changed during inspection")
+    summary = {
         "format": "safetensors",
         "headerBytes": header_len,
         "tensors": tensor_count,
         "structurallyComplete": True,
     }
+    return summary, parsed, header_bytes, blob, before
+
+
+def sniff_safetensors(path: pathlib.Path) -> dict:
+    return read_safetensors_snapshot(path)[0]
 
 
 def sniff_elf(path: pathlib.Path) -> dict:

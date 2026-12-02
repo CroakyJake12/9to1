@@ -17,11 +17,11 @@
         </Container>
         <Text Text="{Binding WidgetNotice}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"
               IsVisible="{Binding WidgetHasNotice}" />
-        <Container id="newtab-widget-cards" Type="Grid" CellGap="16" ColumnSizes="{Binding WidgetGridColumns}" RowSizes="{Binding WidgetGridRows}">
+        <Container id="newtab-widget-cards" Type="Grid" CellGap="18" ColumnSizes="{Binding WidgetGridColumns}" RowSizes="{Binding WidgetGridRows}">
           <Repeat Source="{Binding WidgetCards}" As="card" Key="{Binding card.Id}"
                   ItemRow="{Binding card.Row}" ItemColumn="{Binding card.Column}" ItemColumnSpan="{Binding card.Span}">
-            <Container id="newtab-widget-card" Type="Vertical Stack" CellGap="10" Padding="18"
-                       Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Container id="newtab-widget-card" Type="Grid" RowSizes="Auto 1fr" CellGap="18" Padding="23 22" MinHeight="224"
+                       Background="{Resource CuiPanelBrush}" CornerRadius="20">
               <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
                 <Container Type="Vertical Stack" CellGap="4">
                   <Text Text="{Binding card.Source}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
@@ -37,30 +37,32 @@
                 <Button id="newtab-widget-options" Column="2" Action="WidgetOptions" Content="Options"
                         AccessibleName="{Binding card.OptionsName}" IsEnabled="{Binding WidgetCanOpenEditor}" Chromeless="True" />
               </Container>
-              <Text Text="{Binding card.Status}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding card.HasStatus}" />
-              <Button id="newtab-widget-retry" Action="RetryWidget" Content="Refresh" IsVisible="{Binding card.CanRefresh}" IsEnabled="{Binding WidgetCanRead}"
-                      HorizontalAlignment="Left" />
-              <Repeat Source="{Binding card.Items}" As="row" Key="{Binding row.Key}">
-                <Container Type="Vertical Stack" CellGap="3">
-                  <Text Text="{Binding row.Title}" FontWeight="750" TextWrapping="Wrap" IsVisible="{Binding row.IsPlain}" />
-                  <Button id="newtab-widget-open-item" Action="OpenWidgetItem" Text="{Binding row.Title}" AccessibleName="{Binding row.OpenName}"
-                          IsVisible="{Binding row.CanOpen}" IsEnabled="{Binding WidgetCanRead}" HorizontalContentAlignment="Left" Chromeless="True" />
-                  <Text Text="{Binding row.Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Button id="newtab-widget-complete" Action="CompleteWidgetTask" Content="Complete task" AccessibleName="{Binding row.CompleteName}"
-                          IsVisible="{Binding row.CanComplete}" IsEnabled="{Binding WidgetCanRead}" HorizontalAlignment="Left" />
-                </Container>
-              </Repeat>
-              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding card.IsTimer}">
-                <Text Text="{Binding WidgetTimerReadout}" FontSize="28" FontWeight="800" />
-                <Container Type="Wrap" CellGap="8">
-                  <Button id="newtab-widget-timer-toggle" Action="home.newtab-widget-timer-toggle" Text="{Binding WidgetTimerAction}" />
-                  <Button id="newtab-widget-timer-reset" Action="home.newtab-widget-timer-reset" Content="Reset timer" />
-                </Container>
-                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding WidgetTimerConfirmReset}">
-                  <Text Text="Reset the running timer to its configured duration?" TextWrapping="Wrap" />
+              <Container Row="1" Type="Vertical Stack" CellGap="12">
+                <Text Text="{Binding card.Status}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding card.HasStatus}" />
+                <Button id="newtab-widget-retry" Action="RetryWidget" Content="Refresh" IsVisible="{Binding card.CanRefresh}" IsEnabled="{Binding WidgetCanRead}"
+                        HorizontalAlignment="Left" />
+                <Repeat Source="{Binding card.Items}" As="row" Key="{Binding row.Key}">
+                  <Container Type="Vertical Stack" CellGap="3">
+                    <Text Text="{Binding row.Title}" FontWeight="750" TextWrapping="Wrap" IsVisible="{Binding row.IsPlain}" />
+                    <Button id="newtab-widget-open-item" Action="OpenWidgetItem" Text="{Binding row.Title}" AccessibleName="{Binding row.OpenName}"
+                            IsVisible="{Binding row.CanOpen}" IsEnabled="{Binding WidgetCanRead}" HorizontalContentAlignment="Left" Chromeless="True" />
+                    <Text Text="{Binding row.Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Button id="newtab-widget-complete" Action="CompleteWidgetTask" Content="Complete task" AccessibleName="{Binding row.CompleteName}"
+                            IsVisible="{Binding row.CanComplete}" IsEnabled="{Binding WidgetCanRead}" HorizontalAlignment="Left" />
+                  </Container>
+                </Repeat>
+                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding card.IsTimer}">
+                  <Text Text="{Binding WidgetTimerReadout}" FontSize="28" FontWeight="800" />
                   <Container Type="Wrap" CellGap="8">
-                    <Button Action="home.newtab-widget-timer-reset-confirm" Content="Reset timer" AccentRole="Primary" />
-                    <Button Action="home.newtab-widget-timer-reset-cancel" Content="Cancel" />
+                    <Button id="newtab-widget-timer-toggle" Action="home.newtab-widget-timer-toggle" Text="{Binding WidgetTimerAction}" />
+                    <Button id="newtab-widget-timer-reset" Action="home.newtab-widget-timer-reset" Content="Reset timer" />
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding WidgetTimerConfirmReset}">
+                    <Text Text="Reset the running timer to its configured duration?" TextWrapping="Wrap" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="home.newtab-widget-timer-reset-confirm" Content="Reset timer" AccentRole="Primary" />
+                      <Button Action="home.newtab-widget-timer-reset-cancel" Content="Cancel" />
+                    </Container>
                   </Container>
                 </Container>
               </Container>
@@ -101,8 +103,8 @@
                   AccessibleName="Close widgets" ToolTip="Close widgets" Width="36" Height="36" Padding="0"
                   FontSize="20" Chromeless="True" />
         </Container>
-        <Container id="newtab-widget-picker-search-row" Row="1" Type="Grid" ColumnSizes="Auto 1fr" CellGap="8"
-                   Padding="12 0 4 0" Background="{Resource CuiPanel2Brush}" CornerRadius="14">
+        <Container id="newtab-widget-picker-search-row" Row="1" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12"
+                   Padding="15 0" Background="{Resource CuiPanel2Brush}" CornerRadius="14">
           <Image id="newtab-widget-picker-search-icon" Source="icon:search" Width="18" Height="18" VerticalAlignment="Center"
                  IsHitTestVisible="False" />
           <Input id="newtab-widget-search" Column="1" Type="Text" AccessibleName="Find a widget" PlaceholderText="Find a widget"
@@ -120,11 +122,11 @@
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
                       Background="{Resource CuiWorkspaceBrush}" BorderWidth="0" CornerRadius="15" Padding="12"
                       MinHeight="188">
-                <Container id="newtab-widget-picker-card-face" Type="Vertical Stack" CellGap="9">
-                  <Container id="newtab-widget-picker-preview" Type="Overlay" MinHeight="104" CornerRadius="11">
+                <Container id="newtab-widget-picker-card-face" Type="Vertical Stack" CellGap="12">
+                  <Container id="newtab-widget-picker-preview" Type="Overlay" MinHeight="104" CornerRadius="9">
                     <Container id="newtab-widget-picker-preview-fill" Type="Overlay" Background="{Resource CuiAccentSoftBrush}"
-                               Opacity="0.42" IsHitTestVisible="False" CornerRadius="11" />
-                    <Container id="newtab-widget-picker-preview-content" Type="Vertical Stack" Padding="10" CellGap="5"
+                               Opacity="0.42" IsHitTestVisible="False" CornerRadius="9" />
+                    <Container id="newtab-widget-picker-preview-content" Type="Vertical Stack" Padding="13" CellGap="7"
                                IsHitTestVisible="False">
                       <Image id="newtab-widget-picker-preview-icon" Source="{Binding entry.Icon}" Width="15" Height="15"
                              HorizontalAlignment="Left" />

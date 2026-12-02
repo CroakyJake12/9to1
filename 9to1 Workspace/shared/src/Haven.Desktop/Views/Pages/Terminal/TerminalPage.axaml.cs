@@ -27,7 +27,13 @@ public sealed partial class TerminalPage : UserControl, IDisposable
     private readonly Button _stop = Btn("Stop");
     private readonly List<string> _history = [];
     private readonly string _home;
-    private string? _pending;
+    // A one-shot approval belongs to this exact shell instance and target, not whichever
+    // session or directory happens to be current when the Run once button is pressed.
+    private sealed record CommandTarget(ITerminalSession Session, Guid SessionId, int Generation,
+        string ShellRuntime, string? ShellProfileId, TerminalEnvironmentId? EnvironmentId,
+        string WorkingDirectory, bool IsElevated);
+    private sealed record PendingCommand(string Command, CommandTarget Target);
+    private PendingCommand? _pending;
     private int _historyIndex;
     private bool _running;
     private bool _attached;
@@ -96,54 +102,115 @@ public sealed partial class TerminalPage : UserControl, IDisposable
 
     private async Task SubmitAsync()
     {
+        if (_disposed || _running || _pending is not null) return;
         var command = (_input.Text ?? "").Trim(); if (command.Length == 0) return; _input.Text = "";
         if (SessionCommand(command)) return;
         var safe = SensitiveTextRedactor.Redact(command, 8_000); _history.Add(safe); _historyIndex = _history.Count;
         var permission = TerminalCommandPolicy.Evaluate(_prefs.CommandPermission);
         if (permission.Decision == TerminalPermissionDecision.Denied) { CommandLine(safe); ErrorLine(permission.Reason); Status("Denied"); return; }
         if (permission.Decision == TerminalPermissionDecision.RequiresApproval)
-        { _pending = command; _approvalText.Text = permission.Reason + "\n" + safe; _approval.IsVisible = true; _input.IsEnabled = false; Status("Permission required"); return; }
+        {
+            var target = CaptureCommandTarget();
+            _pending = new(command, target);
+            _approvalText.Text = permission.Reason + "\nNot executed\n" +
+                $"Session: {target.SessionId:N}\nShell: {SensitiveTextRedactor.Redact(target.ShellRuntime)}\n" +
+                $"Working directory: {SensitiveTextRedactor.Redact(target.WorkingDirectory)}\n" +
+                $"Privileges: {(target.IsElevated ? "Elevated" : "Standard")}\n\n" + safe;
+            _approval.IsVisible = true; _input.IsEnabled = false; SyncHuiInputState(); Status("Permission required"); return;
+        }
         await RunAsync(command);
     }
 
     private async Task ApproveAsync()
     {
-        if (_pending is null) return; var command = _pending; _pending = null; _approval.IsVisible = false; _input.IsEnabled = true;
+        if (_disposed || _running || _pending is not { } pending) return;
+        _pending = null; _approval.IsVisible = false; _input.IsEnabled = true; SyncHuiInputState();
+        if (!IsCommandTargetCurrent(pending.Target))
+        {
+            // Preserve the unexecuted command for a fresh review at the new target.
+            _input.Text = pending.Command; SyncHuiCommandTextFromNative();
+            ErrorLine("The reviewed shell or working directory changed. The command was not executed; review it again for the current target.");
+            Status("Target changed · not executed"); FocusCommandLine(); return;
+        }
         var permission = TerminalCommandPolicy.Evaluate(_prefs.CommandPermission, true);
-        if (permission.Decision != TerminalPermissionDecision.Allowed) { CommandLine(SensitiveTextRedactor.Redact(command)); ErrorLine(permission.Reason); return; }
-        await RunAsync(command);
+        if (permission.Decision != TerminalPermissionDecision.Allowed) { CommandLine(SensitiveTextRedactor.Redact(pending.Command)); ErrorLine(permission.Reason); Status("Denied"); return; }
+        await RunAsync(pending.Command);
     }
 
     private void Deny()
     {
-        if (_pending is not null) { CommandLine(SensitiveTextRedactor.Redact(_pending)); ErrorLine("Command denied by user."); }
+        if (_disposed) return;
+        if (_pending is { } pending) { CommandLine(SensitiveTextRedactor.Redact(pending.Command)); ErrorLine("Command denied by user."); }
         _pending = null; _approval.IsVisible = false; _input.IsEnabled = true; Status("Denied"); SyncHuiInputState(); FocusCommandLine();
     }
 
     private async Task RunAsync(string command)
     {
-        if (_running) return;
+        if (_disposed || _running) return;
+        var session = _session;
+        var sessionId = session.Metadata.SessionId;
+        var commandId = Guid.NewGuid();
+        using var cancellation = new CancellationTokenSource();
         CommandLine(SensitiveTextRedactor.Redact(command, 8_000));
-        Running(true); Status("Running…"); _commandCancellation = new CancellationTokenSource();
+        _commandCancellation = cancellation; Running(true); Status("Running…");
         try
         {
-            var result = await _session.ExecuteAsync(Guid.NewGuid(), command, _commandCancellation.Token);
+            var result = await session.ExecuteAsync(commandId, command, cancellation.Token);
+            if (!IsCurrentSession(session)) return;
+            if (result.SessionId != sessionId || result.CommandId != commandId)
+            {
+                ErrorLine("The shell returned a result for another session or command. This command's outcome could not be verified.");
+                Status("Outcome unavailable"); return;
+            }
             UpdatePrompt();
             if (result.Cancelled)
             {
-                SystemLine("Interrupted · this shell process ended and a fresh shell was started. Process-local shell state was reset.");
-                Status("Interrupted · shell restarted");
+                if (result.StateWasReset && result.ShellAlive)
+                {
+                    SystemLine("Interrupted · this shell process ended and a fresh shell was started. Process-local shell state was reset.");
+                    Status("Interrupted · shell restarted");
+                }
+                else
+                {
+                    SystemLine(result.ShellAlive ? "Command interrupted; the shell remains available." : "Command interrupted; the shell session ended.");
+                    Status(result.ShellAlive ? "Interrupted" : "Interrupted · session ended");
+                }
             }
             else
             {
                 var exit = result.ExitCode?.ToString() ?? "unknown";
                 SystemLine($"Exit {exit} · {result.Duration.TotalSeconds:0.0}s");
-                Status(result.ShellAlive ? $"{(result.ExitCode == 0 ? "Succeeded" : "Failed")} · exit {exit}" : "Session ended");
+                Status(!result.ShellAlive ? "Session ended" : result.ExitCode is null ? "Outcome unknown · no exit code returned" :
+                    $"{(result.ExitCode == 0 ? "Succeeded" : "Failed")} · exit {exit}");
             }
         }
-        catch (OperationCanceledException) { Status("Interrupted"); }
-        catch (Exception ex) { ErrorLine(SensitiveTextRedactor.Redact(ex.Message)); Status("Session unavailable"); }
-        finally { _commandCancellation?.Dispose(); _commandCancellation = null; Running(false); UpdatePrompt(); _input.Focus(); }
+        catch (OperationCanceledException) { if (IsCurrentSession(session)) Status("Interrupted"); }
+        catch (Exception ex) { if (IsCurrentSession(session)) { ErrorLine(SensitiveTextRedactor.Redact(ex.Message)); Status("Session unavailable"); } }
+        finally
+        {
+            if (ReferenceEquals(_commandCancellation, cancellation)) _commandCancellation = null;
+            if (IsCurrentSession(session)) { Running(false); UpdatePrompt(); FocusCommandLine(); }
+        }
+    }
+
+    private bool IsCurrentSession(ITerminalSession session) => !_disposed && ReferenceEquals(_session, session);
+
+    private CommandTarget CaptureCommandTarget()
+    {
+        var session = _session; var metadata = session.Metadata;
+        return new(session, metadata.SessionId, metadata.Generation, metadata.ShellRuntime, metadata.ShellProfileId,
+            metadata.EnvironmentId, metadata.CurrentWorkingDirectory ?? metadata.InitialWorkingDirectory, metadata.IsElevated);
+    }
+
+    private bool IsCommandTargetCurrent(CommandTarget target)
+    {
+        if (!IsCurrentSession(target.Session)) return false;
+        var current = _session.Metadata;
+        return current.SessionId == target.SessionId && current.Generation == target.Generation &&
+            current.ShellRuntime == target.ShellRuntime && current.ShellProfileId == target.ShellProfileId &&
+            current.EnvironmentId == target.EnvironmentId && current.IsElevated == target.IsElevated &&
+            StringComparer.Ordinal.Equals(current.CurrentWorkingDirectory ?? current.InitialWorkingDirectory, target.WorkingDirectory) &&
+            current.State is not (TerminalSessionLifecycleState.Ended or TerminalSessionLifecycleState.Faulted or TerminalSessionLifecycleState.Disposed);
     }
 
     private bool SessionCommand(string command)
@@ -157,15 +224,29 @@ public sealed partial class TerminalPage : UserControl, IDisposable
 
     private async Task PickFolderAsync()
     {
+        if (_disposed) return;
+        if (_running || _pending is not null) { Status("Finish the current command or close its review before changing the working folder."); return; }
+        var target = CaptureCommandTarget();
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider; if (storage is null) return;
         var selected = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose Terminal working folder", AllowMultiple = false });
         var path = selected.FirstOrDefault()?.TryGetLocalPath(); if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
+        if (_disposed) return;
+        if (_running || _pending is not null || !IsCommandTargetCurrent(target))
+        { Status("The terminal target changed while choosing a folder. Its working directory was kept."); return; }
+        using var cancellation = new CancellationTokenSource();
+        _commandCancellation = cancellation; Running(true); Status("Changing working folder…");
         try
         {
-            await _session.SetWorkingDirectoryAsync(path, CancellationToken.None);
+            await target.Session.SetWorkingDirectoryAsync(path, cancellation.Token);
+            if (!IsCurrentSession(target.Session)) return;
             UpdatePrompt(); SystemLine("Working folder: " + SensitiveTextRedactor.Redact(WorkingDirectory)); Status("Ready");
         }
-        catch (Exception ex) { ErrorLine(SensitiveTextRedactor.Redact(ex.Message)); Status("Working folder unchanged"); }
+        catch (Exception ex) { if (IsCurrentSession(target.Session)) { ErrorLine(SensitiveTextRedactor.Redact(ex.Message)); Status("Working folder change was not confirmed"); } }
+        finally
+        {
+            if (ReferenceEquals(_commandCancellation, cancellation)) _commandCancellation = null;
+            if (IsCurrentSession(target.Session)) { Running(false); UpdatePrompt(); }
+        }
     }
 
     private void Attached(object? _, Avalonia.VisualTreeAttachmentEventArgs e) { if (_attached) return; _attached = true; _hub.ActivityPublished += AgentActivity; }
@@ -173,8 +254,10 @@ public sealed partial class TerminalPage : UserControl, IDisposable
     private void AgentActivity(object? _, TerminalCommandActivity activity)
     {
         if (activity.Origin != TerminalCommandOrigin.Agent) return;
+        var observedSession = _session;
         Dispatcher.UIThread.Post(() =>
         {
+            if (!_attached || !IsCurrentSession(observedSession)) return;
             if (activity.State == TerminalExecutionState.Requested) Line($"[agent] PS {activity.WorkingDirectory}> {activity.Command}", "#D2A8FF");
             else if (activity.State == TerminalExecutionState.Running) Status("Agent command running…");
             else if (activity.State is TerminalExecutionState.Succeeded or TerminalExecutionState.Failed)
@@ -199,13 +282,29 @@ public sealed partial class TerminalPage : UserControl, IDisposable
 
     private Task NewSessionAsync()
     {
-        _pending = null;
-        _approval.IsVisible = false;
+        if (_disposed) return Task.CompletedTask;
+        if (_running) { Status("The current command is still running. Stop it and wait for it to finish before starting a new session."); return Task.CompletedTask; }
+        if (_pending is not null) { Status("Run or close the current command review before starting a new session."); return Task.CompletedTask; }
         var old = _session;
+        ITerminalSession replacement;
+        try
+        {
+            // A failed provider start keeps the previous session and its transcript available.
+            replacement = CreateSession(_home);
+            try { old.Dispose(); }
+            catch
+            {
+                replacement.OutputReceived -= SessionOutputReceived;
+                replacement.MetadataChanged -= SessionMetadataChanged;
+                replacement.Dispose();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        { ErrorLine(SensitiveTextRedactor.Redact(ex.Message)); Status("New session unavailable"); return Task.CompletedTask; }
         old.OutputReceived -= SessionOutputReceived;
         old.MetadataChanged -= SessionMetadataChanged;
-        old.Dispose();
-        _session = CreateSession(_home);
+        _session = replacement;
         _history.Clear();
         _historyIndex = 0;
         _lines.Children.Clear();
@@ -221,7 +320,7 @@ public sealed partial class TerminalPage : UserControl, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_disposed) return;
+            if (_disposed || !ReferenceEquals(sender, _session) || output.SessionId != _session.Metadata.SessionId) return;
             if (output.Stream == TerminalOutputStream.StandardError) ErrorLine(output.Text);
             else if (output.Stream == TerminalOutputStream.StandardOutput) OutputLine(output.Text);
             else SystemLine(output.Text);
@@ -232,7 +331,9 @@ public sealed partial class TerminalPage : UserControl, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_disposed) return;
+            if (_disposed || !ReferenceEquals(sender, _session)) return;
+            var current = _session.Metadata;
+            if (metadata.SessionId != current.SessionId || metadata.Generation != current.Generation || metadata.Revision != current.Revision) return;
             UpdatePrompt();
             if (metadata.State == TerminalSessionLifecycleState.Ended) Status("Session ended");
             else if (metadata.State == TerminalSessionLifecycleState.Faulted) Status("Session faulted");
@@ -243,12 +344,16 @@ public sealed partial class TerminalPage : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _commandCancellation?.Dispose();
-        _commandCancellation = null;
-        if (_attached) { _hub.ActivityPublished -= AgentActivity; _attached = false; }
-        _session.OutputReceived -= SessionOutputReceived;
-        _session.MetadataChanged -= SessionMetadataChanged;
-        _session.Dispose();
+        try { _commandCancellation?.Cancel(); }
+        finally
+        {
+            // The executing async operation owns and disposes its own CTS after settlement.
+            _commandCancellation = null;
+            if (_attached) { _hub.ActivityPublished -= AgentActivity; _attached = false; }
+            _session.OutputReceived -= SessionOutputReceived;
+            _session.MetadataChanged -= SessionMetadataChanged;
+            _session.Dispose();
+        }
     }
 
     private void Remember(string value) { _history.Add(value); _historyIndex = _history.Count; }

@@ -213,6 +213,7 @@ public sealed partial class BrowseChrome
     {
         if (_nativeRetiring || _disposed || !owner.Published || !ReferenceEquals(tab.AppOwner, owner) || !_tabs.Contains(tab)) return;
         var session = owner.Session;
+        var persistedBefore = (tab.Address.Value, tab.Title);
         if (!session.IsPublicationCurrent)
         { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = "The original native app is no longer available. Its owner is retained."; }
         else
@@ -222,8 +223,14 @@ public sealed partial class BrowseChrome
             tab.Address = address; tab.Title = session.Title; tab.IconKey = session.IconKey;
             tab.EngineState = BrowseEngineState.NativeApp; tab.Status = session.Title;
         }
-        var originalSave = SaveTabsAsync(CancellationToken.None);
-        RetainAppSource(originalSave);
+        // Native presentation (for example a Chat model change) still publishes,
+        // but must not rewrite the saved tab session when its persisted fields
+        // are unchanged. This observer mutates only address/title among those fields.
+        if (persistedBefore != (tab.Address.Value, tab.Title))
+        {
+            var originalSave = SaveTabsAsync(CancellationToken.None);
+            RetainAppSource(originalSave);
+        }
         Publish();
     }
 

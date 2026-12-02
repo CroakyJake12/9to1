@@ -9,9 +9,33 @@ import subprocess
 import time
 from pathlib import Path
 
+import gpu_process_utilization as process_utilization
+
 GiB = 1024**3
 MiB = 1024**2
 TARGET = 10.0
+EXECUTION_CONSTRAINTS_SCHEMA = "dulche-training-execution-constraints-v1"
+LEGACY_MIN_FREE_DISK_GIB = 50
+
+
+def execution_constraints(value):
+    """Validate an explicit, bounded policy; omission is handled by the caller.
+
+    This belongs to the execution, not the independently pinned worker recipe.
+    Unknown fields cannot silently become unenforced promises.
+    """
+    if (type(value) is not dict
+            or set(value) != {"schema", "min_free_disk_gib"}
+            or value.get("schema") != EXECUTION_CONSTRAINTS_SCHEMA
+            or type(value.get("min_free_disk_gib")) is not int
+            or not LEGACY_MIN_FREE_DISK_GIB <= value["min_free_disk_gib"] <= 1_048_576):
+        raise ValueError("Invalid training execution constraints; declare an integer disk floor of 50..1048576 GiB")
+    return dict(value)
+
+
+def disk_floor_bytes(constraints=None):
+    return GiB * (LEGACY_MIN_FREE_DISK_GIB if constraints is None
+                  else execution_constraints(constraints)["min_free_disk_gib"])
 
 
 def host_sample(directory):
@@ -58,70 +82,113 @@ def gpu_sample(uuid, owned_pids):
         text=True,
         timeout=5,
     ).stdout
+    parsed = parse_process_samples(samples, owned_pids, int(device[5]), device_index=int(device[0]))
+    if "total-gpu-upper-bound" in (parsed["worker_measurement"], parsed["other_measurement"]):
+        pids = {row["pid"] for row in _process_rows(samples, device_index=int(device[0]))}
+        attributed, evidence = process_utilization.attribute(uuid, pids, owned_pids)
+        parsed = parse_process_samples(samples, owned_pids, int(device[5]),
+                                       attribution=attributed, device_index=int(device[0]))
+        parsed["process_utilization"] = evidence
     return {
         "uuid": uuid,
         "free_vram_mib": int(device[2]),
         "used_vram_mib": int(device[3]),
         "temperature_c": int(device[4]),
         "total_sm_pct": int(device[5]),
-        **parse_process_samples(samples, owned_pids, int(device[5])),
+        **parsed,
     }
 
 
-def parse_process_samples(text, owned_pids, total_sm_pct):
+def _process_rows(text, *, device_index=None):
+    if len(text.encode()) > 512 * 1024:
+        raise ValueError("Process GPU measurement exceeds its bound")
     headers = next(
-        (
-            s.lstrip("# ").split()
-            for s in text.splitlines()
-            if s.startswith("#") and "pid" in s.split() and "sm" in s.split()
-        ),
-        [],
-    )
-    if not all(k in headers for k in ("pid", "sm", "fb")):
+        (s.lstrip("# ").split() for s in text.splitlines()
+         if s.startswith("#") and "pid" in s.split() and "sm" in s.split()), [])
+    if (not all(k in headers for k in ("pid", "sm", "fb"))
+            or len(headers) != len(set(headers))):
         raise ValueError("Per-process SM/VRAM monitoring is unsupported")
     pid_i, sm_i, mem_i = [headers.index(k) for k in ("pid", "sm", "fb")]
-    own = other = used = 0
-    count = 0
-    seen = set()
-    unknown_other = False
-    unknown_worker = False
+    if device_index is not None and "gpu" not in headers:
+        raise ValueError("Per-process GPU identity is unavailable")
+    largest_index = max(pid_i, sm_i, mem_i, headers.index("gpu") if device_index is not None else 0)
+    rows, seen, count = [], set(), 0
     for line in text.splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         fields = line.split()
         count += 1
-        if len(fields) <= max(pid_i, sm_i, mem_i):
-            raise ValueError("Incomplete process GPU measurement")
+        if count > process_utilization.MAX_PROCESSES or len(fields) <= largest_index:
+            raise ValueError("Incomplete or unbounded process GPU measurement")
+        if device_index is not None:
+            index = fields[headers.index("gpu")]
+            if not index.isdigit() or int(index) != device_index:
+                raise ValueError("Process telemetry belongs to a different GPU")
         if fields[pid_i] == "-":
             continue
+        if not fields[pid_i].isdigit() or not 0 < int(fields[pid_i]) < 2**31:
+            raise ValueError("Invalid process GPU PID")
         pid = int(fields[pid_i])
-        if pid in owned_pids:
-            if not fields[mem_i].isdigit():
-                raise ValueError("Training GPU memory measurement is unavailable")
-            used += int(fields[mem_i])
-            seen.add(pid)
-            if fields[sm_i].isdigit():
-                own += int(fields[sm_i])
-            else:
-                unknown_worker = True
-        elif fields[sm_i].isdigit():
-            other += int(fields[sm_i])
-        else:
-            unknown_other = True
+        if pid in seen:
+            raise ValueError("Duplicate process GPU PID")
+        seen.add(pid)
+        sm = int(fields[sm_i]) if fields[sm_i].isdigit() else None
+        if sm is not None and not 0 <= sm <= 100:
+            raise ValueError("Invalid process SM measurement")
+        rows.append({"pid": pid, "sm": sm,
+                     "memory": int(fields[mem_i]) if fields[mem_i].isdigit() else None})
     if not count:
         raise ValueError("No process telemetry cycles were returned")
-    # NVSMI renders both idle and unsupported fields as "-". The *measured physical total* is a
-    # conservative upper bound for either unknown group; never treat a dash as a measured zero.
-    return {
-        "worker_sm_pct": total_sm_pct if unknown_worker else min(100, own),
+    return rows
+
+
+def parse_process_samples(text, owned_pids, total_sm_pct, *, attribution=None, device_index=None):
+    if type(total_sm_pct) is not int or not 0 <= total_sm_pct <= 100:
+        raise ValueError("Invalid physical GPU utilization")
+    rows = _process_rows(text, device_index=device_index)
+    attribution = {} if attribution is None else attribution
+    if (type(attribution) is not dict or not set(attribution) <= {row["pid"] for row in rows}
+            or any(type(pid) is not int or type(value) is not int or not 0 <= value <= 100
+                   for pid, value in attribution.items())):
+        raise ValueError("Unbound process utilization attribution")
+    own = other = used = 0
+    seen, own_nvml, other_nvml = set(), [], []
+    unknown_other = unknown_worker = False
+    for row in rows:
+        pid, measured = row["pid"], row["sm"]
+        if pid in attribution:
+            # The time windows need not align. Retain the higher measured value;
+            # never subtract a process from the separately measured physical total.
+            measured = max(measured or 0, attribution[pid])
+            (own_nvml if pid in owned_pids else other_nvml).append(pid)
+        if pid in owned_pids:
+            if row["memory"] is None:
+                raise ValueError("Training GPU memory measurement is unavailable")
+            used += row["memory"]
+            seen.add(pid)
+            if measured is None:
+                unknown_worker = True
+            else:
+                own += measured
+        elif measured is None:
+            unknown_other = True
+        else:
+            other += measured
+    # A dash or an omitted NVML PID is not a measured zero. Preserve the original
+    # physical-total upper bound for every unresolved group, including partial reads.
+    result = {
+        "worker_sm_pct": max(own, total_sm_pct) if unknown_worker else min(100, own),
         "other_sm_pct": max(other, total_sm_pct) if unknown_other else min(100, other),
-        "worker_measurement": "total-gpu-upper-bound"
-        if unknown_worker
-        else "attributed",
+        "worker_measurement": "total-gpu-upper-bound" if unknown_worker else "attributed",
         "other_measurement": "total-gpu-upper-bound" if unknown_other else "attributed",
         "worker_vram_mib": used,
         "visible_gpu_pids": sorted(seen),
     }
+    if own_nvml or other_nvml:
+        result["attribution_sources"] = {"pmon_numeric_preserved": True,
+                                          "nvml_worker_pids": sorted(own_nvml),
+                                          "nvml_other_pids": sorted(other_nvml)}
+    return result
 
 
 def group_counters(group):
@@ -140,7 +207,7 @@ def group_counters(group):
         "cpu_usec": int(cpu["usage_usec"]),
         "memory_bytes": int((cg / "memory.current").read_text()),
         "cgroup_oom_kills": int(events["oom_kill"]),
-        "pids": pids,
+        "pids": process_utilization.OwnedPids(pids, group),
     }
 
 
@@ -152,13 +219,13 @@ class ComputeBudget:
         self.seconds = 0.0
         self.origin = time.monotonic()
 
-    def assess(self, limits, current, cgroup, gpu, now=None):
+    def assess(self, limits, current, cgroup, gpu, now=None, *, constraints=None):
         now = time.monotonic() if now is None else now
         previous = self.last
         self.last = (now, dict(current), dict(cgroup))
         if (
             current["available_disk_bytes"]
-            < 50 * GiB + limits["checkpoint_reserve_bytes"]
+            < disk_floor_bytes(constraints) + limits["checkpoint_reserve_bytes"]
         ):
             return False, "storage-floor", None
         if current["available_ram_bytes"] < limits["min_free_ram_mib"] * MiB:

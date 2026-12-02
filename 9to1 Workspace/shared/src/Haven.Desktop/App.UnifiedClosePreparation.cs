@@ -167,8 +167,15 @@ public sealed partial class App
                     if (!actual.GetAwaiter().GetResult()) { WriteOriginalCloseDiagnostic("unified driver: chrome vetoed the one-shot close attempt; aborts"); await AbortPreparation(attempt); return null; }
                 }
                 token.ThrowIfCancellationRequested();
-                if (!attempt.IsCurrent || _workspace is not null && !_workspace.CanAdmitClose())
-                { await AbortPreparation(attempt); return null; }
+                var preparationCurrent = attempt.IsCurrent;
+                var workspaceCanClose = _workspace is null || _workspace.CanAdmitClose();
+                if (!preparationCurrent || !workspaceCanClose)
+                {
+                    WriteOriginalCloseDiagnostic("unified driver: prepared close changed before acceptance; leaseCurrent=" +
+                        preparationCurrent + ", chromeCurrent=" + (attempt.Chrome?.IsCurrent.ToString() ?? "no-lease") +
+                        ", workspaceCanClose=" + workspaceCanClose + ", causes=[" + DescribeChromeRefusals(_chrome) + "]");
+                    await AbortPreparation(attempt); return null;
+                }
                 return attempt;
             }
             catch (Exception failure)

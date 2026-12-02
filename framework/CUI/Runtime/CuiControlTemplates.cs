@@ -585,7 +585,15 @@ public static class CuiControlTemplates
         AutomationProperties.SetName(arrow, "Open choices");
         Grid.SetColumn(arrow,1); row.Children.Add(arrow);
         Bind(arrow, ToggleButton.IsCheckedProperty, owner, "IsDropDownOpen", true);
-        var popup = Name(new Popup { PlacementTarget = owner, IsLightDismissEnabled = true }, "PART_Popup", scope);
+        var popup = Name(new Popup
+        {
+            PlacementTarget = owner,
+            IsLightDismissEnabled = true,
+            // A select is non-modal: the outside gesture belongs to the clicked control.
+            // The popup still owns all pointer input within the choices themselves.
+            OverlayDismissEventPassThrough = true,
+        }, "PART_Popup", scope);
+        _ = new CuiPopupOwnerLifetime(popup);
         CuiPopupPresentation.RequestTransparency(popup);
         popup.Bind(Popup.HorizontalOffsetProperty, owner.GetResourceObservable("CuiPopupHorizontalOffset"));
         popup.Bind(Popup.VerticalOffsetProperty, owner.GetResourceObservable("CuiPopupVerticalOffset"));
@@ -802,14 +810,17 @@ public static class CuiControlTemplates
             var span=owner.Maximum-owner.Minimum;
             var valid=double.IsFinite(owner.Value)&&double.IsFinite(owner.Minimum)&&double.IsFinite(owner.Maximum)&&span>0;
             var ratio=valid?Math.Clamp((owner.Value-owner.Minimum)/span,0d,1d):0d;
-            var desired=track.Bounds.Width*ratio;
+            // An indeterminate bar is an activity segment, never a fabricated percentage.
+            // Keep it static so it is also appropriate for reduced-motion users.
+            var desired=track.Bounds.Width*(owner.IsIndeterminate ? 0.28 : ratio);
             if(!double.IsFinite(desired)) desired=0;
+            progress.HorizontalAlignment=owner.IsIndeterminate ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             progress.Width=desired;
-            progress.IsVisible=valid&&desired>0;
+            progress.IsVisible=(owner.IsIndeterminate || valid)&&desired>0;
         }
         owner.PropertyChanged+=(_,change)=>
         {
-            if(change.Property==ProgressBar.ValueProperty||change.Property==ProgressBar.MinimumProperty||change.Property==ProgressBar.MaximumProperty) Update();
+            if(change.Property==ProgressBar.ValueProperty||change.Property==ProgressBar.MinimumProperty||change.Property==ProgressBar.MaximumProperty||change.Property==ProgressBar.IsIndeterminateProperty) Update();
         };
         track.SizeChanged+=(_,_)=>{ RoundEnds(); Update(); };
         Update();

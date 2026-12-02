@@ -159,7 +159,7 @@ public sealed class GamesWidgetProjectRoundTripTests
         var service = new GamesProjectEditorService(store);
 
         var widgets = MakeWidgets();
-        var added = await service.AddWidgetsAsync(fileID, structural, 1, widgets);
+        var added = await service.AddWidgetsAsync(fileID, structural, 1, widgets, TestContext.Current.CancellationToken);
         Assert.NotNull(added.Project.Widgets);
         Assert.Equal(widgets.Revision, added.Project.Widgets!.Revision);
         Assert.Equal(2, added.Project.Revision);
@@ -167,20 +167,20 @@ public sealed class GamesWidgetProjectRoundTripTests
         var edited = widgets.Update("play", "Start", null, null, "OnPlay", widgets.Revision);
         // Stale widget revision (edited's own revision is not the current slot revision) is refused before any save.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.SetWidgetsAsync(fileID, structural, 2, edited.Revision, edited));
-        var updated = await service.SetWidgetsAsync(fileID, structural, 2, widgets.Revision, edited);
+            service.SetWidgetsAsync(fileID, structural, 2, edited.Revision, edited, TestContext.Current.CancellationToken));
+        var updated = await service.SetWidgetsAsync(fileID, structural, 2, widgets.Revision, edited, TestContext.Current.CancellationToken);
         Assert.Equal(edited.Revision, updated.Project.Widgets!.Revision);
         Assert.Equal(3, updated.Project.Revision);
 
         // Stale project revision must be refused without overwriting the stored draft.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.SetWidgetsAsync(fileID, structural, 2, edited.Revision, widgets));
+            service.SetWidgetsAsync(fileID, structural, 2, edited.Revision, widgets, TestContext.Current.CancellationToken));
 
         // Absent widget slot is refused through the editor service too (no NullReferenceException).
         var freshStore = new FakeGamesProjectStore(new GamesStoredProject(fileID, structural, Guid.NewGuid(), MakeProject(projectID, sceneID)));
         var freshService = new GamesProjectEditorService(freshStore);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            freshService.SetWidgetsAsync(fileID, structural, 1, null, widgets));
+            freshService.SetWidgetsAsync(fileID, structural, 1, null, widgets, TestContext.Current.CancellationToken));
     }
 
     private sealed class FakeGamesProjectStore(GamesStoredProject initial) : ICanonicalGamesProjectStore

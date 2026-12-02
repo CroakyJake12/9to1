@@ -45,7 +45,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     {
         get { var state = Snapshot; return (state.Conversation?.Id, state.Conversation?.CurrentBranchId); }
     }
-    public string Placeholder => "Ask Haven anything";
+    public string Placeholder => "Ask anything";
     public bool IsSending => Snapshot.Composer.IsSending;
     public bool CanStop => _canStop?.Invoke() == true;
     public bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft) || Snapshot.Composer.Attachments.Count > 0;

@@ -483,8 +483,20 @@ public sealed partial class UnifiedHomeContentTests
             Assert.False(SettingsCategorySelected(appearance));
             var cards = fragment.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Name == "home-theme-option").ToArray();
-            Assert.Equal(new[] { 5, 4 }, cards.GroupBy(button => Math.Round(button.TranslatePoint(default, window)!.Value.Y)).Select(row => row.Count()));
-            Assert.All(cards, card => Assert.True(card.Bounds.Height >= 136));
+            Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Retro", "Comic" },
+                cards.Select(AutomationProperties.GetName));
+            var themeGrid = SettingsControl<CuiContainerControl>(fragment, "home-theme-grid");
+            var columns = Math.Max(1, (int)Math.Floor((themeGrid.Bounds.Width + 16) / 236));
+            var expectedRows = Enumerable.Range(0, (cards.Length + columns - 1) / columns)
+                .Select(row => Math.Min(columns, cards.Length - row * columns));
+            Assert.Equal(expectedRows, cards.GroupBy(button => Math.Round(button.TranslatePoint(default, window)!.Value.Y)).Select(row => row.Count()));
+            Assert.All(cards, card =>
+            {
+                Assert.True(card.Bounds.Height >= 184 && card.Bounds.Width >= 220);
+                var origin = card.TranslatePoint(default, themeGrid)!.Value;
+                Assert.InRange(origin.X, 0, themeGrid.Bounds.Width);
+                Assert.InRange(origin.X + card.Bounds.Width, 0, themeGrid.Bounds.Width + .5);
+            });
             Assert.Contains(cards.SelectMany(card => card.GetVisualDescendants().OfType<TextBlock>()), label => label.Text == "Amber Console");
             CaptureSettingsIfRequested(window, "appearance", source);
 
@@ -506,6 +518,13 @@ public sealed partial class UnifiedHomeContentTests
             PressSettingsKey(window, PhysicalKey.ArrowRight);
             var draftBrightness = brightness.Value;
             Assert.True(draftBrightness > savedBrightness);
+            await settings.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), testToken);
+            var committedBytes = await File.ReadAllBytesAsync(file, testToken);
+            Assert.NotEqual(savedBytes, committedBytes);
+            var committedDisplay = HomeNativePreferenceFile.Resolve(HomeNativePreferenceFile.Read(file),
+                new(HomeDataScope.DeviceLocal, "original-home-profile"), UserPreferencesService.ProjectLegacyHomeTheme);
+            Assert.Equal((int)draftBrightness, committedDisplay.EffectiveDisplay().Brightness);
+            Assert.Equal(2, committedDisplay.Revision);
 
             var layout = SettingsControl<Button>(settings, "home-settings-layout");
             var searchSettings = SettingsControl<TextBox>(settings, "home-settings-search");
@@ -542,7 +561,7 @@ public sealed partial class UnifiedHomeContentTests
             SettleFixtureLayout(window);
             Assert.Same(fragment, SettingsControl<CuiContainerControl>(settings, "home-appearance-settings"));
             Assert.Equal(draftBrightness, brightness.Value);
-            Assert.Equal(savedBytes, await File.ReadAllBytesAsync(file, testToken));
+            Assert.Equal(committedBytes, await File.ReadAllBytesAsync(file, testToken));
 
             ClickSettingsButton(window, SettingsControl<Button>(settings, "home-settings-back"));
             await settings.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), testToken);
@@ -573,8 +592,8 @@ public sealed partial class UnifiedHomeContentTests
             ClickSettingsButton(window, appearance);
             await settings.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), testToken);
             SettleFixtureLayout(window);
-            Assert.Equal(savedBrightness, brightness.Value);
-            Assert.Equal(savedBytes, await File.ReadAllBytesAsync(file, testToken));
+            Assert.Equal(draftBrightness, brightness.Value);
+            Assert.Equal(committedBytes, await File.ReadAllBytesAsync(file, testToken));
 
             Assert.True(await session.TryPrepareToCloseAsync());
             await session.CloseAndDrainAsync();

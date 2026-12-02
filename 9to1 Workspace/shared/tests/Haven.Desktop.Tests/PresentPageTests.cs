@@ -78,7 +78,9 @@ public sealed class PresentPageTests
             var destination = Path.Combine(Path.GetTempPath(), "present-focused.pptx");
             Assert.True(await page.ExportToPathAsync(destination));
             Assert.Equal(destination, exporter.LastPath);
-            Assert.Same(page.Document, exporter.LastDocument);
+            Assert.NotSame(page.Document, exporter.LastDocument);
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(page.Document),
+                System.Text.Json.JsonSerializer.Serialize(exporter.LastDocument));
         }
         finally { window.Content = null; window.Close(); }
     }

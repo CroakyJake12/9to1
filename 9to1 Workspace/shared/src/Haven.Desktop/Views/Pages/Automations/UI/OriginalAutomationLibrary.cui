@@ -10,219 +10,239 @@
     <Action name="FollowSavedGraphConnection" command="graph-node" parameter="{Binding graphConnection.Target}" />
     <Action name="RecoverPublishedAutomationGraph" command="recover-graph-publication" />
   </Actions>
-  <Page id="saved-automation-library" AccessibleName="Saved automation library">
-    <Container Type="Vertical Stack" Margin="24" VerticalScrolling="True" CellGap="16">
-      <Text Text="Saved automation library" FontSize="28" FontWeight="Bold" />
-      <Text Text="Browse saved settings, review legacy automations, and edit disabled automations with individual Home approval." TextWrapping="Wrap" />
-      <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasCreationSource}">
-        <Text Text="Create an Automation Draft" FontSize="22" FontWeight="SemiBold" />
-        <Text Text="Save the first step: a named, disabled Automation with an empty canonical graph Draft. Home reviews the graph and saved definition separately. This does not configure a schedule or run the Automation." TextWrapping="Wrap" />
-        <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" />
-        <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}">Create Draft for Home review</Button>
-        <Button id="automation-library-discard-new" action="discard-new" Interactive="{Binding CanDiscardNew}">Discard unsaved name</Button>
-        <Text id="automation-library-creation-status" Text="{Binding CreationStatus}" TextWrapping="Wrap" AccessibleName="Automation creation status" />
-        <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}">Check original creations</Button>
-        <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" />
-        <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
-          <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-            <Text Text="{Binding creation.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <Text Text="{Binding creation.Identity}" TextWrapping="Wrap" />
-            <Button action="RecoverOriginalAutomationCreation" Interactive="{Binding creation.CanRecover}">Review original creation recovery</Button>
+  <Page id="saved-automation-library" AccessibleName="Saved automation library" Background="{Resource CuiWorkspaceBrush}">
+    <Container Type="Grid" ColumnSizes="232 1fr" RowSizes="Auto 1fr" id="automation-library-atlas-layout">
+      <Container Type="Vertical Stack" Column="1" MinHeight="64" Padding="20,10" CellGap="4" Background="{Resource CuiPanelBrush}">
+        <Text Text="Saved automation library" FontSize="16" FontWeight="650" TextWrapping="Wrap" />
+        <Text Text="Browse saved settings, review legacy automations, and edit disabled automations with individual Home approval." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
+      </Container>
+      <Container Type="Vertical Stack" RowSpan="2" id="automation-library-atlas-rail" Padding="12" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
+        <Text Text="Automations" FontSize="18" FontWeight="650" TextWrapping="Wrap" />
+        <Text Text="LIBRARY" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Input id="automation-library-search" Type="Text" PlaceholderText="Search names and instructions" AccessibleName="Search saved automations" Value="{Binding Search, Mode=TwoWay}" Interactive="{Binding CanRefresh}" MinHeight="36" />
+        <Container Type="Vertical Stack" CellGap="8">
+          <Button id="automation-library-refresh" action="refresh" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Search and refresh</Button>
+          <Button id="automation-library-archives" action="archives" Text="{Binding ArchiveLabel}" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" />
+          <Text Text="{Binding PageLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text id="automation-library-status" Text="{Binding Status}" TextWrapping="Wrap" AccessibleName="Saved library status" FontWeight="550" />
+        </Container>
+        <Repeat Source="{Binding Rows}" As="automation" Key="{Binding automation.Key}">
+          <Container Type="Vertical Stack" Margin="0,0,0,6" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="10">
+            <Text Text="{Binding automation.Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding automation.Status}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding automation.Schedule}" TextWrapping="Wrap" FontWeight="550" />
+            <Button id="automation-library-open" action="OpenSavedAutomation" Interactive="{Binding automation.CanOpen}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">View saved settings</Button>
           </Container>
         </Repeat>
+        <Button id="automation-library-older" action="older" Interactive="{Binding CanOlder}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Older saved automations</Button>
       </Container>
-      <Input id="automation-library-search" Type="Text" PlaceholderText="Search names and instructions" AccessibleName="Search saved automations" Value="{Binding Search, Mode=TwoWay}" Interactive="{Binding CanRefresh}" />
-      <Container Type="Vertical Stack" CellGap="8">
-        <Button id="automation-library-refresh" action="refresh" Interactive="{Binding CanRefresh}">Search and refresh</Button>
-        <Button id="automation-library-archives" action="archives" Text="{Binding ArchiveLabel}" Interactive="{Binding CanRefresh}" />
-        <Text Text="{Binding PageLabel}" FontWeight="SemiBold" />
-        <Text id="automation-library-status" Text="{Binding Status}" TextWrapping="Wrap" AccessibleName="Saved library status" />
-      </Container>
-      <Repeat Source="{Binding Rows}" As="automation" Key="{Binding automation.Key}">
-        <Container Type="Vertical Stack" Margin="0,0,0,10" CellGap="6">
-          <Text Text="{Binding automation.Name}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="{Binding automation.Status}" TextWrapping="Wrap" />
-          <Text Text="{Binding automation.Schedule}" />
-          <Button id="automation-library-open" action="OpenSavedAutomation" Interactive="{Binding automation.CanOpen}">View saved settings</Button>
-        </Container>
-      </Repeat>
-      <Button id="automation-library-older" action="older" Interactive="{Binding CanOlder}">Older saved automations</Button>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Text id="automation-library-selected-name" Text="{Binding SelectedName}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <Text Text="{Binding SelectedState}" TextWrapping="Wrap" />
-        <Text Text="{Binding SelectedSchedule}" TextWrapping="Wrap" />
-        <Text Text="{Binding Instruction}" TextWrapping="Wrap" />
-        <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasGraphPublicationRecovery}">
-          <Text id="automation-library-graph-recovery-status" Text="{Binding GraphPublicationRecoveryStatus}" TextWrapping="Wrap" AccessibleName="Graph publication recovery status" />
-          <Button id="automation-library-recover-published-graph" action="RecoverPublishedAutomationGraph" Interactive="{Binding CanRecoverGraphPublication}">Review binding recovery for published graph</Button>
-        </Container>
-        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasRunHistorySource}">
-          <Text Text="Saved run history" FontSize="20" FontWeight="SemiBold" />
-          <Button id="automation-library-refresh-runs" action="refresh-runs" Interactive="{Binding CanRefreshRuns}">Refresh run history</Button>
-          <Text Text="{Binding RunHistoryPageLabel}" FontWeight="SemiBold" />
-          <Text id="automation-library-run-history-status" Text="{Binding RunHistoryStatus}" TextWrapping="Wrap" AccessibleName="Saved run history status" />
-          <Repeat Source="{Binding RunHistoryRows}" As="savedRun" Key="{Binding savedRun.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,12">
-              <Text Text="{Binding savedRun.Status}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding savedRun.Identity}" TextWrapping="Wrap" />
-              <Text Text="{Binding savedRun.Timing}" TextWrapping="Wrap" />
-              <Text Text="{Binding savedRun.Revision}" TextWrapping="Wrap" />
-              <Text Text="{Binding savedRun.Content}" TextWrapping="Wrap" />
-            </Container>
-          </Repeat>
-          <Button id="automation-library-older-runs" action="older-runs" Interactive="{Binding CanOlderRuns}">Older saved runs</Button>
-          <Text Text="Saved lifecycle facts are shown with their original Run IDs and pinned revisions. Result and error contents, inputs, outputs and continuation details are hidden here. Reading history does not run, retry or change a workflow." TextWrapping="Wrap" />
-        </Container>
-        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasStoredGraph}">
-          <Button id="automation-open-graph-editor" action="open-graph-editor" Interactive="{Binding CanOpenGraphEditor}">Open graph Draft editor</Button>
-        </Container>
-        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasGraphEditor}">
-          <Text Text="Graph Draft editor" FontSize="22" FontWeight="SemiBold" />
-          <Text id="automation-graph-editor-identity" Text="{Binding GraphEditorIdentity}" TextWrapping="Wrap" />
-          <Text id="automation-graph-editor-status" Text="{Binding GraphEditorStatus}" TextWrapping="Wrap" AccessibleName="Graph Draft editing status" />
-          <Text Text="Save sends this exact graph Draft and its Automation link for separate Home reviews. Activate publishes an already-saved revision; execution stays disabled. Discard local edits before switching automations or refreshing." TextWrapping="Wrap" />
-          <Text Text="Add a registered node" FontWeight="SemiBold" />
-          <Input id="automation-draft-node-search" Type="Text" Value="{Binding GraphEditorSearch, Mode=TwoWay}" PlaceholderText="Find a registered node" Interactive="{Binding CanSearchGraphTypes}" AccessibleName="Search registered graph node types" />
-          <Repeat Source="{Binding GraphEditorTypes}" As="draftType" Key="{Binding draftType.Key}">
+      <Container Type="Vertical Stack" Row="1" Column="1" id="automation-library-atlas-detail" Padding="20,16" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasCreationSource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+          <Text Text="Create an Automation Draft" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text Text="Save the first step: a named, disabled Automation with an empty canonical graph Draft. Home reviews the graph and saved definition separately. This does not configure a schedule or run the Automation." TextWrapping="Wrap" FontWeight="550" />
+          <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" MinHeight="36" />
+          <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Create Draft for Home review</Button>
+          <Button id="automation-library-discard-new" action="discard-new" Interactive="{Binding CanDiscardNew}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Discard unsaved name</Button>
+          <Text id="automation-library-creation-status" Text="{Binding CreationStatus}" TextWrapping="Wrap" AccessibleName="Automation creation status" FontWeight="550" />
+          <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Check original creations</Button>
+          <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" FontWeight="550" />
+          <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
             <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding draftType.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding draftType.Detail}" TextWrapping="Wrap" />
-              <Button action="AddDraftGraphNode" Interactive="{Binding draftType.CanUse}">Add node</Button>
+              <Text Text="{Binding creation.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Text Text="{Binding creation.Identity}" TextWrapping="Wrap" FontWeight="550" />
+              <Button action="RecoverOriginalAutomationCreation" Interactive="{Binding creation.CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review original creation recovery</Button>
             </Container>
           </Repeat>
-          <Text Text="Draft nodes" FontWeight="SemiBold" />
-          <Text Text="{Binding GraphEditorPageLabel}" />
-          <Repeat Source="{Binding GraphEditorNodes}" As="draftNode" Key="{Binding draftNode.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding draftNode.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding draftNode.Detail}" TextWrapping="Wrap" />
-              <Button action="SelectDraftGraphNode" Interactive="{Binding draftNode.CanUse}">Select draft node</Button>
-            </Container>
-          </Repeat>
-          <Button action="draft-graph-back" Interactive="{Binding CanPreviousGraphDraftPage}">Previous draft nodes</Button>
-          <Button action="draft-graph-next" Interactive="{Binding CanNextGraphDraftPage}">Next draft nodes</Button>
-          <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasGraphValue}">
-            <Text Text="Literal value" FontWeight="SemiBold" />
-            <Input id="automation-draft-node-value" Type="Text" Value="{Binding GraphEditorValue, Mode=TwoWay}" Interactive="{Binding CanEditGraphValue}" Multiline="True" MinHeight="80" TextWrapping="Wrap" AccessibleName="Selected node literal value" />
-            <Button id="automation-apply-draft-value" action="apply-graph-value" Interactive="{Binding CanApplyGraphValue}">Apply value to local draft</Button>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="14">
+          <Text id="automation-library-selected-name" Text="{Binding SelectedName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text Text="{Binding SelectedState}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
+          <Text Text="{Binding SelectedSchedule}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
+          <Text Text="{Binding Instruction}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasGraphPublicationRecovery}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Text id="automation-library-graph-recovery-status" Text="{Binding GraphPublicationRecoveryStatus}" TextWrapping="Wrap" AccessibleName="Graph publication recovery status" FontWeight="550" />
+            <Button id="automation-library-recover-published-graph" action="RecoverPublishedAutomationGraph" Interactive="{Binding CanRecoverGraphPublication}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review binding recovery for published graph</Button>
           </Container>
-          <Button action="remove-graph-node" Interactive="{Binding CanRemoveGraphNode}">Remove selected node</Button>
-          <Text Text="Typed ports" FontWeight="SemiBold" />
-          <Text Text="Choose an output port, then an input port. The shared graph checks types and connection limits." TextWrapping="Wrap" />
-          <Text Text="{Binding GraphEditorPortsLabel}" TextWrapping="Wrap" />
-          <Repeat Source="{Binding GraphEditorPorts}" As="draftPort" Key="{Binding draftPort.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding draftPort.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding draftPort.Detail}" TextWrapping="Wrap" />
-              <Button action="SelectDraftGraphPort" Interactive="{Binding draftPort.CanUse}">Choose port</Button>
-            </Container>
-          </Repeat>
-          <Button id="automation-connect-draft-ports" action="connect-graph-ports" Interactive="{Binding CanConnectGraphPorts}">Connect selected ports</Button>
-          <Text Text="Selected node connections" FontWeight="SemiBold" />
-          <Repeat Source="{Binding GraphEditorConnections}" As="draftConnection" Key="{Binding draftConnection.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding draftConnection.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding draftConnection.Detail}" TextWrapping="Wrap" />
-              <Button action="DeleteDraftGraphConnection" Interactive="{Binding draftConnection.CanUse}">Delete connection</Button>
-            </Container>
-          </Repeat>
-          <Button id="automation-undo-draft" action="undo-graph-edit" Interactive="{Binding CanUndoGraphEdit}">Undo draft change</Button>
-          <Button id="automation-redo-draft" action="redo-graph-edit" Interactive="{Binding CanRedoGraphEdit}">Redo draft change</Button>
-          <Button id="automation-save-graph-draft" action="save-graph-draft" Interactive="{Binding CanSaveGraphDraft}">Save graph Draft for Home review</Button>
-          <Button id="automation-activate-graph-draft" action="activate-graph-draft" Interactive="{Binding CanActivateGraphDraft}">Activate saved graph for Home review</Button>
-          <Button id="automation-discard-graph" action="discard-graph-edits" Interactive="{Binding CanDiscardGraphEdits}">Discard local graph and close editor</Button>
-        </Container>
-        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasStoredGraph}">
-          <Text Text="Saved graph" FontSize="20" FontWeight="SemiBold" />
-          <Text Text="Inspect the actual saved snapshot. These controls do not edit, activate, test or run the workflow." TextWrapping="Wrap" />
-          <Text id="automation-library-graph-status" Text="{Binding GraphStatus}" TextWrapping="Wrap" AccessibleName="Saved graph inspection status" />
-          <Text Text="{Binding GraphIdentity}" TextWrapping="Wrap" />
-          <Text Text="Payload SHA-256" FontWeight="SemiBold" />
-          <Text Text="{Binding GraphDigest}" TextWrapping="Wrap" />
-          <Input id="automation-library-graph-search" Type="Text" Value="{Binding GraphNodeSearch, Mode=TwoWay}" PlaceholderText="Find nodes by name, category, action, target or ID" Interactive="{Binding CanInspectGraph}" AccessibleName="Search saved graph nodes" />
-          <Text Text="{Binding GraphPageLabel}" />
-          <Repeat Source="{Binding GraphNodes}" As="graphNode" Key="{Binding graphNode.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding graphNode.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding graphNode.Category}" TextWrapping="Wrap" />
-              <Text Text="{Binding graphNode.Identity}" TextWrapping="Wrap" />
-              <Button action="InspectSavedGraphNode" Interactive="{Binding graphNode.CanOpen}">Inspect node</Button>
-            </Container>
-          </Repeat>
-          <Button action="graph-back" Interactive="{Binding CanGraphBack}">Previous nodes</Button>
-          <Button action="graph-next" Interactive="{Binding CanGraphNext}">Next nodes</Button>
-          <Text Text="{Binding GraphNodeTitle}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="{Binding GraphNodeIdentity}" TextWrapping="Wrap" />
-          <Text Text="{Binding GraphNodeAction}" TextWrapping="Wrap" />
-          <Text Text="{Binding GraphNodeDevice}" TextWrapping="Wrap" />
-          <Text Text="{Binding GraphPortSummary}" TextWrapping="Wrap" />
-          <Repeat Source="{Binding GraphPorts}" As="graphPort" Key="{Binding graphPort.Key}">
-            <Container Type="Vertical Stack" CellGap="4">
-              <Text Text="{Binding graphPort.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding graphPort.Detail}" TextWrapping="Wrap" />
-            </Container>
-          </Repeat>
-          <Text Text="Stored parameters" FontWeight="SemiBold" />
-          <Repeat Source="{Binding GraphParameters}" As="graphParameter" Key="{Binding graphParameter.Key}">
-            <Container Type="Vertical Stack" CellGap="4">
-              <Text Text="{Binding graphParameter.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding graphParameter.Detail}" TextWrapping="Wrap" />
-            </Container>
-          </Repeat>
-          <Text Text="{Binding GraphFieldSummary}" TextWrapping="Wrap" />
-          <Text Text="Connections" FontWeight="SemiBold" />
-          <Text Text="{Binding GraphConnectionPageLabel}" />
-          <Repeat Source="{Binding GraphConnections}" As="graphConnection" Key="{Binding graphConnection.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding graphConnection.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding graphConnection.Detail}" TextWrapping="Wrap" />
-              <Button action="FollowSavedGraphConnection" Interactive="{Binding graphConnection.CanOpen}">Inspect connected node</Button>
-            </Container>
-          </Repeat>
-          <Button action="graph-links-back" Interactive="{Binding CanGraphLinksBack}">Previous connections</Button>
-          <Button action="graph-links-next" Interactive="{Binding CanGraphLinksNext}">Next connections</Button>
-          <Text Text="Structure and saved configuration diagnostics" FontWeight="SemiBold" />
-          <Text Text="These checks do not establish permissions, live device or capability availability, or execution readiness." TextWrapping="Wrap" />
-          <Text Text="{Binding GraphDiagnosticPageLabel}" />
-          <Repeat Source="{Binding GraphDiagnostics}" As="graphDiagnostic" Key="{Binding graphDiagnostic.Key}">
-            <Container Type="Vertical Stack" CellGap="4">
-              <Text Text="{Binding graphDiagnostic.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding graphDiagnostic.Detail}" TextWrapping="Wrap" />
-            </Container>
-          </Repeat>
-          <Button action="graph-diagnostics-back" Interactive="{Binding CanGraphDiagnosticsBack}">Previous diagnostics</Button>
-          <Button action="graph-diagnostics-next" Interactive="{Binding CanGraphDiagnosticsNext}">Next diagnostics</Button>
-        </Container>
-        <Text id="automation-graph-publication-status" Text="{Binding GraphPublicationStatus}" TextWrapping="Wrap" AccessibleName="Automation graph publication status" />
-        <Text Text="{Binding Review}" TextWrapping="Wrap" />
-        <Text Text="Recovering legacy settings marks them for attention and disables execution. Saving edits or disabling also requires individual Home approval. Running requires separate setup and approval." TextWrapping="Wrap" />
-        <Button id="automation-library-recover" action="recover" Interactive="{Binding CanRecover}">Review saved settings</Button>
-        <Button id="automation-library-disable" action="disable" Interactive="{Binding CanDisable}">Disable saved automation</Button>
-        <Button id="automation-library-archive" action="archive" Interactive="{Binding CanArchive}">Archive disabled automation</Button>
-        <Button id="automation-library-restore" action="restore" Interactive="{Binding CanRestore}">Restore as disabled</Button>
-        <Text Text="Archive and Restore each require individual Home review. They preserve the Automation identity, graph and run history. Restore keeps execution disabled and does not schedule a run." TextWrapping="Wrap" />
-        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasEditSelection}">
-          <Text Text="Edit saved settings" FontSize="20" FontWeight="SemiBold" />
-          <Text Text="Edit a recovered, disabled automation. Save sends these exact changes to Home for review and keeps execution disabled. Discard unsaved edits before switching rows or refreshing." TextWrapping="Wrap" />
-          <Text Text="Name" />
-          <Input id="automation-library-edit-name" Type="Text" Value="{Binding EditName, Mode=TwoWay}" Interactive="{Binding CanEditName}" AccessibleName="Automation name" />
-          <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowPlainInstruction}">
-          <Text Text="Instructions" />
-          <Input id="automation-library-edit-instruction" Type="Text" Value="{Binding EditInstruction, Mode=TwoWay}" Interactive="{Binding CanEditContent}" Multiline="True" MinHeight="140" TextWrapping="Wrap" AccessibleName="Automation instructions" />
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasRunHistorySource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Text Text="Saved run history" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Button id="automation-library-refresh-runs" action="refresh-runs" Interactive="{Binding CanRefreshRuns}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Refresh run history</Button>
+            <Text Text="{Binding RunHistoryPageLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text id="automation-library-run-history-status" Text="{Binding RunHistoryStatus}" TextWrapping="Wrap" AccessibleName="Saved run history status" FontWeight="550" />
+            <Repeat Source="{Binding RunHistoryRows}" As="savedRun" Key="{Binding savedRun.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,12" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding savedRun.Status}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding savedRun.Identity}" TextWrapping="Wrap" FontWeight="550" />
+                <Text Text="{Binding savedRun.Timing}" TextWrapping="Wrap" FontWeight="550" />
+                <Text Text="{Binding savedRun.Revision}" TextWrapping="Wrap" FontWeight="550" />
+                <Text Text="{Binding savedRun.Content}" TextWrapping="Wrap" FontWeight="550" />
+              </Container>
+            </Repeat>
+            <Button id="automation-library-older-runs" action="older-runs" Interactive="{Binding CanOlderRuns}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Older saved runs</Button>
+            <Text Text="Saved lifecycle facts are shown with their original Run IDs and pinned revisions. Result and error contents, inputs, outputs and continuation details are hidden here. Reading history does not run, retry or change a workflow." TextWrapping="Wrap" FontWeight="550" />
           </Container>
-          <Text Text="{Binding EditScheduleKind}" FontWeight="SemiBold" />
-          <Text Text="{Binding EditScheduleHint}" TextWrapping="Wrap" />
-          <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowPlainInstruction}">
-          <Input id="automation-library-edit-schedule" Type="Text" Value="{Binding EditScheduleValue, Mode=TwoWay}" Interactive="{Binding CanEditContent}" AccessibleName="Saved schedule time or interval" />
-          <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasEditDay}">
-            <Text Text="Day of week" />
-            <Input id="automation-library-edit-day" Type="Text" Value="{Binding EditDay, Mode=TwoWay}" Interactive="{Binding CanEditContent}" AccessibleName="Schedule day of week, Monday to Sunday" />
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasStoredGraph}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Button id="automation-open-graph-editor" action="open-graph-editor" Interactive="{Binding CanOpenGraphEditor}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Open graph Draft editor</Button>
           </Container>
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasGraphEditor}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Text Text="Graph Draft editor" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text id="automation-graph-editor-identity" Text="{Binding GraphEditorIdentity}" TextWrapping="Wrap" FontWeight="550" />
+            <Text id="automation-graph-editor-status" Text="{Binding GraphEditorStatus}" TextWrapping="Wrap" AccessibleName="Graph Draft editing status" FontWeight="550" />
+            <Text Text="Save sends this exact graph Draft and its Automation link for separate Home reviews. Activate publishes an already-saved revision; execution stays disabled. Discard local edits before switching automations or refreshing." TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="Add a registered node" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Input id="automation-draft-node-search" Type="Text" Value="{Binding GraphEditorSearch, Mode=TwoWay}" PlaceholderText="Find a registered node" Interactive="{Binding CanSearchGraphTypes}" AccessibleName="Search registered graph node types" MinHeight="36" />
+            <Repeat Source="{Binding GraphEditorTypes}" As="draftType" Key="{Binding draftType.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding draftType.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding draftType.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="AddDraftGraphNode" Interactive="{Binding draftType.CanUse}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Add node</Button>
+              </Container>
+            </Repeat>
+            <Text Text="Draft nodes" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding GraphEditorPageLabel}" FontWeight="550" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphEditorNodes}" As="draftNode" Key="{Binding draftNode.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding draftNode.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding draftNode.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="SelectDraftGraphNode" Interactive="{Binding draftNode.CanUse}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Select draft node</Button>
+              </Container>
+            </Repeat>
+            <Button action="draft-graph-back" Interactive="{Binding CanPreviousGraphDraftPage}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Previous draft nodes</Button>
+            <Button action="draft-graph-next" Interactive="{Binding CanNextGraphDraftPage}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Next draft nodes</Button>
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasGraphValue}">
+              <Text Text="Literal value" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Input id="automation-draft-node-value" Type="Text" Value="{Binding GraphEditorValue, Mode=TwoWay}" Interactive="{Binding CanEditGraphValue}" Multiline="True" MinHeight="80" TextWrapping="Wrap" AccessibleName="Selected node literal value" />
+              <Button id="automation-apply-draft-value" action="apply-graph-value" Interactive="{Binding CanApplyGraphValue}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Apply value to local draft</Button>
+            </Container>
+            <Button action="remove-graph-node" Interactive="{Binding CanRemoveGraphNode}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Remove selected node</Button>
+            <Text Text="Typed ports" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="Choose an output port, then an input port. The shared graph checks types and connection limits." TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding GraphEditorPortsLabel}" TextWrapping="Wrap" FontWeight="550" />
+            <Repeat Source="{Binding GraphEditorPorts}" As="draftPort" Key="{Binding draftPort.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding draftPort.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding draftPort.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="SelectDraftGraphPort" Interactive="{Binding draftPort.CanUse}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Choose port</Button>
+              </Container>
+            </Repeat>
+            <Button id="automation-connect-draft-ports" action="connect-graph-ports" Interactive="{Binding CanConnectGraphPorts}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Connect selected ports</Button>
+            <Text Text="Selected node connections" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphEditorConnections}" As="draftConnection" Key="{Binding draftConnection.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding draftConnection.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding draftConnection.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="DeleteDraftGraphConnection" Interactive="{Binding draftConnection.CanUse}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Delete connection</Button>
+              </Container>
+            </Repeat>
+            <Button id="automation-undo-draft" action="undo-graph-edit" Interactive="{Binding CanUndoGraphEdit}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Undo draft change</Button>
+            <Button id="automation-redo-draft" action="redo-graph-edit" Interactive="{Binding CanRedoGraphEdit}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Redo draft change</Button>
+            <Button id="automation-test-graph-draft" action="test-graph-draft" Interactive="{Binding CanTestGraphDraft}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Test current draft · simulated</Button>
+            <Text Text="This test uses the local draft's literal values and simulated actions. It does not read external inputs, activate the Automation or create a saved run." TextWrapping="Wrap" FontWeight="550" />
+            <Text id="automation-graph-test-status" Text="{Binding GraphTestStatus}" TextWrapping="Wrap" AccessibleName="Draft simulation status" FontWeight="550" />
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasGraphTestResult}">
+              <Text id="automation-graph-test-identity" Text="{Binding GraphTestIdentity}" TextWrapping="Wrap" FontWeight="550" />
+              <Repeat Source="{Binding GraphTestRows}" As="testRow" Key="{Binding testRow.Key}">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="{Binding testRow.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text Text="{Binding testRow.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                </Container>
+              </Repeat>
+            </Container>
+            <Button id="automation-save-graph-draft" action="save-graph-draft" Interactive="{Binding CanSaveGraphDraft}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Save graph Draft for Home review</Button>
+            <Button id="automation-activate-graph-draft" action="activate-graph-draft" Interactive="{Binding CanActivateGraphDraft}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Activate saved graph for Home review</Button>
+            <Button id="automation-discard-graph" action="discard-graph-edits" Interactive="{Binding CanDiscardGraphEdits}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Discard local graph and close editor</Button>
           </Container>
-          <Button id="automation-library-save-edits" action="save-edits" Interactive="{Binding CanSaveEdits}">Save edits for Home review</Button>
-          <Button id="automation-library-discard-edits" action="discard-edits" Interactive="{Binding CanDiscardEdits}">Discard unsaved edits</Button>
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasStoredGraph}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Text Text="Saved graph" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="Inspect the actual saved snapshot. These controls do not edit, activate, test or run the workflow." TextWrapping="Wrap" FontWeight="550" />
+            <Text id="automation-library-graph-status" Text="{Binding GraphStatus}" TextWrapping="Wrap" AccessibleName="Saved graph inspection status" FontWeight="550" />
+            <Text Text="{Binding GraphIdentity}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="Payload SHA-256" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding GraphDigest}" TextWrapping="Wrap" FontWeight="550" />
+            <Input id="automation-library-graph-search" Type="Text" Value="{Binding GraphNodeSearch, Mode=TwoWay}" PlaceholderText="Find nodes by name, category, action, target or ID" Interactive="{Binding CanInspectGraph}" AccessibleName="Search saved graph nodes" MinHeight="36" />
+            <Text Text="{Binding GraphPageLabel}" FontWeight="550" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphNodes}" As="graphNode" Key="{Binding graphNode.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding graphNode.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding graphNode.Category}" TextWrapping="Wrap" FontWeight="550" />
+                <Text Text="{Binding graphNode.Identity}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="InspectSavedGraphNode" Interactive="{Binding graphNode.CanOpen}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Inspect node</Button>
+              </Container>
+            </Repeat>
+            <Button action="graph-back" Interactive="{Binding CanGraphBack}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Previous nodes</Button>
+            <Button action="graph-next" Interactive="{Binding CanGraphNext}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Next nodes</Button>
+            <Text Text="{Binding GraphNodeTitle}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding GraphNodeIdentity}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding GraphNodeAction}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding GraphNodeDevice}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding GraphPortSummary}" TextWrapping="Wrap" FontWeight="550" />
+            <Repeat Source="{Binding GraphPorts}" As="graphPort" Key="{Binding graphPort.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding graphPort.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding graphPort.Detail}" TextWrapping="Wrap" FontWeight="550" />
+              </Container>
+            </Repeat>
+            <Text Text="Stored parameters" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphParameters}" As="graphParameter" Key="{Binding graphParameter.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding graphParameter.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding graphParameter.Detail}" TextWrapping="Wrap" FontWeight="550" />
+              </Container>
+            </Repeat>
+            <Text Text="{Binding GraphFieldSummary}" TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="Connections" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding GraphConnectionPageLabel}" FontWeight="550" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphConnections}" As="graphConnection" Key="{Binding graphConnection.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Margin="0,0,0,8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding graphConnection.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding graphConnection.Detail}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="FollowSavedGraphConnection" Interactive="{Binding graphConnection.CanOpen}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Inspect connected node</Button>
+              </Container>
+            </Repeat>
+            <Button action="graph-links-back" Interactive="{Binding CanGraphLinksBack}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Previous connections</Button>
+            <Button action="graph-links-next" Interactive="{Binding CanGraphLinksNext}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Next connections</Button>
+            <Text Text="Structure and saved configuration diagnostics" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="These checks do not establish permissions, live device or capability availability, or execution readiness." TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="{Binding GraphDiagnosticPageLabel}" FontWeight="550" TextWrapping="Wrap" />
+            <Repeat Source="{Binding GraphDiagnostics}" As="graphDiagnostic" Key="{Binding graphDiagnostic.Key}">
+              <Container Type="Vertical Stack" CellGap="6" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12">
+                <Text Text="{Binding graphDiagnostic.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding graphDiagnostic.Detail}" TextWrapping="Wrap" FontWeight="550" />
+              </Container>
+            </Repeat>
+            <Button action="graph-diagnostics-back" Interactive="{Binding CanGraphDiagnosticsBack}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Previous diagnostics</Button>
+            <Button action="graph-diagnostics-next" Interactive="{Binding CanGraphDiagnosticsNext}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Next diagnostics</Button>
+          </Container>
+          <Text id="automation-graph-publication-status" Text="{Binding GraphPublicationStatus}" TextWrapping="Wrap" AccessibleName="Automation graph publication status" FontWeight="550" />
+          <Text Text="{Binding Review}" TextWrapping="Wrap" FontWeight="550" />
+          <Text Text="Recovering legacy settings marks them for attention and disables execution. Saving edits or disabling also requires individual Home approval. Running requires separate setup and approval." TextWrapping="Wrap" FontWeight="550" />
+          <Button id="automation-library-recover" action="recover" Interactive="{Binding CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review saved settings</Button>
+          <Button id="automation-library-disable" action="disable" Interactive="{Binding CanDisable}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Disable saved automation</Button>
+          <Button id="automation-library-archive" action="archive" Interactive="{Binding CanArchive}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Archive disabled automation</Button>
+          <Button id="automation-library-restore" action="restore" Interactive="{Binding CanRestore}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Restore as disabled</Button>
+          <Text Text="Archive and Restore each require individual Home review. They preserve the Automation identity, graph and run history. Restore keeps execution disabled and does not schedule a run." TextWrapping="Wrap" FontWeight="550" />
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasEditSelection}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+            <Text Text="Edit saved settings" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="Edit a recovered, disabled automation. Save sends these exact changes to Home for review and keeps execution disabled. Discard unsaved edits before switching rows or refreshing." TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="Name" FontWeight="550" TextWrapping="Wrap" />
+            <Input id="automation-library-edit-name" Type="Text" Value="{Binding EditName, Mode=TwoWay}" Interactive="{Binding CanEditName}" AccessibleName="Automation name" MinHeight="36" />
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowPlainInstruction}">
+              <Text Text="Instructions" FontWeight="550" TextWrapping="Wrap" />
+              <Input id="automation-library-edit-instruction" Type="Text" Value="{Binding EditInstruction, Mode=TwoWay}" Interactive="{Binding CanEditContent}" Multiline="True" MinHeight="140" TextWrapping="Wrap" AccessibleName="Automation instructions" />
+            </Container>
+            <Text Text="{Binding EditScheduleKind}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="{Binding EditScheduleHint}" TextWrapping="Wrap" FontWeight="550" />
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowPlainInstruction}">
+              <Input id="automation-library-edit-schedule" Type="Text" Value="{Binding EditScheduleValue, Mode=TwoWay}" Interactive="{Binding CanEditContent}" AccessibleName="Saved schedule time or interval" MinHeight="36" />
+              <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding HasEditDay}">
+                <Text Text="Day of week" FontWeight="550" TextWrapping="Wrap" />
+                <Input id="automation-library-edit-day" Type="Text" Value="{Binding EditDay, Mode=TwoWay}" Interactive="{Binding CanEditContent}" AccessibleName="Schedule day of week, Monday to Sunday" MinHeight="36" />
+              </Container>
+            </Container>
+            <Button id="automation-library-save-edits" action="save-edits" Interactive="{Binding CanSaveEdits}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Save edits for Home review</Button>
+            <Button id="automation-library-discard-edits" action="discard-edits" Interactive="{Binding CanDiscardEdits}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Discard unsaved edits</Button>
+          </Container>
+          <Text id="automation-library-change-status" Text="{Binding ChangeStatus}" TextWrapping="Wrap" AccessibleName="Saved automation change status" FontWeight="550" />
         </Container>
-        <Text id="automation-library-change-status" Text="{Binding ChangeStatus}" TextWrapping="Wrap" AccessibleName="Saved automation change status" />
       </Container>
     </Container>
   </Page>

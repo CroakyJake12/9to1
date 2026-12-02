@@ -17,7 +17,10 @@ from typing import Any
 
 
 def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -133,35 +136,69 @@ class Outcome:
     failures: Mapping[str, BaseException]
 
 
-def _bounded(callbacks: Mapping[str, Callable[[float], Any]], timeout: float
-             ) -> tuple[dict[str, Any], dict[str, BaseException]]:
-    """Invoke every callback once; wait at most one shared timeout."""
+def bounded_callbacks(callbacks: Mapping[str, Callable[[float], Any]], timeout: float
+                      ) -> tuple[dict[str, Any], dict[str, BaseException]]:
+    """Admit independent callbacks once under a shared, finite wait budget.
+
+    A rejected thread cannot suppress peer admission or execute later. Already
+    admitted callbacks retain their own identity and timeout responsibility.
+    """
+    if not _number(timeout) or not 0 < timeout <= threading.TIMEOUT_MAX:
+        raise ValueError("Callback timeout must be finite, positive and supported by the host")
+    callbacks = dict(callbacks)  # Callback mutation cannot change this admitted set.
     completed: queue.Queue = queue.Queue()
     deadline = time.monotonic() + timeout
 
-    def invoke(name: str, callback: Callable[[float], Any]) -> None:
+    def invoke(name: str, callback: Callable[[float], Any], gate: threading.Event,
+               admission: list[bool]) -> None:
+        gate.wait()
+        if not admission[0]:
+            return
         try:
-            completed.put((name, True, callback(max(0.0, deadline - time.monotonic()))))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Callback deadline expired before execution")
+            value = callback(remaining)
         except BaseException as exc:
             completed.put((name, False, exc))
+        else:
+            completed.put((name, True, value))
 
     for name, callback in callbacks.items():
-        threading.Thread(target=invoke, args=(name, callback), daemon=True).start()
+        gate, admission = threading.Event(), [False]
+        try:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Callback deadline expired before worker admission")
+            threading.Thread(target=invoke, args=(name, callback, gate, admission),
+                             daemon=True, name="dulche-guard-" + str(name)).start()
+            admission[0] = True
+        except BaseException as exc:
+            completed.put((name, False, exc))
+        finally:
+            # Even a native thread created before start() raised must first
+            # observe its exact, permanently refused admission.
+            gate.set()
     results: dict[str, Any] = {}
     errors: dict[str, BaseException] = {}
     pending = set(callbacks)
     while pending:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
         try:
-            name, success, value = completed.get(timeout=remaining)
+            name, success, value = completed.get_nowait()
         except queue.Empty:
-            break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                name, success, value = completed.get(timeout=remaining)
+            except queue.Empty:
+                break
         pending.remove(name)
         (results if success else errors)[name] = value
     errors.update({name: TimeoutError("Callback deadline exceeded") for name in pending})
     return results, errors
+
+
+_bounded = bounded_callbacks  # Existing internal callers retain the same contract.
 
 
 def supervise(*, policies: Sequence[DevicePolicy], max_age: float,

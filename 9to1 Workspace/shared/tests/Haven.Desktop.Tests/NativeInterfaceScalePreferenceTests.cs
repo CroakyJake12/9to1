@@ -10,6 +10,66 @@ namespace Haven.Desktop.Tests;
 public sealed class NativeInterfaceScalePreferenceTests
 {
     [AvaloniaFact]
+    public async Task Display_preview_updates_chrome_then_persists_the_finished_gesture_without_changing_authored_preferences()
+    {
+        var directory = Directory.CreateTempSubdirectory("haven-display-levels-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "preferences.json");
+            var scope = new HomeThemeScope(HomeDataScope.DeviceLocal, "display-owner");
+            var saved = HomeThemePreference.Default(scope) with { Revision = 4, Display = new(HomeDisplayMode.Dark, 50, 50) };
+            var original = new JsonObject
+            {
+                [HomeNativePreferenceFile.ThemeKey] = JsonSerializer.SerializeToNode(saved, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                ["homeThemePreferenceRevision"] = 4, ["documentColour"] = "#DDEF28"
+            };
+            await File.WriteAllTextAsync(file, original.ToJsonString());
+            var firstBytes = await File.ReadAllBytesAsync(file);
+            var callbacks = new ConcurrentQueue<Action>();
+            NativeHomeThemePreferences Open() => new(file, scope, UserPreferencesService.ProjectLegacyHomeTheme,
+                _ => ValueTask.FromResult(true), callbacks.Enqueue);
+            var page = new object();
+            await using (var source = Open())
+            {
+                await source.RefreshAsync();
+                var model = new CakeOS.Cui.Runtime.CuiViewModel();
+                model.PropertyChanged += NativeHomeThemePreferences.UpdateDisplayReadout;
+                source.ApplyEditorBindings(model);
+                var target = model.Get("HomeDisplayTarget");
+                model.Set("HomeBrightness", 26d); model.Set("HomeColourContrast", 37d);
+                Assert.True(source.TryPreviewDisplay(page, target, model));
+                Assert.Equal(26, source.Context.Current.Accessibility.Brightness);
+                Assert.Equal(37, source.Context.Current.Accessibility.ColourContrast);
+                Assert.Equal(50, source.Current.Accessibility.Brightness);
+                Assert.Equal(firstBytes, await File.ReadAllBytesAsync(file));
+                Assert.False(source.TryPreviewDisplay(new object(), target, model));
+                var receipt = await source.ApplySettingsAsync(NativeHomeThemePreferences.CaptureDisplayDraft(target, model));
+                Assert.True(receipt.Succeeded);
+                source.EndDisplayPreview(page);
+                Assert.Equal(26, source.Context.Current.Accessibility.Brightness);
+                await source.RefreshAsync();
+                Assert.Equal(26, source.Current.Accessibility.Brightness);
+                Assert.Equal(37, source.Current.Accessibility.ColourContrast);
+                Assert.False(source.TryPreviewDisplay(page, target, model));
+                Assert.True((await source.ApplySettingsAsync(source.SettingsBindings()["HomeHighContrastTarget"])).Succeeded);
+                await source.RefreshAsync();
+                source.ApplyEditorBindings(model);
+                Assert.Equal(false, source.SettingsBindings()["HomeDisplayLevelsAvailable"]);
+                model.Set("HomeBrightness", 41d);
+                Assert.Equal(false, model.Get("HomeCanApplyLevels"));
+                Assert.False(source.TryPreviewDisplay(page, model.Get("HomeDisplayTarget"), model));
+            }
+            await using var reopened = Open();
+            await reopened.RefreshAsync();
+            Assert.Equal(26, reopened.Current.Accessibility.Brightness);
+            Assert.Equal(37, reopened.Current.Accessibility.ColourContrast);
+            Assert.True(reopened.Current.Accessibility.HighContrast);
+            Assert.Equal("#DDEF28", HomeNativePreferenceFile.Read(file)["documentColour"]!.GetValue<string>());
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
     public async Task Scale_preview_is_scoped_to_the_original_view_and_only_a_confirmed_choice_changes_the_profile()
     {
         var directory = Directory.CreateTempSubdirectory("haven-interface-scale-");

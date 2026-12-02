@@ -12,7 +12,9 @@ internal static class CuiPresetSurfaceResources
         if (settings.HighContrast) return;
         if (palette.Theme == CuiTheme.Bubble)
         {
-            resources["CuiWorkspaceBrush"] = Gradient(30, (0, palette.TideColour), (1, palette.TideBase));
+            // Final Bubble's 112deg CSS field is a restrained 1% → 7% accent wash.
+            resources["CuiWorkspaceBrush"] = Gradient(22,
+                (0, Mix(palette.TideBase, palette.Accent, .01)), (1, Mix(palette.TideBase, palette.Accent, .07)));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
             return;
         }
@@ -24,8 +26,11 @@ internal static class CuiPresetSurfaceResources
         {
             resources["CuiWorkspaceBrush"] = Gradient(40, (0, palette.TideColour), (1, palette.TideBase));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
-            var pane = new CuiMaterialBrush(palette.Panel, 1, 32);
-            var floating = new CuiMaterialBrush(palette.Panel2, 1, 30);
+            // V6 asks for 38px diffusion; the native material contract supports
+            // at most 32px. Keep that capability limit explicit and renderable.
+            var blur = Math.Min(38, CuiMaterialBrush.MaximumBlurRadius);
+            var pane = new CuiMaterialBrush(palette.Panel, 1, blur);
+            var floating = new CuiMaterialBrush(palette.Panel2, 1, blur);
             resources["CuiShellMaterial"] = pane;
             resources["CuiChromeMaterial"] = pane;
             resources["CuiSurfaceMaterial"] = pane;

@@ -51,10 +51,20 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                     Assert.True(((ICuiRepeatItemBindingContext)page).TryGetItemValue(row, name, out var value)); return Assert.IsType<string>(value);
                 }
                 Assert.Equal(100, Rows().Length); Assert.True(page.IsActionAvailable("dev.references.next-projects"));
+                var projections = page.ProjectProjectionBuildCount;
+                for (var read = 0; read < 50; read++)
+                {
+                    Assert.Equal(100, Rows().Length);
+                    Assert.True(page.IsActionAvailable("dev.references.next-projects"));
+                    Assert.True(page.TryGetValue("ProjectFilterStatus", out _));
+                }
+                Assert.Equal(projections, page.ProjectProjectionBuildCount);
                 var notified = 0; page.PropertyChanged += (_, _) => notified++;
                 Assert.True(page.TrySetValue("ProjectQuery", "REMOTE-ROOT")); Assert.True(notified > 0);
                 Assert.Equal(100, Rows().Length);
+                Assert.Equal(projections + 1, page.ProjectProjectionBuildCount);
                 await page.DispatchAsync("dev.references.next-projects", null, token);
+                Assert.Equal(projections + 1, page.ProjectProjectionBuildCount);
                 var selected = Assert.Single(Rows()); var oldKey = Field(selected, "SelectionKey");
                 Assert.Equal("Project 100", Field(selected, "Title")); Assert.Equal("Open project", Field(selected, "OpenLabel"));
                 Assert.Contains("container:dev", Field(selected, "CheckpointLabel")); Assert.Contains("repository:remote", Field(selected, "CheckpointLabel"));
@@ -93,6 +103,65 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 Assert.Equal(0, setupCalls); Assert.Equal(0, store.Writes);
             }
             finally { await page.CloseAndDrainAsync(); }
+        });
+    }
+
+    [AvaloniaFact]
+    public async Task Saved_project_late_refresh_failure_retains_newer_list_and_original_failure()
+    {
+        await Run(async rig =>
+        {
+            var token = TestContext.Current.CancellationToken; var landing = BuildLanding(rig);
+            var root = new DeveloperWorkspaceRoot(Guid.NewGuid(), Path.GetFullPath("source-root"));
+            var workspace = DeveloperWorkspace.Create([root]) with
+            {
+                Projects = [new(Guid.NewGuid(), "code", "Current project", [root.RootId],
+                    "cui", null, "custom", [], [], [], [], null)]
+            };
+            var store = new NavigationMetadataStore([workspace]);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = new TaskCompletionSource<DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var failure = new IOException("Original older catalogue read failed.");
+            store.ListOverride = (call, cancellation) =>
+            {
+                if (call != 2) return Task.FromResult(
+                    DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>.Success([workspace]));
+                entered.TrySetResult();
+                return held.Task.WaitAsync(cancellation);
+            };
+            using var connection = new CancellationTokenSource(); using var window = new CancellationTokenSource();
+            var page = new DeveloperSavedProjectsPage(landing.Catalog, landing.Spaces, ReadyReadiness.Instance, () => { },
+                view => Task.CompletedTask, (space, settlement) => Task.CompletedTask, store, reference => Task.CompletedTask,
+                connection.Token, window.Token, actual => { });
+            Task? older = null;
+            try
+            {
+                await page.ActivateAsync(token);
+                older = page.DispatchAsync("dev.references.refresh", null, token).AsTask();
+                await entered.Task.WaitAsync(token);
+                await page.DispatchAsync("dev.references.refresh", null, token);
+                Assert.True(page.TryGetValue("Projects", out var current));
+                Assert.Single(Assert.IsType<object[]>(current));
+                var builds = page.ProjectProjectionBuildCount;
+                held.TrySetException(failure);
+                var actual = await Record.ExceptionAsync(() => older!);
+                Assert.NotNull(actual);
+                Assert.Contains(Flatten(actual!), error => ReferenceEquals(error, failure));
+                Assert.True(page.TryGetValue("Projects", out var after));
+                Assert.Same(Assert.Single(Assert.IsType<object[]>(current)), Assert.Single(Assert.IsType<object[]>(after)));
+                Assert.Equal(builds, page.ProjectProjectionBuildCount);
+                Assert.True(page.IsActionAvailable("dev.references.open-task"));
+                Assert.Equal(3, store.ListCalls); Assert.Equal(0, store.Writes);
+            }
+            finally
+            {
+                held.TrySetException(failure);
+                if (older is not null) await Record.ExceptionAsync(() => older);
+                var close = await Record.ExceptionAsync(() => page.CloseAndDrainAsync());
+                Assert.NotNull(close);
+                Assert.Contains(Flatten(close!), error => ReferenceEquals(error, failure));
+            }
         });
     }
 
@@ -401,6 +470,100 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         finally { await page.CloseAndDrainAsync(); }
     });
 
+    // Component regression: exercise the real landing action and its filesystem
+    // effects, with a controlled setup/presentation callback. Native first-use
+    // picker, Home approval and workbench acceptance remain separate live gates.
+    [AvaloniaFact]
+    public Task First_use_project_creation_refusal_has_no_folder_effect_and_can_retry_then_retire() => Run(async rig =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        var landing = BuildLanding(rig); var store = new NavigationMetadataStore([]);
+        var provider = new NavigationTemplateProvider("installed.cui", new("page", "CUI page", "cui",
+            ["CUI"], [], [], ["Build"], [], "installed.cui", true));
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var windowLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 1, Guid.NewGuid(), 1, Guid.NewGuid());
+        var target = Path.Combine(rig.Root, "First use project");
+        var preparationCalls = 0; var registered = 0; var opened = 0;
+        DeveloperSavedProjectsPage? retained = null;
+        var page = new DeveloperSavedProjectsPage(landing.Catalog, landing.Spaces, ReadyReadiness.Instance, () => { },
+            _ => Task.CompletedTask, (_, _) => Task.CompletedTask,
+            store, _ => Task.CompletedTask, connection.Token, windowLifetime.Token, actual => retained = actual,
+            templateCatalog: new([provider]), templateMaterializer: new([provider]),
+            registerTemplateProject: (path, _, _) =>
+            {
+                Assert.Equal(target, path);
+                Assert.True(Directory.Exists(path));
+                registered++;
+                return Task.FromResult(reference);
+            },
+            openTemplateProject: (actual, _) =>
+            {
+                Assert.Equal(reference, actual); opened++;
+                // The real session intentionally withdraws the landing when a
+                // workbench opens. That must not poison its later shutdown.
+                retained!.Deactivate();
+                return Task.CompletedTask;
+            },
+            prepareProjectDestination: (owner, path, create, _) =>
+            {
+                Assert.Same(retained, owner); Assert.Equal(target, path); Assert.True(create);
+                Assert.False(Directory.Exists(target));
+                preparationCalls++;
+                return Task.FromResult<string?>(preparationCalls == 1 ? "No Files workspace folder was chosen." : null);
+            });
+        var window = new Window { Width = 1440, Height = 900, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(token); StartLayout(window);
+            await PressStartButtonAsync(page, window, "dev-start-new", "StartIsNew", token);
+            Assert.True(page.TrySetValue("TemplateProjectName", "First use project"));
+            Assert.True(page.TrySetValue("TemplateDestinationParent", rig.Root));
+            Assert.True(page.TryGetValue("Templates", out var options));
+            var template = Assert.Single(Assert.IsAssignableFrom<object[]>(options));
+            Assert.True(((ICuiRepeatItemBindingContext)page).TryGetItemValue(template, "SelectionKey", out var key));
+            await page.DispatchAsync("dev.templates.select", key, token);
+
+            await page.DispatchAsync("dev.templates.check-and-create", null, token);
+            Assert.Equal(1, preparationCalls); Assert.Equal(0, registered); Assert.Equal(0, opened);
+            Assert.False(Directory.Exists(target));
+            Assert.True(page.TryGetValue("TemplateProjectStatus", out var status));
+            Assert.Contains("No Files workspace folder", Assert.IsType<string>(status));
+            Assert.True(page.TryGetValue("CanCheckAndCreate", out var retry)); Assert.True(Assert.IsType<bool>(retry));
+
+            await page.DispatchAsync("dev.templates.check-and-create", null, token);
+            Assert.Equal(2, preparationCalls); Assert.Equal(1, registered); Assert.Equal(1, opened);
+            Assert.True(Directory.Exists(target));
+            Assert.False(page.IsActionAvailable("dev.templates.check-and-create") == true);
+        }
+        finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); }
+    });
+
+    [AvaloniaFact]
+    public Task Build_destination_preflight_refuses_outside_redirected_and_metadata_paths_before_mkdir() => Run(rig =>
+    {
+        var workspace = Path.Combine(rig.Root, "Files");
+        Directory.CreateDirectory(workspace);
+        var outside = Path.Combine(rig.Root, "Files-other");
+        Directory.CreateDirectory(outside);
+        var target = Path.Combine(workspace, "Real project");
+        Assert.Null(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, target, true));
+        Assert.False(Directory.Exists(target));
+        Assert.NotNull(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, workspace, false));
+        Assert.NotNull(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, Path.Combine(outside, "project"), true));
+        Assert.NotNull(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, Path.Combine(workspace, ".9to1-files", "project"), true));
+        if (OperatingSystem.IsLinux())
+        {
+            var redirect = Path.Combine(workspace, "redirect");
+            Directory.CreateSymbolicLink(redirect, outside);
+            Assert.NotNull(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, Path.Combine(redirect, "project"), true));
+            Assert.NotNull(Haven.Desktop.Services.BuildBrowseAppContentFactory.ValidateProjectDestination(workspace, redirect, true));
+            Assert.False(Directory.Exists(Path.Combine(outside, "project")));
+        }
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        return Task.CompletedTask;
+    });
+
     private sealed class NavigationTemplateProvider(string providerId, DeveloperProjectTemplate template,
         IReadOnlyList<DeveloperToolchainReadiness>? readiness = null) : IDeveloperProjectTemplateContentProvider
     {
@@ -417,9 +580,11 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     {
         internal int ListCalls, Writes;
         internal bool Unavailable;
+        internal Func<int, CancellationToken, Task<DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>>>? ListOverride;
         public Task<DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>> ListAsync(CancellationToken cancellationToken = default)
         {
-            ListCalls++; cancellationToken.ThrowIfCancellationRequested();
+            var call = Interlocked.Increment(ref ListCalls); cancellationToken.ThrowIfCancellationRequested();
+            if (ListOverride is { } list) return list(call, cancellationToken);
             return Task.FromResult(Unavailable
                 ? DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>.Failure(DeveloperOperationErrorCode.StorageUnavailable, "catalog storage unavailable", "catalog")
                 : DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>.Success(workspaces));

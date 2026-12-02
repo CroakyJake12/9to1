@@ -211,7 +211,7 @@ public static class NavBuilder
             Content = new TextBlock
             {
                 Text = section.Title,
-                FontSize = 15,
+                FontSize = 13,
                 FontWeight = FontWeight.SemiBold,
                 Foreground = BoardsTheme.TextBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -371,7 +371,7 @@ public static class NavBuilder
             Text = page.Title,
             FontSize = 13,
             Foreground = BoardsTheme.TextBrush,
-            FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
+            FontWeight = FontWeight.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         CuiPropertyPresentation.Set(pageTitle, "Foreground", pageTitle.Foreground,

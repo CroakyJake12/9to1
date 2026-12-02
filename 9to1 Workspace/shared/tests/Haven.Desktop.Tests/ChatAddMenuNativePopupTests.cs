@@ -58,10 +58,10 @@ public sealed class ChatAddMenuNativePopupTests
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.True(popup.IsOpen);
             Assert.Same(scene.ComposerView, popup.Parent);
-            Assert.False(popup.ShouldUseOverlayLayer);
+            Assert.Equal(OperatingSystem.IsLinux(), popup.ShouldUseOverlayLayer);
             Assert.Same(scene.AddMenuPrefab, popupHost.Root);
             var popupTopLevel = TopLevel.GetTopLevel(popupHost);
-            if (requireNativePopup)
+            if (requireNativePopup && !OperatingSystem.IsLinux())
             {
                 Assert.False(popup.IsUsingOverlayLayer);
                 Assert.IsType<Avalonia.Controls.Primitives.PopupRoot>(popupTopLevel);
@@ -77,11 +77,14 @@ public sealed class ChatAddMenuNativePopupTests
             Assert.Same(addButton, popup.PlacementTarget);
             Assert.Equal(Avalonia.Controls.Primitives.PopupPositioning.PopupAnchor.TopLeft, popup.PlacementAnchor);
             Assert.Equal(Avalonia.Controls.Primitives.PopupPositioning.PopupGravity.TopRight, popup.PlacementGravity);
-            Assert.Equal(-6, popup.VerticalOffset);
+            var composerTop = scene.ComposerView.TranslatePoint(default, window)!.Value.Y;
+            var anchorTop = addButton.TranslatePoint(default, window)!.Value.Y;
+            Assert.Equal(composerTop - anchorTop - 8, popup.VerticalOffset, 3);
             Assert.True(popupHost.SurfaceMetrics.Viewport.Width < window.ClientSize.Width);
             Assert.True(popupHost.SurfaceMetrics.Viewport.Width > 240);
             Assert.True(popupHost.SurfaceMetrics.Viewport.Height < window.ClientSize.Height);
             Assert.True(popupHost.IsVisible);
+            AssertOwnerLocalBounds(window, popupHost);
 
             if (requireNativePopup && !string.IsNullOrWhiteSpace(captureDirectory))
             {
@@ -101,15 +104,16 @@ public sealed class ChatAddMenuNativePopupTests
             Assert.Equal(HavenVisibility.Collapsed, scene.AddMenuPrefab.GetComponent<Container>("MainMenu")
                 .GetValue(HavenProperties.Visibility));
             Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
-            Assert.Same(popupHost, TopLevel.GetTopLevel(popupHost)?.FocusManager?.GetFocusedElement());
+            Assert.True(message.IsFocused);
             var menuRouter = new HavenInputRouter(popupHost.Root!);
             Click(menuRouter, scene.AddMenuPrefab.GetComponent<HavenButton>("Agents"));
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.Equal(HavenVisibility.Visible, scene.CatalogPanel.GetValue(HavenProperties.Visibility));
+            AssertOwnerLocalBounds(window, popupHost);
             Assert.Equal(HavenVisibility.Collapsed, scene.AddMenuPrefab.GetComponent<Container>("MainMenu")
                 .GetValue(HavenProperties.Visibility));
             Assert.Same(scene.AddMenuPrefab.GetComponent<Container>("AttachSpecialistsSection"), scene.CatalogPanel.Parent);
-            Assert.Equal(HavenVisibility.Visible, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
+            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
             Click(menuRouter, scene.AddMenuPrefab.GetComponent<HavenButton>("Agents"));
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.Equal(HavenVisibility.Collapsed, scene.CatalogPanel.GetValue(HavenProperties.Visibility));
@@ -215,12 +219,12 @@ public sealed class ChatAddMenuNativePopupTests
             Assert.Null(popup.Parent);
             Assert.Equal(HavenVisibility.Collapsed, scene.AddOverlay.GetValue(HavenProperties.Visibility));
 
-            // An explicit Add open takes keyboard focus for row navigation, then owner detachment
+            // An explicit Add open retains the real composer for query typing, then owner detachment
             // retires the native host so it cannot leave an invisible layer intercepting input.
             scene.ShowAddMenu();
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.True(popup.IsOpen);
-            Assert.Same(popupHost, TopLevel.GetTopLevel(popupHost)?.FocusManager?.GetFocusedElement());
+            Assert.True(message.IsFocused);
             addButton.Focus();
             scene.HideAddMenu();
             window.UpdateLayout();
@@ -240,6 +244,18 @@ public sealed class ChatAddMenuNativePopupTests
             window.Content = null;
             window.Close();
         }
+    }
+
+    private static void AssertOwnerLocalBounds(Window owner, Control popupHost)
+    {
+        if (TopLevel.GetTopLevel(popupHost) != owner) return;
+        var origin = popupHost.TranslatePoint(default, owner);
+        Assert.True(origin.HasValue);
+        var point = origin!.Value;
+        Assert.True(point.X >= -1 && point.Y >= -1, $"Popup escaped owner: {point}");
+        Assert.True(point.X + popupHost.Bounds.Width <= owner.ClientSize.Width + 1 &&
+                    point.Y + popupHost.Bounds.Height <= owner.ClientSize.Height + 1,
+                    $"Popup exceeds owner viewport: {point}, {popupHost.Bounds}, {owner.ClientSize}");
     }
 
     private static void Click(HavenInputRouter router, HavenElement element)

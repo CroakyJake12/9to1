@@ -10,6 +10,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Metadata;
 using Avalonia.Reactive;
@@ -481,7 +482,16 @@ namespace Avalonia.Controls
         {
             _subscriptionsOnOpen.Clear();
 
-            if(IsEditable && CanFocus(this))
+            // Non-modal dismissal may have just focused another control with the same
+            // pointer gesture. Return to this editor only while focus still belongs to
+            // its choice/editor tree (or the popup close cleared focus altogether).
+            var topLevel = TopLevel.GetTopLevel(this);
+            var focused = topLevel?.FocusManager?.GetFocusedElement() as Control;
+            if (IsEditable && CanFocus(this) && IsEffectivelyVisible
+                && this.GetVisualAncestors().Prepend(this).All(owner => owner.Opacity > 0)
+                && topLevel is not Window { WindowState: WindowState.Minimized }
+                && (focused is null || ReferenceEquals(focused, this) || this.IsVisualAncestorOf(focused)
+                    || focused.GetLogicalAncestors().Any(ancestor => ReferenceEquals(ancestor, this))))
             {
                 Focus();
             }

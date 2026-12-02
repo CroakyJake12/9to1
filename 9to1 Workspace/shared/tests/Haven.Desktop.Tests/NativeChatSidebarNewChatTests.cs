@@ -67,6 +67,50 @@ public sealed class NativeChatSidebarNewChatTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Mode_switch_discards_late_history_and_joined_refresh_waits_for_current_mode()
+    {
+        var repo = new DelayedConversationRepository();
+        var store = new NativeChatUiStateStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "sidebar.json"));
+        using var sidebar = new NativeChatSidebar(repo, new EmptyContainerRepository(),
+            _ => Task.CompletedTask, (_, _) => Task.CompletedTask, _ => Task.CompletedTask, store);
+        await repo.ChatStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        sidebar.SetMode(HavenMode.Study);
+        var joined = sidebar.RefreshAsync();
+        Assert.False(joined.IsCompleted);
+        repo.ChatResult.TrySetResult([MakeConversation(HavenMode.Chat, "Old Chat")]);
+        await repo.StudyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(sidebar.Scene.PinnedRows.Items);
+        Assert.False(joined.IsCompleted);
+        repo.StudyResult.TrySetResult([MakeConversation(HavenMode.Study, "Current Study")]);
+        await joined.WaitAsync(TimeSpan.FromSeconds(5));
+        var row = Assert.Single(sidebar.Scene.PinnedRows.Items);
+        Assert.StartsWith("Current Study", row.GetComponent<Haven.UI.Components.Button>("Open").Content);
+    }
+
+    private static Conversation MakeConversation(HavenMode mode, string title) =>
+        new(Guid.NewGuid(), mode, mode == HavenMode.Chat ? ConversationKind.Chat : ConversationKind.QuickChat,
+            title, null, null, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
+    private sealed class DelayedConversationRepository : EmptyConversationRepository
+    {
+        internal readonly TaskCompletionSource<bool> ChatStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<bool> StudyStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<IReadOnlyList<Conversation>> ChatResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<IReadOnlyList<Conversation>> StudyResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken)
+        {
+            if (mode == HavenMode.Chat)
+            {
+                ChatStarted.TrySetResult(true);
+                return ChatResult.Task.WaitAsync(cancellationToken);
+            }
+            StudyStarted.TrySetResult(true);
+            return StudyResult.Task.WaitAsync(cancellationToken);
+        }
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         for (var attempt = 0; attempt < 100; attempt++)
@@ -78,9 +122,9 @@ public sealed class NativeChatSidebarNewChatTests
         Assert.True(condition());
     }
 
-    private sealed class EmptyConversationRepository : IConversationRepository
+    private class EmptyConversationRepository : IConversationRepository
     {
-        public Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Conversation>>([]);
+        public virtual Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Conversation>>([]);
         public Task<Conversation?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<Conversation?>(null);
         public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(Guid conversationId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ChatMessage>>([]);
         public Task UpsertConversationAsync(Conversation conversation, CancellationToken cancellationToken) => Task.CompletedTask;

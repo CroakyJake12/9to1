@@ -42,7 +42,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         _showLabels = width > 750;
         _values.Set("rail.showLabels", _showLabels);
         UpdateRailDimensions();
-        _values.Set("newTab.contentPadding", _showLabels ? "34 26 34 24" : "12 16 12 16");
+        _values.Set("newTab.contentPadding", _showLabels ? "30 26 30 38" : "18 22 18 32");
         _values.Set("newTab.showActionLabels", width >= 470);
     }
 
@@ -50,9 +50,10 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     {
         _values.Set("rail.sidebarWidth", _showLabels ? 234d : 68d);
         _values.Set("rail.itemWidth", _showLabels ? 210d : 52d);
-        _values.Set("rail.brandWidth", _showLabels ? 132d : 52d);
-        _values.Set("rail.sidebarPadding", _showLabels ? "12 10 12 12" : "8 10 8 12");
-        _values.Set("rail.itemPadding", _showLabels ? "14 9" : "16 9");
+        _values.Set("rail.brandWidth", _showLabels ? 124d : 52d);
+        _values.Set("rail.sidebarPadding", _showLabels ? "12 24 12 12" : "8 10 8 12");
+        _values.Set("rail.itemPadding", _showLabels ? "14 9" : "0 9");
+        _values.Set("rail.itemContentAlignment", _showLabels ? "Left" : "Center");
         _values.Set("rail.brandPadding", _showLabels ? "10 5 14 5" : "11 5");
     }
 
@@ -62,7 +63,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         var selectedSection = section is "hubs" or "hubs-customise" ? "apps" : section;
         if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontWeight", StringComparison.Ordinal))
         {
-            value = path.AsSpan(5, path.Length - 5 - "FontWeight".Length).SequenceEqual(selectedSection) ? "750" : "550";
+            value = path.AsSpan(5, path.Length - 5 - "FontWeight".Length).SequenceEqual(selectedSection) ? "850" : "750";
             return true;
         }
         value = path switch

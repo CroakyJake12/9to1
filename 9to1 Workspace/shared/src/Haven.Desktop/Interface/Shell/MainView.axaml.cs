@@ -35,6 +35,7 @@ using Haven.Desktop.Views.Pages.StudioProject;
 using Haven.Desktop.Views.Pages.Tasks;
 using Haven.Desktop.Views.Pages.Automations;
 using Haven.Desktop.Views.Pages.Terminal;
+using Haven.Desktop.Views.Pages.Training;
 using Haven.Desktop.Views.Pages.WorkspaceEditor;
 using Haven.Desktop.Views.Shell.TopRail;
 using Haven.Infrastructure;
@@ -703,7 +704,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         HavenSurface.Studio => "9to1 Studio",
         HavenSurface.Browse => "9to1 Browse",
         HavenSurface.Plan => "9to1 Plan",
-        HavenSurface.Training => "9to1 Training",
+        HavenSurface.Training => "Train",
         HavenSurface.Mesh => "9to1 Mesh",
         HavenSurface.Mail => "9to1 Mail",
         HavenSurface.Maps => "9to1 Maps",
@@ -1452,15 +1453,10 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     {
         var existing = OpenTabs.FirstOrDefault(item => item.Key == "training");
         if (existing is not null) { SelectedTab = existing; return; }
-        var runner = new TrainingRunner(_sessions, _conversations, _ollama, _preferences);
-        var page = new TrainingPageViewModel(runner, _trainingRepo, _conversations, _ollama, _preferences,
-            msg => System.Diagnostics.Debug.WriteLine($"[Training] {msg}"),
-            () =>
-            {
-                var tab = OpenTabs.FirstOrDefault(item => item.Key == "training");
-                if (tab is not null) CloseTab(tab);
-            });
-        AddOrSelectTab("training", "Training", page, true);
+        var services = App.Services ?? throw new InvalidOperationException("9to1 services are not available.");
+        var page = new TrainPage(services.GetRequiredService<DulcheLocalClient>(),
+            services.GetRequiredService<IAppPaths>());
+        AddOrSelectTab("training", "Train", page, true);
     }
 
     private void OpenCatalog(CatalogPageKind kind)
@@ -2863,6 +2859,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         CallPageViewModel => HavenSurface.Chat,
         PlanPageViewModel => HavenSurface.Plan,
         BrowserPage => HavenSurface.Browse,
+        TrainPage => HavenSurface.Training,
         TrainingPageViewModel => HavenSurface.Training,
         ChatGroupPageViewModel => HavenSurface.Chat,
         ModeLibraryPageViewModel => HavenSurface.Home,

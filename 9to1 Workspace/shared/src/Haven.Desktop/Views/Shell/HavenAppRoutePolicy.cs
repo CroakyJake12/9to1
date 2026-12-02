@@ -98,6 +98,7 @@ public static class HavenAppRoutePolicy
             "spaces" => new(HavenAppRouteKind.Spaces, HavenSurface.Spaces),
             "assistants" => new(HavenAppRouteKind.Spaces, HavenSurface.Spaces, "assistants"),
             "dev" => new(HavenAppRouteKind.Dev, HavenSurface.Studio),
+            "games" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Studio),
             "boards" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Boards),
             "maps" => new(HavenAppRouteKind.Maps, HavenSurface.Maps),
             "forms" => new(HavenAppRouteKind.Forms, HavenSurface.Forms),

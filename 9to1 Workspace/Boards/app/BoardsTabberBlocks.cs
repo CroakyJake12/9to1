@@ -172,7 +172,28 @@ public sealed class BoardsTabberBlocks(BoardsViewModel owner) : IAsyncDisposable
         var remove = new Button { Content = "Remove tab", IsEnabled = owner.IsEditMode && tabber.Panes.Count > 1 };
         remove.Click += async (_, _) => await Apply("remove", selected.Id);
         actions.Add(remove);
-        options.Children.Add(name); options.Children.Add(remove); panel.Children.Add(options);
+        var moveLeft = new Button
+        {
+            Content = "Move left",
+            IsEnabled = owner.CanEdit && owner.IsEditMode && tabber.Panes[0].Id != selected.Id
+        };
+        Avalonia.Automation.AutomationProperties.SetName(moveLeft, "Move tab left");
+        moveLeft.Click += async (_, _) => await Apply("move-left", selected.Id);
+        var moveRight = new Button
+        {
+            Content = "Move right",
+            IsEnabled = owner.CanEdit && owner.IsEditMode && tabber.Panes[^1].Id != selected.Id
+        };
+        Avalonia.Automation.AutomationProperties.SetName(moveRight, "Move tab right");
+        moveRight.Click += async (_, _) => await Apply("move-right", selected.Id);
+        var duplicate = new Button { Content = "Duplicate tab", IsEnabled = owner.CanEdit && owner.IsEditMode };
+        Avalonia.Automation.AutomationProperties.SetName(duplicate, "Duplicate tab");
+        duplicate.Click += async (_, _) => await Apply("duplicate", selected.Id);
+        // These share the existing pending-caption gesture and its canonical undo.
+        // A focus change must not commit/rebuild the name before the actual click.
+        actions.Add(moveLeft); actions.Add(moveRight); actions.Add(duplicate);
+        options.Children.Add(name); options.Children.Add(moveLeft); options.Children.Add(moveRight);
+        options.Children.Add(duplicate); options.Children.Add(remove); panel.Children.Add(options);
         lock (_ownershipGate)
             _nameRefreshes[block.Id] = () =>
             {

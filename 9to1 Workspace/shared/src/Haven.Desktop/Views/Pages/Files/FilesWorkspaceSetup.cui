@@ -1,11 +1,19 @@
 <Cui id="files.workspace.setup" version="1">
   <Theme Name="user_preference">
     <Page AccessibleName="Set up Files">
-      <Container Type="Vertical Stack" Padding="24" CellGap="12" Background="{Resource CuiBackgroundBrush}">
-        <Text Text="Set up Files" FontSize="24" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
-        <Text Text="Choose an empty folder for your Files workspace. Files will create its storage and app folders there. Existing folders and files are never imported or replaced by this setup." TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-        <Button id="files-choose-folder" Content="Choose an empty folder" action="files.setup.choose" AccessibleName="Choose an empty Files workspace folder" />
-        <Text id="files-setup-status" AccessibleName="Files setup status" Foreground="{Resource CuiTextSoftBrush}" />
+      <Container Type="Vertical Stack" Padding="24" Background="{Resource CuiBackgroundBrush}" VerticalScrolling="True">
+        <Container Type="Vertical Stack" MaxWidth="580" HorizontalAlignment="Center" CellGap="0" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}">
+          <Container Type="Vertical Stack" Padding="28 26 28 20" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+            <Text Text="Set up Files" FontSize="24" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
+          </Container>
+          <Container Type="Vertical Stack" Padding="28 22" CellGap="12">
+            <Text Text="Choose an empty folder for your Files workspace. Files will create its storage and app folders there. Existing folders and files are never imported or replaced by this setup." TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text id="files-setup-status" AccessibleName="Files setup status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container Type="Vertical Stack" Padding="28 18" CellGap="10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+            <Button id="files-choose-folder" Content="Choose an empty folder" AccentRole="Primary" MinHeight="38" action="files.setup.choose" AccessibleName="Choose an empty Files workspace folder" />
+          </Container>
+        </Container>
       </Container>
     </Page>
   </Theme>

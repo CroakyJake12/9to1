@@ -24,12 +24,14 @@ internal sealed partial class ChatHavenScene
     private Control? _focusBeforeAddMenuPopup;
     private bool? _restoreFocusAfterPopupClose;
     private bool _focusPopupOnOpen;
+    private bool _addMenuFocusPending;
     private bool _retiringAddMenuPopup;
 
     // These read-only seams let the owning Avalonia regression inspect the actual native popup
     // and hosted scene, rather than treating an in-scene z-index as proof of correct layering.
     internal Popup? AddMenuPopup => _addMenuPopup;
     internal HavenSceneControl? AddMenuPopupHost => _addMenuPopupHost;
+    private (double Width, double Height, bool Compact)? _attachViewport;
 
     private void InitializeAddMenuPopup()
     {
@@ -41,18 +43,24 @@ internal sealed partial class ChatHavenScene
         };
         _addMenuPopupHost.AddHandler(InputElement.KeyDownEvent, OnAddMenuPopupKeyDown,
             RoutingStrategies.Tunnel, handledEventsToo: true);
+        _addMenuPopupHost.LayoutUpdated += OnAddMenuPopupLayoutUpdated;
 
         _addMenuPopup = new Popup
         {
             Placement = PlacementMode.AnchorAndGravity,
-            // The compact card opens above and left-aligns with the real CUI Add button. Avalonia
-            // flips/slides it when the available screen edge requires a safe alternate placement.
+            // The Atlas card is part of its owner's workspace, not a floating OS window.
+            // Linux/X11 popup resizing can move a detached popup on category expansion;
+            // keep it in the same native Avalonia overlay coordinate space as the composer.
+            ShouldUseOverlayLayer = OperatingSystem.IsLinux(),
+            // Above the actual CUI Add button; the overlay still supports flip/slide constraints.
             PlacementAnchor = PopupPositioning.PopupAnchor.TopLeft,
             PlacementGravity = PopupPositioning.PopupGravity.TopRight,
             PlacementConstraintAdjustment = PopupPositioning.PopupPositionerConstraintAdjustment.All,
-            VerticalOffset = -6,
+            VerticalOffset = -8,
             IsLightDismissEnabled = true,
-            OverlayDismissEventPassThrough = false,
+            // Attach is nonmodal. The outside pointer must still reach the control the user
+            // selected; consuming it made the first click on another input/button disappear.
+            OverlayDismissEventPassThrough = true,
             WindowManagerAddShadowHint = false,
             Child = _addMenuPopupHost
         };
@@ -65,6 +73,7 @@ internal sealed partial class ChatHavenScene
         ComposerView.AttachedToVisualTree += OnComposerAttachedToVisualTree;
         ComposerView.DetachedFromVisualTree += OnComposerDetachedFromVisualTree;
         ComposerView.LayoutUpdated += OnAddMenuOwnerLayoutUpdated;
+        InitializeAttachQuery();
     }
 
     private void OnComposerAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -82,6 +91,7 @@ internal sealed partial class ChatHavenScene
     private void OnAddMenuPopupKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _addMenuPopup?.IsOpen != true) return;
+        if (HandleAttachQueryKey(e)) return;
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
@@ -115,17 +125,28 @@ internal sealed partial class ChatHavenScene
 
     private void OnComposerAddMenuKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Handled || HandleAttachQueryKey(e)) return;
         if (e.Key != Key.Escape || _focusPopupOnOpen || _addMenuPopup?.IsOpen != true) return;
         e.Handled = true;
         HideAddMenu();
     }
 
-    private void OnAddMenuDismissed(object? sender, EventArgs e) => CloseAddMenuPopup();
+    private void OnAddMenuDismissed(object? sender, EventArgs e)
+    {
+        EndAttachQuery();
+        CloseAddMenuPopup();
+        if (!_disposed && !_retiringAddMenuPopup) ComposerView.RefreshSurface();
+    }
 
     private void OnAddMenuOwnerLayoutUpdated(object? sender, EventArgs e)
     {
         if (!_disposed && !_retiringAddMenuPopup && _addMenuPopup?.IsOpen == true)
             UpdateAddMenuPopupViewport();
+    }
+
+    private void OnAddMenuPopupLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_addMenuFocusPending) TryFocusFirstAddMenuRow();
     }
 
     private void UpdateAddMenuPopupViewport()
@@ -137,35 +158,72 @@ internal sealed partial class ChatHavenScene
         if (!double.IsFinite(viewportWidth) || !double.IsFinite(viewportHeight)
             || viewportWidth <= 0 || viewportHeight <= 0) return;
         var compact = viewportWidth <= 600;
-        var availableWidth = Math.Max(80, viewportWidth - 24);
+        var availableWidth = Math.Max(1, viewportWidth - 24);
         var composerWidth = ComposerView.Bounds.Width > 0 ? ComposerView.Bounds.Width : availableWidth;
         var width = Math.Min(820, Math.Min(composerWidth, availableWidth));
-        var maximumHeight = Math.Max(80, Math.Min(470, viewportHeight - (compact ? 190 : 200)));
-        _addMenu.UpdateAttachViewport(width, maximumHeight, compact);
-        _addMenuPopupHost.Width = width;
-        _addMenuPopupHost.MaxHeight = maximumHeight;
-        _addMenuPopupHost.MaxWidth = width;
-        if (ComposerView.TranslatePoint(default, owner) is { } composerPoint
-            && _addMenuPopupTarget.TranslatePoint(default, owner) is { } targetPoint)
+        if (ComposerView.TranslatePoint(default, owner) is not { } composerPoint
+            || _addMenuPopupTarget.TranslatePoint(default, owner) is not { } targetPoint) return;
+
+        // Expanded composition moves Attach below the editor. Anchor the card to the whole
+        // composer's top, not that lower button, so the retained draft stays clear. Use the
+        // actual available space rather than assuming a fixed header/composer height.
+        const double edge = 12;
+        const double gap = 8;
+        var above = Math.Max(1, composerPoint.Y - edge - gap);
+        var below = Math.Max(1, viewportHeight - edge - composerPoint.Y - ComposerView.Bounds.Height - gap);
+        var openBelow = above < 120 && below > above;
+        var maximumHeight = Math.Min(470, openBelow ? below : above);
+        var viewport = (width, maximumHeight, compact);
+        if (_attachViewport != viewport)
         {
-            var composerLeft = composerPoint.X + Math.Max(0, composerWidth - width) / 2;
-            var safeLeft = Math.Clamp(composerLeft, 12, Math.Max(12, viewportWidth - width - 12));
-            _addMenuPopup.HorizontalOffset = safeLeft - targetPoint.X;
+            _attachViewport = viewport;
+            _addMenu.UpdateAttachViewport(width, maximumHeight, compact);
         }
+        // Avoid invalidating measure again for a layout callback that observes the same
+        // viewport. Size and gravity settle before offsets are applied.
+        if (_addMenuPopupHost.Width != width) _addMenuPopupHost.Width = width;
+        if (_addMenuPopupHost.MaxHeight != maximumHeight) _addMenuPopupHost.MaxHeight = maximumHeight;
+        if (_addMenuPopupHost.MaxWidth != width) _addMenuPopupHost.MaxWidth = width;
+        var safeLeft = Math.Clamp(composerPoint.X, edge, Math.Max(edge, viewportWidth - width - edge));
+        // A category expansion changes popup content size, not its anchor. Avoid
+        // triggering the positioner again for subpixel noise during owner layout.
+        var horizontalOffset = safeLeft - targetPoint.X;
+        var gravity = openBelow ? PopupPositioning.PopupGravity.BottomRight : PopupPositioning.PopupGravity.TopRight;
+        var verticalOffset = (openBelow
+            ? composerPoint.Y + ComposerView.Bounds.Height + gap
+            : composerPoint.Y - gap) - targetPoint.Y;
+        if (Math.Abs(_addMenuPopup.HorizontalOffset - horizontalOffset) > .25)
+            _addMenuPopup.HorizontalOffset = horizontalOffset;
+        if (_addMenuPopup.PlacementGravity != gravity)
+            _addMenuPopup.PlacementGravity = gravity;
+        if (Math.Abs(_addMenuPopup.VerticalOffset - verticalOffset) > .25)
+            _addMenuPopup.VerticalOffset = verticalOffset;
     }
 
     private void OpenAddMenuPopupIfAttached(bool focusPopup)
     {
         if (_retiringAddMenuPopup || _disposed || !_addMenu.IsOpen || _addMenuPopup is null
             || !ComposerView.IsAttachedToVisualTree()) return;
+        if (focusPopup) BeginAttachQuery();
+        if (_attachQuery is not null) focusPopup = false;
+
+        // The real composer owns explicit Attach keyboard input. Native pointer-down
+        // focus on this canvas would collapse an empty composer and move the anchored
+        // category before pointer-up. Set this before Open/pointer admission, not after
+        // a row is invoked; native PopupRoot must also leave OS keyboard focus alone.
+        // Restore the existing row-focus path when no composer query owns the menu.
+        if (_addMenuPopupHost is { } popupHost) popupHost.Focusable = _attachQuery is null;
+        _addMenuPopup.TakesFocusFromNativeControl = _attachQuery is null;
 
         if (_addMenuPopup.IsOpen)
         {
-            // Mention search updates arrive on every composer edit. Keep its real input/caret as
-            // the keyboard owner; only an explicit Add-button invocation may move focus to a row.
+            // Mention and explicit Attach queries keep the actual input as keyboard owner.
+            // Only a popup without a live composer query may move focus to a row.
             _focusPopupOnOpen = focusPopup;
+            if (!focusPopup) _addMenuFocusPending = false;
             UpdateAddMenuPopupViewport();
             if (focusPopup) FocusFirstAddMenuRow();
+            else FocusAttachQueryInput();
             return;
         }
 
@@ -173,6 +231,10 @@ internal sealed partial class ChatHavenScene
         // once per opening; live mention-query updates above keep their input/caret and do not
         // force a fresh layout on every edit.
         ComposerView.RefreshSurface();
+        // Explicit Attach queries focus the actual draft before capturing the anchor.
+        // Otherwise the first popup layout is measured with the compact composer and
+        // immediately invalidated by the expanded draft receiving focus.
+        FocusAttachQueryInput();
         ComposerView.UpdateLayout();
 
         var addButton = FindComposerAddButton();
@@ -184,6 +246,7 @@ internal sealed partial class ChatHavenScene
         _focusBeforeAddMenuPopup = owner.FocusManager?.GetFocusedElement() as Control;
         _restoreFocusAfterPopupClose = null;
         _focusPopupOnOpen = focusPopup;
+        _addMenuFocusPending = false;
         UpdateAddMenuPopupViewport();
         try
         {
@@ -194,6 +257,7 @@ internal sealed partial class ChatHavenScene
             _addMenuPopup.Open();
             _addMenuPopupTopLevel = TopLevel.GetTopLevel(_addMenuPopupHost!);
             if (focusPopup) FocusFirstAddMenuRow();
+            else FocusAttachQueryInput();
         }
         catch
         {
@@ -204,6 +268,7 @@ internal sealed partial class ChatHavenScene
             _focusBeforeAddMenuPopup = null;
             _restoreFocusAfterPopupClose = null;
             _focusPopupOnOpen = false;
+            _addMenuFocusPending = false;
             _addMenu.Hide();
             throw;
         }
@@ -214,8 +279,28 @@ internal sealed partial class ChatHavenScene
 
     private void FocusFirstAddMenuRow()
     {
-        if (_addMenuPopupHost?.IsAttachedToVisualTree() == true)
-            _addMenuPopupHost.FocusElement(_addMenu.AttachFilesButton);
+        _addMenuFocusPending = true;
+        TryFocusFirstAddMenuRow();
+    }
+
+    private void TryFocusFirstAddMenuRow()
+    {
+        if (!_addMenuFocusPending || _disposed || _retiringAddMenuPopup || !_focusPopupOnOpen
+            || _addMenuPopup?.IsOpen != true || _addMenuPopupHost?.IsAttachedToVisualTree() != true)
+            return;
+        // Overlay realization can finish after Open returns. Focus only this explicit Add
+        // opening, once its real first row is arranged; mention updates never request it.
+        var row = _addMenu.AttachFilesButton;
+        if (row.Bounds.Width <= 0 || row.Bounds.Height <= 0) return;
+        _addMenuPopupTopLevel = TopLevel.GetTopLevel(_addMenuPopupHost);
+        var focused = _addMenuPopupOwner?.FocusManager?.GetFocusedElement() as Control;
+        if (focused is not null && !ReferenceEquals(focused, _focusBeforeAddMenuPopup)
+            && !ReferenceEquals(focused, _addMenuPopupTarget) && !PopupOwnsFocus())
+        {
+            _addMenuFocusPending = false;
+            return;
+        }
+        if (_addMenuPopupHost.FocusElement(row) && PopupOwnsFocus()) _addMenuFocusPending = false;
     }
 
     private bool PopupOwnsFocus()
@@ -247,6 +332,7 @@ internal sealed partial class ChatHavenScene
         _focusBeforeAddMenuPopup = null;
         _restoreFocusAfterPopupClose = null;
         _focusPopupOnOpen = false;
+        _addMenuFocusPending = false;
 
         if (_addMenuPopup is not null) ((ISetLogicalParent)_addMenuPopup).SetParent(null);
         _addMenu.Hide();
@@ -274,6 +360,7 @@ internal sealed partial class ChatHavenScene
         _retiringAddMenuPopup = true;
         try
         {
+            RetireAttachQuery();
             ComposerView.AttachedToVisualTree -= OnComposerAttachedToVisualTree;
             ComposerView.DetachedFromVisualTree -= OnComposerDetachedFromVisualTree;
             ComposerView.LayoutUpdated -= OnAddMenuOwnerLayoutUpdated;
@@ -291,6 +378,7 @@ internal sealed partial class ChatHavenScene
             if (_addMenuPopupHost is not null)
             {
                 _addMenuPopupHost.RemoveHandler(InputElement.KeyDownEvent, OnAddMenuPopupKeyDown);
+                _addMenuPopupHost.LayoutUpdated -= OnAddMenuPopupLayoutUpdated;
                 _addMenuPopupHost.Root = null;
                 _addMenuPopupHost = null;
             }
@@ -301,6 +389,8 @@ internal sealed partial class ChatHavenScene
             _focusBeforeAddMenuPopup = null;
             _restoreFocusAfterPopupClose = null;
             _focusPopupOnOpen = false;
+            _addMenuFocusPending = false;
+            _attachViewport = null;
         }
         finally { _retiringAddMenuPopup = false; }
     }

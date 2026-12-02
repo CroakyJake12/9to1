@@ -27,6 +27,7 @@ internal sealed partial class AutomationsHavenScene
     private HavenText _graphSummary = null!;
     private HavenText _deviceStatus = null!;
     private HavenText _editorTitle = null!;
+    private HavenText _editorStatus = null!;
     private ReusableTaskDefinition? _editingWorkflow;
     private AutomationGraphDefinition _editingGraph = AutomationGraphDefinition.Empty;
     private DeviceCapabilitySnapshot? _deviceSnapshot;
@@ -50,7 +51,7 @@ internal sealed partial class AutomationsHavenScene
     {
         _graphEditor.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         _graphEditor.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        _graphEditor.SetValue(HavenProperties.MinHeight, HavenLength.Px(520));
+        _graphEditor.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         _graphEditor.DocumentChanged += OnGraphDocumentChanged;
         _graphEditor.SelectionChanged += OnGraphSelectionChanged;
         _graphEditor.EmptySpaceContextRequested += point => OpenNodePicker(point);
@@ -60,39 +61,58 @@ internal sealed partial class AutomationsHavenScene
         _testTrace.SetValue(HavenProperties.Gap, HavenLength.Px(7));
         _deviceParameterFields.SetValue(HavenProperties.Gap, HavenLength.Px(6));
 
-        var layer = new Container { Name = "Automations.Editor", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr" };
+        var layer = new Container { Name = "Automations.Editor", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto 1fr Auto" };
         layer.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         layer.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        layer.SetValue(HavenProperties.Padding, HavenThickness.Parse("16px 18px 18px 18px"));
-        layer.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        layer.SetValue(HavenProperties.Gap, HavenLength.Px(0));
+        layer.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         layer.SetValue(HavenProperties.Background, "Surface");
 
-        var header = new Container { Name = "Automations.Editor.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto Auto", Rows = "Auto" };
+        var header = new Container { Name = "Automations.Editor.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        header.SetValue(HavenProperties.MinHeight, HavenLength.Px(64));
+        header.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px 20px"));
+        header.SetValue(HavenProperties.Background, "SurfaceRaised");
         header.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         header.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         _editorTitle = Heading("Automations.Editor.Title", "Create workflow", TextLevel.H2);
-        header.Add(_editorTitle);
+        var editorCopy = new Container { Layout = HavenLayout.Vertical };
+        editorCopy.Add(Muted(null, "Automations"));
+        editorCopy.Add(_editorTitle);
+        header.Add(editorCopy);
+        var headerActions = new Container { Layout = HavenLayout.Wrap };
+        headerActions.SetValue(HavenProperties.Column, 1);
+        headerActions.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         var test = ActionButton("Automations.Editor.Test", "Test graph", ButtonVariant.Secondary, (_, _) => TestGraphRequested?.Invoke(this, EventArgs.Empty));
-        test.SetValue(HavenProperties.Column, 1);
-        header.Add(test);
+        headerActions.Add(test);
         var back = ActionButton("Automations.Editor.Back", "Back", ButtonVariant.Ghost, (_, _) => BackRequested?.Invoke(this, EventArgs.Empty));
-        back.SetValue(HavenProperties.Column, 2);
-        header.Add(back);
+        headerActions.Add(back);
         var save = ActionButton("Automations.Editor.Save", "Save", ButtonVariant.Primary, (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty));
-        save.SetValue(HavenProperties.Column, 3);
-        header.Add(save);
+        headerActions.Add(save);
+        header.Add(headerActions);
         layer.Add(header);
 
-        var workspace = new Container { Name = "Automations.Editor.Workspace", Layout = HavenLayout.Grid, Columns = "1fr 340px", Rows = "1fr" };
-        workspace.SetValue(HavenProperties.Row, 1);
+        // Atlas subbar: graph context and genuine current operation result.
+        var subbar = new Container { Name = "Automations.Editor.Subbar", Layout = HavenLayout.Vertical };
+        subbar.SetValue(HavenProperties.Row, 1);
+        subbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
+        subbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 12px"));
+        subbar.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        subbar.Add(Heading(null, "Graph", TextLevel.H3));
+        _editorStatus = Muted("Automations.Editor.Status", string.Empty);
+        subbar.Add(_editorStatus);
+        layer.Add(subbar);
+
+        var workspace = new Container { Name = "Automations.Editor.Workspace", Layout = HavenLayout.Grid, Columns = "1fr 250px", Rows = "1fr" };
+        workspace.SetValue(HavenProperties.Row, 2);
         workspace.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         workspace.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        workspace.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        workspace.SetValue(HavenProperties.Gap, HavenLength.Px(1));
         workspace.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
-        var canvas = Card("Automations.Editor.Canvas");
+        var canvas = new Container { Name = "Automations.Editor.Canvas", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr Auto" };
         canvas.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        canvas.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px"));
+        canvas.SetValue(HavenProperties.Background, "Surface");
+        canvas.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px 20px"));
         canvas.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         var toolbar = new Container { Name = "Automations.Editor.Toolbar", Layout = HavenLayout.Wrap };
         toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(6));
@@ -104,16 +124,23 @@ internal sealed partial class AutomationsHavenScene
         var fit = ActionButton("Automations.Editor.Fit", "Fit", ButtonVariant.Tertiary, (_, _) => { _graphEditor.FitToDocument(); RefreshDiagnostics(); });
         toolbar.Add(add); toolbar.Add(undo); toolbar.Add(redo); toolbar.Add(duplicate); toolbar.Add(delete); toolbar.Add(fit);
         _graphSummary = Muted("Automations.Editor.GraphSummary", "0 nodes · 0 connections");
-        canvas.Add(toolbar);
+        _graphSummary.SetValue(HavenProperties.Row, 0);
+        _graphEditor.SetValue(HavenProperties.Row, 1);
+        toolbar.SetValue(HavenProperties.Row, 2);
         canvas.Add(_graphSummary);
         canvas.Add(_graphEditor);
+        canvas.Add(toolbar);
         workspace.Add(canvas);
 
-        var inspector = Card("Automations.Editor.Inspector");
+        var inspector = new Container { Name = "Automations.Editor.Inspector", Layout = HavenLayout.Vertical };
+        inspector.SetValue(HavenProperties.Background, "SurfaceRaised");
+        inspector.SetValue(HavenProperties.Padding, HavenThickness.Parse("22px"));
         inspector.SetValue(HavenProperties.Column, 1);
         inspector.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         inspector.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         inspector.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        inspector.Add(Muted(null, "SELECTED NODE"));
+        inspector.Add(_inspectorFields);
         inspector.Add(Heading(null, "Workflow", TextLevel.H3));
         _nameInput = NewInput("Automations.Editor.Name", "Workflow name", false);
         _goalInput = NewInput("Automations.Editor.Goal", "Desired outcome", true);
@@ -121,23 +148,29 @@ internal sealed partial class AutomationsHavenScene
         inspector.Add(Field("Name", _nameInput));
         inspector.Add(Field("Goal", _goalInput));
         inspector.Add(Field("Rules", _rulesInput));
-        inspector.Add(Heading(null, "Edit graph with 9to1", TextLevel.H3));
+        var ai = new Container { Name = "Automations.Editor.AiBar", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        ai.SetValue(HavenProperties.Row, 3);
+        ai.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 20px"));
+        ai.SetValue(HavenProperties.Background, "SurfaceRaised");
+        ai.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         _aiInput = NewInput("Automations.Editor.AiInstruction", "Describe a typed graph edit", true);
-        inspector.Add(_aiInput);
-        inspector.Add(ActionButton("Automations.Editor.AiApply", "Edit with 9to1", ButtonVariant.Secondary, (_, _) =>
+        _aiInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
+        ai.Add(_aiInput);
+        var applyAi = ActionButton("Automations.Editor.AiApply", "Edit with 9to1", ButtonVariant.Secondary, (_, _) =>
         {
             var instruction = _aiInput.Text.Trim();
             if (instruction.Length == 0) SetStatus("Describe the graph change you want 9to1 to make.", true);
             else AiEditRequested?.Invoke(instruction);
-        }));
-        inspector.Add(Heading(null, "Selected node", TextLevel.H3));
-        inspector.Add(_inspectorFields);
+        });
+        applyAi.SetValue(HavenProperties.Column, 1);
+        ai.Add(applyAi);
         inspector.Add(Heading(null, "Validation", TextLevel.H3));
         inspector.Add(_diagnostics);
         inspector.Add(Heading(null, "Test trace", TextLevel.H3));
         inspector.Add(_testTrace);
         workspace.Add(inspector);
         layer.Add(workspace);
+        layer.Add(ai);
         return layer;
     }
 
@@ -149,12 +182,20 @@ internal sealed partial class AutomationsHavenScene
         overlay.SetValue(HavenProperties.ZIndex, 100);
         overlay.SetValue(HavenProperties.Background, "Overlay");
 
-        var card = Card("Automations.NodePicker.Card");
-        card.SetValue(HavenProperties.Width, HavenLength.Px(420));
+        var card = new Container { Name = "Automations.NodePicker.Card", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto 1fr" };
+        card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
+        card.SetValue(HavenProperties.Gap, HavenLength.Px(12));
+        card.SetValue(HavenProperties.Background, "SurfaceRaised");
+        card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        card.SetValue(HavenProperties.BorderColor, "Border");
+        card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        card.SetValue(HavenProperties.Width, HavenLength.Px(365));
+        card.SetValue(HavenProperties.Height, HavenLength.Percent(85));
         card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(560));
-        card.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
+        card.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        card.SetValue(HavenProperties.Margin, HavenThickness.Parse("12px 24px"));
         card.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        card.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        card.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         var header = new Container { Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         header.Add(Heading(null, "Add node", TextLevel.H2));
         var close = ActionButton("Automations.NodePicker.Close", "Close", ButtonVariant.Ghost, (_, _) => CloseNodePicker());
@@ -163,7 +204,11 @@ internal sealed partial class AutomationsHavenScene
         card.Add(header);
         _nodeSearchInput = NewInput("Automations.NodePicker.Search", "Search nodes", false);
         _nodeSearchInput.Invalidated += OnNodeSearchInvalidated;
+        _nodeSearchInput.SetValue(HavenProperties.Row, 1);
         card.Add(_nodeSearchInput);
+        _nodePickerItems.SetValue(HavenProperties.Row, 2);
+        _nodePickerItems.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        _nodePickerItems.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         _nodePickerItems.SetValue(HavenProperties.Gap, HavenLength.Px(7));
         card.Add(_nodePickerItems);
         overlay.Add(card);
@@ -412,7 +457,7 @@ internal sealed partial class AutomationsHavenScene
         else if (node.Category.Equals(DeviceAutomationNodeCategory.Key, StringComparison.OrdinalIgnoreCase))
             BuildDeviceInspector(node);
 
-        var actions = new Container { Layout = HavenLayout.Horizontal };
+        var actions = new Container { Layout = HavenLayout.Wrap };
         actions.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         actions.Add(ActionButton(null, "Duplicate node", ButtonVariant.Tertiary, (_, _) => _graphEditor.DuplicateSelection()));
         actions.Add(ActionButton(null, "Delete node", ButtonVariant.Ghost, (_, _) => _graphEditor.DeleteSelection()));
@@ -616,7 +661,8 @@ internal sealed partial class AutomationsHavenScene
     private static Container Field(string label, HavenElement control)
     {
         var field = new Container { Layout = HavenLayout.Vertical };
-        field.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        field.SetValue(HavenProperties.Gap, HavenLength.Px(5));
+        field.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 12px 0px"));
         var caption = Muted(null, label);
         caption.SetValue(HavenProperties.FontWeight, 750);
         field.Add(caption);
@@ -628,6 +674,7 @@ internal sealed partial class AutomationsHavenScene
     {
         var input = new Input { Name = name, Placeholder = placeholder, Multiline = multiline };
         input.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        input.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         if (multiline) input.SetValue(HavenProperties.MinHeight, HavenLength.Px(86));
         return input;
     }

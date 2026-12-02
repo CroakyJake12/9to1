@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using System.Runtime.ExceptionServices;
 namespace HavenOS.Apps.Canvas;
 
 /// <summary>Real native pointer collection and accessible exact-key targeting. No document mutation or grants.</summary>
@@ -11,6 +12,7 @@ public sealed class CanvasNativeEraserInput : ICanvasEraserInput, IDisposable
     private readonly CancellationTokenSource _lifetime=new();
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private readonly List<RnotePointerSample> _samples=[];
+    private readonly List<Exception> _releaseErrors=[];
     private IPointer? _pointer;
     private CanvasEraserOptions? _capturedOptions;
     private (Guid ArtifactId,Guid RevisionId)? _captured;
@@ -85,46 +87,99 @@ public sealed class CanvasNativeEraserInput : ICanvasEraserInput, IDisposable
     }
     private void Released(object? sender, PointerReleasedEventArgs args)
     {
-        if (_disposed || _retiring) return;
-        var actual = _originalWork.RunOriginalAsync(token => ReleasedOriginalAsync(sender, args, token), _lifetime.Token);
-        _ = ObserveReleasedAsync(actual);
-    }
-    private async Task ObserveReleasedAsync(Task actual)
-    { try { await actual; } catch { /* The SAME failed source remains retained and joined. */ } }
-    private async Task ReleasedOriginalAsync(object? sender, PointerReleasedEventArgs args, CancellationToken originalToken)
-    {
-        if(_pointer!=args.Pointer)return;
+        if (_disposed || _retiring || _pointer != args.Pointer) return;
+        var queued = false;
         try
         {
-            if(!StillCaptured()){Cancel("The eraser context changed; reopen the current revision.");return;}
-            var point=args.GetCurrentPoint(_viewport);
-            if(_capturedOptions!.Mode==CanvasEraserMode.Quick && ((point.Position.X-_press.X)*(point.Position.X-_press.X)+(point.Position.Y-_press.Y)*(point.Position.Y-_press.Y))>64)
-            {Cancel("Quick erasing requires a tap; no request was submitted.");return;}
-            if(_viewport.ToDocumentPoint(point.Position) is not {} position || !Add(position.X,position.Y,point.Properties,args.Pointer.Type))
-            {Cancel("The gesture ended outside the document; no request was submitted.");return;}
+            if (!StillCaptured()) { Cancel("The eraser context changed; reopen the current revision."); return; }
+            var options = _capturedOptions!;
+            var identity = _captured!.Value;
+            var point = args.GetCurrentPoint(_viewport);
+            if (options.Mode == CanvasEraserMode.Quick &&
+                ((point.Position.X-_press.X)*(point.Position.X-_press.X)+(point.Position.Y-_press.Y)*(point.Position.Y-_press.Y)) > 64)
+            { Cancel("Quick erasing requires a tap; no request was submitted."); return; }
+            if (_viewport.ToDocumentPoint(point.Position) is not { } position ||
+                !Add(position.X, position.Y, point.Properties, args.Pointer.Type))
+            { Cancel("The gesture ended outside the document; no request was submitted."); return; }
             Func<CancellationToken,Task> request;
-            if(_capturedOptions.Mode==CanvasEraserMode.Quick)
+            if (options.Mode == CanvasEraserMode.Quick)
             {
-                var first=_samples[0];var intent=_context.CaptureQuick(first.X,first.Y);
-                request=token=>_context.RequestQuick(intent,token);
+                var first = _samples[0]; var intent = _context.CaptureQuick(first.X, first.Y);
+                request = token => _context.RequestQuick(intent, token);
             }
-            else if(_capturedOptions.NaturalStyle==CanvasNaturalEraserStyle.PartialStroke)
+            else if (options.NaturalStyle == CanvasNaturalEraserStyle.PartialStroke)
             {
-                var intent=_context.CapturePartial(_samples.ToArray(),_capturedOptions.Width);
-                request=token=>_context.RequestPartial(intent,token);
+                var intent = _context.CapturePartial(_samples.ToArray(), options.Width);
+                request = token => _context.RequestPartial(intent, token);
             }
             else
             {
-                var intent=_context.CaptureWhole(_samples.ToArray(),_capturedOptions.Width);
-                request=token=>_context.RequestWhole(intent,token);
+                var intent = _context.CaptureWhole(_samples.ToArray(), options.Width);
+                request = token => _context.RequestWhole(intent, token);
             }
-            Release();_samples.Clear();_captured=null;_capturedOptions=null;
-            await SubmitAsync(request,originalToken);
+
+            // Native MouseUp can clear pointer capture before a queued callback runs.
+            // Freeze the exact owner request now, never queue mutable native event args.
+            _submitting = true; _submitted = true;
+            Release(); ClearCapturedInput();
+            if (_disposed || _retiring || _lifetime.IsCancellationRequested) return;
+            Status = "Review this exact eraser change in Home.";
+            var actual = _originalWork.RunOriginalAsync(
+                token => SubmitCapturedOriginalAsync(request, options, identity, token), _lifetime.Token);
+            queued = true;
+            _ = ObserveReleasedAsync(actual);
         }
-        catch(Exception error)
-        {Status=_submitted ? "Check Home for this eraser request before trying again. "+error.Message : error.Message;throw;}
-        finally {Release();_samples.Clear();_captured=null;_capturedOptions=null;Changed?.Invoke(this,EventArgs.Empty);args.Handled=true;}
+        catch (Exception error)
+        {
+            RetainReleaseFailure(error);
+            Status = "Canvas input could not finish this eraser gesture. " + error.Message;
+        }
+        finally
+        {
+            try { Release(); } catch (Exception error) { RetainReleaseFailure(error); }
+            ClearCapturedInput();
+            if (!queued) _submitting = false;
+            args.Handled = true;
+            NotifyReleased();
+        }
     }
+    private async Task ObserveReleasedAsync(Task actual)
+    { try { await actual; } catch { /* The SAME failed source remains retained and joined. */ } }
+
+    private async Task SubmitCapturedOriginalAsync(Func<CancellationToken,Task> request, CanvasEraserOptions options,
+        (Guid ArtifactId, Guid RevisionId) identity, CancellationToken token)
+    {
+        var requestStarted = false;
+        try
+        {
+            if (_disposed || _retiring || token.IsCancellationRequested || _lifetime.IsCancellationRequested) return;
+            // The submission latch disables the UI tool's capability. Revalidate the original
+            // owner and captured options directly, not that self-denying presentation state.
+            if (_tools.Selected != CanvasPrimaryTool.Eraser || _document.Identity != identity ||
+                !_context.Capability(_document, options).Available)
+            { Status = "Eraser input is no longer available; no request was submitted."; return; }
+            if (_disposed || _retiring || token.IsCancellationRequested || _lifetime.IsCancellationRequested) return;
+            if (_tools.Selected != CanvasPrimaryTool.Eraser || _document.Identity != identity)
+            { Status = "The eraser context changed; no request was submitted."; return; }
+            requestStarted = true;
+            var actual = request(token) ?? throw new InvalidOperationException("The Canvas eraser request supplied no original Task.");
+            await _originalWork.ObserveOriginalAsync(actual);
+            if (!_disposed && !_retiring)
+                Status = "The eraser request was submitted. Home determines its committed revision.";
+        }
+        catch (Exception error)
+        {
+            Status = requestStarted ? "Check Home for this eraser request before trying again. " + error.Message
+                : "The captured eraser gesture could not be submitted. " + error.Message;
+            throw;
+        }
+        finally { _submitting = false; NotifyReleased(); }
+    }
+    private void ClearCapturedInput() { _samples.Clear(); _captured = null; _capturedOptions = null; }
+    private void RetainReleaseFailure(Exception error)
+    { if (!_releaseErrors.Any(existing => ReferenceEquals(existing, error))) _releaseErrors.Add(error); }
+    private void NotifyReleased()
+    { try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception error) { RetainReleaseFailure(error); } }
     public bool CanHistory(CanvasHistoryKind kind)=>!_retiring&&!_disposed&&!_submitting&&!_submitted&&_context.CanHistory(_document,kind);
     public Task RequestHistoryAsync(CanvasHistoryKind kind,CancellationToken token)
     {
@@ -166,9 +221,25 @@ public sealed class CanvasNativeEraserInput : ICanvasEraserInput, IDisposable
     public void Dispose() { _ = CloseAndDrainAsync(); }
     private void DisposeOriginal()
     {
-        if(_disposed)return;_disposed=true;_lifetime.Cancel();Cancel("Eraser input closed.");
-        _viewport.PointerPressed-=Pressed;_viewport.PointerMoved-=Moved;_viewport.PointerReleased-=Released;
-        _viewport.PointerCaptureLost-=CaptureLost;_viewport.DetachedFromVisualTree-=Detached;
-        _viewport.ViewChanged-=ViewChanged;_tools.Changed-=ToolChanged;_lifetime.Dispose();
+        if (_disposed) return; _disposed = true;
+        var errors = new List<Exception>();
+        Attempt(_lifetime.Cancel); Attempt(Release); ClearCapturedInput();
+        _submitting = false; Status = "Eraser input closed.";
+        Attempt(() => _viewport.PointerPressed -= Pressed);
+        Attempt(() => _viewport.PointerMoved -= Moved);
+        Attempt(() => _viewport.PointerReleased -= Released);
+        Attempt(() => _viewport.PointerCaptureLost -= CaptureLost);
+        Attempt(() => _viewport.DetachedFromVisualTree -= Detached);
+        Attempt(() => _viewport.ViewChanged -= ViewChanged);
+        Attempt(() => _tools.Changed -= ToolChanged);
+        Attempt(() => Changed?.Invoke(this, EventArgs.Empty));
+        Attempt(_lifetime.Dispose);
+        foreach (var error in _releaseErrors) AddError(error);
+        if (errors.Count == 1) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count != 0) throw new AggregateException("Canvas native eraser input and cleanup did not drain successfully.", errors);
+
+        void Attempt(Action cleanup) { try { cleanup(); } catch (Exception error) { AddError(error); } }
+        void AddError(Exception error)
+        { if (!errors.Any(existing => ReferenceEquals(existing, error))) errors.Add(error); }
     }
 }

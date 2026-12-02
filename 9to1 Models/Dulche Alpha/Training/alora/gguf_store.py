@@ -84,7 +84,8 @@ class GGUFWeightStore:
 
     def __init__(self, paths, *, expected_shards,
                  max_decoded_bytes=64 * 1024 * 1024, max_read_bytes=64 * 1024 * 1024,
-                 max_fingerprints=262144):
+                 max_fingerprints=262144, reload_guard=None, reload_receipts=None,
+                 trusted_local_reload=False):
         for bound in (max_decoded_bytes, max_read_bytes):
             if type(bound) is not int or not 1 <= bound <= _MAX_BOUND:
                 raise ValueError("Slice byte limits must be bounded positive integers")
@@ -104,14 +105,28 @@ class GGUFWeightStore:
                 raise ValueError("Each shard needs its external SHA-256 and exact positive size")
         if sys.byteorder != "little":
             raise ValueError("This GGUF dequantization boundary requires a little-endian host")
+        if (type(trusted_local_reload) is not bool
+                or (reload_guard is not None and not callable(reload_guard))
+                or (reload_guard is None and (reload_receipts is not None or trusted_local_reload))):
+            raise ValueError("Explicit guarded reload configuration required")
+        if reload_receipts is None:
+            reload_receipts = {}
+        if (not isinstance(reload_receipts, Mapping)
+                or not set(reload_receipts) <= {p.name for p in paths}
+                or any(type(value) is not tuple or len(value) != 2
+                       for value in reload_receipts.values())):
+            raise ValueError("Reload receipts must match the admitted shard set")
+        self._reload_reports = {}
         self.max_decoded_bytes, self.max_read_bytes = max_decoded_bytes, max_read_bytes
         self._max_fingerprints = max_fingerprints
         self._lock = threading.RLock()
         self._shards, self._tensors, self._slice_hashes = [], {}, {}
         self._closed = False
         self._stats = {"read_count": 0, "decode_count": 0, "gather_count": 0,
+                       "verification_count": 0, "total_verified_encoded_bytes": 0,
                        "total_read_bytes": 0, "total_decoded_bytes": 0,
-                       "max_read_bytes": 0, "max_decoded_bytes": 0}
+                       "max_read_bytes": 0, "max_decoded_bytes": 0,
+                       "host_copy_elided_bytes": 0}
         try:
             metadata = {}
             for path in paths:
@@ -122,6 +137,16 @@ class GGUFWeightStore:
                     pin = copy.deepcopy(expected_shards[path.name])
                     if captured["size_bytes"] != pin["size_bytes"]:
                         raise ValueError("Shard size differs from its external attestation")
+                    if reload_guard is not None:
+                        from .verified_reload import verify_open_shard
+                        prior, prior_sha = reload_receipts.get(path.name, (None, None))
+                        self._reload_reports[path.name] = verify_open_shard(
+                            path, stream, expected_sha256=pin["sha256"],
+                            expected_size=pin["size_bytes"], guard=reload_guard,
+                            prior_receipt=prior, prior_sha256=prior_sha,
+                            trusted_local=trusted_local_reload)
+                        if _stat(os.fstat(stream.fileno())) != captured:
+                            raise ValueError("Shard changed during guarded reload")
                     # GGUFReader passes this handle to np.memmap. NumPy accepts an
                     # open file object, binding the map to the inspected descriptor.
                     reader = GGUFReader(stream, mode="r")
@@ -194,6 +219,12 @@ class GGUFWeightStore:
             raise ValueError("GGUF source identity changed after admission")
 
     @property
+    def reload_reports(self):
+        """Separate full/reused hash evidence; historical source identity is stable."""
+        with self._lock:
+            return copy.deepcopy(self._reload_reports)
+
+    @property
     def identity(self):
         return copy.deepcopy(self._identity)
 
@@ -264,6 +295,38 @@ class GGUFWeightStore:
             view = tensor.data[ref.row_start:end] if ref.expert is None else tensor.data[ref.expert, ref.row_start:end]
             return self._decode_slice(ref, shard, tensor, view, ref.shape)
 
+    def verify_matrix(self, ref):
+        """Recheck a previously decoded exact matrix without a second decode.
+
+        The cache owns the decoded immutable result. Hash the original read-only
+        mapped encoded bytes and retain both existing shard-identity checks and
+        the exact content pin. Never admit a new fingerprint on a cache hit.
+        """
+        with self._lock:
+            self._ensure_open()
+            if type(ref) is not MatrixRef:
+                raise ValueError("Expected an immutable GGUF matrix reference")
+            actual = self.matrix_ref(ref.tensor_name, expert=ref.expert,
+                                     row_start=ref.row_start, row_count=ref.row_count)
+            if ref != actual:
+                raise ValueError("Matrix reference differs from this admitted store")
+            previous = self._slice_hashes.get(ref)
+            if previous is None:
+                raise ValueError("Cached matrix has no existing encoded content pin")
+            shard, tensor, _ = self._tensors[ref.tensor_name]
+            self._check_shard(shard)
+            end = ref.row_start + ref.row_count
+            view = tensor.data[ref.row_start:end] if ref.expert is None else tensor.data[ref.expert, ref.row_start:end]
+            if (view.nbytes > self.max_read_bytes or math.prod(ref.shape) * 4 > self.max_decoded_bytes
+                    or not view.flags.c_contiguous or view.flags.writeable):
+                raise ValueError("Cached matrix verification requires bounded read-only contiguous bytes")
+            digest = hashlib.sha256(memoryview(view).cast("B")).hexdigest()
+            if previous != digest:
+                raise ValueError("Previously read quantized slice bytes changed")
+            self._check_shard(shard)
+            self._stats["verification_count"] += 1
+            self._stats["total_verified_encoded_bytes"] += view.nbytes
+
     def _decode_slice(self, key, shard, tensor, view, shape):
         # Select experts/rows and enforce both bounds before any copy/decode.
         if view.nbytes > self.max_read_bytes or math.prod(shape) * 4 > self.max_decoded_bytes:
@@ -284,12 +347,24 @@ class GGUFWeightStore:
         decoded = quants.dequantize(encoded, tensor.tensor_type)
         if decoded.shape != shape or decoded.nbytes > self.max_decoded_bytes:
             raise ValueError("Dequantized slice shape or byte count differs from its reference")
-        result = np.array(decoded, dtype=np.float32, order="C", copy=True)
+        # F32 dequantization may be only a same-layout view of the exact private
+        # encoded copy already fingerprinted above. Return that owned allocation
+        # instead of making a second host copy. Never return a mapped view, a
+        # cache alias, a changed representation, or a non-owned buffer.
+        reused = (tensor.tensor_type == GGMLQuantizationType.F32
+                  and encoded.dtype == np.float32 and encoded.shape == shape
+                  and encoded.flags.owndata and encoded.flags.c_contiguous
+                  and encoded.flags.writeable and encoded.flags.aligned
+                  and decoded.dtype == encoded.dtype and decoded.strides == encoded.strides
+                  and decoded.ctypes.data == encoded.ctypes.data)
+        result = encoded if reused else np.array(decoded, dtype=np.float32, order="C", copy=True)
         if not np.isfinite(result).all():
             raise ValueError("Dequantized frozen weights must be finite")
         self._check_shard(shard)
         self._slice_hashes[key] = digest
         self._stats["decode_count"] += 1
+        if reused:
+            self._stats["host_copy_elided_bytes"] += result.nbytes
         self._stats["total_decoded_bytes"] += result.nbytes
         self._stats["max_decoded_bytes"] = max(self._stats["max_decoded_bytes"], result.nbytes)
         return result

@@ -97,10 +97,12 @@ internal static class Program
         var coreCount = Environment.ProcessorCount;
         var threadCount = Math.Min(coreCount, MaxThreadPoolThreads);
 
-        ThreadPool.SetMinThreads(threadCount, threadCount);
-        ThreadPool.SetMaxThreads(threadCount, threadCount);
+        ThreadPool.GetMinThreads(out var currentWorkers, out var currentIo);
+        ThreadPool.SetMinThreads(Math.Max(currentWorkers, threadCount), currentIo);
+        // Keep the runtime's adaptive maximum. Capping both worker and I/O threads
+        // at the CPU count starves unrelated startup/restore work behind blocked I/O.
 
-        Console.WriteLine($"[9to1] Thread pool configured: {threadCount} threads ( cores: {coreCount})");
+        Console.WriteLine($"[9to1] Thread pool minimum: {Math.Max(currentWorkers, threadCount)} workers (cores: {coreCount}); adaptive runtime maximum preserved.");
     }
 
     /// <summary>

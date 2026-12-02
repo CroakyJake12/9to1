@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Haven.Application;
 
@@ -97,6 +98,15 @@ while ($true) {
 
         await _commandGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         ActiveCommand? active = null;
+        Process? commandProcess = null;
+        Task? interruption = null;
+        CancellationTokenRegistration registration = default;
+        TerminalSessionCommandResult? result = null;
+        var failures = new List<Exception>();
+        void Retain(Exception error)
+        {
+            if (!failures.Any(existing => ReferenceEquals(existing, error))) failures.Add(error);
+        }
         try
         {
             Process process;
@@ -104,30 +114,79 @@ while ($true) {
             lock (_sync)
             {
                 process = GetLiveProcessLocked();
+                commandProcess = process;
                 active = new ActiveCommand(commandId, Stopwatch.GetTimestamp());
                 _active = active;
                 changed = SetMetadataLocked(Metadata with { State = TerminalSessionLifecycleState.Running });
             }
+            var captured = active;
+            registration = cancellationToken.Register(() =>
+            {
+                // Retain this exact operation before it can interrupt the captured process.
+                // A late callback may never choose whichever command/session is current later.
+                var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                interruption = InterruptCapturedAsync(captured, process, CancellationToken.None, start.Task);
+                start.SetResult();
+            });
             MetadataChanged?.Invoke(this, changed);
 
-            var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(command));
-            await process.StandardInput.WriteLineAsync($"CMD|{commandId:N}|{payload}").ConfigureAwait(false);
-            await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
-            using var registration = cancellationToken.Register(static state =>
+            cancellationToken.ThrowIfCancellationRequested();
+            bool interruptedBeforeWrite;
+            lock (_sync) interruptedBeforeWrite = captured.CancelRequested;
+            if (!interruptedBeforeWrite)
             {
-                var session = (PowerShellTerminalSession)state!;
-                _ = session.InterruptAsync(CancellationToken.None);
-            }, this);
-            return await active.Completion.Task.ConfigureAwait(false);
+                var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(command));
+                await process.StandardInput.WriteLineAsync($"CMD|{commandId:N}|{payload}").ConfigureAwait(false);
+                await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            result = await active.Completion.Task.ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            Retain(error);
+            if (error is not OperationCanceledException cancellationFailure || cancellationFailure.CancellationToken != cancellationToken ||
+                !cancellationToken.IsCancellationRequested)
+                lock (_sync)
+                    if (active is not null && ReferenceEquals(_active, active) && ReferenceEquals(_process, commandProcess) &&
+                        !active.CompletionClaimed && !active.Completion.Task.IsCompleted &&
+                        Volatile.Read(ref _disposed) == 0)
+                    {
+                        active.SendFailed = true;
+                        SetMetadataLocked(Metadata with { State = TerminalSessionLifecycleState.Faulted });
+                    }
         }
         finally
         {
-            lock (_sync)
+            try
             {
-                if (active is not null && ReferenceEquals(_active, active)) _active = null;
+                // Dispose joins a callback already in progress, making its retained Task
+                // final before inspection. A cancelled write/flush must not release command
+                // admission while the real process interruption/restart is still unwinding.
+                try { registration.Dispose(); } catch (Exception error) { Retain(error); }
+                if (interruption is { } actual)
+                    try { await actual.ConfigureAwait(false); } catch (Exception error) { Retain(error); }
+                if (active?.Completion.Task is { IsFaulted: true } completion)
+                    foreach (var error in completion.Exception!.InnerExceptions) Retain(error);
             }
-            _commandGate.Release();
+            finally
+            {
+                lock (_sync)
+                {
+                    if (active is not null && ReferenceEquals(_active, active)) _active = null;
+                }
+                _commandGate.Release();
+            }
         }
+        // A token cancellation during the write boundary is only an interruption result
+        // after the actual captured process operation supplied that result. Other failures
+        // (including genuine IO and callback faults) retain their original identities.
+        if (failures is [OperationCanceledException cancelled] &&
+            cancelled.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested &&
+            interruption is not null && active?.Completion.Task is { IsCompletedSuccessfully: true } settled)
+            return settled.Result;
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1) throw new AggregateException("The command and its original interruption did not settle cleanly.", failures);
+        return result ?? throw new InvalidOperationException("The original shell command did not provide an outcome.");
     }
 
     public async Task SetWorkingDirectoryAsync(string path, CancellationToken cancellationToken)
@@ -140,52 +199,90 @@ while ($true) {
         if (result.ExitCode is not 0) throw new InvalidOperationException("PowerShell could not change the Terminal working directory.");
     }
 
-    public async Task InterruptAsync(CancellationToken cancellationToken)
+    public Task InterruptAsync(CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled(cancellationToken);
+        ActiveCommand active;
+        Process process;
+        lock (_sync)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _active is null || _process is null)
+                return Task.CompletedTask;
+            active = _active;
+            process = _process;
+        }
+        return InterruptCapturedAsync(active, process, cancellationToken);
+    }
+
+    private async Task InterruptCapturedAsync(ActiveCommand captured, Process capturedProcess,
+        CancellationToken cancellationToken, Task? start = null)
+    {
+        if (start is not null) await start.ConfigureAwait(false);
         await _restartGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        TerminalSessionCommandResult? result = null;
+        var failures = new List<Exception>();
         try
         {
-            ActiveCommand? active;
-            Process? process;
             string restartDirectory;
             TerminalSessionMetadata? changed = null;
             lock (_sync)
             {
-                if (Volatile.Read(ref _disposed) != 0) return;
-                active = _active;
-                process = _process;
-                if (active is null || process is null || SafeHasExited(process)) return;
-                active.CancelRequested = true;
+                if (Volatile.Read(ref _disposed) != 0 || !ReferenceEquals(_active, captured) ||
+                    !ReferenceEquals(_process, capturedProcess) || captured.CancelRequested ||
+                    captured.CompletionClaimed || captured.Completion.Task.IsCompleted ||
+                    SafeHasExited(capturedProcess)) return;
+                captured.CancelRequested = true;
                 restartDirectory = Metadata.CurrentWorkingDirectory ?? Metadata.InitialWorkingDirectory;
                 changed = SetMetadataLocked(Metadata with { State = TerminalSessionLifecycleState.Interrupting });
             }
-            if (changed is not null) MetadataChanged?.Invoke(this, changed);
+            // Observer faults remain failures, but cannot prevent physical cancellation.
+            try { if (changed is not null) MetadataChanged?.Invoke(this, changed); }
+            catch (Exception notification) { failures.Add(notification); }
 
-            TryKillTree(process);
-            try { await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false); }
-            catch (InvalidOperationException) { }
-            DetachProcess(process);
-            process.Dispose();
+            // Once interruption has started, caller cancellation cannot abandon the
+            // owned process between termination and replacement-session establishment.
+            try { if (!capturedProcess.HasExited) capturedProcess.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (SafeHasExited(capturedProcess)) { }
+            try { await capturedProcess.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false); }
+            catch (InvalidOperationException) when (Volatile.Read(ref _disposed) != 0) { }
+            DetachProcess(capturedProcess);
+            capturedProcess.Dispose();
 
-            if (Volatile.Read(ref _disposed) != 0) return;
-            try
+            if (Volatile.Read(ref _disposed) == 0)
             {
-                StartShell(restartDirectory, stateWasReset: true);
-                PublishOutput(null, TerminalOutputStream.System, "Shell restarted after interrupt; cwd was restored, but shell variables/functions/environment from the ended process were reset.");
-                active.Completion.TrySetResult(new TerminalSessionCommandResult(Metadata.SessionId, active.Id, null, true,
-                    Stopwatch.GetElapsedTime(active.StartedTimestamp), Metadata.CurrentWorkingDirectory, true, true));
-            }
-            catch (Exception ex)
-            {
-                PublishOutput(null, TerminalOutputStream.System, $"Shell restart failed after interrupt: {ex.Message}");
-                active.Completion.TrySetResult(new TerminalSessionCommandResult(Metadata.SessionId, active.Id, null, true,
-                    Stopwatch.GetElapsedTime(active.StartedTimestamp), Metadata.CurrentWorkingDirectory, false, true));
+                var restarted = false;
+                try { StartShell(restartDirectory, stateWasReset: true); restarted = true; }
+                catch (Exception startFailure)
+                {
+                    failures.Add(startFailure);
+                    try { PublishOutput(null, TerminalOutputStream.System, $"Shell restart failed after interrupt: {startFailure.Message}"); }
+                    catch (Exception publication) { failures.Add(publication); }
+                }
+                if (restarted)
+                {
+                    // A subscriber failure here must not be mislabeled as a failed start.
+                    try { PublishOutput(null, TerminalOutputStream.System, "Shell restarted after interrupt; cwd was restored, but shell variables/functions/environment from the ended process were reset."); }
+                    catch (Exception publication) { failures.Add(publication); }
+                    result = new(Metadata.SessionId, captured.Id, null, true,
+                        Stopwatch.GetElapsedTime(captured.StartedTimestamp), Metadata.CurrentWorkingDirectory, true, true);
+                }
             }
         }
-        finally
+        catch (Exception error) { failures.Add(error); }
+        finally { _restartGate.Release(); }
+        if (failures.Count != 0)
         {
-            _restartGate.Release();
+            // A failed stop is an observed failure, never a promise that the shell stopped.
+            // Keep any surviving original process owned by this session and refuse further
+            // commands until the caller closes/replaces it.
+            lock (_sync)
+                if (Volatile.Read(ref _disposed) == 0 && ReferenceEquals(_process, capturedProcess))
+                    SetMetadataLocked(Metadata with { State = TerminalSessionLifecycleState.Faulted });
+            var interruptionFailure = failures.Count == 1 ? failures[0] : new AggregateException("Original shell interruption failed.", failures);
+            captured.Completion.TrySetException(interruptionFailure);
+            ExceptionDispatchInfo.Capture(interruptionFailure).Throw();
         }
+        if (result is not null) captured.Completion.TrySetResult(result);
     }
 
     public void Dispose()
@@ -289,22 +386,31 @@ while ($true) {
 
     private void OnOutputDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (e.Data is null) return;
-        if (TryCompleteCommand(e.Data)) return;
+        if (sender is not Process process || e.Data is null) return;
+        lock (_sync) if (!ReferenceEquals(_process, process)) return;
+        if (TryCompleteCommand(process, e.Data)) return;
         Guid? commandId;
-        lock (_sync) commandId = _active?.Id;
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_process, process)) return;
+            commandId = _active?.Id;
+        }
         PublishOutput(commandId, TerminalOutputStream.StandardOutput, e.Data);
     }
 
     private void OnErrorDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (e.Data is null) return;
+        if (sender is not Process process || e.Data is null) return;
         Guid? commandId;
-        lock (_sync) commandId = _active?.Id;
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_process, process)) return;
+            commandId = _active?.Id;
+        }
         PublishOutput(commandId, TerminalOutputStream.StandardError, e.Data);
     }
 
-    private bool TryCompleteCommand(string line)
+    private bool TryCompleteCommand(Process process, string line)
     {
         if (!line.StartsWith(CompletionPrefix, StringComparison.Ordinal)) return false;
         var parts = line.Split('|', 4);
@@ -318,14 +424,19 @@ while ($true) {
         lock (_sync)
         {
             active = _active;
-            if (active is null || active.Id != id) return true;
+            if (!ReferenceEquals(_process, process) || active is null || active.Id != id ||
+                active.CancelRequested || active.SendFailed || active.CompletionClaimed || active.Completion.Task.IsCompleted) return true;
+            // A genuine DONE and interruption compete under the same lock. Once either
+            // claims the captured command, the other cannot replace its terminal result.
+            active.CompletionClaimed = true;
             changed = SetMetadataLocked(Metadata with
             {
                 State = TerminalSessionLifecycleState.Ready,
                 CurrentWorkingDirectory = string.IsNullOrWhiteSpace(cwd) ? Metadata.CurrentWorkingDirectory : cwd
             });
         }
-        MetadataChanged?.Invoke(this, changed);
+        try { MetadataChanged?.Invoke(this, changed); }
+        catch (Exception error) { active.Completion.TrySetException(error); return true; }
         active.Completion.TrySetResult(new TerminalSessionCommandResult(Metadata.SessionId, id, exitCode, false,
             Stopwatch.GetElapsedTime(active.StartedTimestamp), Metadata.CurrentWorkingDirectory, ProcessId is not null, Metadata.StateWasReset));
         return true;
@@ -356,6 +467,8 @@ while ($true) {
 
     private Process GetLiveProcessLocked()
     {
+        if (Metadata.State == TerminalSessionLifecycleState.Faulted)
+            throw new InvalidOperationException("The Terminal shell could not settle its previous operation. Start a new session to continue.");
         if (_process is null || SafeHasExited(_process)) throw new InvalidOperationException("The Terminal shell session has ended. Start a new session to continue.");
         return _process;
     }
@@ -395,5 +508,7 @@ while ($true) {
         public long StartedTimestamp { get; } = startedTimestamp;
         public TaskCompletionSource<TerminalSessionCommandResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool CancelRequested { get; set; }
+        public bool SendFailed { get; set; }
+        public bool CompletionClaimed { get; set; }
     }
 }

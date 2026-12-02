@@ -68,6 +68,17 @@ public sealed partial class HomeColdProjectReadReconciliation : ITaskRunColdProj
     {
         var original = Reserve(null); return original.StartInput(conversation, container, exactReference, scope, retain, token);
     }
+    /// <summary>Initial project input with presentation of this source's exact pending
+    /// Home READ request. The callback only opens review; it issues no permission or
+    /// project input. Its actual task remains in the original preparation's custody.</summary>
+    public Task<ITaskRunColdOriginalProjectInput> PrepareOriginalProjectInputWithinSourceAsync(
+        Conversation conversation, ContainerDefinition container, string exactReference, Action<Action> scope, Action<Task> retain,
+        CancellationToken token, Func<string, AuthenticatedResourceActor, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(presentReview);
+        var original = Reserve(null);
+        return original.StartInput(conversation, container, exactReference, scope, retain, token, presentReview: presentReview);
+    }
     public Task<ITaskRunColdProjectRestorationLease> PrepareOriginalProjectRestorationWithinSourceAsync(
         ITaskRunColdOriginalProjectMaterial material, Action<Action> scope, Action<Task> retain, CancellationToken token)
     {
@@ -434,12 +445,13 @@ public sealed partial class HomeColdProjectReadReconciliation : ITaskRunColdProj
         }
         internal Task<ITaskRunColdOriginalProjectInput> StartInput(Conversation conversation, ContainerDefinition container,
             string exactReference, Action<Action> scope, Action<Task> retain, CancellationToken token,
-            string? expectedSha = null, string? expectedRoot = null)
+            string? expectedSha = null, string? expectedRoot = null,
+            Func<string, AuthenticatedResourceActor, CancellationToken, Task>? presentReview = null)
         {
             Conversation = conversation; Container = container;
             return Start<ITaskRunColdOriginalProjectInput>(scope, retain, token, async sources =>
             {
-                await PrepareReadAsync(sources, exactReference, expectedSha, expectedRoot, token).ConfigureAwait(false);
+                await PrepareReadAsync(sources, exactReference, expectedSha, expectedRoot, token, presentReview: presentReview).ConfigureAwait(false);
                 await AcquireNativeAndHeldAsync(sources, token).ConfigureAwait(false);
                 var identity = BuildIdentity(); DemandOriginalCommit();
                 await ReleaseBorrowersAsync().ConfigureAwait(false); Identity = identity; DemandLive(); return this;
@@ -549,7 +561,9 @@ public sealed partial class HomeColdProjectReadReconciliation : ITaskRunColdProj
         internal async Task<AuthenticatedResourceActor> ActorAsync(Context sources, CancellationToken token)
             => await sources.Await(sources.Invoke(() => owner._profiles.GetCurrentWithinOriginalSourceAsync(
                 sources.Scope, sources.Retain, token))).ConfigureAwait(false) ?? throw new UnauthorizedAccessException("Actual personal Home profile required.");
-        private async Task PrepareReadAsync(Context sources, string reference, string? expectedSha, string? expectedRoot, CancellationToken token, bool selectedAlready = false)
+        private async Task PrepareReadAsync(Context sources, string reference, string? expectedSha, string? expectedRoot,
+            CancellationToken token, bool selectedAlready = false,
+            Func<string, AuthenticatedResourceActor, CancellationToken, Task>? presentReview = null)
         {
             var ct = _stop!.Token; owner.BindSources(sources);
             if (!selectedAlready)
@@ -579,6 +593,9 @@ public sealed partial class HomeColdProjectReadReconciliation : ITaskRunColdProj
                 null, "dev:current-project:" + _actor.AuthenticationRevision));
             var observed = await sources.Await(sources.Invoke(() => owner._broker.AuthorizePreparedReviewWithinOriginalSourceAsync(
                 _review, sources.Scope, sources.Retain, ct))).ConfigureAwait(false);
+            if (observed.State == HomePreparedReviewState.RequestObserved
+                && observed.Request?.State == HomePermissionRequestState.PendingApproval && presentReview is not null)
+                await sources.Await(sources.Invoke(() => presentReview(_review.RequestId, _actor, ct))).ConfigureAwait(false);
             var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
             for (var polls = 0; observed.State == HomePreparedReviewState.RequestObserved && observed.Request?.State == HomePermissionRequestState.PendingApproval; polls++)
             {

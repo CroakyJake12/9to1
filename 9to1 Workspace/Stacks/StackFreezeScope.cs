@@ -33,7 +33,7 @@ public static class StackFreezeScope
     /// <summary>Early thaw before a configured expiry requires management permission.</summary>
     public static bool RequiresManagementForEarlyThaw(StackFreeze freeze, DateTimeOffset now)
     {
-        _ = ArgumentNullException.ThrowIfNull(freeze);
+        ArgumentNullException.ThrowIfNull(freeze);
         return freeze.ExpiresAt is null || now < freeze.ExpiresAt.Value;
     }
 

@@ -107,7 +107,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     }
                     var project = await ResolveProjectAsync(original, token).ConfigureAwait(false);
                     original.DemandPublication();
-                    var entries = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ListEntriesAsync(project, token))).ConfigureAwait(false);
+                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, token))).ConfigureAwait(false);
+                    var entries = read.Entries;
                     var paths = entries.Where(value => !value.IsDirectory).Select(value => value.RelativePath).ToArray();
                     var result = await original.AwaitAsync(Task.Run(() => DeveloperProjectFileNavigation.Search(paths, query, token), token)).ConfigureAwait(false);
                     await PublishAsync(original, () =>
@@ -115,7 +116,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         token.ThrowIfCancellationRequested();
                         if (queryVersion != _fileNavigationQueryVersion || query != _fileNavigationQuery)
                         { _status = "Search changed. Find files again."; return; }
-                        _project = project; PublishProjectTree(entries);
+                        PublishProjectSource(project, read);
                         _fileNavigationPage = 0;
                         _fileNavigationObservation = result.Succeeded && result.Value is { } matches
                             ? new(Guid.NewGuid(), project, entries, queryVersion, matches) : null;

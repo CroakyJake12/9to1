@@ -192,6 +192,16 @@
                 <Button id="dulche-training" Content="Training status" />
               </Container>
               <Text id="dulche-training-status" TextWrapping="Wrap" FontSize="12" AccessibleName="Observed training status" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Recurring task schedules" FontSize="15" FontWeight="700" Margin="0 8 0 0" />
+              <Input id="dulche-schedules" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Saved recurring task schedules" />
+              <Container Type="Wrap" CellGap="8">
+                <Button id="dulche-schedule-refresh" Content="Refresh schedules" />
+                <Button id="dulche-schedule-enable" Content="Enable" />
+                <Button id="dulche-schedule-disable" Content="Disable future runs" />
+                <Button id="dulche-schedule-check" Content="Check due occurrence" />
+              </Container>
+              <Text id="dulche-schedule-status" TextWrapping="Wrap" FontSize="12" AccessibleName="Observed schedule state" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Disabling recurrence does not stop an existing run. Checking now respects the saved interval, deadline and overlap guard." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
         </Container>

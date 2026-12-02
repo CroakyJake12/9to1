@@ -112,7 +112,9 @@ internal sealed partial class SpacesBrowseAppContentSession
                         // explicit unavailable presentation tied to the requested Space.
                         lock (_gate)
                             if (!_closing && _published && _routeEpoch == epoch && _publishedDetailsRoute is null &&
-                                _spacesPage is { } home)
+                                _spacesPage is { } home &&
+                                ReferenceEquals(home.Controller.State.Selection, selection) &&
+                                ReferenceEquals(_lastQueuedNavigation, execution.Original))
                             {
                                 currentHome = home;
                                 // A failed Space open must not keep the previous Space's workspace
@@ -122,10 +124,19 @@ internal sealed partial class SpacesBrowseAppContentSession
                                     _publishedChatRoute?.Page.CurrentConversation.SpaceId !=
                                     action.Context.Scope.RegisteredSpaceId;
                             }
-                        if (currentHome is not null)
+                        // A retained failure still belongs to close custody, but must not
+                        // detach a workspace or overwrite feedback after a newer selection
+                        // or action. Reporting can synchronously notify state observers;
+                        // recheck the exact presentation before clearing its mount.
+                        if (currentHome is not null &&
+                            currentHome.Controller.ReportQueuedActionFailure(selection, action, failure))
                         {
-                            if (detachStaleWorkspace) ClearMountedWorkspaceLocked();
-                            currentHome.Controller.ReportQueuedActionFailure(selection, action, failure);
+                            lock (_gate)
+                                if (detachStaleWorkspace && !_closing && _published && _routeEpoch == epoch &&
+                                    _publishedDetailsRoute is null && ReferenceEquals(_spacesPage, currentHome) &&
+                                    ReferenceEquals(currentHome.Controller.State.Selection, selection) &&
+                                    ReferenceEquals(_lastQueuedNavigation, execution.Original))
+                                    ClearMountedWorkspaceLocked();
                         }
                         return Task.CompletedTask;
                     }

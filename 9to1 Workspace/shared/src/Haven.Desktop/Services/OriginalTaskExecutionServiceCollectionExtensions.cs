@@ -125,6 +125,7 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             taskCloudPermissionRemediation: provider.GetRequiredService<TaskRunCloudPermissionRemediationOwner>(),
             reasoningSelection: provider.GetService<IChatReasoningSelectionReader>());
             actualChat.BindOriginalSpacePolicySource(provider.GetRequiredService<IOriginalSpaceRequestPolicySource>());
+            actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
             return actualChat;
         });
         services.AddSingleton<AgentTaskRuntimeService>();

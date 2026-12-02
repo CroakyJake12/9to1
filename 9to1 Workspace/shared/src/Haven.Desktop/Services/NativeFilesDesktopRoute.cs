@@ -250,13 +250,25 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
 
     internal Task RevalidateBeforePublicationAsync(FilesNativeBrowserSurface originalSurface,
         CancellationToken cancellationToken)
+        => RevalidateOwnedSurfaceAsync(originalSurface, validateDisplayedPage: true, cancellationToken);
+
+    // Close withdraws the existing display; it neither publishes metadata nor uses a
+    // selection for an effect. Unrelated committed Files writes can advance the store
+    // revision while this tab is idle. Retain the same route, actor, readiness and
+    // captured ownership check, but do not demand that the old read snapshot is fresh.
+    internal Task RevalidateBeforeCloseAsync(FilesNativeBrowserSurface originalSurface,
+        CancellationToken cancellationToken)
+        => RevalidateOwnedSurfaceAsync(originalSurface, validateDisplayedPage: false, cancellationToken);
+
+    private Task RevalidateOwnedSurfaceAsync(FilesNativeBrowserSurface originalSurface,
+        bool validateDisplayedPage, CancellationToken cancellationToken)
     {
         Dispatcher.UIThread.VerifyAccess();
         lock (_sync)
         {
             ThrowIfRetired(); cancellationToken.ThrowIfCancellationRequested();
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var original = RevalidateOriginalAsync(start.Task, originalSurface, cancellationToken);
+            var original = RevalidateOriginalAsync(start.Task, originalSurface, validateDisplayedPage, cancellationToken);
             _originalPublications.RemoveWhere(row => row.IsCompleted);
             _originalPublications.Add(original);
             start.SetResult();
@@ -265,7 +277,7 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     }
 
     private async Task RevalidateOriginalAsync(Task start, FilesNativeBrowserSurface originalSurface,
-        CancellationToken cancellationToken)
+        bool validateDisplayedPage, CancellationToken cancellationToken)
     {
         await start;
         using var phase = _sameProcessHome is null ? null : CloudflareOriginalExecutionGuard.EnterOriginal(this);
@@ -273,7 +285,8 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         {
             if (!ReferenceEquals(originalSurface, _surface))
                 throw new UnauthorizedAccessException("Retain this route's original Files view.");
-            await originalSurface.RefreshAsync(cancellationToken);
+            if (validateDisplayedPage)
+                await originalSurface.RefreshAsync(cancellationToken);
             await RequireReadyAsync(cancellationToken);
             await originalSurface.RevalidateOriginalOwnerAsync(cancellationToken);
             ThrowIfRetired(); cancellationToken.ThrowIfCancellationRequested();

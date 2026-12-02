@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using HavenOS.Files;
 using Xunit;
 
 namespace HavenOS.Apps.Canvas.NativeUI.Tests;
@@ -15,14 +16,14 @@ public sealed class CanvasOriginalArtifactFileTests
     {
         var root = NewRoot(); var bytes = System.Text.Encoding.UTF8.GetBytes("original Canvas private bytes");
         var relative = Path.Combine(".9to1-artifacts", "actual-control", "candidate.9to1c");
-        CanvasOriginalArtifactFile? write = null; CanvasOriginalArtifactFile? read = null;
+        FilesOriginalArtifactFile? write = null; FilesOriginalArtifactFile? read = null;
         try
         {
-            write = await CanvasOriginalArtifactFile.WriteAsync(root, relative, bytes, default);
+            write = await FilesOriginalArtifactFile.WriteAsync(root, relative, bytes, default);
             Assert.Throws<IOException>(() => Directory.Move(Path.Combine(root, ".9to1-artifacts"), Path.Combine(root, "renamed")));
             Assert.Throws<IOException>(() => File.WriteAllText(Path.Combine(root, relative), "substitution"));
             await write.DisposeAsync();
-            read = CanvasOriginalArtifactFile.OpenRead(root, relative);
+            read = FilesOriginalArtifactFile.OpenRead(root, relative);
             Assert.Equal(bytes, await read.ReadAsync(bytes.Length, default));
             Assert.Throws<IOException>(() => File.Move(Path.Combine(root, relative), Path.Combine(root, "moved.9to1c")));
             await read.DisposeAsync();
@@ -43,7 +44,7 @@ public sealed class CanvasOriginalArtifactFileTests
         {
             await File.WriteAllTextAsync(original, "unchanged original");
             if (!CreateHardLinkW(linked, original, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastPInvokeError());
-            Assert.Throws<UnauthorizedAccessException>(() => CanvasOriginalArtifactFile.OpenRead(root, "linked.9to1c"));
+            Assert.Throws<UnauthorizedAccessException>(() => FilesOriginalArtifactFile.OpenRead(root, "linked.9to1c"));
             Assert.Equal("unchanged original", await File.ReadAllTextAsync(original));
             Assert.Equal("unchanged original", await File.ReadAllTextAsync(linked));
         }
@@ -56,7 +57,7 @@ public sealed class CanvasOriginalArtifactFileTests
         var root = NewRoot();
         try
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => CanvasOriginalArtifactFile.WriteAsync(root, "../foreign.9to1c", new byte[] { 1 }, default));
+            await Assert.ThrowsAsync<InvalidDataException>(() => FilesOriginalArtifactFile.WriteAsync(root, "../foreign.9to1c", new byte[] { 1 }, default));
             Assert.Empty(Directory.EnumerateFileSystemEntries(root));
         }
         finally { Directory.Delete(root, true); }

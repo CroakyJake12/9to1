@@ -34,8 +34,16 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     private Guid? _currentSpaceId;
     private HavenMode _currentMode = HavenMode.Chat;
     private string _query = string.Empty;
-    private bool _refreshing;
+    // Queue state and published snapshots belong to the UI dispatcher.
+    private Task? _refreshTask;
     private bool _refreshPending;
+    private long _refreshGeneration;
+    private long _publishedGeneration = -1;
+    private long _scopeRevision;
+    private bool _scopeReady;
+    private IReadOnlyDictionary<Guid, DateTimeOffset> _groupUpdates = new Dictionary<Guid, DateTimeOffset>();
+
+    private sealed record RefreshRequest(HavenMode Mode, Guid? SpaceId, long Generation);
     private bool _startingChat;
     private bool _disposed;
 
@@ -57,6 +65,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         _stateStore = stateStore ?? new NativeChatUiStateStore();
         _production = production;
         _spaces = spaces;
+        _scopeReady = spaces is null;
 
         _scene = new ChatSidebarHavenScene();
         SceneHost = new HavenSceneControl { Root = _scene.Root };
@@ -72,15 +81,14 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         _scene.ConversationActionRequested += OnConversationActionRequested;
         _scene.GroupActionRequested += OnGroupActionRequested;
         _scene.FileRequested += OnFileRequested;
-        _ = LoadSpaceScopeAsync();
-        _ = RefreshAsync();
+        _ = ReloadSpaceScopeAsync();
     }
 
     internal HavenSceneControl SceneHost { get; }
     internal ChatSidebarHavenScene Scene => _scene;
 
     /// <summary>The Space the sidebar is currently scoped to, or null for unscoped Chat.</summary>
-    internal Guid? CurrentSpaceId => _currentSpaceId;
+    internal Guid? CurrentSpaceId => _currentMode == HavenMode.Chat ? _currentSpaceId : null;
 
     /// <summary>Raised when the user asks to manage Spaces from the sidebar picker.</summary>
     internal event EventHandler? ManageSpacesRequested;
@@ -88,15 +96,28 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     private async Task LoadSpaceScopeAsync()
     {
         if (_spaces is null || _disposed) return;
+        var revision = ++_scopeRevision;
+        var token = _lifetime.Token;
         try
         {
-            _spaceRows = await _spaces.GetAllAsync(false, _lifetime.Token).ConfigureAwait(false);
-            _currentSpaceId = await _spaces.GetCurrentSpaceIdAsync(_lifetime.Token).ConfigureAwait(false);
-            if (_disposed) return;
+            var spaces = await _spaces.GetAllAsync(false, token);
+            var selected = await _spaces.GetCurrentSpaceIdAsync(token);
+            if (_disposed || revision != _scopeRevision) return;
+            var ready = selected is null || spaces.Any(space => space.Id == selected);
+            var changed = _scopeReady != ready || _currentSpaceId != selected;
+            _spaceRows = spaces;
+            _currentSpaceId = selected;
+            _scopeReady = ready;
             ApplySpaceScopeToScene();
+            if (changed && _currentMode == HavenMode.Chat) InvalidateHistory();
+            if (!_scopeReady && _currentMode == HavenMode.Chat)
+                _scene.SetStatus("The saved Space is unavailable. Select a Space to load its history.");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
+            if (!_disposed && revision == _scopeRevision)
+                _scene.SetStatus("Spaces could not be loaded: " + exception.Message);
         }
     }
 
@@ -105,23 +126,27 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         var name = _currentSpaceId is { } id
             ? _spaceRows.FirstOrDefault(space => space.Id == id)?.Name
             : null;
-        if (_currentSpaceId is { } && name is null) _currentSpaceId = null;
-        _scene.SetSpaceScope(name);
+        // An unresolved saved scope must not silently become General.
+        _scene.SetSpaceScope(_currentSpaceId is not null && name is null ? "Unavailable Space" : name);
     }
 
     private async void OnSpacePickerRequested(object? sender, EventArgs e)
     {
-        if (_spaces is null) return;
+        if (_spaces is null || _disposed || _currentMode != HavenMode.Chat) return;
+        var token = _lifetime.Token;
         try
         {
-            _spaceRows = await _spaces.GetAllAsync(false, _lifetime.Token).ConfigureAwait(false);
+            var spaces = await _spaces.GetAllAsync(false, token);
+            if (_disposed || _currentMode != HavenMode.Chat) return;
+            _spaceRows = spaces;
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            _scene.SetStatus("Spaces could not be loaded: " + exception.Message);
+            if (!_disposed) _scene.SetStatus("Spaces could not be loaded: " + exception.Message);
             return;
         }
-        if (_disposed) return;
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        if (_disposed || _currentMode != HavenMode.Chat) return;
 
         var choices = new List<(string Label, Action Action)>
         {
@@ -138,84 +163,183 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     internal async Task ReloadSpaceScopeAsync()
     {
-        await LoadSpaceScopeAsync().ConfigureAwait(false);
-        await RefreshAsync().ConfigureAwait(false);
+        if (Dispatcher.UIThread.CheckAccess())
+            await LoadSpaceScopeAsync();
+        else
+        {
+            Task? load = null;
+            await Dispatcher.UIThread.InvokeAsync(() => { load = LoadSpaceScopeAsync(); });
+            await load!;
+        }
+        await RefreshAsync();
     }
 
     private async Task SelectSpaceAsync(Guid? spaceId)
     {
-        if (_spaces is not null)
-            await _spaces.SetCurrentSpaceIdAsync(spaceId, _lifetime.Token).ConfigureAwait(false);
-        _currentSpaceId = spaceId;
-        if (_disposed) return;
-        ApplySpaceScopeToScene();
-        await RefreshAsync();
-
-        var existing = _conversationRows
-            .Where(chat => !chat.IsArchived && chat.Kind != ConversationKind.Call)
-            .Where(chat => spaceId is null ? chat.SpaceId is null : chat.SpaceId == spaceId)
-            .OrderByDescending(chat => chat.UpdatedAt)
-            .FirstOrDefault();
-        if (existing is not null)
+        if (_disposed || _currentMode != HavenMode.Chat) return;
+        var revision = ++_scopeRevision;
+        var token = _lifetime.Token;
+        try
         {
-            await _stateStore.MarkReadAsync(existing.Id, DateTimeOffset.UtcNow, _lifetime.Token).ConfigureAwait(false);
-            _activeConversationId = existing.Id;
-            _activeGroupId = existing.ContainerId;
-            await _openConversation(existing).ConfigureAwait(false);
-            await RefreshAsync().ConfigureAwait(false);
-            return;
-        }
+            if (_spaces is not null)
+            {
+                await _spaces.SetCurrentSpaceIdAsync(spaceId, token);
+                var spaces = await _spaces.GetAllAsync(false, token);
+                if (_disposed || revision != _scopeRevision) return;
+                _spaceRows = spaces;
+            }
+            if (_disposed || revision != _scopeRevision) return;
+            _currentSpaceId = spaceId;
+            _scopeReady = spaceId is null || _spaceRows.Any(space => space.Id == spaceId);
+            ApplySpaceScopeToScene();
+            if (_currentMode != HavenMode.Chat) return;
+            InvalidateHistory();
+            if (!_scopeReady)
+            {
+                _scene.SetStatus("The selected Space is unavailable.");
+                return;
+            }
+            var generation = _refreshGeneration;
+            bool SelectionIsCurrent() => !_disposed && revision == _scopeRevision &&
+                generation == _refreshGeneration && _currentMode == HavenMode.Chat && _currentSpaceId == spaceId;
+            await RefreshAsync();
+            if (!SelectionIsCurrent() || _publishedGeneration != generation) return;
+            // A failed refresh is not evidence of an empty Space.
+            var existing = _conversationRows
+                .Where(chat => chat.Mode == HavenMode.Chat && chat.Kind == ConversationKind.Chat && !chat.IsTemporary && chat.SpaceId == spaceId)
+                .OrderByDescending(chat => chat.UpdatedAt)
+                .FirstOrDefault();
+            if (existing is not null)
+            {
+                await _stateStore.MarkReadAsync(existing.Id, DateTimeOffset.UtcNow, token);
+                if (!SelectionIsCurrent()) return;
+                _activeConversationId = existing.Id;
+                _activeGroupId = existing.ContainerId;
+                await _openConversation(existing);
+                if (SelectionIsCurrent()) await RefreshAsync();
+                return;
+            }
 
-        _scene.SetStatus("This Space has no conversations yet. Starting a new Chat in this Space.");
-        await StartChatAsync(null).ConfigureAwait(false);
+            _scene.SetStatus("This Space has no conversations yet. Starting a new Chat in this Space.");
+            await StartChatAsync(null);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or KeyNotFoundException)
+        {
+            if (!_disposed && revision == _scopeRevision) _scene.SetStatus("Space could not be selected: " + exception.Message);
+        }
     }
 
     public async Task RefreshAsync()
     {
-        if (_disposed) return;
-        if (_refreshing)
-        {
-            _refreshPending = true;
-            return;
-        }
+        Task? refresh = null;
+        if (Dispatcher.UIThread.CheckAccess()) refresh = QueueRefresh();
+        else await Dispatcher.UIThread.InvokeAsync(() => { refresh = QueueRefresh(); });
+        await refresh!;
+    }
 
-        _refreshing = true;
+    private Task QueueRefresh()
+    {
+        if (_disposed) return Task.CompletedTask;
+        _refreshPending = true;
+        if (_refreshTask is not null) return _refreshTask;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _refreshTask = completion.Task;
+        _ = DrainRefreshAsync(completion, _lifetime.Token);
+        return completion.Task;
+    }
+
+    private async Task DrainRefreshAsync(TaskCompletionSource<bool> completion, CancellationToken token)
+    {
         try
         {
-            do
+            while (true)
             {
-                _refreshPending = false;
-                var conversationTask = _conversations.GetRecentAsync(_currentMode, 500, _lifetime.Token);
-                var groupTask = _containers.GetByModeAsync(_currentMode, _lifetime.Token);
-                var stateTask = _stateStore.GetAllAsync(_lifetime.Token);
-                var fileTask = _production is null || _currentMode != HavenMode.Chat
-                    ? Task.FromResult<IReadOnlyList<MessageAttachment>>([])
-                    : _production.GetRecentAttachmentsAsync(100, _lifetime.Token);
-                await Task.WhenAll(conversationTask, groupTask, stateTask, fileTask).ConfigureAwait(false);
+                // Complete and admit on the same dispatcher turn: joined callers
+                // must await the drained request rather than act on stale rows.
+                var request = await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (_disposed || !_refreshPending)
+                    {
+                        _refreshTask = null;
+                        completion.TrySetResult(true);
+                        return (RefreshRequest?)null;
+                    }
+                    _refreshPending = false;
+                    if (_currentMode == HavenMode.Chat && !_scopeReady)
+                    {
+                        _refreshTask = null;
+                        completion.TrySetResult(true);
+                        return (RefreshRequest?)null;
+                    }
+                    return new RefreshRequest(_currentMode, CurrentSpaceId, _refreshGeneration);
+                });
+                if (request is null) return;
 
-                _conversationRows = conversationTask.Result
-                    .Where(item => !item.IsArchived && item.Kind != ConversationKind.Call)
-                    .ToArray();
-                _groupRows = groupTask.Result.Where(item => !item.IsArchived).ToArray();
-                _fileRows = fileTask.Result;
-                _states = stateTask.Result;
-
-                if (Dispatcher.UIThread.CheckAccess()) Render();
-                else await Dispatcher.UIThread.InvokeAsync(Render);
+                try
+                {
+                    var conversationTask = request.SpaceId is { } id
+                        ? _conversations.GetBySpaceAsync(id, 500, token)
+                        : _conversations.GetRecentAsync(request.Mode, 500, token);
+                    var groupTask = _containers.GetByModeAsync(request.Mode, token);
+                    var stateTask = _stateStore.GetAllAsync(token);
+                    var fileTask = _production is null || request.Mode != HavenMode.Chat
+                        ? Task.FromResult<IReadOnlyList<MessageAttachment>>([])
+                        : _production.GetRecentAttachmentsAsync(100, token);
+                    await Task.WhenAll(conversationTask, groupTask, stateTask, fileTask).ConfigureAwait(false);
+                    var conversations = conversationTask.Result.Where(item => item.Mode == request.Mode &&
+                        !item.IsArchived && !item.IsTemporary && item.Kind != ConversationKind.Call &&
+                        item.SpaceId == request.SpaceId).ToArray();
+                    var groups = groupTask.Result.Where(item => !item.IsArchived).ToArray();
+                    var updates = conversations.Where(item => item.ContainerId.HasValue)
+                        .GroupBy(item => item.ContainerId!.Value)
+                        .ToDictionary(group => group.Key, group => group.Max(item => item.UpdatedAt));
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_disposed || request.Generation != _refreshGeneration) return;
+                        _conversationRows = conversations;
+                        _groupRows = groups;
+                        _groupUpdates = updates;
+                        _fileRows = fileTask.Result;
+                        _states = stateTask.Result;
+                        _publishedGeneration = request.Generation;
+                        Render();
+                    });
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_disposed || request.Generation != _refreshGeneration) return;
+                        _publishedGeneration = -1;
+                        _scene.SetStatus("Chat history could not be refreshed: " + exception.Message);
+                    });
+                }
             }
-            while (_refreshPending && !_disposed);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        catch (Exception exception)
         {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                _refreshTask = null;
+                completion.TrySetException(exception);
+            });
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => _scene.SetStatus("Chat history could not be refreshed: " + exception.Message));
-        }
-        finally
-        {
-            _refreshing = false;
-        }
+    }
+
+    private void InvalidateHistory()
+    {
+        _refreshGeneration++;
+        _publishedGeneration = -1;
+        _activeConversationId = null;
+        _activeGroupId = null;
+        _conversationRows = [];
+        _groupRows = [];
+        _fileRows = [];
+        _groupUpdates = new Dictionary<Guid, DateTimeOffset>();
+        _scene.SetRows([], [], [], [], []);
+        _scene.SetStatus("Loading history…");
     }
 
     internal HavenMode CurrentMode => _currentMode;
@@ -224,20 +348,19 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     public void SetActiveConversation(Guid? conversationId, Guid? groupId)
     {
+        if (_disposed) return;
         _activeConversationId = conversationId;
         _activeGroupId = groupId;
-        if (_disposed) return;
-        Render();
+        if (_publishedGeneration == _refreshGeneration) Render();
         ContextChanged?.Invoke(this, new NativeChatSidebarContext(_currentMode, _activeGroupId));
     }
 
     public void SetMode(HavenMode mode)
     {
-        if (mode == HavenMode.Studio || _currentMode == mode) return;
+        if (_disposed || mode == HavenMode.Studio || _currentMode == mode) return;
         _currentMode = mode;
-        _activeConversationId = null;
-        _activeGroupId = null;
         _scene.SetMode(mode);
+        InvalidateHistory();
         ContextChanged?.Invoke(this, new NativeChatSidebarContext(_currentMode, _activeGroupId));
         _ = RefreshAsync();
     }
@@ -246,11 +369,9 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     {
         if (_disposed) return;
         bool Matches(string value) => _query.Length == 0 || value.Contains(_query, StringComparison.OrdinalIgnoreCase);
-        bool InScope(Conversation chat) => _currentSpaceId is null
-            ? chat.SpaceId is null
-            : chat.SpaceId == _currentSpaceId;
+        bool InScope(Conversation chat) => chat.Mode == _currentMode && chat.SpaceId == CurrentSpaceId;
 
-        var scoped = _currentSpaceId is not null;
+        var scoped = CurrentSpaceId is not null;
         var groups = scoped
             ? []
             : _groupRows
@@ -274,18 +395,20 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
             .ToArray();
 
         var groupEntries = new List<ChatSidebarEntry>();
+        var childrenByGroup = _conversationRows.Where(InScope).ToLookup(chat => chat.ContainerId);
         foreach (var group in groups.Where(group => !IsGroupPinned(group)))
         {
             var state = State(group.Id);
             groupEntries.Add(GroupEntry(group));
             if (!state.IsExpanded) continue;
-            groupEntries.AddRange(_conversationRows
-                .Where(chat => chat.ContainerId == group.Id && !chat.IsArchived && chat.Kind != ConversationKind.Call && InScope(chat))
+            groupEntries.AddRange(childrenByGroup[group.Id]
+                .Where(chat => !chat.IsArchived && chat.Kind != ConversationKind.Call)
                 .OrderByDescending(chat => chat.UpdatedAt)
                 .Select(chat => ConversationEntry(chat, true)));
         }
 
-        var sourceConversationIds = conversations.Select(chat => chat.Id).ToHashSet();
+        // File-name search must not also require the source chat title to match.
+        var sourceConversationIds = _conversationRows.Where(InScope).Select(chat => chat.Id).ToHashSet();
         var files = _currentMode == HavenMode.Chat
             ? _fileRows
                 .Where(file => sourceConversationIds.Contains(file.ConversationId) && Matches(file.OriginalName))
@@ -338,8 +461,9 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     private void OnSearchChanged(object? sender, string query)
     {
+        if (StringComparer.Ordinal.Equals(_query, query)) return;
         _query = query;
-        Render();
+        if (_publishedGeneration == _refreshGeneration) Render();
     }
 
     private async void OnNewChatRequested(object? sender, EventArgs e)
@@ -521,7 +645,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     private async Task StartChatAsync(Guid? groupId)
     {
-        if (_startingChat) return;
+        if (_disposed || _startingChat || (_currentMode == HavenMode.Chat && !_scopeReady)) return;
         _startingChat = true;
         _scene.SetNewChatBusy(true);
         try
@@ -534,7 +658,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         finally
         {
             _startingChat = false;
-            _scene.SetNewChatBusy(false);
+            if (!_disposed) _scene.SetNewChatBusy(false);
         }
     }
 
@@ -591,12 +715,8 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     private DateTimeOffset GroupUpdatedAt(ContainerDefinition group)
     {
-        var childUpdate = _conversationRows
-            .Where(chat => chat.ContainerId == group.Id)
-            .Select(chat => chat.UpdatedAt)
-            .DefaultIfEmpty(group.UpdatedAt)
-            .Max();
-        return childUpdate > group.UpdatedAt ? childUpdate : group.UpdatedAt;
+        return _groupUpdates.TryGetValue(group.Id, out var childUpdate) && childUpdate > group.UpdatedAt
+            ? childUpdate : group.UpdatedAt;
     }
 
     private static string ModeName(HavenMode mode) => mode switch

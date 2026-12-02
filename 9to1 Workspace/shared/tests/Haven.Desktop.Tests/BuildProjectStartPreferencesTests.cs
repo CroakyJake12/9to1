@@ -173,19 +173,91 @@ public sealed class BuildProjectStartPreferencesTests
     }
 
     [Fact]
-    public async Task Recent_conflict_retry_has_a_fixed_bound_and_reports_that_the_project_already_opened()
+    public async Task Recent_rebases_past_three_conflicts_and_preserves_latest_concurrent_changes()
+    {
+        using var files = new BuildStartTestFiles();
+        var actual = new VersionedAtomicSettingsStore(files);
+        var controlled = new BuildStartControlledSettings(actual);
+        var preferences = new BuildProjectStartPreferences(controlled, "profile", Admit);
+        var identity = Manual(); var other = Manual(); var draft = Draft();
+        var later = DateTimeOffset.UtcNow.AddMinutes(1);
+        controlled.BeforeCommit = async (key, _, token) =>
+        {
+            if (controlled.CommitCalls <= 5)
+                await actual.SetAsync(key, new BuildProjectStartState(controlled.CommitCalls,
+                    [draft with { Name = "Concurrent " + controlled.CommitCalls }],
+                    [new(other, true, null), new(identity, true, later)]), token);
+        };
+        var result = await preferences.RecordOpenedAsync(identity, Token);
+        Assert.Equal(6, controlled.CommitCalls);
+        Assert.Equal("Concurrent 5", Assert.Single(result.List.Drafts).Name);
+        Assert.Contains(result.List.Projects, item => item.Identity == other && item.Pinned);
+        var entry = Assert.Single(result.List.Projects, item => item.Identity == identity);
+        Assert.True(entry.Pinned);
+        Assert.Equal(later, entry.LastOpenedAt);
+        Assert.Equal(result.Serialized, (await preferences.ReadAsync(Token)).Serialized);
+    }
+
+    [Fact]
+    public async Task Recent_sustained_conflicts_obey_cancellation_without_overwriting_concurrent_work()
     {
         using var files = new BuildStartTestFiles();
         var actual = new VersionedAtomicSettingsStore(files);
         var controlled = new BuildStartControlledSettings(actual);
         var preferences = new BuildProjectStartPreferences(controlled, "profile", Admit);
         var draft = Draft();
-        controlled.BeforeCommit = (key, _, token) => actual.SetAsync(key,
-            new BuildProjectStartState(controlled.CommitCalls, [draft], []), token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        controlled.BeforeCommit = async (key, _, token) =>
+        {
+            await actual.SetAsync(key, new BuildProjectStartState(controlled.CommitCalls, [draft], []), token);
+            if (controlled.CommitCalls == 5) stop.Cancel();
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preferences.RecordOpenedAsync(Manual(), stop.Token));
+        Assert.Equal(5, controlled.CommitCalls);
+        var retained = await preferences.ReadAsync(Token);
+        Assert.Equal(draft, Assert.Single(retained.List.Drafts));
+        Assert.Empty(retained.List.Projects);
+        Assert.Equal(5, retained.List.Revision);
+    }
+
+    [Fact]
+    public async Task Recent_conflict_rechecks_profile_even_when_CAS_did_not_reach_admission()
+    {
+        using var files = new BuildStartTestFiles();
+        var actual = new VersionedAtomicSettingsStore(files);
+        var controlled = new BuildStartControlledSettings(actual);
+        var allowed = true;
+        Task Current(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowed) throw new UnauthorizedAccessException("Original profile revoked.");
+            return Task.CompletedTask;
+        }
+        var preferences = new BuildProjectStartPreferences(controlled, "profile", Current);
+        var draft = Draft();
+        controlled.BeforeCommit = async (key, _, token) =>
+        {
+            await actual.SetAsync(key, new BuildProjectStartState(1, [draft], []), token);
+            allowed = false;
+        };
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => preferences.RecordOpenedAsync(Manual(), Token));
+        Assert.Equal(1, controlled.CommitCalls);
+        var retained = await new BuildProjectStartPreferences(actual, "profile", Admit).ReadAsync(Token);
+        Assert.Equal(draft, Assert.Single(retained.List.Drafts));
+        Assert.Empty(retained.List.Projects);
+    }
+
+    [Fact]
+    public async Task Recent_rejects_provider_that_reports_conflict_without_changed_snapshot()
+    {
+        using var files = new BuildStartTestFiles();
+        var actual = new VersionedAtomicSettingsStore(files);
+        var controlled = new BuildStartControlledSettings(actual) { RejectUnchanged = true };
+        var preferences = new BuildProjectStartPreferences(controlled, "profile", Admit);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => preferences.RecordOpenedAsync(Manual(), Token));
         Assert.Contains("project opened", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(3, controlled.CommitCalls);
-        Assert.Equal(draft, Assert.Single((await preferences.ReadAsync(Token)).List.Drafts));
+        Assert.Contains("unchanged preference snapshot", error.Message);
+        Assert.Equal(1, controlled.CommitCalls);
         Assert.Empty((await preferences.ReadAsync(Token)).List.Projects);
     }
 
@@ -225,7 +297,7 @@ internal sealed class BuildStartTestFiles : IAppPaths, IDisposable
 
 internal sealed class BuildStartControlledSettings(VersionedAtomicSettingsStore actual) : IVersionedSettingsStore, IVersionedSettingsGuardedCompareExchange
 {
-    internal bool HoldRead, HoldCommit;
+    internal bool HoldRead, HoldCommit, RejectUnchanged;
     internal int CommitCalls, ReadCalls;
     internal int? HoldReadNumber;
     internal IOException? CommitFailure;
@@ -258,6 +330,7 @@ internal sealed class BuildStartControlledSettings(VersionedAtomicSettingsStore 
         if (HoldCommit) await CommitRelease.Task; // Actual owned task deliberately outlives caller cancellation.
         if (CommitFailure is { } error) throw error;
         if (BeforeCommit is { } before) await before(key, replacement, token);
+        if (RejectUnchanged) return new(false, expected, 0);
         return await actual.CompareExchangeGuardedAsync(key, expected, replacement, guards, admission, token);
     }
 }

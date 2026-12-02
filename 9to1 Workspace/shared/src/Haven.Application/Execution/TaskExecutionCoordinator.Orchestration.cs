@@ -21,6 +21,8 @@ internal sealed partial class TaskRunInvocationCustody
     internal ChatSessionService? OriginalChatOwner;
     internal Conversation? OriginalConversation;
     internal Conversation? OriginalPersistedConversation;
+    internal CanonicalChatProcessProducer? OriginalQueueEnclosingProducer;
+    internal OriginalQueuedTaskInput? OriginalQueuedInput;
     internal ChatMessage? OriginalUserMessage;
     internal bool OriginalUserMessagePublished;
     internal Task? OriginalConversationWrite;

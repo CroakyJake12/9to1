@@ -84,6 +84,10 @@ public static class CuiCustomThemeResourceApplier
             resources["HavenAccentBrush"] = background;
             resources["PrimaryBrush"] = background;
         }
+        // Custom fills replace the canonical accent roles after the base
+        // palette. Refresh retained model-chip aliases only once both the fill
+        // and matching foreground have their final authored/accessible values.
+        CuiThemeResourceApplier.ApplyModelReasoningResources(resources);
     }
 
     private static void ApplyFill(IResourceDictionary resources, string role, CuiCustomFill fill)

@@ -1,7 +1,9 @@
 """Read model containers as data. Never import code from a model directory."""
 
+from contextlib import contextmanager
 import json
 import math
+import os
 import re
 import stat
 import struct
@@ -24,11 +26,14 @@ else:
     raise ImportError("The frozen Dulche release lacks its bundled model validators")
 if not sys.path or sys.path[0] != str(validator_root):
     sys.path.insert(0, str(validator_root))
-from bundle.formats import GGUF_PLAIN_TYPE_BYTES, GGUF_SCALAR_SIZE, sniff_safetensors
+from bundle.formats import (GGUF_PLAIN_TYPE_BYTES, GGUF_SCALAR_SIZE,
+                            read_safetensors_snapshot, sniff_safetensors)
 from llamacpp.gguf import read_gguf_version
 
 MAX_PARAMETERS = 500_000_000_000
 MAX_HEADER = 128 * 1024**2
+GGUF_SCALAR_FORMAT = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i",
+                      6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
 SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 MODEL_ARCHES = frozenset(
     [
@@ -145,23 +150,71 @@ def artifact_file(name):
 
 
 def json_file(path, limit=8 * 1024**2):
-    if not path.is_file() or path.stat().st_size > limit:
+    if not path.is_file():
         raise ValueError(f"missing or oversized {path.name}")
-    obj = json.loads(path.read_bytes())
+    before = path.stat()
+    if before.st_size > limit:
+        raise ValueError(f"missing or oversized {path.name}")
+
+    def identity(info):
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                info.st_mtime_ns, info.st_ctime_ns)
+
+    # Resolve a currently valid link, then prevent a target replacement from
+    # following another link or blocking on a FIFO before it can be checked.
+    resolved = path.resolve(strict=True)
+    fd = os.open(resolved, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or identity(opened) != identity(before):
+            raise ValueError(f"{path.name} changed before its metadata was read")
+        data = stream.read(min(before.st_size, limit) + 1)
+        if identity(os.fstat(stream.fileno())) != identity(before):
+            raise ValueError(f"{path.name} changed while its metadata was read")
+    if (identity(path.stat()) != identity(before) or len(data) != before.st_size
+            or len(data) > limit):
+        raise ValueError(f"{path.name} changed while its metadata was read")
+    obj = json.loads(data)
     if not isinstance(obj, dict):
         raise TypeError(f"{path.name} must be a JSON object")
     return obj
 
 
+@contextmanager
+def open_gguf_snapshot(path):
+    """Bind bounded GGUF inspection to one observed regular file instance."""
+    def identity(info):
+        return {"device": info.st_dev, "inode": info.st_ino, "bytes": info.st_size,
+                "mtime_ns": info.st_mtime_ns, "ctime_ns": info.st_ctime_ns}
+
+    observed = path.stat()
+    if not stat.S_ISREG(observed.st_mode):
+        raise ValueError("GGUF shard is not a regular file: " + path.name)
+    before = identity(observed)
+    resolved = path.resolve(strict=True)
+    fd = os.open(resolved, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or identity(opened) != before:
+            raise ValueError("GGUF shard changed before inspection: " + path.name)
+        yield stream, before
+        if identity(os.fstat(stream.fileno())) != before or identity(path.stat()) != before:
+            raise ValueError("GGUF shard changed during inspection: " + path.name)
+
+
 def gguf_shard(path):
-    read_gguf_version(path)
-    size = path.stat().st_size
-    with path.open("rb") as f:
-        return gguf_header(f, size)
+    with open_gguf_snapshot(path) as (stream, before):
+        return gguf_header(stream, before["bytes"])
 
 
-def gguf_header(f, size, *, tensor_bytes=None):
-    """Compute logical parameter count and structural bounds from the weight-free prefix."""
+def gguf_header(f, size, *, tensor_bytes=None, tensor_details=None, metadata_values=None):
+    """Validate the weight-free prefix, optionally capturing data for architecture discovery.
+
+    The legacy return value is unchanged. ``tensor_details`` receives raw GGML
+    dimensions/types (not a guessed framework layout). ``metadata_values`` gets
+    typed scalars/strings and bounded arrays; large arrays retain their element
+    type/count without materialising tokenizer vocabularies. No weight is read.
+    """
     end = min(size, MAX_HEADER)
 
     def take(n):
@@ -197,28 +250,45 @@ def gguf_header(f, size, *, tensor_bytes=None):
         if key in meta:
             raise ValueError("duplicate GGUF metadata")
         typ = u32()
+        captured = None
         if typ == 8:
-            value = string(key.startswith(("general.", "adapter.")))
+            legacy_string = key.startswith(("general.", "adapter."))
+            captured = string(metadata_values is not None or legacy_string)
+            value = captured if legacy_string else None
         elif typ == 9:
             elem, n = u32(), u64()
             if n > 5_000_000:
                 raise ValueError("oversized GGUF metadata array")
+            capture_array = metadata_values is not None and n <= 4096
+            captured = [] if capture_array else {"array_type": elem, "count": n}
             if elem == 8:
                 for _ in range(n):
-                    string(False)
+                    item = string(capture_array)
+                    if capture_array:
+                        captured.append(item)
             elif elem in GGUF_SCALAR_SIZE:
                 length = n * GGUF_SCALAR_SIZE[elem]
                 if f.tell() + length > end:
                     raise ValueError("truncated GGUF metadata array")
-                f.seek(length, 1)
+                if capture_array:
+                    code = GGUF_SCALAR_FORMAT[elem]
+                    captured = list(struct.unpack("<" + str(n) + code, take(length)))
+                else:
+                    f.seek(length, 1)
             else:
                 raise ValueError("unsupported GGUF metadata array type")
             value = None
         elif typ in GGUF_SCALAR_SIZE:
-            value = int.from_bytes(take(GGUF_SCALAR_SIZE[typ]), "little")
+            raw = take(GGUF_SCALAR_SIZE[typ])
+            value = int.from_bytes(raw, "little")
+            if metadata_values is not None:
+                code = GGUF_SCALAR_FORMAT[typ]
+                captured = struct.unpack("<" + code, raw)[0]
         else:
             raise ValueError("unsupported GGUF metadata type")
         meta[key] = value
+        if metadata_values is not None:
+            metadata_values[key] = captured
     # llama.cpp permits a metadata-only first shard. Validate the sequence and
     # declared nonempty tensor set; standalone and later empty shards remain invalid.
     if n_tensors == 0 and not (
@@ -263,6 +333,9 @@ def gguf_header(f, size, *, tensor_bytes=None):
         ranges.append((start, start + byte_count))
         if tensor_bytes is not None:
             tensor_bytes[name] = byte_count
+        if tensor_details is not None:
+            tensor_details[name] = {"shape": shape, "ggml_type": typ,
+                                    "offset": start, "bytes": byte_count}
         total += elements
     data_start = (f.tell() + alignment - 1) // alignment * alignment
     previous = 0
@@ -345,6 +418,33 @@ def check_lora(config, tensors):
             raise ValueError("invalid LoRA rank or incomplete tensor pair")
 
 
+def safetensors_index_identity(path):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def safetensors_index_groups(index):
+    """Group the admitted tensor map once, rather than scanning it per shard."""
+    weights = json_file(index).get("weight_map")
+    if not isinstance(weights, dict) or not weights:
+        raise ValueError("invalid SafeTensors index")
+    groups = {}
+    for tensor, shard in weights.items():
+        if not isinstance(shard, str):
+            raise ValueError("invalid SafeTensors index shard path")
+        if shard not in groups:
+            relative = safe_relative(shard)
+            if relative.suffix != ".safetensors":
+                raise ValueError("invalid SafeTensors index shard path")
+            groups[shard] = set()
+        groups[shard].add(tensor)
+    return groups
+
+
 def inspect_model(path, base=None, logical_parameters=None):
     path = Path(path).resolve(strict=True)
     if (
@@ -402,6 +502,7 @@ def inspect_model(path, base=None, logical_parameters=None):
         config = json_file(path / ("adapter_config.json" if adapter else "config.json"))
         if config.get("auto_map"):
             raise ValueError("custom repository code is not enabled")
+        indexed_tensors = None
         if adapter:
             if config.get("peft_type") != "LORA" or not base:
                 raise ValueError(
@@ -425,13 +526,10 @@ def inspect_model(path, base=None, logical_parameters=None):
                 raise ValueError("missing model_type")
             check_tokenizer(path)
             index = path / "model.safetensors.index.json"
-            if index.exists():
-                weights = json_file(index).get("weight_map")
-                if not isinstance(weights, dict) or not weights:
-                    raise ValueError("invalid SafeTensors index")
-                parts = [
-                    path / str(safe_relative(f)) for f in sorted(set(weights.values()))
-                ]
+            index_identity = safetensors_index_identity(index)
+            if index_identity is not None:
+                indexed_tensors = safetensors_index_groups(index)
+                parts = [path / f for f in sorted(indexed_tensors)]
             else:
                 parts = [path / "model.safetensors"]
             fmt = "safetensors"
@@ -439,29 +537,20 @@ def inspect_model(path, base=None, logical_parameters=None):
         for part in parts:
             if part.suffix != ".safetensors" or not part.is_file():
                 raise ValueError("missing SafeTensors shard")
-            sniff_safetensors(part)
-            with part.open("rb") as f:
-                header_len = int.from_bytes(f.read(8), "little")
-                if not 0 < header_len <= MAX_HEADER:
-                    raise ValueError("invalid SafeTensors header length")
-                header = json.loads(f.read(header_len))
+            _, header, _, _, _ = read_safetensors_snapshot(part)
             tensors = {k: v for k, v in header.items() if k != "__metadata__"}
             if not tensors:
                 raise ValueError("empty SafeTensors checkpoint")
             if adapter:
                 check_lora(config, tensors)
             if (
-                not adapter
-                and index.exists()
-                and set(tensors)
-                != {
-                    k
-                    for k, v in weights.items()
-                    if v == part.relative_to(path).as_posix()
-                }
+                indexed_tensors is not None
+                and set(tensors) != indexed_tensors[part.relative_to(path).as_posix()]
             ):
                 raise ValueError("tensor index disagrees with shard contents")
             total += sum(math.prod(v["shape"]) for v in tensors.values())
+        if not adapter and safetensors_index_identity(index) != index_identity:
+            raise ValueError("SafeTensors index changed during inspection")
         packed = config.get("quantization_config") or (
             config.get("text_config") or {}
         ).get("quantization_config")

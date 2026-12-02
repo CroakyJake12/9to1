@@ -157,6 +157,56 @@ public sealed partial class HomeDulcheIntegrationTests
     }
 
     [AvaloniaFact]
+    public async Task Recurring_schedule_controls_require_exact_selection_and_observe_service_state()
+    {
+        var root = Directory.CreateTempSubdirectory("dulche-schedule-controls-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var handler = new ModelPresentationHandler
+        {
+            Schedules = JsonNode.Parse("""
+                [{"id":"one","title":"First schedule","phase":"waiting","enabled":true,"active_run":"run-first"},
+                 {"id":"two","title":"Second schedule","phase":"waiting","enabled":true,"active_run":"run-second"}]
+                """)!.AsArray()
+        };
+        var page = new DiscoverView(new HomeDiscoverCatalog([]), null, null,
+            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)), handler));
+        var window = new Window { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(timeout.Token); await OpenFirstModelAsync(page, timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-manage", timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-schedule-refresh", timeout.Token);
+            var picker = ModelUiControl<ComboBox>(page, "dulche-schedules");
+            Assert.Equal(2, picker.ItemCount); Assert.Null(picker.SelectedItem);
+            Assert.False(ModelUiControl<Button>(page, "dulche-schedule-disable").IsEnabled);
+            Assert.False(handler.Commands.Reader.TryRead(out _));
+            picker.SelectedIndex = 1;
+            Assert.Contains("run-second", ModelUiControl<TextBlock>(page, "dulche-schedule-status").Text);
+            await SelectModelSectionAsync(page, "dulche-schedule-disable", timeout.Token);
+            var disable = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/agents/schedules/two/enable", disable.Path);
+            Assert.False(disable.Body["enabled"]!.GetValue<bool>());
+            Assert.Contains("run-second", ModelUiControl<TextBlock>(page, "dulche-schedule-status").Text);
+            Assert.True(ModelUiControl<Button>(page, "dulche-schedule-enable").IsEnabled);
+            Assert.False(ModelUiControl<Button>(page, "dulche-schedule-check").IsEnabled);
+            await SelectModelSectionAsync(page, "dulche-schedule-enable", timeout.Token);
+            var enable = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/agents/schedules/two/enable", enable.Path);
+            Assert.True(enable.Body["enabled"]!.GetValue<bool>());
+            await SelectModelSectionAsync(page, "dulche-schedule-check", timeout.Token);
+            var check = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/agents/schedules/two/check-now", check.Path);
+            Assert.Empty(check.Body.AsObject());
+            handler.Schedules.RemoveAt(1);
+            await SelectModelSectionAsync(page, "dulche-schedule-refresh", timeout.Token);
+            Assert.Single(picker.Items); Assert.Null(picker.SelectedItem);
+            Assert.False(ModelUiControl<Button>(page, "dulche-schedule-disable").IsEnabled);
+            Assert.False(handler.Commands.Reader.TryRead(out _));
+        }
+        finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public async Task Catalogue_controls_follow_actual_repository_file_ownership_and_transfer_state_without_mutating_them()
     {
         var root = Directory.CreateTempSubdirectory("dulche-catalogue-availability-");
@@ -555,6 +605,7 @@ public sealed partial class HomeDulcheIntegrationTests
         public JsonArray InstalledFiles { get; set; } = [];
         public JsonObject RepositoryDetails { get; set; } = new();
         public JsonArray CatalogueJobs { get; set; } = [];
+        public JsonArray Schedules { get; set; } = [];
         public Func<CancellationToken, Task>? BeforeCatalogueSearch { get; init; }
         public bool OmitSelectedModelCapabilities { get; init; }
         public int ProfileReads { get; private set; }
@@ -570,6 +621,15 @@ public sealed partial class HomeDulcheIntegrationTests
                 await Commands.Writer.WriteAsync((path, body), token);
                 if (path == "/v1/settings") Status["policy"] = body["policy"]!.DeepClone();
                 else if (path == "/v1/models/one/profiles/fast/select") Status["models"]![0]!["profile_id"] = "fast";
+                else if (path.StartsWith("/v1/agents/schedules/", StringComparison.Ordinal) &&
+                    path.EndsWith("/enable", StringComparison.Ordinal))
+                {
+                    var id = path.Split('/')[4];
+                    var schedule = Schedules.Single(row => row?["id"]?.ToString() == id)!;
+                    schedule["enabled"] = body["enabled"]!.DeepClone();
+                    schedule["phase"] = body["enabled"]!.GetValue<bool>() ? "waiting" : "disabled";
+                    response = schedule.DeepClone();
+                }
             }
             else if (path == "/v1/status") response = Status.DeepClone();
             else if (path == "/v1/catalog/search")
@@ -580,6 +640,7 @@ public sealed partial class HomeDulcheIntegrationTests
             else if (path == "/v1/catalog/installed") response = new JsonObject { ["items"] = InstalledFiles.DeepClone() };
             else if (path == "/v1/catalog/detail") response = RepositoryDetails.DeepClone();
             else if (path == "/v1/catalog/jobs") response = new JsonObject { ["items"] = CatalogueJobs.DeepClone() };
+            else if (path == "/v1/agents/schedules") response = new JsonObject { ["items"] = Schedules.DeepClone() };
             else if (path == "/v1/inference/capabilities")
             {
                 CapabilityReads++;

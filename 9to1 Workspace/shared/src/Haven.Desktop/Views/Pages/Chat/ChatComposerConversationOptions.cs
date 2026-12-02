@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Haven.Application;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
@@ -9,7 +10,10 @@ public sealed record ChatComposerConversationOptions(
     string TemporaryStatus,
     bool CanCompactContext,
     string CompactionStatus,
-    string StorageStatus);
+    string StorageStatus,
+    bool SupportsApprovalPolicy = false,
+    ConversationApprovalSnapshot? ApprovalPolicy = null,
+    bool CanChangeApprovalPolicy = false);
 
 /// <summary>Optional operations supplied by the actual conversation. A shared composer without
 /// this owner does not manufacture Temporary Chat or compaction controls.</summary>
@@ -20,6 +24,8 @@ public interface IChatComposerConversationActions
     ValueTask RefreshAsync() => ValueTask.CompletedTask;
     ValueTask SetTemporary(bool temporary);
     ValueTask CompactContext();
+    ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
+        ValueTask.FromException(new NotSupportedException("This composer has no conversation approval owner."));
 }
 
 public sealed partial class ChatComposerBindings
@@ -28,11 +34,19 @@ public sealed partial class ChatComposerBindings
     private long _conversationOptionGeneration;
     private long _activeConversationOption;
     private bool _permissionsExpanded;
+    private ConversationApprovalSnapshot? _openingApproval;
     internal bool OptionsOpenedFromPermissions { get; private set; }
 
     private bool HasCurrentConversationOptions => HasCurrentOptions && !_source.IsSafetyLocked &&
         Volatile.Read(ref _activeConversationOption) == 0 && _optionsConversationOwner is not null &&
         ReferenceEquals(_optionsConversationOwner, _source.ConversationActions);
+
+    private bool HasApprovalMenu => OptionsOpenedFromPermissions &&
+        _optionsConversationOwner?.Current?.SupportsApprovalPolicy == true;
+    internal bool ShowsApprovalMenu => HasApprovalMenu;
+    private bool CanSetApproval => HasCurrentConversationOptions &&
+        _optionsConversationOwner?.Current is { CanChangeApprovalPolicy: true, ApprovalPolicy: { } current } &&
+        _openingApproval is not null && current == _openingApproval;
 
     private bool TryGetConversationOptionValue(string path, out object? value)
     {
@@ -40,8 +54,37 @@ public sealed partial class ChatComposerBindings
         switch (path)
         {
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
+            case "Composer.ShowApprovalMenu": value = HasApprovalMenu; return true;
+            case "Composer.ShowConversationOptions": value = !HasApprovalMenu; return true;
+            case "Composer.OptionsTitle": value = HasApprovalMenu ? "Permissions" : "Options"; return true;
+            case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 348d : 400d; return true;
+            case "Composer.CanSetApproval": value = CanSetApproval; return true;
+            case "Composer.ApprovalStatus":
+                value = _optionsConversationOwner?.Current?.ApprovalPolicy is { SessionOnly: true }
+                    ? "This temporary conversation · session only" : "This conversation · saved locally";
+                return true;
+            case "Composer.ApprovalIndicator.AskForApproval":
+            case "Composer.ApprovalIndicator.ApproveForMe":
+            case "Composer.ApprovalIndicator.RunAutomatically":
+                value = _optionsConversationOwner?.Current?.ApprovalPolicy?.Level.ToString() == path[(path.LastIndexOf('.') + 1)..] ? "✓" : "";
+                return true;
+            case "Composer.PermissionIcon":
+                value = _source.ConversationActions?.Current is { SupportsApprovalPolicy: true, ApprovalPolicy: { } approval }
+                    ? approval.Level switch
+                    {
+                        ConversationApprovalLevel.AskForApproval => "avares://Haven/Assets/approval-ask.svg",
+                        ConversationApprovalLevel.ApproveForMe => "avares://Haven/Assets/approval-review.svg",
+                        _ => "avares://Haven/Assets/approval-auto.svg"
+                    }
+                    : "avares://Haven/Assets/composer-permissions.svg";
+                return true;
             case "Composer.PermissionsHeading": value = _permissionsExpanded ? "Permissions  ▾" : "Permissions  ▸"; return true;
             case "Composer.PermissionLabel":
+                if (_source.ConversationActions?.Current is { SupportsApprovalPolicy: true } current)
+                {
+                    value = current.ApprovalPolicy is { } labelApproval ? ConversationApprovalPolicyService.Label(labelApproval.Level) : "Permissions";
+                    return true;
+                }
                 value = _source.ActionMode switch
                 {
                     Haven.Core.ChatActionMode.JustChat => "Just chat",
@@ -66,9 +109,51 @@ public sealed partial class ChatComposerBindings
         if (!_settingsOpen) return OpenOptionsAsync(permissions: true);
         if (!HasCurrentOptions)
             return ValueTask.FromException(new InvalidOperationException("The original conversation options are no longer current."));
+        OptionsOpenedFromPermissions = true;
         _permissionsExpanded = true;
         Refresh();
         return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask SetApprovalPolicyAsync(ConversationApprovalLevel level)
+    {
+        var owner = _optionsConversationOwner;
+        if (!CanSetApproval || owner is null || _openingApproval is not { } expected)
+            throw new InvalidOperationException("The original conversation approval control is no longer available.");
+        var generation = _optionsGeneration;
+        var operation = Interlocked.Increment(ref _conversationOptionGeneration);
+        if (Interlocked.CompareExchange(ref _activeConversationOption, operation, 0) != 0)
+            throw new InvalidOperationException("A conversation option is still being saved.");
+        var failures = new List<Exception>();
+        Task? admitted = null;
+        try
+        {
+            try { admitted = owner.SetApprovalPolicy(expected, level).AsTask(); }
+            catch (Exception error) { failures.Add(error); }
+            if (admitted is not null)
+            {
+                try
+                {
+                    if (_settingsOpen && generation == _optionsGeneration && ReferenceEquals(owner, _optionsConversationOwner))
+                        DismissOptions(restoreFocus: true);
+                }
+                catch (Exception error) { failures.Add(error); }
+                try { await admitted.ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
+            }
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (Interlocked.CompareExchange(ref _activeConversationOption, 0, operation) == operation)
+                        Refresh();
+                }).GetTask().ConfigureAwait(false);
+            }
+            catch (Exception error) { failures.Add(error); }
+        }
+        finally { Interlocked.CompareExchange(ref _activeConversationOption, 0, operation); }
+        if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1) throw new AggregateException("The original approval write or its presentation failed.", failures);
     }
 
     private async ValueTask RunConversationOptionAsync(bool compact)

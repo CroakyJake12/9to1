@@ -93,6 +93,9 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     {
         StatusText.Content = text ?? string.Empty;
         StatusText.SetValue(HavenProperties.Foreground, isError ? "Danger" : "TextSecondary");
+        // The editor is a separate visible layer: keep the real result/error in sight.
+        _editorStatus.Content = StatusText.Content;
+        _editorStatus.SetValue(HavenProperties.Foreground, isError ? "Danger" : "TextSecondary");
     }
 
     public void ShowDashboard()
@@ -105,14 +108,31 @@ internal sealed partial class AutomationsHavenScene : IDisposable
 
     private Container BuildDashboard()
     {
-        var layer = new Container { Name = "Automations.Dashboard", Layout = HavenLayout.Vertical };
+        var layer = new Container { Name = "Automations.Dashboard", Layout = HavenLayout.Grid, Columns = "232px 1fr", Rows = "1fr" };
         layer.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         layer.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        layer.SetValue(HavenProperties.Padding, HavenThickness.Parse("24px 28px 36px 28px"));
-        layer.SetValue(HavenProperties.Gap, HavenLength.Px(16));
-        layer.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        layer.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
+        var main = new Container { Name = "Automations.Dashboard.Main", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto 1fr" };
+        main.SetValue(HavenProperties.Column, 1);
+        main.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        main.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        main.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        main.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
+        var rail = new Container { Name = "Automations.Dashboard.Rail", Layout = HavenLayout.Vertical };
+        rail.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        rail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        rail.SetValue(HavenProperties.Background, "SurfaceRaised");
+        rail.SetValue(HavenProperties.Padding, HavenThickness.Parse("16px 12px"));
+        rail.SetValue(HavenProperties.Gap, HavenLength.Px(16));
+        rail.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        rail.Add(Heading(null, "Automations", TextLevel.H2));
+        layer.Add(rail);
+        layer.Add(main);
 
-        var header = new Container { Name = "Automations.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto Auto", Rows = "Auto" };
+        var header = new Container { Name = "Automations.Header", Layout = HavenLayout.Vertical };
+        header.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px 20px"));
+        header.SetValue(HavenProperties.MinHeight, HavenLength.Px(64));
+        header.SetValue(HavenProperties.Background, "SurfaceRaised");
         header.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         header.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         var copy = new Container { Layout = HavenLayout.Vertical };
@@ -122,40 +142,51 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         header.Add(copy);
 
         var refresh = ActionButton("Automations.Refresh", "Refresh", ButtonVariant.Ghost, (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty));
-        refresh.SetValue(HavenProperties.Column, 1);
-        header.Add(refresh);
+        var headerActions = new Container { Layout = HavenLayout.Wrap };
+        headerActions.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        headerActions.Add(refresh);
         var oneTime = ActionButton("Automations.OpenTasks", "One-time task", ButtonVariant.Secondary, (_, _) => OpenTasksRequested?.Invoke(this, EventArgs.Empty));
-        oneTime.SetValue(HavenProperties.Column, 2);
-        header.Add(oneTime);
+        headerActions.Add(oneTime);
         var create = ActionButton("Automations.New", "+ New workflow", ButtonVariant.Primary, (_, _) => NewWorkflowRequested?.Invoke(this, EventArgs.Empty));
-        create.SetValue(HavenProperties.Column, 3);
-        header.Add(create);
-        layer.Add(header);
+        headerActions.Add(create);
+        header.Add(headerActions);
+        main.Add(header);
 
-        var tabs = new Container { Name = "Automations.Tabs", Layout = HavenLayout.Horizontal };
-        tabs.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        tabs.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        var tabs = new Container { Name = "Automations.Tabs", Layout = HavenLayout.Vertical };
+        tabs.SetValue(HavenProperties.Gap, HavenLength.Px(5));
         RunningTab = ActionButton("Automations.Tab.Running", "Running", ButtonVariant.Primary, (_, _) => SelectSection(DashboardSection.Running));
         HistoryTab = ActionButton("Automations.Tab.History", "History", ButtonVariant.Tertiary, (_, _) => SelectSection(DashboardSection.History));
         ScheduledTab = ActionButton("Automations.Tab.Scheduled", "Scheduled", ButtonVariant.Tertiary, (_, _) => SelectSection(DashboardSection.Scheduled));
         LibraryTab = ActionButton("Automations.Tab.Library", "Library", ButtonVariant.Tertiary, (_, _) => SelectSection(DashboardSection.Library));
-        tabs.Add(RunningTab); tabs.Add(ScheduledTab); tabs.Add(LibraryTab); tabs.Add(HistoryTab);
-        layer.Add(tabs);
+        foreach (var tab in new[] { RunningTab, ScheduledTab, LibraryTab, HistoryTab })
+        {
+            tab.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+            tabs.Add(tab);
+        }
+        rail.Add(tabs);
 
         SearchInput = new Input { Name = "Automations.Search", Placeholder = "Search workflows, schedules and runs" };
         SearchInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        SearchInput.SetValue(HavenProperties.MaxWidth, HavenLength.Px(900));
+        SearchInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
+        SearchInput.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 20px"));
+        SearchInput.SetValue(HavenProperties.Row, 1);
         SearchInput.Invalidated += OnSearchInvalidated;
-        layer.Add(SearchInput);
+        main.Add(SearchInput);
 
         StatusText = Muted("Automations.Status", string.Empty);
         StatusText.SetValue(HavenProperties.MinHeight, HavenLength.Px(20));
-        layer.Add(StatusText);
+        StatusText.SetValue(HavenProperties.Row, 2);
+        StatusText.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 20px"));
+        main.Add(StatusText);
 
         DashboardContent = new Container { Name = "Automations.Dashboard.Content", Layout = HavenLayout.Vertical };
         DashboardContent.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        DashboardContent.SetValue(HavenProperties.Gap, HavenLength.Px(14));
-        layer.Add(DashboardContent);
+        DashboardContent.SetValue(HavenProperties.Row, 3);
+        DashboardContent.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        DashboardContent.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 20px 24px 20px"));
+        DashboardContent.SetValue(HavenProperties.Gap, HavenLength.Px(12));
+        DashboardContent.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        main.Add(DashboardContent);
         return layer;
     }
 
@@ -250,7 +281,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     private Container BuildWorkflowCard(AutomationsWorkflowCard item)
     {
         var card = Card($"Automations.Workflow.{item.Id:N}");
-        var row = new Container { Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var row = new Container { Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto" };
         row.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         row.SetValue(HavenProperties.Gap, HavenLength.Px(12));
         var copy = new Container { Layout = HavenLayout.Vertical };
@@ -260,8 +291,8 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         copy.Add(Muted(null, item.IsEnabled ? "Enabled" : "Paused"));
         if (item.HasSchedule) copy.Add(Muted(null, item.ScheduleDetail));
         row.Add(copy);
-        var actions = new Container { Layout = HavenLayout.Horizontal };
-        actions.SetValue(HavenProperties.Column, 1);
+        var actions = new Container { Layout = HavenLayout.Wrap };
+        actions.SetValue(HavenProperties.Row, 1);
         actions.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         var run = ActionButton($"Automations.Workflow.{item.Id:N}.Run", "Run", ButtonVariant.Primary, (_, _) => RunWorkflowRequested?.Invoke(item.Id));
         run.SetState(HavenElementState.Disabled, !item.IsEnabled);
@@ -333,7 +364,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         card.SetValue(HavenProperties.Background, "SurfaceRaised");
         card.SetValue(HavenProperties.BorderColor, "Border");
         card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
+        card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
         card.SetValue(HavenProperties.Shadow, "Card");
         card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px 16px"));
         card.SetValue(HavenProperties.Gap, HavenLength.Px(8));
@@ -343,6 +374,11 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     private static HavenButton ActionButton(string? name, string content, ButtonVariant variant, EventHandler handler)
     {
         var button = new HavenButton { Name = name, Content = content, Variant = variant };
+        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 12px"));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(9)));
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.FontWeight, 600);
         button.Invoked += handler;
         return button;
     }

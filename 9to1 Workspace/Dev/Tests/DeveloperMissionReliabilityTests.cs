@@ -383,10 +383,11 @@ public sealed class DeveloperMissionReliabilityTests
         using var fixture = await MissionFixture.CreateAsync();
         var gateway = new ScriptedGateway();
         var streamToken = CancellationToken.None;
-        gateway.Responses.Enqueue(async (_, _, started, token) =>
+        gateway.Responses.Enqueue(async (_, chunk, started, token) =>
         {
             streamToken = token;
             started?.Invoke("owned-stalled-run");
+            chunk?.Invoke(new("first token", null, null, null, null, null, "owned-stalled-run"));
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             throw new InvalidOperationException("The fake stream must be cancelled.");
         });

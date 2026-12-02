@@ -36,6 +36,176 @@ public sealed partial class ChatCloudPermissionCallerTests
         await page.CaptureTaskSidebarActionsAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
+    private static Task[] SidebarOriginals(SpacesHomePage page)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var gate = typeof(SpacesHomePage).GetField("_gate", flags)!.GetValue(page)!;
+        lock (gate)
+            return ((IEnumerable<Task>)typeof(SpacesHomePage).GetField("_homeOriginals", flags)!.GetValue(page)!).ToArray();
+    }
+    private static void SidebarHint(SpacesHomePage page) =>
+        typeof(SpacesHomePage).GetMethod("RefreshSidebarTaskHint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
+    private static Task StartSidebarHintOriginal(SpacesHomePage page)
+    {
+        var before = SidebarOriginals(page);
+        SidebarHint(page);
+        return Assert.Single(SidebarOriginals(page).Except(before));
+    }
+
+    private sealed class SidebarHintFixture : IAsyncDisposable
+    {
+        internal readonly Rig Rig = new();
+        private readonly ObservationPaths _paths = new();
+        internal SpacesHomePage Page = null!;
+        private Window _window = null!;
+        internal bool Observe, HoldSecond;
+        internal int Publications, BaselineReads;
+        internal string? ExpectedFailure;
+        internal IReadOnlyList<AuthorizedTaskContextObservation>? AfterFirstPublication;
+        internal readonly TaskCompletionSource FirstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource ReleaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource SecondEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource ReleaseSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource SecondCommitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal static async Task<SidebarHintFixture> CreateAsync(CancellationToken token)
+        {
+            var fixture = new SidebarHintFixture();
+            var registry = new SpaceRegistry(new ObservationSettings());
+            _ = await registry.GetAllAsync(cancellationToken: token);
+            fixture.Rig.Conversations.Current = fixture.Rig.Conversation with { SpaceId = SpaceRegistry.TasksSpaceId, Mode = HavenMode.Tasks };
+            await fixture.Rig.Tasks.BeginAuthorizedAsync(fixture.Rig.Conversation.Id, Guid.NewGuid(),
+                "Observe the retained task", TaskExecutionDurability.PersistedPlan, [], token);
+            fixture.Page = new(registry, new SidebarNavigationHost(), SpacesHomePage.ImmediateReadinessInstance);
+            fixture.Page.BindOriginalTaskSidebar(new(registry, fixture.Rig.Conversations, fixture.Rig.Tasks),
+                fixture.Rig.Tasks, new(fixture._paths), fixture.PublishAsync, () => true);
+            fixture._window = new Window { Width = 1200, Height = 900, Content = fixture.Page };
+            fixture._window.Show();
+            await fixture.Page.ActivateAsync(token);
+            await fixture.Page.Controller.SelectSpaceAsync(SpaceRegistry.TasksSpaceId, token);
+            await fixture.Page.RefreshTaskSidebarAsync(token);
+            Assert.Single(fixture.Page.OriginalSidebarTasks);
+            fixture.BaselineReads = fixture.Rig.Conversations.Reads;
+            fixture.Observe = true;
+            return fixture;
+        }
+        private async Task PublishAsync(Action commit, CancellationToken ignored)
+        {
+            if (!Observe) { commit(); return; }
+            var number = ++Publications;
+            if (number == 1)
+            {
+                FirstEntered.TrySetResult();
+                // A source already admitted remains owned even if its caller
+                // withdraws. The tests release this exact pending publication.
+                await ReleaseFirst.Task;
+                if (ExpectedFailure is { } failure) throw new IOException(failure);
+            }
+            else if (number == 2)
+            {
+                SecondEntered.TrySetResult();
+                if (HoldSecond) await ReleaseSecond.Task;
+            }
+            commit();
+            if (number == 1) AfterFirstPublication = Page.OriginalSidebarTasks;
+            if (number == 2) SecondCommitted.TrySetResult();
+        }
+        internal Task WaitAsync(Task task) => task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        public async ValueTask DisposeAsync()
+        {
+            ReleaseFirst.TrySetResult(); ReleaseSecond.TrySetResult();
+            try
+            {
+                Page.RequestRetirement();
+                try { await WaitAsync(Page.CloseAndDrainAsync()); }
+                catch (Exception error) when (ExpectedFailure is { } failure && error.ToString().Contains(failure, StringComparison.Ordinal)) { }
+            }
+            finally
+            {
+                _window.Content = null; _window.Close();
+                await Rig.DisposeAsync(); _paths.Dispose();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Tasks_sidebar_event_burst_coalesces_reads_and_rejects_the_superseded_projection()
+    {
+        await using var fixture = await SidebarHintFixture.CreateAsync(TestContext.Current.CancellationToken);
+        var before = fixture.Page.OriginalSidebarTasks;
+        var original = StartSidebarHintOriginal(fixture.Page);
+        await fixture.WaitAsync(fixture.FirstEntered.Task);
+        for (var i = 0; i < 64; i++) SidebarHint(fixture.Page);
+        fixture.ReleaseFirst.TrySetResult();
+        await fixture.WaitAsync(original);
+        Assert.Equal(2, fixture.Publications);
+        Assert.Equal(4, fixture.Rig.Conversations.Reads - fixture.BaselineReads);
+        Assert.Same(before, fixture.AfterFirstPublication);
+        Assert.NotSame(before, fixture.Page.OriginalSidebarTasks);
+        Assert.Single(fixture.Page.OriginalSidebarTasks);
+        Assert.Equal(0, fixture.Rig.Client.Dispatches);
+    }
+
+    [AvaloniaFact]
+    public async Task Tasks_sidebar_old_generation_cannot_absorb_a_new_hint_or_retire_its_replacement()
+    {
+        await using var fixture = await SidebarHintFixture.CreateAsync(TestContext.Current.CancellationToken);
+        var first = StartSidebarHintOriginal(fixture.Page);
+        await fixture.WaitAsync(fixture.FirstEntered.Task);
+        await fixture.Page.ActivateAsync(TestContext.Current.CancellationToken);
+        fixture.HoldSecond = true;
+        var second = StartSidebarHintOriginal(fixture.Page);
+        await fixture.WaitAsync(fixture.SecondEntered.Task);
+        Assert.False(first.IsCompleted);
+        fixture.ReleaseFirst.TrySetResult();
+        await fixture.WaitAsync(first);
+        var retained = SidebarOriginals(fixture.Page);
+        for (var i = 0; i < 64; i++) SidebarHint(fixture.Page);
+        Assert.Empty(SidebarOriginals(fixture.Page).Except(retained));
+        fixture.ReleaseSecond.TrySetResult();
+        await fixture.WaitAsync(second);
+        Assert.Equal(3, fixture.Publications);
+        Assert.Equal(6, fixture.Rig.Conversations.Reads - fixture.BaselineReads);
+    }
+
+    [AvaloniaFact]
+    public async Task Tasks_sidebar_close_joins_the_actual_read_and_refuses_pending_hint_admission()
+    {
+        await using var fixture = await SidebarHintFixture.CreateAsync(TestContext.Current.CancellationToken);
+        var original = StartSidebarHintOriginal(fixture.Page);
+        await fixture.WaitAsync(fixture.FirstEntered.Task);
+        for (var i = 0; i < 64; i++) SidebarHint(fixture.Page);
+        fixture.Page.RequestRetirement();
+        var close = fixture.Page.CloseAndDrainAsync();
+        var retained = SidebarOriginals(fixture.Page);
+        SidebarHint(fixture.Page);
+        Assert.Empty(SidebarOriginals(fixture.Page).Except(retained));
+        Assert.False(close.IsCompleted);
+        fixture.ReleaseFirst.TrySetResult();
+        await fixture.WaitAsync(close);
+        Assert.True(original.IsCompletedSuccessfully);
+        Assert.Equal(1, fixture.Publications);
+        Assert.Equal(2, fixture.Rig.Conversations.Reads - fixture.BaselineReads);
+    }
+
+    [AvaloniaFact]
+    public async Task Tasks_sidebar_failed_read_retains_its_error_and_still_observes_an_already_pending_hint()
+    {
+        await using var fixture = await SidebarHintFixture.CreateAsync(TestContext.Current.CancellationToken);
+        const string failure = "retained sidebar publication failure";
+        fixture.ExpectedFailure = failure;
+        var original = StartSidebarHintOriginal(fixture.Page);
+        await fixture.WaitAsync(fixture.FirstEntered.Task);
+        SidebarHint(fixture.Page);
+        fixture.ReleaseFirst.TrySetResult();
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => fixture.WaitAsync(original));
+        Assert.Contains(failure, error.ToString(), StringComparison.Ordinal);
+        Assert.True(fixture.SecondCommitted.Task.IsCompletedSuccessfully);
+        Assert.Equal(2, fixture.Publications);
+        Assert.Equal(4, fixture.Rig.Conversations.Reads - fixture.BaselineReads);
+        Assert.Single(fixture.Page.OriginalSidebarTasks);
+    }
+
     [AvaloniaFact]
     public async Task Tasks_contextual_sidebar_uses_persisted_scope_and_real_rich_tiles_then_opens_the_exact_issued_task()
     {

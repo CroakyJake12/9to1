@@ -20,6 +20,7 @@ from .data import TrainingDataset
 from .profile import ActivationProfiler
 from .compute import compute_scope, check_compute, validate_cuda_admission
 from .read_limits import FingerprintCapacityExceeded
+from .training_performance import UpdateProfile
 
 _SHA = re.compile(r"[a-f0-9]{64}")
 
@@ -238,6 +239,7 @@ class TrainingSession:
             raise ValueError("A matching immutable checkpoint publisher is required")
 
     def step_row(self, dataset, row, publisher, *, before_compute=None):
+        performance = UpdateProfile()
         if type(dataset) is not TrainingDataset or dataset.purpose != self.purpose:
             raise ValueError("Training must use a dataset with the exact session purpose")
         if dataset.manifest_sha256 != self.identity["dataset_manifest_sha256"]:
@@ -247,6 +249,8 @@ class TrainingSession:
         if dataset.vocab_size != embedding.num_embeddings:
             raise ValueError("The dataset vocabulary bound differs from the admitted model")
         checked = dataset.snapshot(row)
+        performance.count_row(checked)
+        performance.mark("row_validation")
         # Device allocation happens only after the admitted compute permit.
         # The base loader supplies exact vocabulary/context bounds to TrainingDataset.
         def loss():
@@ -256,16 +260,18 @@ class TrainingSession:
                 from .paged_loss import native_causal_loss
                 return native_causal_loss(self.model, **batch, token_rows=self.loss_token_rows)
             return self.model(**batch, use_cache=False).loss
-        return self._step(loss, publisher, before_compute, source=checked["_source"])
+        return self._step(loss, publisher, before_compute, source=checked["_source"],
+                          performance=performance)
 
     def step_software(self, loss_function, *, publisher=None, before_compute=None):
         if self.purpose != "software_test_only":
             raise ValueError("Arithmetic fixtures cannot enter a real training session")
         if publisher is not None:
             self._check_publisher(publisher)
-        return self._step(loss_function, publisher, before_compute, source=None)
+        return self._step(loss_function, publisher, before_compute, source=None,
+                          performance=UpdateProfile())
 
-    def _step(self, loss_function, publisher, before_compute, *, source):
+    def _step(self, loss_function, publisher, before_compute, *, source, performance):
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("Concurrent or reentrant optimizer updates are refused")
         if self.failed:
@@ -294,10 +300,12 @@ class TrainingSession:
                 before_sha = _digest(before)
                 self.optimizer.zero_grad(set_to_none=True)
                 self.model.train()
+                performance.mark("admission_prepare")
                 with torch.enable_grad():
                     loss = loss_function()
                     if not isinstance(loss, torch.Tensor) or loss.ndim != 0 or not torch.isfinite(loss).item():
                         raise ValueError("The training loss must be one finite scalar")
+                    performance.mark("forward_loss")
                     check_compute(device=self.device)
                     loss.backward()
                 gradients = [p.grad for p in self.parameters.values() if p.grad is not None]
@@ -305,9 +313,11 @@ class TrainingSession:
                     raise ValueError("The update has absent or non-finite adapter gradients")
                 grad_norm = torch.nn.utils.clip_grad_norm_(
                     list(self.parameters.values()), self.max_grad_norm, error_if_nonfinite=True)
+                performance.mark("backward_and_gradient_check")
                 check_compute(device=self.device)
                 optimizer_started = True
                 self.optimizer.step()
+                performance.mark("optimizer_update")
                 if not _finite(self.parameters) or not _finite(self.optimizer.state_dict()):
                     raise ValueError("The optimizer produced non-finite state")
                 changed = []
@@ -327,8 +337,13 @@ class TrainingSession:
                     "parameter_before_sha256": before_sha, "parameter_after_sha256": _digest(self.parameters),
                     "source": source,
                 }
+                performance.mark("verify_update")
+                snapshot = self.snapshot() if publisher else None
+                if publisher is not None:
+                    performance.mark("snapshot")
+                    record["performance"] = performance.record()
                 self.last_record = record
-                publication = publisher.publish(self.snapshot(), record) if publisher else None
+                publication = publisher.publish(snapshot, record) if publisher else None
                 return record, publication
         except (ComputeInterrupted, FingerprintCapacityExceeded) as interrupted:
             if optimizer_started:

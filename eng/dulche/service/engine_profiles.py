@@ -25,6 +25,14 @@ class EngineError(RuntimeError):
     """An actionable runtime refusal, safe to display to a local client."""
 
 
+class EngineHTTPError(EngineError):
+    """Retain the endpoint's refusal status without copying private response data."""
+
+    def __init__(self, status, message="Inference request failed"):
+        self.status = status
+        super().__init__(f"{message} (HTTP {status})")
+
+
 class EngineBusy(EngineError):
     """Temporary resource contention. The requester may retry after a cooldown."""
 

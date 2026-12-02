@@ -20,11 +20,11 @@
           </Container>
           <Container Column="1" Type="Grid" AccessibleName="Assistant identity" ColumnSizes="34 1fr" CellGap="10" VerticalAlignment="Center">
             <Object Type="AssistantAvatar" Text="{Binding SelectedAssistantAvatarKey}" Width="34" Height="34" AccessibleName="{Binding SelectedAssistantAvatarLabel}" HorizontalAlignment="Left" VerticalAlignment="Center" />
-            <Text Column="1" Text="{Binding SelectedAssistantName}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Text Column="1" Text="{Binding SelectedAssistantName}" FontSize="17" FontWeight="900" TextWrapping="Wrap" VerticalAlignment="Center" />
           </Container>
-          <Button id="assistant-workspace-toggle" Column="2" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" Padding="10,8" VerticalAlignment="Center" />
+          <Button id="assistant-workspace-toggle" Column="2" MinHeight="40" CornerRadius="14" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" Padding="10,8" VerticalAlignment="Center" />
         </Container>
-        <Container id="assistant-conversation-content" Row="1" Type="Grid" RowSizes="Auto 1fr" MaxWidth="792" HorizontalAlignment="Stretch" Padding="16,10,16,12" CellGap="8">
+        <Container id="assistant-conversation-content" Row="1" Type="Grid" RowSizes="Auto 1fr" MaxWidth="832" HorizontalAlignment="Stretch" Padding="16,10,16,12" CellGap="8">
           <Button id="new-conversation" action="assistants.conversation.new" Interactive="{Binding CanNewConversation}" HorizontalAlignment="Right" Padding="10,7" Chromeless="True" Row="0">New conversation</Button>
           <Object id="assistant-conversation" Type="AssistantConversation" AccessibleName="Assistant conversation" Row="1" />
         </Container>
@@ -34,14 +34,14 @@
         </Container>
       </Container>
       <Container id="assistant-workspace-backdrop" Column="0" Type="Vertical Stack" Active="False" Background="#80000000" Layer="1" />
-      <Container id="assistant-work-pane" Column="1" Layer="2" Type="Vertical Stack" VerticalScrolling="True" Padding="20" Background="{Resource CuiPanelBrush}" AccessibleName="Assistant side pane" CellGap="12" Active="{Binding ShowAssistantWorkPane}">
+      <Container id="assistant-work-pane" Column="1" Layer="2" Type="Vertical Stack" VerticalScrolling="True" Padding="12" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Assistant side pane" CellGap="12" Active="{Binding ShowAssistantWorkPane}">
         <Container id="assistant-workspace" Type="Vertical Stack" AccessibleName="Assistant workspace" CellGap="12" Active="{Binding ShowAssistantWorkspace}">
           <Container Type="Wrap" CellGap="8">
-            <Text FontSize="18" FontWeight="SemiBold">Workspace</Text>
+            <Text FontSize="16" FontWeight="850">Workspace</Text>
             <Button id="assistant-workspace-close" action="CloseAssistantWorkspace">Close workspace</Button>
             <Button id="assistant-workspace-to-navigation" action="OpenAssistantNavigation" Active="{Binding ShowAssistantNavigationToggle}" Interactive="{Binding CanOpenAssistantNavigation}">Show assistants</Button>
           </Container>
-          <Container id="assistant-workspace-models" Type="Vertical Stack" AccessibleName="Available conversation models" CellGap="8" Active="{Binding HasModels}">
+          <Container id="assistant-workspace-models" Type="Vertical Stack" AccessibleName="Available conversation models" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding HasModels}">
             <Text Text="Available models" FontSize="14" FontWeight="SemiBold" />
             <Container Type="Wrap" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="160" CellGap="6" Active="{Binding HasModels}">
               <Repeat Source="{Binding Models}" As="model" Key="{Binding model.Id}">
@@ -49,17 +49,19 @@
               </Repeat>
             </Container>
           </Container>
-          <Text Text="{Binding SelectedAssistantDescription}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="{Binding SelectedAssistantActivity}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistant activity" Foreground="{Resource CuiTextSoftBrush}" />
-          <Container Type="Wrap" CellGap="8" AccessibleName="Assistant actions">
-            <Button id="assistant-edit" action="assistants.configuration.open" Interactive="{Binding CanConfigure}">Configure</Button>
+          <Container id="assistant-work-profile-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+            <Text Text="{Binding SelectedAssistantDescription}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding SelectedAssistantActivity}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistant activity" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="8" AccessibleName="Assistant actions">
+              <Button id="assistant-edit" action="assistants.configuration.open" Interactive="{Binding CanConfigure}">Configure</Button>
+            </Container>
+            <Container Orientation="Horizontal" Type="Wrap" AccessibleName="Assistant sources and memory">
+              <Button action="assistants.memory.open" Margin="0,0,8,8" Interactive="{Binding CanInspectMemory}">Assistant memory</Button>
+              <Button action="assistants.resources.open" Margin="0,0,8,8" Interactive="{Binding CanInspectResources}">Resources</Button>
+            </Container>
           </Container>
-          <Container Orientation="Horizontal" Type="Wrap" AccessibleName="Assistant sources and memory">
-            <Button action="assistants.memory.open" Margin="0,0,8,8" Interactive="{Binding CanInspectMemory}">Assistant memory</Button>
-            <Button action="assistants.resources.open" Margin="0,0,8,8" Interactive="{Binding CanInspectResources}">Resources</Button>
-          </Container>
-          <Container Type="Vertical Stack" CellGap="8" Active="{Binding HasSelectedConversations}">
-            <Text FontSize="18" FontWeight="SemiBold">Conversations</Text>
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding HasSelectedConversations}">
+            <Text FontSize="16" FontWeight="850">Conversations</Text>
             <Repeat Source="{Binding SelectedConversations}" As="conversation" Key="{Binding conversation.Id}">
               <Container Type="Wrap" CellGap="8">
                 <Button action="OpenConversation" Text="{Binding conversation.Title}" Margin="0,0,0,6" Interactive="{Binding conversation.CanOpen}" />
@@ -67,18 +69,20 @@
               </Container>
             </Repeat>
           </Container>
-          <Text FontSize="18" FontWeight="SemiBold" Text="Tools and resources" Margin="0,12,0,0" />
-          <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
-            <Button id="new-project-task" action="assistants.project.newtask" Margin="0,0,8,8" Interactive="{Binding CanNewProjectTask}">New project Task</Button>
-            <Button id="open-assistant-dev" action="assistants.development.open" Margin="0,0,8,8" Interactive="{Binding CanOpenDevelopment}">Open current Task in Dev</Button>
-            <Button action="assistants.work.refresh" Margin="0,0,8,8" Interactive="{Binding CanRefreshWork}">Current work</Button>
-            <Button action="assistants.proactivity.configure" Margin="0,0,8,8" Interactive="{Binding CanConfigureProactivity}">Check-ins</Button>
-            <Button action="assistants.computer.open" Margin="0,0,8,8" Interactive="{Binding CanOpenMiniComputer}">Mini Computer</Button>
+          <Container id="assistant-work-tools-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+            <Text FontSize="16" FontWeight="850" Text="Tools and resources" Margin="0,12,0,0" />
+            <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
+              <Button id="new-project-task" action="assistants.project.newtask" Margin="0,0,8,8" Interactive="{Binding CanNewProjectTask}">New project Task</Button>
+              <Button id="open-assistant-dev" action="assistants.development.open" Margin="0,0,8,8" Interactive="{Binding CanOpenDevelopment}">Open current Task in Dev</Button>
+              <Button action="assistants.work.refresh" Margin="0,0,8,8" Interactive="{Binding CanRefreshWork}">Current work</Button>
+              <Button action="assistants.proactivity.configure" Margin="0,0,8,8" Interactive="{Binding CanConfigureProactivity}">Check-ins</Button>
+              <Button action="assistants.computer.open" Margin="0,0,8,8" Interactive="{Binding CanOpenMiniComputer}">Mini Computer</Button>
+            </Container>
+            <Text Text="{Binding DevelopmentRouteStatus}" TextWrapping="Wrap" />
+            <Button action="assistants.project.pending.read" Interactive="{Binding CanReadCompatiblePending}">Saved pending project creations</Button>
           </Container>
-          <Text Text="{Binding DevelopmentRouteStatus}" TextWrapping="Wrap" />
-          <Button action="assistants.project.pending.read" Interactive="{Binding CanReadCompatiblePending}">Saved pending project creations</Button>
-          <Container Type="Vertical Stack" CellGap="8" Active="{Binding HasCompatiblePendingCreations}">
-            <Text FontSize="18" FontWeight="SemiBold">Paused project creation</Text>
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding HasCompatiblePendingCreations}">
+            <Text FontSize="16" FontWeight="850">Paused project creation</Text>
             <Text Text="This project creation is waiting for approval. Resume to review access and continue." TextWrapping="Wrap" />
             <Repeat Source="{Binding CompatiblePendingCreations}" As="pending" Key="{Binding pending.Id}">
               <Container Type="Vertical Stack" Margin="0,0,0,8" CellGap="4">
@@ -88,8 +92,8 @@
               </Container>
             </Repeat>
           </Container>
-          <Container Type="Vertical Stack" VerticalScrolling="True" MaxHeight="200" CellGap="8" Active="{Binding HasSelectedWork}">
-            <Text FontSize="18" FontWeight="SemiBold">Tasks and ongoing work</Text>
+          <Container Type="Vertical Stack" VerticalScrolling="True" MaxHeight="200" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding HasSelectedWork}">
+            <Text FontSize="16" FontWeight="850">Tasks and ongoing work</Text>
             <Repeat Source="{Binding SelectedWork}" As="work" Key="{Binding work.Id}">
               <Container Type="Vertical Stack" Margin="0,0,0,8" CellGap="4">
                 <Button action="OpenWork" Text="{Binding work.Title}" Interactive="{Binding work.CanOpen}" />
@@ -97,16 +101,18 @@
               </Container>
             </Repeat>
           </Container>
-          <Text FontSize="18" FontWeight="SemiBold" Text="Manage Assistant" Margin="0,12,0,0" />
-          <Text Text="{Binding IdentityAvailabilityStatus}" TextWrapping="Wrap" AccessibleName="Assistant availability" />
-          <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
-            <Button action="assistants.pause" Margin="0,0,8,8" Interactive="{Binding CanPause}">Pause work</Button>
-            <Button action="assistants.resume" Margin="0,0,8,8" Interactive="{Binding CanResume}">Resume work</Button>
-            <Button id="assistant-disable" action="assistants.disable" Margin="0,0,8,8" Interactive="{Binding CanDisable}" Active="{Binding ShowDisableAssistant}">Disable Assistant</Button>
-            <Button id="assistant-enable" action="assistants.enable" Margin="0,0,8,8" Interactive="{Binding CanEnable}" Active="{Binding ShowEnableAssistant}">Enable Assistant</Button>
-            <Button id="assistant-archive" action="assistants.archive" Margin="0,0,8,8" Interactive="{Binding CanArchive}" Active="{Binding ShowArchiveAssistant}">Archive Assistant</Button>
-            <Button id="assistant-restore" action="assistants.restore" Margin="0,0,8,8" Interactive="{Binding CanRestore}" Active="{Binding ShowRestoreAssistant}">Restore Assistant</Button>
-            <Button action="assistants.delete.review" Margin="0,0,8,8" Interactive="{Binding CanDelete}">Delete…</Button>
+          <Container id="assistant-work-lifecycle-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+            <Text FontSize="16" FontWeight="850" Text="Manage Assistant" Margin="0,12,0,0" />
+            <Text Text="{Binding IdentityAvailabilityStatus}" TextWrapping="Wrap" AccessibleName="Assistant availability" />
+            <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
+              <Button action="assistants.pause" Margin="0,0,8,8" Interactive="{Binding CanPause}">Pause work</Button>
+              <Button action="assistants.resume" Margin="0,0,8,8" Interactive="{Binding CanResume}">Resume work</Button>
+              <Button id="assistant-disable" action="assistants.disable" Margin="0,0,8,8" Interactive="{Binding CanDisable}" Active="{Binding ShowDisableAssistant}">Disable Assistant</Button>
+              <Button id="assistant-enable" action="assistants.enable" Margin="0,0,8,8" Interactive="{Binding CanEnable}" Active="{Binding ShowEnableAssistant}">Enable Assistant</Button>
+              <Button id="assistant-archive" action="assistants.archive" Margin="0,0,8,8" Interactive="{Binding CanArchive}" Active="{Binding ShowArchiveAssistant}">Archive Assistant</Button>
+              <Button id="assistant-restore" action="assistants.restore" Margin="0,0,8,8" Interactive="{Binding CanRestore}" Active="{Binding ShowRestoreAssistant}">Restore Assistant</Button>
+              <Button action="assistants.delete.review" Margin="0,0,8,8" Interactive="{Binding CanDelete}">Delete…</Button>
+            </Container>
           </Container>
         </Container>
       </Container>

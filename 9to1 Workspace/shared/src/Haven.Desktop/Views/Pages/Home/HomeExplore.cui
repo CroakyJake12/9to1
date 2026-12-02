@@ -6,7 +6,7 @@
     <Page id="home-explore-page" Role="main" AccessibleName="Explore" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container id="home-explore-layout" Type="Grid" RowSizes="1fr Auto" Padding="{Binding explore.padding}" CellGap="12">
         <Container id="home-explore-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
-          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="22">
+          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="35">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
                 <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
@@ -23,7 +23,7 @@
             </Container>
             <Container id="home-explore-conversation" Type="Vertical Stack" CellGap="14">
               <Repeat Source="{Binding explore.conversation}" As="turn" Key="{Binding turn.key}">
-                <Container Type="Vertical Stack" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+                <Container Type="Vertical Stack" CellGap="8" Padding="22" Background="{Resource CuiPanelBrush}" CornerRadius="20">
                   <Text Text="{Binding turn.role}" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding turn.text}" FontSize="15" TextWrapping="Wrap" />
                 </Container>
@@ -31,7 +31,7 @@
             </Container>
             <Container id="home-explore-choices" Type="Vertical Stack" CellGap="12">
               <Repeat Source="{Binding explore.choices}" As="choice" Key="{Binding choice.key}">
-                <Container Type="Vertical Stack" CellGap="9" Padding="20" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}">
+                <Container Type="Vertical Stack" CellGap="15" Padding="22" Background="{Resource CuiPanelBrush}" CornerRadius="20">
                   <Text Text="{Binding choice.app}" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding choice.title}" FontSize="21" FontWeight="750" TextWrapping="Wrap" />
                   <Text Text="{Binding choice.reason}" FontSize="14" TextWrapping="Wrap" />
@@ -43,14 +43,14 @@
           </Container>
         </Container>
         <Container id="home-explore-footer" Row="1" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="8">
-          <Container Type="Vertical Stack" CellGap="10" Padding="18 16 18 13" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+          <Container Type="Vertical Stack" CellGap="14" Padding="18 16 18 13" Background="{Resource CuiPanelBrush}" CornerRadius="24">
             <Input id="home-explore-composer" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160" Background="{Resource CuiTransparentBrush}" BorderThickness="0" CornerRadius="0" Padding="2 0 2 10" Interactive="{Binding explore.canEdit}" PlaceholderText="Describe what you want to make…" AccessibleName="Your Explore brief" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                 <Text Text="Enter to find an app · Shift + Enter for a new line" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="{Binding explore.draftCount}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Button id="home-explore-find" Column="1" Action="ExploreFind" Interactive="{Binding explore.canFind}" Text="{Binding explore.findLabel}" AccentRole="Primary" Padding="18 11" MinHeight="40" CornerRadius="{Resource CuiControlRadius}" />
+              <Button id="home-explore-find" Column="1" Action="ExploreFind" Interactive="{Binding explore.canFind}" Text="{Binding explore.findLabel}" AccentRole="Primary" Padding="18 11" MinHeight="38" CornerRadius="{Resource CuiControlRadius}" />
             </Container>
           </Container>
           <Container Type="Vertical Stack" MaxHeight="60" VerticalScrolling="True" HorizontalScrolling="False">

@@ -8,6 +8,17 @@ namespace HavenOS.Apps.Canvas;
 
 public sealed record RnoteRenderFrame(double X, double Y, double Width, double Height, byte[] Svg);
 
+/// <summary>The native donor completed an external-import attempt without publishing an
+/// engine. Its Result error does not distinguish malformed, unsupported and other donor refusals.</summary>
+public sealed class CanvasExternalImportRefusedException : Exception
+{
+    internal CanvasExternalImportRefusedException(string sourceFormat, int nativeStatus)
+        : base("The drawing engine declined this import; no Canvas document was created.")
+    { SourceFormat = sourceFormat; NativeStatus = nativeStatus; }
+    public string SourceFormat { get; }
+    public int NativeStatus { get; }
+}
+
 /// <summary>Managed ownership boundary for the controlled Rnote drawing engine.</summary>
 public sealed class RnoteCanvasEngine : IDisposable
 {
@@ -44,6 +55,29 @@ public sealed class RnoteCanvasEngine : IDisposable
         VerifyAbi();
         Check(Native.ImportXopp(captured, (nuint)captured.Length, dpi, out var handle), "import Xournal++ document");
         return new RnoteCanvasEngine(handle);
+    }
+
+    // Only external import uses a recoverable donor-refusal result. Saved-document Open,
+    // direct engine callers and every unrelated native operation keep their existing faults.
+    internal static RnoteCanvasEngine ImportDrawingSource(byte[] bytes, string format, double dpi)
+    {
+        if (format is not ("rnote" or "xopp"))
+            throw new NotSupportedException($"Rnote import does not support '{format}'.");
+        var captured = CaptureCompressedPayload(bytes);
+        if (format == "xopp" && (!double.IsFinite(dpi) || dpi is < 1 or > 2400))
+            throw new ArgumentOutOfRangeException(nameof(dpi));
+        VerifyAbi();
+        IntPtr handle;
+        var status = format == "rnote"
+            ? Native.Open(captured, (nuint)captured.Length, out handle)
+            : Native.ImportXopp(captured, (nuint)captured.Length, dpi, out handle);
+        if (status == 0 && handle != IntPtr.Zero) return new RnoteCanvasEngine(handle);
+        // The maintained FFI clears out_handle before donor conversion and publishes it
+        // only on Ok. EngineError(-4) + null is a completed refusal with no native owner;
+        // panic(-5), ABI/load failures and every other status/handle pair remain unexpected.
+        if (status == -4 && handle == IntPtr.Zero)
+            throw new CanvasExternalImportRefusedException(format, status);
+        throw new InvalidOperationException($"Canvas received an unexpected native import outcome; Rnote status {status}, published handle {handle != IntPtr.Zero}.");
     }
 
     public void DrawStroke(IReadOnlyList<RnotePointerSample> samples, CanvasRnoteInkStyle? style = null)

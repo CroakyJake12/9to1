@@ -332,9 +332,10 @@ public sealed class DeveloperGuardedCommandRunner
             return 124;
         }
 
-        if (!TryReadDiskAvailableGiB(workingDirectory, out var beforeDiskGiB) || beforeDiskGiB <= diskFloorGiB)
+        if (!TryReadDiskAvailableBytes(workingDirectory, out var beforeDiskBytes) ||
+            !IsDiskAboveFloor(beforeDiskBytes, diskFloorGiB))
         {
-            emit($"[DISK GUARD] Refused launch: available disk {beforeDiskGiB} GiB <= floor {diskFloorGiB} GiB or could not be measured.");
+            emit($"[DISK GUARD] Refused launch: available disk {beforeDiskBytes} bytes does not exceed floor {diskFloorGiB} GiB, or the measurement/floor is invalid.");
             return 124;
         }
 
@@ -357,10 +358,11 @@ public sealed class DeveloperGuardedCommandRunner
                     try { proc.Kill(entireProcessTree: true); } catch { }
                     return;
                 }
-                if (!TryReadDiskAvailableGiB(workingDirectory, out var diskGiB) || diskGiB <= diskFloorGiB)
+                if (!TryReadDiskAvailableBytes(workingDirectory, out var diskBytes) ||
+                    !IsDiskAboveFloor(diskBytes, diskFloorGiB))
                 {
                     Interlocked.Exchange(ref guardTripped, 1);
-                    emit($"[DISK GUARD] Available disk dropped to {diskGiB} GiB (floor {diskFloorGiB} GiB) or became unreadable; terminating build process tree.");
+                    emit($"[DISK GUARD] Available disk {diskBytes} bytes does not exceed floor {diskFloorGiB} GiB, or the measurement/floor is invalid; terminating build process tree.");
                     try { proc.Kill(entireProcessTree: true); } catch { }
                     return;
                 }
@@ -446,15 +448,27 @@ public sealed class DeveloperGuardedCommandRunner
         return false;
     }
 
-    private static bool TryReadDiskAvailableGiB(string workingDirectory, out long availableGiB)
+    internal static bool IsDiskAboveFloor(long availableBytes, long diskFloorGiB)
     {
-        availableGiB = 0;
+        if (availableBytes < 0 || diskFloorGiB < 0) return false;
+        try
+        {
+            // Compare exact bytes. Truncating the observation to whole GiB would
+            // silently turn a strict 70-GiB floor into a 71-GiB admission gate.
+            return availableBytes > checked(diskFloorGiB * (1024L * 1024 * 1024));
+        }
+        catch (OverflowException) { return false; }
+    }
+
+    internal static bool TryReadDiskAvailableBytes(string workingDirectory, out long availableBytes)
+    {
+        availableBytes = 0;
         try
         {
             var fullPath = Path.GetFullPath(workingDirectory);
             var drive = new DriveInfo(Path.GetPathRoot(fullPath)!);
             if (!drive.IsReady) return false;
-            availableGiB = drive.AvailableFreeSpace / (1024L * 1024 * 1024);
+            availableBytes = drive.AvailableFreeSpace;
             return true;
         }
         catch { return false; }

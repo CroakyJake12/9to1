@@ -13,6 +13,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Core;
+using Haven.Application;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Prefabs;
 using Haven.UI.Emoji;
@@ -164,6 +165,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private bool _focused;
     private bool _expanded;
     private bool _narrow;
+    private bool _compactPermissionSummary;
     // Query/cursor/page state is authored in canonical CUI via the generic runtime QueryViewport
     // (which owns the query string + opaque cursor) backed by the typed ICuiPagedSource port exposed
     // below. No application C# page/query/selection cache exists here.
@@ -227,7 +229,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _floatingOptionsEntryPoint = value; Refresh();
     }
 
-    private bool IsExpanded => _focused || _source.HasPendingMessage || _source.Chips.Count > 0 || _source.IsSending || _emojiOpen;
+    // Opening Attach must not move its anchor when the pointer briefly takes focus.
+    private bool IsExpanded => _focused || _source.IsAttachOpen || _source.HasPendingMessage ||
+        _source.Chips.Count > 0 || _source.IsSending || _emojiOpen;
     private bool IsLayoutExpanded => (_settingsOpen ? _optionsExpanded : IsExpanded) ||
         (_narrow && EligibleShelfActions().Count > 0);
     private bool ShowFormatting => !_source.IsSafetyLocked && _source.HasFormatting && _expanded && (_focused || _emojiOpen);
@@ -236,8 +240,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (!double.IsFinite(width) || width <= 0) return;
         var narrow = width < 420;
-        if (_narrow == narrow) return;
+        var compactPermissionSummary = width < 720;
+        if (_narrow == narrow && _compactPermissionSummary == compactPermissionSummary) return;
         _narrow = narrow;
+        _compactPermissionSummary = compactPermissionSummary;
         Refresh();
     }
 
@@ -271,7 +277,12 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.ActionShelf": value = EligibleShelfActions(); return true;
             case "Composer.HasActionShelf": value = EligibleShelfActions().Count > 0; return true;
             case "Composer.EditorRows": value = IsLayoutExpanded ? "Auto Auto" : "Auto"; return true;
-            case "Composer.EditorGap": value = _narrow ? 4d : 8d; return true;
+            // Atlas compact grid / expanded vertical editor geometry. Keep one input alive.
+            case "Composer.SurfacePadding": value = _narrow ? new Thickness(12, 10) : IsLayoutExpanded ? new Thickness(16, 14, 16, 12) : new Thickness(16, 10); return true;
+            case "Composer.SurfaceRadius": value = new CornerRadius(IsLayoutExpanded ? 24 : 27); return true;
+            case "Composer.DraftPadding": value = IsLayoutExpanded ? new Thickness(3, 0, 3, 10) : new Thickness(4); return true;
+            case "Composer.DraftMinimumHeight": value = IsLayoutExpanded ? 44d : 32d; return true;
+            case "Composer.EditorGap": value = _narrow ? 4d : IsLayoutExpanded ? 15d : 6d; return true;
             case "Composer.ControlGap": value = _narrow ? 0d : 6d; return true;
             case "Composer.Draft":
                 value = _source.Draft;
@@ -299,6 +310,12 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.HasAdd": value = _source.HasAdd; return true;
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
             case "Composer.HasSettings": value = _source.HasSettings && !_floatingOptionsEntryPoint; return true;
+            case "Composer.HasPermissionSummary": value = _source.HasSettings && _floatingOptionsEntryPoint; return true;
+            case "Composer.ShowPermissionSummaryText": value = !_compactPermissionSummary; return true;
+            case "Composer.PermissionSummaryAccessibleName":
+                TryGetConversationOptionValue("Composer.PermissionLabel", out var permissionLabel);
+                value = (_source.ConversationActions?.Current?.SupportsApprovalPolicy == true ? "Permissions: " : "Allowed actions: ") + permissionLabel;
+                return true;
             case "Composer.HasSendModePreference": value = _source.HasSendModePreference; return true;
             case "Composer.PreferredSendModeLabel":
                 value = _source.PreferredSendMode switch
@@ -419,6 +436,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-insert" => _source.HasFormatting,
             "composer.settings" or "composer.permissions" => _source.HasSettings,
             "composer.toggle-permissions" => HasCurrentOptions,
+            "composer.set-approval-policy" => CanSetApproval,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true,
             "composer.cancel-options" => _settingsOpen,
@@ -434,7 +452,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         "composer.submit" or "composer.send" or "composer.queue" or "composer.steer" or "composer.resume" or
         "composer.voice" or "composer.add" or "composer.remove-chip" or "composer.format" or
         "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-insert" or "composer.cancel-edit" or
-        "composer.temporary" or "composer.compact-context";
+        "composer.temporary" or "composer.compact-context" or "composer.set-approval-policy";
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
@@ -484,6 +502,11 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 _permissionsExpanded = !_permissionsExpanded;
                 Refresh();
                 return ValueTask.CompletedTask;
+            case "composer.set-approval-policy" when CanSetApproval && parameter is string approvalLevel &&
+                Enum.TryParse<ConversationApprovalLevel>(approvalLevel, out var selectedApproval) && Enum.IsDefined(selectedApproval):
+                return SetApprovalPolicyAsync(selectedApproval);
+            case "composer.set-approval-policy":
+                return ValueTask.FromException(new InvalidOperationException("The original conversation approval choice is unavailable."));
             case "composer.temporary":
                 return RunConversationOptionAsync(compact: false);
             case "composer.compact-context":
@@ -504,6 +527,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _source.InvokeChip(id);
             case "composer.remove-chip" when parameter is string id:
                 return _source.RemoveChip(id);
+            case "composer.format" when parameter is "Link":
+                return OpenLinkFormatting?.Invoke() ?? ValueTask.FromException(new InvalidOperationException(
+                    "Link formatting requires the live composer input."));
             case "composer.format" when parameter is string formatCommand:
                 return _source.FormatSelection(formatCommand);
             case "composer.emoji" or "composer.emoji-toggle":
@@ -556,6 +582,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _openingActionMode = _draftActionMode = _source.ActionMode;
         _optionsTarget = _source.ActionIdentity;
         var conversationOwner = _optionsConversationOwner = _source.ConversationActions;
+        _openingApproval = null;
         _permissionsExpanded = permissions;
         _optionsExpanded = IsExpanded;
         _optionsFormatting = ShowFormatting;
@@ -577,6 +604,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 DismissOptions();
                 return;
             }
+            _openingApproval = conversationOwner?.Current?.ApprovalPolicy;
             RefreshSource();
             if (_settingsOpen) OptionsVisibilityChanged?.Invoke(true);
         }
@@ -593,7 +621,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     internal void RefreshSource()
     {
         if (_settingsOpen && (!_source.HasSettings || !Equals(_optionsTarget, _source.ActionIdentity) ||
-            (_savingOptionsGeneration != _optionsGeneration && _openingActionMode != _source.ActionMode)))
+            (_savingOptionsGeneration != _optionsGeneration && _openingActionMode != _source.ActionMode) ||
+            (HasApprovalMenu && _openingApproval is not null && _openingApproval != _optionsConversationOwner?.Current?.ApprovalPolicy)))
             DismissOptions();
         else
             Refresh();
@@ -619,6 +648,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _settingsOpen = false;
         _optionsTarget = null;
         _optionsConversationOwner = null;
+        _openingApproval = null;
         OptionsVisibilityChanged?.Invoke(false);
         Refresh();
     }
@@ -905,10 +935,14 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         // Shared typed packaged-SVG image infrastructure for authored icon assets (e.g. the enlarged
         // rounded plus). This is the one registered image-source resolver for the shared composer.
-        registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        registry.RegisterImageSourceResolver(ResolveComposerImage);
         registry.BindAuthoredControl("options-popup-slot", _ => _optionsSlot);
         _bindings.OptionsVisibilityChanged += ShowOptions;
-        DetachedFromVisualTree += (_, _) => _bindings.DismissOptions();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _bindings.DismissOptions();
+            DismissLinkFormatting(restoreFocus: false);
+        };
         _host = new CuiSceneHost(registry);
         AutomationProperties.SetAutomationId(this, "ChatComposerCuiView");
         AutomationProperties.SetName(this, "Chat composer");
@@ -917,6 +951,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         SizeChanged += OnComposerSizeChanged;
         Content = _host;
         _input = new CuiComposerInputPort(() => FindComposerTextBox(), focused => _bindings.IsFocused = focused);
+        _bindings.OpenLinkFormatting = OpenLinkFormattingAsync;
         _owningAppId = owningAppId;
         _themePreference = themePreference;
         if (initializeImmediately) _ = InitializeAsync();
@@ -1025,12 +1060,16 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             catch (Exception error) { faults.Add(error); }
         }
         var hostClose = _host.CloseOriginalAsync();
+        var linkClose = CloseLinkFormattingAsync();
 
         // Join the complete actual initialization independently, retaining its fault.
         Task<CuiSceneAvailability>? initTask;
         lock (_initGate) initTask = _initializeTask;
 
         try { await hostClose.ConfigureAwait(false); }
+        catch (Exception error) { faults.Add(error); }
+
+        try { await linkClose.ConfigureAwait(false); }
         catch (Exception error) { faults.Add(error); }
 
         if (initTask is not null)
@@ -1072,12 +1111,22 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             _optionsPopup?.Close();
             return;
         }
+        // Capture the actual inline opener before retiring another conversation card:
+        // closing that card can restore its earlier focus. Pointer and keyboard activation
+        // focus the Permissions button; a direct command keeps the registered Options
+        // bubble as its opener while still expanding the requested permissions section.
+        // Standalone composers without that bubble retain their visible Permissions
+        // entry point, including command activation without a preceding focus change.
+        var registeredOptionsAnchor = _externalOptionsAnchor ?? _floatingOptionsAnchor?.Invoke();
+        var permissionAnchor = _bindings.OptionsOpenedFromPermissions
+            ? this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
+                AutomationProperties.GetAutomationId(control) == "permissions-button" &&
+                control.IsEffectivelyVisible && (control.IsKeyboardFocusWithin || registeredOptionsAnchor is null))
+            : null;
         _beforeFloatingOptionsOpen?.Invoke();
-        // Direct permissions commands and the Options button share the same retained panel and
-        // visible trigger. The permissions command still opens its existing disclosure directly.
-        const string anchorId = "settings-button";
-        var anchor = _externalOptionsAnchor ?? _floatingOptionsAnchor?.Invoke() ?? this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
-            AutomationProperties.GetAutomationId(control) == anchorId);
+        var anchor = permissionAnchor ?? registeredOptionsAnchor ??
+            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
+                AutomationProperties.GetAutomationId(control) == "settings-button");
         if (_closing || anchor is null || TopLevel.GetTopLevel(anchor) is not { } owner ||
             _optionsSlot.Children.SingleOrDefault() is not { } panel)
         {
@@ -1087,6 +1136,11 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
 
         var openingGeneration = _bindings.OptionsGeneration;
         var openingContext = _bindings.Source.ActionIdentity;
+        MenuItem? presentation = null;
+        Menu? presentationMenu = null;
+        MenuItem[] presentationChoices = [];
+        var responseSelectionOwnedFocus = false;
+        var responseFocusGeneration = 0L;
         var externalWorkspace = _externalOptionsWorkspace ?? _floatingOptionsWorkspace;
         var conversation = this.GetVisualAncestors().OfType<Control>()
             .FirstOrDefault(control => control is NewChatPage or ChatSpacePage);
@@ -1101,7 +1155,26 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         };
         void FitPanel()
         {
-            if (FitExternalOptions(popup, panel, anchor, owner, externalWorkspace)) return;
+            if (_bindings.ShowsApprovalMenu && externalWorkspace?.Invoke() is { } workspace &&
+                anchor.TranslatePoint(default, owner) is { } permissionOrigin)
+            {
+                var scale = CuiInterfaceScale.For(anchor);
+                var gap = 8 * scale;
+                var width = Math.Max(1, Math.Min(348 * scale, workspace.Width - 2 * gap));
+                var above = permissionOrigin.Y - workspace.Top - gap;
+                var below = workspace.Bottom - permissionOrigin.Y - anchor.Bounds.Height - gap;
+                var opensAbove = above >= below;
+                popup.Placement = opensAbove ? PlacementMode.TopEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedLeft;
+                popup.VerticalOffset = opensAbove ? -gap : gap;
+                popup.HorizontalOffset = Math.Clamp(permissionOrigin.X, workspace.Left + gap,
+                    Math.Max(workspace.Left + gap, workspace.Right - width - gap)) - permissionOrigin.X;
+                CuiPropertyPresentation.Set(panel, "Width", width, CuiPropertyLevel.Overlay, OptionsViewportSource);
+                CuiPropertyPresentation.Set(panel, "MaxWidth", width, CuiPropertyLevel.Overlay, OptionsViewportSource);
+                CuiPropertyPresentation.Set(panel, "MaxHeight", Math.Max(1, Math.Max(above, below)),
+                    CuiPropertyLevel.Overlay, OptionsViewportSource);
+                return;
+            }
+            if (!_bindings.ShowsApprovalMenu && FitExternalOptions(popup, panel, anchor, owner, externalWorkspace)) return;
             panel.MaxWidth = Math.Max(1, owner.ClientSize.Width - 24);
             var height = owner.ClientSize.Height - 32;
             if (conversation?.TranslatePoint(default, owner) is { } top && anchor.TranslatePoint(default, owner) is { } origin)
@@ -1135,6 +1208,46 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             e.Handled = true;
             _bindings.DismissOptions(restoreFocus: true);
         }
+        void OnPresentationChoiceClick(object? sender, RoutedEventArgs args)
+        {
+            // Keep the real MenuItem command in the CUI original-action pipeline. The
+            // synchronous native close removes its focused popup row; this field, inside
+            // the still-open Options card, owns the resulting focus return.
+            responseSelectionOwnedFocus = ReferenceEquals(_optionsPopup, popup) &&
+                presentation is { IsSubMenuOpen: true } && args.Source is MenuItem choice &&
+                presentation.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item, choice)) &&
+                choice.IsKeyboardFocusWithin;
+        }
+        void OnPresentationMenuTransition(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property != MenuItem.IsSubMenuOpenProperty) return;
+            responseFocusGeneration++;
+            if (args.NewValue is true) responseSelectionOwnedFocus = false;
+        }
+        void OnPresentationMenuClosed(object? sender, RoutedEventArgs args)
+        {
+            var restore = responseSelectionOwnedFocus;
+            responseSelectionOwnedFocus = false;
+            if (!restore || !ReferenceEquals(args.Source, presentationMenu) || !CanReturnPresentationFocus()) return;
+            var focused = TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement();
+            // Native popup retirement can fall back to the editor's focus scope. An
+            // action that deliberately focused another live field retains that focus.
+            if (focused is not null && !ReferenceEquals(focused, FindComposerTextBox())) return;
+            var generation = ++responseFocusGeneration;
+            // Leave native fallback unchanged until CuiMenu.Close has completed its
+            // own outside-focus decision. A newer focus target, reopened menu or retired
+            // Options owner cancels this one bounded presentation-only callback.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != responseFocusGeneration || !CanReturnPresentationFocus() ||
+                    !ReferenceEquals(TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement(), focused)) return;
+                presentation!.Focus(NavigationMethod.Unspecified);
+            }, DispatcherPriority.Input);
+        }
+        bool CanReturnPresentationFocus() => !_closing && ReferenceEquals(_optionsPopup, popup) && popup.IsOpen &&
+            _bindings.OptionsGeneration == openingGeneration && Equals(_bindings.Source.ActionIdentity, openingContext) &&
+            presentation is { IsSubMenuOpen: false, IsEffectivelyEnabled: true, IsEffectivelyVisible: true } &&
+            presentation.IsAttachedToVisualTree() && owner is not Window { IsActive: false };
         void Reclaim()
         {
             if (!ReferenceEquals(_optionsPopup, popup)) return;
@@ -1145,6 +1258,11 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Closed -= OnClosed;
             owner.SizeChanged -= OnOwnerSizeChanged;
             panel.KeyDown -= OnKeyDown;
+            foreach (var choice in presentationChoices) choice.Click -= OnPresentationChoiceClick;
+            if (presentationMenu is not null) presentationMenu.Closed -= OnPresentationMenuClosed;
+            if (presentation is not null) presentation.PropertyChanged -= OnPresentationMenuTransition;
+            responseSelectionOwnedFocus = false;
+            responseFocusGeneration++;
             popup.Child = null;
             ((ISetLogicalParent)popup).SetParent(null);
             _optionsSlot.Children.Add(panel);
@@ -1175,6 +1293,15 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             owner.SizeChanged += OnOwnerSizeChanged;
             popup.Open();
             panel.UpdateLayout();
+            // The Menu's item presenter is realized only after the hidden Options
+            // tree has been mounted and arranged in its actual native popup.
+            presentation = panel.GetVisualDescendants().OfType<MenuItem>().FirstOrDefault(control =>
+                AutomationProperties.GetAutomationId(control) == "options-presentation");
+            presentationMenu = presentation?.GetLogicalAncestors().OfType<Menu>().FirstOrDefault();
+            presentationChoices = presentation?.Items.OfType<MenuItem>().ToArray() ?? [];
+            foreach (var choice in presentationChoices) choice.Click += OnPresentationChoiceClick;
+            if (presentationMenu is not null) presentationMenu.Closed += OnPresentationMenuClosed;
+            if (presentation is not null) presentation.PropertyChanged += OnPresentationMenuTransition;
             panel.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
                 AutomationProperties.GetAutomationId(control) == "options-close")?.Focus();
         }
@@ -1191,7 +1318,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         var identity = _bindings.Source.ActionIdentity;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (_closing || !Equals(identity, _bindings.Source.ActionIdentity) || _bindings.Source.IsAttachOpen ||
+            if (_closing || _linkPopup is not null || !Equals(identity, _bindings.Source.ActionIdentity) || _bindings.Source.IsAttachOpen ||
                 _bindings.TryGetValue("Composer.ShowSettings", out var settings) && settings is true) return;
             // The authored close has already hidden the toolbar. Retire its native portal before
             // returning focus, so the portal's opener-focus restoration cannot overwrite this.
@@ -1428,13 +1555,15 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
     }
 
     public int CaretIndex => Current?.CaretIndex ?? 0;
-    public int SelectionStart => Current?.SelectionStart ?? 0;
+    // Native drag/Shift+Arrow selections can run backwards. Consumers edit the bounded
+    // selected region, independent of which endpoint is the keyboard caret.
+    public int SelectionStart => Current is { } box ? Math.Min(box.SelectionStart, box.SelectionEnd) : 0;
     public int SelectionLength
     {
         get
         {
             if (Current is not { } box) return 0;
-            return Math.Max(0, box.SelectionEnd - box.SelectionStart);
+            return Math.Abs(box.SelectionEnd - box.SelectionStart);
         }
     }
     public string SelectedText => Current?.SelectedText ?? string.Empty;

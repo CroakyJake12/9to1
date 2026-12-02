@@ -102,7 +102,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
                 try
                 {
                     if (!_work.IsRetiring) Changed();
-                    var actor = await command.Read(() => _profiles!.GetCurrentAsync(command.Run, command.Retain, CancellationToken.None).AsTask())
+                    var actor = await ReadActorAsync(command, CancellationToken.None)
                         ?? throw new UnauthorizedAccessException("Your current Home profile is unavailable.");
                     command.Run(() =>
                     {

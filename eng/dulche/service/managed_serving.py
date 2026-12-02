@@ -18,7 +18,7 @@ import subprocess
 import threading
 import time
 
-from engine_profiles import EngineError, GPU_RTX, GPU_V100
+from engine_profiles import EngineError, EngineHTTPError, GPU_RTX, GPU_V100
 
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 
@@ -60,15 +60,25 @@ def verify_released_groups(unit, before, after, *retained):
                 raise EngineError("The existing native cgroup could not be inspected; release is unverified") from exc
 
 
-def private_json(path):
+def _private_bytes(path):
     path = Path(path)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    with os.fdopen(fd) as stream:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                 or info.st_mode & 0o022 or info.st_size > 1024 * 1024):
             raise EngineError("Managed runtime configuration must be an owned regular file")
-        value = json.load(stream)
+        raw = stream.read(1024 * 1024 + 1)
+        after = os.fstat(stream.fileno())
+        if (len(raw) > 1024 * 1024
+                or (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                != (after.st_dev, after.st_ino, after.st_mode, after.st_uid, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+            raise EngineError("Managed runtime configuration changed or exceeded its size limit")
+    return raw
+
+
+def private_json(path):
+    value = json.loads(_private_bytes(path))
     if not isinstance(value, dict):
         raise EngineError("Managed runtime configuration must be an object")
     return value
@@ -77,7 +87,8 @@ def private_json(path):
 def unit_state(name):
     reply = subprocess.run(["systemctl", "--user", "show", name,
                             "-p", "ActiveState", "-p", "SubState", "-p", "MainPID",
-                            "-p", "ControlGroup", "-p", "Result", "-p", "Slice"],
+                            "-p", "ControlGroup", "-p", "Result", "-p", "Slice",
+                            "-p", "InvocationID"],
                            capture_output=True, text=True, timeout=5)
     if reply.returncode:
         raise EngineError("The registered native service is unavailable")
@@ -89,6 +100,62 @@ class ManagedServing:
         self.root = Path(root)
         self.registry = self.root / "managed-serving.json"
         self._retained_groups = {}
+        self._starting = {}
+
+    @staticmethod
+    def _launch_signature(profile, cfg):
+        # The digest binds the complete private launch configuration without
+        # publishing its API key or other private configuration values.
+        raw = json.dumps({"registration": profile, "config": cfg}, sort_keys=True,
+                         separators=(",", ":"), allow_nan=False).encode()
+        return hashlib.sha256(raw).hexdigest()
+
+    def _launch_receipt_path(self, mid):
+        name = hashlib.sha256(mid.encode()).hexdigest()
+        return self.root / ("managed-launch-" + name + ".json")
+
+    def _verify_launch(self, mid, profile, cfg, unit, ready):
+        invocation = unit.get("InvocationID")
+        if not isinstance(invocation, str) or not re.fullmatch(r"[0-9a-f]{32}", invocation):
+            raise NativeHealthError("The owned native runtime has no exact systemd invocation identity")
+        signature = self._launch_signature(profile, cfg)
+        identity = {"schema": "dulche-managed-launch/v1", "model": mid,
+                    "unit": profile["unit"], "configuration_sha256": signature,
+                    "invocation_id": invocation, "instance_id": ready["instance_id"],
+                    "pid": ready["pid"], "control_group": unit["ControlGroup"]}
+        path = self._launch_receipt_path(mid)
+        starting = self._starting.get(mid)
+        if (isinstance(starting, tuple) and len(starting) == 3
+                and starting[:2] == (signature, invocation)):
+            # Only an acknowledged fresh start may establish this binding. An
+            # already-running legacy wrapper cannot prove a newly edited model
+            # or sidecar registration merely by answering healthy HTTP.
+            from engine_profiles import atomic_json
+            from benchmark_provenance import validate_files
+            self._unchanged_profile(mid, profile, cfg)
+            # Publish admission and its inventory as one record. A concurrent
+            # status poll must never consume a half-published startup witness.
+            artifacts = starting[2]
+            validate_files(artifacts)
+            identity["artifacts"] = artifacts
+            try:
+                atomic_json(path, identity)
+            except OSError as error:
+                raise NativeHealthError("The owned native launch identity could not be persisted") from error
+            self._starting.pop(mid, None)
+            return
+        try:
+            saved = private_json(path)
+        except (OSError, ValueError, EngineError) as error:
+            raise NativeHealthError("The owned native launch identity is unverified; reload the registered model") from error
+        artifacts = saved.get("artifacts")
+        if {k: v for k, v in saved.items() if k != "artifacts"} != identity:
+            raise NativeHealthError("The owned native launch identity differs from the selected profile; reload the registered model")
+        from benchmark_provenance import validate_files
+        try:
+            validate_files(artifacts)
+        except (OSError, ValueError, EngineError) as error:
+            raise NativeHealthError("A managed launch artifact changed or is unverified; reload the registered model") from error
 
     def _unit(self, name, *, recover_empty=False):
         state = unit_state(name)
@@ -206,23 +273,41 @@ class ManagedServing:
 
     def _profile(self, mid):
         profile = self._registration(mid)
+        content = {}
         for key in ("source", "launcher"):
-            path = Path(profile[key])
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-                raise EngineError("Managed runtime source ownership changed")
+            content[key] = _private_bytes(profile[key])
             expected = profile.get(key + "_sha256")
-            if not isinstance(expected, str) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            if not isinstance(expected, str) or hashlib.sha256(content[key]).hexdigest() != expected:
                 raise EngineError("Managed runtime " + key + " changed; review its registration")
-        cfg = private_json(profile["source"])
-        if (cfg.get("model_name") != mid or cfg.get("host") != "127.0.0.1"
+        # Parse the exact bytes whose pin was checked, never a second open that
+        # could observe a replacement configuration with unverified contents.
+        cfg = json.loads(content["source"])
+        if (not isinstance(cfg, dict) or cfg.get("model_name") != mid or cfg.get("host") != "127.0.0.1"
                 or type(cfg.get("port")) is not int or not 1024 <= cfg["port"] <= 65535
                 or not isinstance(cfg.get("api_key"), str) or not cfg["api_key"]):
             raise EngineError("Managed runtime model or loopback identity changed")
         args = cfg.get("args")
         if not isinstance(args, list) or not all(isinstance(x, str) for x in args):
             raise EngineError("Invalid managed native configuration")
+        fixed = profile.get("fixed_adapter")
+        if fixed:
+            if (not isinstance(fixed, str) or not isinstance(profile.get("adapter_path"), str)
+                    or not Path(profile["adapter_path"]).is_absolute()):
+                raise EngineError("Managed ALORA needs its exact adapter registration")
+            # The exported GGUF adapter and merged runtime sidecar are different
+            # artifacts. Preserve both identities, but never label a base-only
+            # launch as trained merely because its registration names an adapter.
+            runtime_adapter = self._arg(cfg, "--alora-merged")
+            if not Path(runtime_adapter).is_absolute():
+                raise EngineError("Managed ALORA needs an absolute merged runtime sidecar")
+        elif "--alora-merged" in args:
+            raise EngineError("The native ALORA sidecar has no managed adapter identity")
         return profile, cfg
+
+    def _unchanged_profile(self, mid, profile, cfg):
+        current_profile, current_cfg = self._profile(mid)
+        if current_profile != profile or current_cfg != cfg:
+            raise EngineError("Managed runtime registration changed during startup; retry its current profile")
 
     @staticmethod
     def _arg(cfg, flag):
@@ -233,6 +318,9 @@ class ManagedServing:
 
     def spec(self, mid):
         profile, cfg = self._profile(mid)
+        return self._spec_from_profile(mid, profile, cfg)
+
+    def _spec_from_profile(self, mid, profile, cfg):
         context = int(self._arg(cfg, "--max-context"))
         gpu = profile.get("gpu", GPU_RTX)
         if gpu not in (GPU_RTX, GPU_V100) or not 512 <= context <= 1048576:
@@ -242,7 +330,10 @@ class ManagedServing:
             raise EngineError("Invalid declared runtime capabilities")
         return {"id": mid, "name": profile.get("name", mid), "unit": profile["unit"],
                 "source": profile["source"], "path": self._arg(cfg, "--native"),
+                "source_sha256": profile["source_sha256"],
+                "launcher_sha256": profile["launcher_sha256"],
                 "base_model": profile.get("base_model"), "adapter_path": profile.get("adapter_path"),
+                "runtime_adapter_path": self._arg(cfg, "--alora-merged") if profile.get("fixed_adapter") else None,
                 "fixed_adapter": profile.get("fixed_adapter"), "capabilities": list(caps),
                 "engine": "Thunder", "kind": "managed-strata", "gpu": gpu,
                 "context": context, "max_context": context, "slots": 1,
@@ -258,6 +349,9 @@ class ManagedServing:
             pid = ready.get("pid")
             group = unit.get("ControlGroup")
             if (type(pid) is not int or pid <= 1 or pid != int(unit["MainPID"]) or not group
+                    or type(ready.get("schema_version")) is not int or ready["schema_version"] != 1
+                    or not isinstance(ready.get("instance_id"), str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", ready["instance_id"])
                     or ready.get("model_id") != mid or ready.get("bound_port") != cfg["port"]
                     or ready.get("bound_host") != "127.0.0.1"
                     or ready.get("api_state") != "ready" or ready.get("model_state") != "ready"):
@@ -295,15 +389,24 @@ class ManagedServing:
                     raise NativeHealthError("The owned native engine stopped after reaching readiness")
                 if health.get("loaded") is not True:
                     raise NativeHealthError("The owned native endpoint did not confirm a loaded engine")
+                self._verify_launch(mid, profile, cfg, unit, ready)
+                self._unchanged_profile(mid, profile, cfg)
                 return cfg["port"], cfg["api_key"], pid
+            except (OSError, http.client.HTTPException) as error:
+                # All ownership/readiness witnesses above already matched. A
+                # dead or unresponsive HTTP wrapper is an engine failure, not
+                # another cold-start observation. Otherwise the controller's
+                # bounded recovery path never sees it and queued work waits
+                # forever in "loading" after a previously successful start.
+                raise NativeHealthError("The owned native endpoint lost its health transport") from error
             finally:
                 conn.close()
         except (OSError, ValueError, KeyError, http.client.HTTPException):
             return None
 
     def status(self, mid):
-        spec = self.spec(mid)
         profile, cfg = self._profile(mid)
+        spec = self._spec_from_profile(mid, profile, cfg)
         unit = self._unit(profile["unit"])
         health_error = None
         try:
@@ -313,14 +416,19 @@ class ManagedServing:
         state = "loaded" if connection else "loading" if unit.get("ActiveState") in ("activating", "active") else "unloaded"
         if health_error or unit.get("ActiveState") == "failed":
             state = "failed"
+        self._unchanged_profile(mid, profile, cfg)
         return {**spec, "state": state, "managed": True, "ownership": "dulche-managed-service",
                 "pid": connection[2] if connection else None,
-                "settings": self.validate_settings(mid, {}),
+                "settings": self._settings(spec, {}),
                 "active_adapter": profile.get("fixed_adapter") if connection else None,
                 "error": health_error or ("The guarded service stopped: " + unit.get("Result", "unknown") if state == "failed" else None)}
 
     def validate_settings(self, mid, settings=None):
         spec = self.spec(mid)
+        return self._settings(spec, settings)
+
+    @staticmethod
+    def _settings(spec, settings=None):
         defaults = {"context": spec["context"], "threads": 4, "gpu": spec["gpu"],
                     "engine": "Thunder", "quantization": spec["quantization"], "profile": "verified"}
         for key, value in (settings or {}).items():
@@ -330,65 +438,107 @@ class ManagedServing:
                 raise EngineError("This managed profile preserves its verified model, adapter and 512k allocation")
         return defaults
 
+    def prepare_guards(self, mid):
+        """Called only by EngineManager while physical and lifecycle admission remain held."""
+        profile, _ = self._profile(mid)
+        if profile.get("guard_admission") is not None:
+            from managed_guards import ManagedGuardAdmission
+            ManagedGuardAdmission(self.root).prepare(profile)
+
     def load(self, mid, settings=None):
         self.validate_settings(mid, settings)
         profile, cfg = self._profile(mid)
         observed = self.status(mid)
+        self._unchanged_profile(mid, profile, cfg)
         if observed["state"] == "loaded":
             return observed
         for guard in profile["guard_units"]:
             if unit_state(guard).get("ActiveState") != "active":
                 raise EngineError("Required independent guard is not active: " + guard)
-        if observed["state"] == "failed" and self._unit(profile["unit"], recover_empty=True).get("ActiveState") == "active":
-            # An explicit lifecycle load must settle the failed owned wrapper;
-            # systemctl start on an already-active unit would otherwise be a no-op.
-            # Automatic recover already calls this same unload in the controller.
-            self.unload(mid)
+        previous = self._unit(profile["unit"], recover_empty=True)
+        if previous.get("ActiveState") in ("active", "activating"):
+            # A legacy, failed or interrupted startup cannot become the current
+            # profile through systemctl start's already-active no-op. Settle it
+            # before establishing a new source-to-invocation binding.
+            self._stop_registered_unit(profile, expected_invocation=previous.get("InvocationID"))
         self._unit(profile["unit"], recover_empty=True)
         self._retire_ready(mid, profile, cfg)
+        self._unchanged_profile(mid, profile, cfg)
+        from benchmark_provenance import capture_launch_files
+        artifacts = capture_launch_files(cfg)
         # Type=simple acknowledges the actual start before returning. --no-block
         # can still expose the previous inactive state while the job is queued.
+        started_invocation = None
         try:
             subprocess.run(["systemctl", "--user", "start", profile["unit"]],
                            check=True, capture_output=True, timeout=10)
-        except (OSError, subprocess.SubprocessError) as start_error:
-            # A timed-out client can leave an admitted systemd start job behind.
-            # Stop that exact registered unit and prove its cgroup settled before
-            # propagating the original failure to the controller.
+            started = self._unit(profile["unit"], recover_empty=True)
+            invocation = started.get("InvocationID")
+            if isinstance(invocation, str) and re.fullmatch(r"[0-9a-f]{32}", invocation):
+                started_invocation = invocation
+            if started.get("ActiveState") == "failed":
+                raise EngineError("The guarded service stopped: " + started.get("Result", "unknown"))
+            if not isinstance(invocation, str) or not re.fullmatch(r"[0-9a-f]{32}", invocation):
+                raise EngineError("The acknowledged native start has no exact invocation identity")
+            self._starting[mid] = (self._launch_signature(profile, cfg), invocation, artifacts)
+            deadline = time.monotonic() + 360
+            while time.monotonic() < deadline:
+                self._unchanged_profile(mid, profile, cfg)
+                row = self.status(mid)
+                self._unchanged_profile(mid, profile, cfg)
+                if row["state"] == "loaded":
+                    return row
+                if row["state"] != "loading":
+                    raise EngineError(row.get("error") or
+                                      "The guarded native startup failed; inspect " + profile["unit"])
+                time.sleep(0.25)
+            raise EngineError("The guarded native startup exceeded six minutes")
+        except Exception as start_error:
+            # A timed-out client can leave an admitted start job behind, but its
+            # ownership is ambiguous without an acknowledged invocation. Never
+            # stop a replacement invocation merely because it has the same name.
             try:
-                self.unload(mid)
+                self._stop_registered_unit(profile, expected_invocation=started_invocation)
             except Exception as cleanup_error:
                 raise EngineError("Native startup failed (" + str(start_error) + ") and cleanup of " + profile["unit"]
                                   + " is unverified: " + str(cleanup_error)) from start_error
             raise
-        deadline = time.monotonic() + 360
-        while time.monotonic() < deadline:
-            row = self.status(mid)
-            if row["state"] == "loaded":
-                return row
-            if row["state"] not in ("loading",):
-                cause = row.get("error") or "The guarded native startup failed; inspect " + profile["unit"]
-                try:
-                    self.unload(mid)
-                except Exception as cleanup_error:
-                    raise EngineError(cause + "; cleanup is unverified: " + str(cleanup_error)) from cleanup_error
-                raise EngineError(cause)
-            time.sleep(0.25)
-        self.unload(mid)
-        raise EngineError("The guarded native startup exceeded six minutes")
+        finally:
+            self._starting.pop(mid, None)
+
+    def _stop_registered_unit(self, profile, *, expected_invocation=...):
+        """Settle the captured registration; startup cleanup also pins its invocation.
+
+        Lifecycle admission serializes Dulche's service actions. An independently
+        replaced invocation is preserved and leaves resource release unverified.
+        """
+        before = self._unit(profile["unit"], recover_empty=True)
+        if expected_invocation is not ...:
+            if (before.get("ActiveState") in ("inactive", "failed")
+                    and int(before.get("MainPID", 0)) <= 1):
+                self._release_proof(profile["unit"], before, before)
+                return
+            if (not isinstance(expected_invocation, str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", expected_invocation)):
+                raise EngineError("The start was not acknowledged; active invocation ownership is unverified")
+            if before.get("InvocationID") != expected_invocation:
+                raise EngineError("The native invocation was replaced; its replacement was preserved")
+        subprocess.run(["systemctl", "--user", "stop", profile["unit"]],
+                       check=True, capture_output=True, timeout=30)
+        state = self._unit(profile["unit"], recover_empty=True)
+        if (expected_invocation is not ... and state.get("InvocationID")
+                and state["InvocationID"] != expected_invocation):
+            raise EngineError("The native invocation changed during stop; release ownership is unverified")
+        if int(state.get("MainPID", 0)) > 1 or state.get("ActiveState") not in ("inactive", "failed"):
+            raise EngineError("The owned native unit has not settled")
+        self._release_proof(profile["unit"], before, state)
 
     def unload(self, mid):
         # Changed source pins must block new inference, never make an already
         # registered service impossible to stop. This command remains confined
         # to its private, validated unit registration.
         profile = self._registration(mid)
-        before = self._unit(profile["unit"], recover_empty=True)
-        subprocess.run(["systemctl", "--user", "stop", profile["unit"]],
-                       check=True, capture_output=True, timeout=30)
-        state = self._unit(profile["unit"], recover_empty=True)
-        if int(state.get("MainPID", 0)) > 1 or state.get("ActiveState") not in ("inactive", "failed"):
-            raise EngineError("The owned native unit has not settled")
-        self._release_proof(profile["unit"], before, state)
+        self._stop_registered_unit(profile)
         try:
             return self.status(mid)
         except (EngineError, OSError, ValueError):
@@ -424,8 +574,10 @@ class ManagedServing:
             response = conn.getresponse()
             try:
                 if not 200 <= response.status < 300:
-                    detail = response.read(1024).decode(errors="replace")
-                    raise EngineError(f"Native endpoint returned HTTP {response.status}: {detail}")
+                    # The scheduler needs the status to distinguish temporary
+                    # capacity failures from permission or validation refusals.
+                    # Do not persist a body that may echo private request data.
+                    raise EngineHTTPError(response.status, "Native endpoint refused this request")
                 yield response
             finally:
                 response.close()

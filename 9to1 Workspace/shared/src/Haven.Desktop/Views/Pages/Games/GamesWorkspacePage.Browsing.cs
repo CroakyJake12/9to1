@@ -1,0 +1,390 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Haven.Application.Games;
+
+namespace Haven.Desktop.Views.Pages.Games;
+
+internal sealed partial class GamesWorkspacePage
+{
+    private sealed record KindChoice(string Label, GodotFileKind? Kind, bool Graphs = false)
+    { public override string ToString() => Label; }
+    private sealed record DiagnosticChoice(GodotDiagnostic Diagnostic)
+    {
+        public override string ToString() => $"{Diagnostic.Severity}: " +
+            (Diagnostic.RelativePath is { } path ? path + (Diagnostic.Line is { } line ? $":{line}" : "") + " · " : "") + Diagnostic.Message;
+    }
+    private sealed record NodeChoice(GodotSceneNode Node)
+    { public override string ToString() => (Node.NodePath == "." ? Node.Name : Node.NodePath) + (Node.Type is { } type ? " · " + type : " · instance"); }
+    // Keep at most one pending UI callback and one latest output snapshot. A noisy
+    // project must not enqueue a separate large string and callback for every read.
+    private sealed class CoalescedRunProgress(Action<string> present) : IProgress<string>, IDisposable
+    {
+        private readonly object _gate = new();
+        private string? _latest;
+        private bool _pending, _closed;
+        public void Report(string value)
+        {
+            lock (_gate)
+            {
+                if (_closed) return;
+                _latest = value;
+                if (_pending) return;
+                _pending = true;
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(Deliver, Avalonia.Threading.DispatcherPriority.Background);
+        }
+        private void Deliver()
+        {
+            string? value;
+            lock (_gate)
+            {
+                value = _latest; _latest = null; _pending = false;
+                if (_closed) return;
+            }
+            if (value is not null) present(value);
+        }
+        public void Dispose()
+        { lock (_gate) { _closed = true; _latest = null; } }
+    }
+
+    private readonly Image _assetImage = new() { Stretch = Stretch.Uniform, MaxHeight = 420 };
+    private Bitmap? _assetBitmap;
+    private GodotProjectFile? _assetFile;
+    private string? _sceneRelative;
+    private long _runGeneration;
+    private bool _receivingRunOutput;
+
+    private void InitializeBrowsing()
+    {
+        Select("file-kind").ItemsSource = new KindChoice[]
+        {
+            new("All files", null), new("Scripts", GodotFileKind.Script), new("Scenes", GodotFileKind.Scene),
+            new("Visual scripts", null, Graphs: true),
+            new("Resources", GodotFileKind.Resource), new("Assets", GodotFileKind.Asset), new("Project", GodotFileKind.Project)
+        };
+        Select("file-kind").SelectedIndex = 0;
+        Select("file-kind").SelectionChanged += (_, _) => PresentFiles();
+        Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
+        Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
+        Select("files").DoubleTapped += async (_, _) => await ActAsync("open-file");
+        Select("files").KeyDown += async (_, e) =>
+        { if (e.Key == Key.Enter) { e.Handled = true; await ActAsync("open-file"); } };
+        Input("source").PropertyChanged += (_, e) =>
+        { if (e.Property == TextBox.CaretIndexProperty) PresentPosition(); };
+        KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.S && (e.KeyModifiers == KeyModifiers.Control || e.KeyModifiers == KeyModifiers.Meta))
+            { e.Handled = true; await ActAsync("save"); }
+        };
+        Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
+        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        PresentBrowsing();
+    }
+
+    private bool MatchesKind(GodotProjectFile file) =>
+        Select("file-kind").SelectedItem is KindChoice { Graphs: true } ? IsGraphPath(file.RelativePath)
+            : Select("file-kind").SelectedItem is not KindChoice { Kind: { } kind } || file.Kind == kind;
+
+    private async Task ActBrowsingAsync(string action, CancellationToken token)
+    {
+        switch (action)
+        {
+            case "new-script":
+            {
+                DemandSaved();
+                var relative = NewPath();
+                var text = Path.GetExtension(relative).ToLowerInvariant() switch
+                {
+                    ".gd" => "extends Node\n",
+                    ".tscn" => "[gd_scene format=3]\n\n[node name=\"Root\" type=\"Node\"]\n",
+                    _ => ""
+                };
+                await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
+                await RefreshFilesAsync(token);
+                await OpenSourceAsync(relative, token);
+                Input("new-path").Text = "";
+                Label("status", "Created " + relative + ". Existing files were preserved.");
+                break;
+            }
+            case "new-folder":
+            {
+                DemandSaved();
+                var relative = NewPath().TrimEnd('/');
+                await FileOperations().CreateDirectoryAsync(Project().Root, relative, token);
+                Input("new-path").Text = relative + "/";
+                Label("status", "Created folder " + relative + ". Import an asset here or enter a source filename.");
+                break;
+            }
+            case "import-asset":
+            {
+                await ImportAssetFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
+                break;
+            }
+            case "open-diagnostic":
+            {
+                if (Select("diagnostics").SelectedItem is not DiagnosticChoice { Diagnostic.RelativePath: { } relative } choice) break;
+                DemandSaved();
+                await OpenSourceAsync(relative, token);
+                if (choice.Diagnostic.Line is { } line) SelectSourceLine(line);
+                _showProjects = false;
+                break;
+            }
+            case "open-node-script":
+            {
+                if (Select("scene-nodes").SelectedItem is not NodeChoice { Node.ScriptPath: { } relative }) break;
+                DemandSaved(); await OpenSourceAsync(relative, token); break;
+            }
+            case "view-scene":
+            {
+                if (_sceneRelative is null) break;
+                DemandSaved(); await OpenSourceAsync(_sceneRelative, token);
+                if (Select("scene-nodes").SelectedItem is NodeChoice node) SelectSourceLine(node.Node.SourceLine);
+                break;
+            }
+            case "go-to-line":
+                if (!int.TryParse(Input("go-line").Text, NumberStyles.None, CultureInfo.InvariantCulture, out var target) || target <= 0)
+                    throw new InvalidDataException("Enter a positive source line number.");
+                SelectSourceLine(target); break;
+        }
+    }
+
+    private string NewPath() => !string.IsNullOrWhiteSpace(Input("new-path").Text)
+        ? Input("new-path").Text!.Trim()
+        : throw new InvalidOperationException("Enter a path inside this project, such as scripts/new_script.gd or assets.");
+
+    // The native picker has no cancellation token and may stay open while the
+    // original Home actor or selected editor changes. Its returned path is data,
+    // not permission to write after that wait. Keep this continuation in the
+    // existing page action and admit it through the same original actor again.
+    internal async Task ImportAssetFromPickerAsync(
+        Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>> openPicker, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(openPicker);
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring) throw new ObjectDisposedException(nameof(GamesWorkspacePage));
+        DemandSaved();
+        var project = Project();
+        var source = _source;
+        var revision = _sourceRevision;
+        var destination = Input("new-path").Text?.Trim() ?? "";
+        var picked = await openPicker(new FilePickerOpenOptions
+        { Title = "Import an asset into " + project.Name, AllowMultiple = false });
+        try
+        {
+            if (picked.Count != 1) return;
+            token.ThrowIfCancellationRequested();
+            await _authorize(token);
+            token.ThrowIfCancellationRequested();
+            if (_disposed || _retiring || !ReferenceEquals(_project, project) || !ReferenceEquals(_source, source))
+                throw new InvalidOperationException("The project or source changed while the asset picker was open. The selected file was not imported; retry in the intended project.");
+            DemandUnchangedSource(revision); DemandSaved();
+            var path = picked[0].TryGetLocalPath() ?? throw new InvalidDataException("Choose a local asset file.");
+            if (destination.Length == 0 || destination.EndsWith('/')) destination += Path.GetFileName(path);
+            var imported = await FileOperations().ImportAssetAsync(project.Root, path, destination, token);
+            await RefreshFilesAsync(token);
+            try
+            {
+                await OpenFileAsync(imported, token);
+                Label("status", "Imported " + imported.RelativePath + ". The original file was retained. Use Import / check to process it in Godot.");
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            { Label("status", "Imported " + imported.RelativePath + ", but its preview could not open: " + e.Message); }
+            Input("new-path").Text = "";
+        }
+        finally { foreach (var file in picked) file.Dispose(); }
+    }
+
+    private IGodotProjectFileOperations FileOperations() => _workspace as IGodotProjectFileOperations
+        ?? throw new InvalidOperationException("This project provider does not support file creation or asset imports.");
+
+    private async Task RefreshFilesAsync(CancellationToken token)
+    {
+        var project = Project(); var revision = _sourceRevision;
+        var refreshed = await _workspace.OpenAsync(project.Root, token);
+        DemandUnchangedSource(revision);
+        _project = refreshed;
+        Label("project", refreshed.Name);
+        PresentFiles();
+        Label("status", "Project listing refreshed. The selected source was retained.");
+    }
+
+    private async Task OpenRememberedFileAsync(string relative, CancellationToken token)
+    {
+        var file = Project().Files.FirstOrDefault(x => x.RelativePath == relative);
+        if (file is not null) await OpenFileAsync(file, token);
+        else await OpenSourceAsync(relative, token);
+    }
+
+    private async Task OpenFileAsync(GodotProjectFile file, CancellationToken token)
+    {
+        if (file.CanEdit) { await OpenSourceAsync(file.RelativePath, token); return; }
+        DemandSaved();
+        var revision = _sourceRevision;
+        Bitmap? bitmap = null;
+        var description = $"{file.RelativePath} · {file.Bytes:N0} bytes";
+        try
+        {
+            var extension = Path.GetExtension(file.RelativePath).ToLowerInvariant();
+            if (extension is ".png" or ".jpg" or ".jpeg" or ".webp")
+            {
+                try
+                {
+                    var preview = await FileOperations().ReadAssetPreviewAsync(Project().Root, file.RelativePath, token);
+                    using var stream = new MemoryStream(preview.Bytes, writable: false);
+                    bitmap = Bitmap.DecodeToWidth(stream, Math.Min(1024, preview.Width));
+                    description += $" · {preview.Width} × {preview.Height} · {preview.MimeType}";
+                }
+                catch (Exception e) when (e is InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException)
+                { description += " · Preview unavailable: " + e.Message + " This asset remains available in the project."; }
+            }
+            else description += " · No native preview is available for this asset type.";
+            DemandUnchangedSource(revision); DemandSaved();
+            ReleaseCleanDraft(); ClearAssetPreview();
+            _source = null; _assetFile = file;
+            _assetBitmap = bitmap; bitmap = null;
+            _assetImage.Source = _assetBitmap;
+            AssignSource();
+            Label("file-heading", file.RelativePath);
+            Label("asset-info", description);
+            _selectionPreferenceChanged = true;
+            _preferences = _preferences with { SelectedRoot = Project().Root, SelectedFile = file.RelativePath };
+            await SavePreferencesAsync(token);
+            PresentBrowsing();
+        }
+        finally { bitmap?.Dispose(); }
+    }
+
+    private void PresentSourceContext(string relative, string text)
+    {
+        ClearAssetPreview();
+        if (Path.GetExtension(relative).Equals(".tscn", StringComparison.OrdinalIgnoreCase))
+        {
+            var selected = (Select("scene-nodes").SelectedItem as NodeChoice)?.Node.NodePath;
+            var outline = GodotSceneOutline.Parse(text, relative);
+            _sceneRelative = relative;
+            var nodes = outline.Nodes.Select(x => new NodeChoice(x)).ToArray();
+            Select("scene-nodes").ItemsSource = nodes;
+            Select("scene-nodes").SelectedItem = nodes.FirstOrDefault(x => x.Node.NodePath == selected) ?? nodes.FirstOrDefault();
+            Label("scene-info", $"{relative} · {nodes.Length} declared nodes" +
+                (outline.Truncated ? " · outline capped" : "") +
+                (outline.Warnings.Count > 0 ? " · " + string.Join(" ", outline.Warnings) : ""));
+        }
+        UpdateAuthoringDocument();
+        PresentAuthoring();
+        PresentBrowsing();
+    }
+
+    private void BeginRunOutput()
+    {
+        _runGeneration++; _receivingRunOutput = true;
+        Input("output").Text = "";
+        Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
+        Label("diagnostic-summary", "Collecting Godot output…");
+        Present();
+    }
+
+    private void PresentRunResult(GodotRunResult result)
+    {
+        _receivingRunOutput = false;
+        Input("output").Text = result.Output;
+        var report = GodotDiagnostics.Parse(result.Output);
+        var diagnostics = report.Diagnostics.Select(x => new DiagnosticChoice(x)).ToArray();
+        Select("diagnostics").ItemsSource = diagnostics;
+        Select("diagnostics").SelectedIndex = diagnostics.Length > 0 ? 0 : -1;
+        var summary = diagnostics.Length == 0
+            ? "No diagnostic entries recognised. Review the output and test the game."
+            : $"{report.ErrorCount} errors · {report.WarningCount} warnings. Select a located diagnostic to open its source.";
+        if (report.Truncated) summary += " Diagnostic list capped; counts are incomplete.";
+        if (result.OutputTruncated) summary += " Output capture is incomplete; some diagnostics may be absent.";
+        Label("diagnostic-summary", summary);
+        var completion = result.Stopped
+            ? $"Godot {result.Mode}: stopped on request. Process exit code {result.ExitCode}."
+            : $"Godot {result.Mode}: exited with code {result.ExitCode}.";
+        Label("status", completion + " " +
+            (report.ErrorCount > 0 ? $"{report.ErrorCount} reported errors require attention."
+                : result.Stopped ? "The owned run has ended." : "Review diagnostics and the actual game behaviour."));
+    }
+
+    private void SelectSourceLine(int line)
+    {
+        if (_source is null) throw new InvalidOperationException("Open a source file first.");
+        var input = Input("source"); var text = input.Text ?? "";
+        var start = 0;
+        for (var current = 1; current < line; current++)
+        {
+            var next = text.IndexOf('\n', start);
+            if (next < 0) throw new InvalidDataException("That line is beyond the current source.");
+            start = next + 1;
+        }
+        var end = text.IndexOf('\n', start);
+        if (end < 0) end = text.Length;
+        if (end > start && text[end - 1] == '\r') end--;
+        input.Focus(); input.CaretIndex = start; input.SelectionStart = start; input.SelectionEnd = end;
+        PresentPosition();
+    }
+
+    private void PresentPosition()
+    {
+        if (_source is null) { Label("position", ""); return; }
+        var text = Input("source").Text ?? "";
+        var index = Math.Clamp(Input("source").CaretIndex, 0, text.Length);
+        var line = 1; var lastNewline = -1;
+        for (var i = 0; i < index; i++) if (text[i] == '\n') { line++; lastNewline = i; }
+        Label("position", $"Line {line}, column {index - lastNewline}");
+    }
+
+    private void PresentBrowsing()
+    {
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring;
+        var writable = ready && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations;
+        foreach (var key in new[] { "new-script", "new-folder", "import-asset" }) Enabled(key, writable);
+        Enabled("open-diagnostic", ready && Select("diagnostics").SelectedItem is DiagnosticChoice { Diagnostic.RelativePath: not null });
+        Enabled("open-node-script", ready && Select("scene-nodes").SelectedItem is NodeChoice { Node.ScriptPath: not null });
+        Enabled("view-scene", ready && _sceneRelative is not null);
+        Enabled("go-to-line", ready && _source is not null);
+        Enabled("clear-search", ready);
+        Enabled("prepare-help", ready && _source is not null && _prepareHelp is not null && _navigate is not null);
+        _bindings.Set("Games.HasAsset", _assetFile is not null);
+        _bindings.Set("Games.HasSource", _assetFile is null);
+        _bindings.Set("Games.HasScene", _sceneRelative is not null);
+    }
+
+    internal GodotHelpRequest CaptureHelpRequest()
+    {
+        var project = Project();
+        var source = _source ?? throw new InvalidOperationException("Open the source you want help with first.");
+        return new(project.Root, project.Name, source.RelativePath, source.Sha256,
+            Input("source").Text ?? "", HasDirtySource, _sourceRevision, SelectedDiagnosticText());
+    }
+
+    internal bool IsHelpRequestCurrent(GodotHelpRequest request) => !_disposed && !_retiring
+        && _project?.Root == request.ProjectRoot && _project.Name == request.ProjectName
+        && _source?.RelativePath == request.RelativePath && _source.Sha256 == request.BaselineSha256
+        && _sourceRevision == request.SourceRevision && HasDirtySource == request.HasUnsavedChanges
+        && (Input("source").Text ?? "") == request.SourceText && SelectedDiagnosticText() == request.Diagnostics;
+
+    private string? SelectedDiagnosticText() => (Select("diagnostics").SelectedItem as DiagnosticChoice)?.ToString();
+
+    private void ClearAssetPreview()
+    {
+        _assetImage.Source = null;
+        _assetBitmap?.Dispose(); _assetBitmap = null; _assetFile = null;
+    }
+
+    private void ResetBrowsing()
+    {
+        ClearAssetPreview(); _sceneRelative = null;
+        Select("scene-nodes").ItemsSource = Array.Empty<NodeChoice>();
+        Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
+        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
+        Input("output").Text = "";
+        Input("new-path").Text = "";
+        PresentBrowsing();
+    }
+}

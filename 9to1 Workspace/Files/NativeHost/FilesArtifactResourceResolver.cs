@@ -29,7 +29,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         }) { _originalAuthority = originalAuthority ?? throw new ArgumentNullException(nameof(originalAuthority)); }
 
     private sealed class OriginalRead(FilesArtifactResourceResolver issuer, AuthenticatedResourceActor actor,
-        ResourceScope scope, string action, Guid storeId, Guid? materializationFolderId, DurableDriveProvider provider, FilesWorkspaceDirectoryResolver directories, Func<CancellationToken, ValueTask<bool>> current) : IOriginalCanonicalReadContext
+        ResourceScope scope, string action, Guid storeId, Guid? materializationFolderId, DurableDriveProvider provider, FilesWorkspaceDirectoryResolver directories, Func<CancellationToken, ValueTask<bool>> current,
+        FilesOriginalReadSourceScope? source = null, IReadOnlyDictionary<string, HostedItemId>? folders = null) : IOriginalCanonicalReadContext
     {
         public FilesArtifactResourceResolver Issuer { get; } = issuer;
         public AuthenticatedResourceActor Actor { get; } = actor;
@@ -39,6 +40,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         public Guid StoreId { get; } = storeId;
         public DurableDriveProvider Provider { get; } = provider;
         public FilesWorkspaceDirectoryResolver Directories { get; } = directories;
+        public FilesOriginalReadSourceScope? Source { get; } = source;
+        public IReadOnlyDictionary<string, HostedItemId>? Folders { get; } = folders;
         private int _retired;
         public bool IsRetired => Volatile.Read(ref _retired) != 0;
         public void Retire() => Interlocked.Exchange(ref _retired, 1);
@@ -103,7 +106,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         if (!await original.Current(cancellationToken).ConfigureAwait(false)) return Deny();
         try
         {
-            var result = await EvaluateCoreAsync(actor, actionId, scope, cancellationToken, original.Provider, original.Current, original.StoreId).ConfigureAwait(false);
+            var result = await EvaluateCoreAsync(actor, actionId, scope, cancellationToken, original.Provider,
+                original.Current, original.StoreId, original.Source, original.Folders).ConfigureAwait(false);
             if (!result.Allowed) original.Retire();
             return await original.Current(cancellationToken).ConfigureAwait(false) ? result : Deny();
         }
@@ -137,7 +141,9 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         scope.Access == ResourceAccess.Write && scope == write.OriginalScope &&
         (actionId == "canvas.file.save" && write.Original.Action == "canvas.file.open" ||
          actionId == "files.board.write" && write.Original.Action == "files.board.read" ||
-         actionId == "files.board.create" && write.Original.Action == "files.board.create");
+         actionId == "files.board.create" && write.Original.Action == "files.board.create" ||
+         actionId == "flow.file.save" && write.Original.Action == "flow.file.open" ||
+         actionId == "flow.file.create" && write.Original.Action == "flow.file.create");
 
     public async ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
         AuthenticatedResourceActor actor, string actionId, ResourceScope scope, CancellationToken cancellationToken)
@@ -149,7 +155,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         try
         {
             var result = await EvaluateCoreAsync(actor, actionId, scope, cancellationToken,
-                original.Provider, original.Current, original.StoreId).ConfigureAwait(false);
+                original.Provider, original.Current, original.StoreId, original.Source, original.Folders).ConfigureAwait(false);
             if (!result.Allowed) original.Retire();
             return await original.Current(cancellationToken).ConfigureAwait(false) ? result : Deny();
         }
@@ -171,6 +177,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         var pictureCopy = actionId == "picture.file.copy";
         var pictureImport = actionId == "picture.file.import";
         var sitesWrite = actionId is "sites.project.create" or "sites.project.save";
+        var flowCreate = actionId == "flow.file.create";
         var mediaRead = actionId == "media.asset.read" && scope.Access == ResourceAccess.Read;
         var folderRead = actionId == "files.folder.native-root.read" && scope.Access == ResourceAccess.Read;
         var browserRead = actionId == "files.browser.read" && scope.Access == ResourceAccess.Read;
@@ -195,6 +202,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         {
             "write.file.open" or "write.file.save" or "write.file.create" => "write",
             "canvas.file.open" or "canvas.file.save" or "canvas.file.create" => "canvas",
+            "flow.file.open" or "flow.file.save" or "flow.file.create" => "flow",
             "games.file.open" or "games.file.save" or "games.file.create" or "games.scene.observe" => "games",
             "picture.file.open" or "picture.file.save" or "picture.file.create" or "picture.file.export" or "picture.file.import" or "picture.file.copy" => "picture",
             _ => null
@@ -230,10 +238,10 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         if (item.CurrentRevisionId is { } expectedRevision
             ? !Guid.TryParse(scope.Revision, out var suppliedRevision) || suppliedRevision != expectedRevision.Value
             : scope.Revision != "uncommitted") return Deny("FilesRevisionConflict");
-        if (sitesWrite || pictureImport || ((pictureExport || pictureCopy) && scope.Access == ResourceAccess.Write))
+        if (sitesWrite || flowCreate || pictureImport || ((pictureExport || pictureCopy) && scope.Access == ResourceAccess.Write))
         {
             // This folder comes from the verified host configuration, never from caller arguments.
-            var folderApp = pictureExport || pictureImport || pictureCopy ? "picture" : "sites";
+            var folderApp = flowCreate ? "flow" : pictureExport || pictureImport || pictureCopy ? "picture" : "sites";
             HostedItemId? configured = originalSource is not null
                 ? originalFolders is not null && originalFolders.TryGetValue(folderApp, out var originalFolder) ? originalFolder : null
                 : _appFolders is null ? null : await _appFolders(actor, folderApp, cancellationToken).ConfigureAwait(false);
@@ -275,6 +283,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
             {
                 "write" => nameof(FilesArtifactType.WriteDocument),
                 "canvas" => nameof(FilesArtifactType.Canvas),
+                "flow" => nameof(FilesArtifactType.Flow),
                 "picture" => nameof(FilesArtifactType.Picture),
                 "games" => nameof(FilesArtifactType.GameProject),
                 _ => null

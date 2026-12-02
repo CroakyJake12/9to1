@@ -36,15 +36,14 @@ public sealed partial class BoardsViewModel
             return StyleList.Any(style => style.Id == kind[6..]) ? null : "That style is no longer available.";
         if (kind == "tabber")
             return CanAddTabber ? null : "Tabbers require an editable Native parent page; nested Tabbers are not supported.";
-        if (kind is "database" or "database-tabs" or "database-timeline" or "database-retry")
+        if (DatabaseInsertionCommand(kind) is { } databaseCommand)
         {
+            if (databaseCommand != "database-retry") return HavenRichNotesOps.DataLinkedInsertionUnavailableReason;
             if (!DatabaseBlocks.IsAvailable || _session is not ContractSessionAdapter)
                 return "The Data owner is unavailable in this host.";
             if (_creatingDatabase) return "Wait for the current database creation or link to finish.";
-            if (kind == "database-retry")
-                return !HasPendingDatabaseLink ? "There is no created database to link." :
-                    _pendingDatabaseBlock is not null ? "The database block is already inserted. Retry its save from the toolbar Insert menu." : null;
-            return HasPendingDatabaseLink ? "Link the previously created database before creating another." : null;
+            return !HasPendingDatabaseLink ? "There is no created database to link." :
+                _pendingDatabaseBlock is not null ? "The database block is already inserted. Retry its save from the toolbar Insert menu." : null;
         }
         if (kind == "freeform")
         {
@@ -88,8 +87,8 @@ public sealed partial class BoardsViewModel
         if (RelativeInsertionUnavailableReason(kindTag, blockId, position) is { } reason)
         { Set("StatusText", reason); return; }
         TryInsertionPlacement(position, out var placement);
-        if (kindTag is "database" or "database-tabs" or "database-timeline" or "database-retry")
-        { await InsertDatabaseRelativeAsync(kindTag, blockId!, placement); return; }
+        if (DatabaseInsertionCommand(kindTag) is { } databaseCommand)
+        { await InsertDatabaseRelativeAsync(databaseCommand, blockId!, placement); return; }
         if (placement == BlockInsertionPlacement.Replace && !AllowDatabaseStructureChange()) return;
         var page = CurrentPage();
         var row = page.Blocks.FirstOrDefault(block => block.Id == blockId);

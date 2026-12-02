@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
@@ -80,7 +81,10 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
             _bindings = new CanvasCuiWorkspace(DispatchView,
                 kind => _available && (kind is CanvasWorkspaceCommandKind.FitView or CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut ||
                     _ink?.HasSubmittedStroke!=true && _selection.HasSubmittedOperation!=true && (kind==CanvasWorkspaceCommandKind.Undo ? _eraser?.CanHistory(CanvasHistoryKind.Undo)==true : kind==CanvasWorkspaceCommandKind.Redo && _eraser?.CanHistory(CanvasHistoryKind.Redo)==true)), _tools,_eraser,_selection);
-            _bindings.Refresh(_document.Snapshot, ink is null ? "Opened canonical Files revision · read-only view" : "Opened canonical Files revision · native pen input requires Home approval");
+            _viewport.ViewChanged += ViewChanged;
+            _bindings.RefreshViewZoom(_viewport.ViewZoom);
+            _bindings.Refresh(_document.Snapshot, ink is null ? "Opened canonical Files revision · read-only view" : "Opened canonical Files revision · native pen input requires Home approval",
+                _document.CompatibilityReport);
             var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", CanvasCuiWorkspace.LoadDocument(),
                 _bindings, _bindings, readiness)
             { IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
@@ -131,6 +135,26 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         finally { EndOperation(); }
     }
 
+    internal sealed record PresentationState(double Zoom, Vector Pan, CanvasRnoteInkStyle InkStyle, CanvasPrimaryTool Tool);
+
+    internal PresentationState? CapturePresentationState()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return !_available || _disposed || _viewport is null || _tools is null ? null :
+            new(_viewport.ViewZoom, _viewport.ViewPan, _tools.InkStyle, _tools.Selected);
+    }
+
+    internal void RestorePresentationState(PresentationState state)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!_available || _disposed || _viewport is null || _tools is null) return;
+        if (!_viewport.RestoreView(state.Zoom, state.Pan)) return;
+        // These are transient preferences, not a grant of access or a donor revision.
+        _tools.SetInkStyle(state.InkStyle);
+        if (_tools.Selected != state.Tool && _tools.Capability(state.Tool).Available)
+            _tools.Select(state.Tool);
+    }
+
     private ValueTask DispatchView(CanvasWorkspaceCommand command, CancellationToken cancellationToken)
         => new(_originalWork.RunOriginalAsync(token => DispatchViewOriginalAsync(command, token), cancellationToken));
     private async Task DispatchViewOriginalAsync(CanvasWorkspaceCommand command, CancellationToken cancellationToken)
@@ -152,6 +176,9 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         else throw new NotSupportedException("This command has no authorised owning operation.");
         return;
     }
+
+    private void ViewChanged(object? sender, EventArgs args)
+    { if (!_disposed && _viewport is not null) _bindings?.RefreshViewZoom(_viewport.ViewZoom); }
 
     private void InkChanged(object? sender, EventArgs args)
     { _tools?.RefreshCapabilities(); _bindings?.RefreshAvailability(); }
@@ -178,7 +205,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         catch (Exception error) { errors.Add(error); }
         try { if (_eraser is not null) { _eraser.Changed -= InkChanged; children.Add(_eraser.CloseAndDrainAsync()); } }
         catch (Exception error) { errors.Add(error); }
-        try { if (_viewport is not null) children.Add(_viewport.CloseAndDrainAsync()); }
+        try { if (_viewport is not null) { _viewport.ViewChanged -= ViewChanged; children.Add(_viewport.CloseAndDrainAsync()); } }
         catch (Exception error) { errors.Add(error); }
         foreach (var actual in children)
             try { await actual; } catch (Exception error) { errors.Add((Exception?)actual.Exception ?? error); }

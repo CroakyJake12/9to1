@@ -190,9 +190,13 @@ public sealed class RichBoardSession : IAsyncDisposable
             // partially applied tree behind: capture the head first, and only record history
             // once the mutation and validation have both succeeded.
             var before = SerializeRich();
+            var nextRevision = checked(Rich.Version + 1);
             try
             {
                 mutation(Rich);
+                // All callers share this revision owner, including host/agent edits
+                // whose callback does not use one of the built-in operations.
+                Rich.Version = Math.Max(Rich.Version, nextRevision);
                 HavenRichNotesValidator.Validate(Rich);
             }
             catch
@@ -228,9 +232,11 @@ public sealed class RichBoardSession : IAsyncDisposable
         {
             if (!condition(Rich)) return false;
             var before = SerializeRich();
+            var nextRevision = checked(Rich.Version + 1);
             try
             {
                 mutation(Rich);
+                Rich.Version = Math.Max(Rich.Version, nextRevision);
                 HavenRichNotesValidator.Validate(Rich);
                 // Include persisted indentation/escaping and the longest possible save timestamp.
                 // List splicing may duplicate metadata beyond an import's estimated byte budget.
@@ -282,9 +288,11 @@ public sealed class RichBoardSession : IAsyncDisposable
         try
         {
             string previous;
+            long nextRevision;
             lock (_undo)
             {
                 if (_undo.Count == 0) return false;
+                nextRevision = checked(Rich.Version + 1);
                 previous = _undo.Pop();
             }
             lock (_redo)
@@ -295,7 +303,7 @@ public sealed class RichBoardSession : IAsyncDisposable
             // An undo boundary is a step boundary: the next keystroke must open its own group, otherwise a
             // grouped edit would extend the entry that was just restored and the user would lose a step.
             _lastHistoryGroup = null;
-            RestoreRich(previous);
+            RestoreRich(previous, nextRevision);
             HasUnsavedChanges = true;
             UpdateStatus("Undone — editing…", hasUnsavedChanges: true);
             if (_externalSave is null) _autosaveTimer.Change(_autosaveDelay, Timeout.InfiniteTimeSpan);
@@ -315,9 +323,11 @@ public sealed class RichBoardSession : IAsyncDisposable
         try
         {
             string next;
+            long nextRevision;
             lock (_redo)
             {
                 if (_redo.Count == 0) return false;
+                nextRevision = checked(Rich.Version + 1);
                 next = _redo.Pop();
             }
             lock (_undo)
@@ -326,7 +336,7 @@ public sealed class RichBoardSession : IAsyncDisposable
                 while (_undo.Count > MaxHistoryEntries) TrimStack(_undo);
                 _lastHistoryGroup = null;
             }
-            RestoreRich(next);
+            RestoreRich(next, nextRevision);
             HasUnsavedChanges = true;
             UpdateStatus("Redone — editing…", hasUnsavedChanges: true);
             if (_externalSave is null) _autosaveTimer.Change(_autosaveDelay, Timeout.InfiniteTimeSpan);
@@ -384,14 +394,17 @@ public sealed class RichBoardSession : IAsyncDisposable
     private string SerializeRich() =>
         JsonSerializer.Serialize(Rich, HistoryJson);
 
-    private void RestoreRich(string json) => ApplyRich(json, validate: true);
+    // History restores content as a new revision. Reusing a historical revision
+    // would make a stale UI/agent precondition valid again after an undo/redo.
+    private void RestoreRich(string json, long revision) => ApplyRich(json, validate: true, revision);
 
     /// <summary>Installs a serialized head. A rollback re-installs the exact previous head and
     /// therefore must not re-run validation over a document that was already current.</summary>
-    private void ApplyRich(string json, bool validate)
+    private void ApplyRich(string json, bool validate, long? revision = null)
     {
         var restored = JsonSerializer.Deserialize<HavenRichNotes>(json, HistoryJson)
             ?? throw new InvalidDataException("Undo history entry could not be restored.");
+        if (revision is { } currentRevision) restored.Version = currentRevision;
         if (validate) HavenRichNotesValidator.Validate(restored);
         Document = Document with { RichNotes = restored };
     }
