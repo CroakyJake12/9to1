@@ -73,6 +73,7 @@ internal sealed class GamesSceneViewport : Control
     private int _omitted;
     private string? _selectedPath;
     private GamesSceneViewKind _viewKind;
+    private bool _orthographic;
     private GamesSceneTool _tool;
     private bool _showHudOverlay;
     private Size _hudCanvasSize = new(1152, 648);
@@ -149,6 +150,19 @@ internal sealed class GamesSceneViewport : Control
             if (_viewKind == value) return;
             CancelDrag(); _viewKind = value; _needsFit = true;
             UpdateAccessibleName(); InvalidateVisual();
+        }
+    }
+
+    public bool Orthographic
+    {
+        get => _orthographic;
+        set
+        {
+            if (_orthographic == value) return;
+            _orthographic = value;
+            UpdateProjection();
+            UpdateAccessibleName();
+            InvalidateVisual();
         }
     }
 
@@ -267,10 +281,13 @@ internal sealed class GamesSceneViewport : Control
         _cameraRight = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         _cameraUp = Vector3.Normalize(Vector3.Cross(_cameraRight, forward));
         var near = (float)Math.Max(0.001, _distance / 10000);
-        _viewProjection = Matrix4x4.CreateLookAt(camera, _target, Vector3.UnitY) *
-            Matrix4x4.CreatePerspectiveFieldOfView((float)FieldOfView,
-                (float)Math.Max(0.01, DrawingArea.Width / Math.Max(1, DrawingArea.Height)), near,
-                (float)Math.Max(10000, _distance * 100));
+        var far = (float)Math.Max(10000, _distance * 100);
+        var aspect = (float)Math.Max(0.01, DrawingArea.Width / Math.Max(1, DrawingArea.Height));
+        var projection = _orthographic && ViewKind == GamesSceneViewKind.Perspective3D
+            ? Matrix4x4.CreateOrthographic((float)Math.Max(0.01, _distance * 0.9),
+                (float)Math.Max(0.01, _distance * 0.9 / aspect), near, far)
+            : Matrix4x4.CreatePerspectiveFieldOfView((float)FieldOfView, aspect, near, far);
+        _viewProjection = Matrix4x4.CreateLookAt(camera, _target, Vector3.UnitY) * projection;
     }
 
     private bool Project(Vector3 world, bool is2D, out Point point, out double depth)
@@ -862,7 +879,7 @@ internal sealed class GamesSceneViewport : Control
     private void UpdateAccessibleName()
     {
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
-        AutomationProperties.SetName(this, $"{ViewKind} scene viewport, {_nodes.Count} declared nodes" +
+        AutomationProperties.SetName(this, $"{ViewKind}{(_orthographic && ViewKind == GamesSceneViewKind.Perspective3D ? " orthographic" : "")} scene viewport, {_nodes.Count} declared nodes" +
             (selected is null ? ", no selection" : $", selected {selected.Name}, {selected.Type}, {selected.NodePath}"));
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewportAutomationPeer(this);

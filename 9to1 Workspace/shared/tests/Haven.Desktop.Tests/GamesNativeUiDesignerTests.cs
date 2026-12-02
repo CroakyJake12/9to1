@@ -46,7 +46,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal(24, layout.OffsetLeft); Assert.Equal(214, layout.OffsetRight);
         }
         await using var reopened = new Mounted(rig, 1480);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal(GamesSceneViewKind.Hud, reopened.Viewport.ViewKind);
         Assert.Equal("HUD/Score", reopened.Viewport.SelectedPath);
         Assert.Equal(83m, reopened.Get<NumericUpDown>("hud-height").Value);
@@ -87,6 +87,7 @@ public sealed partial class GamesNativeAuthoringTests
         using var rig = new Rig(); await using var host = new Mounted(rig);
         var source = File.ReadAllBytes(rig.Scene);
         await host.Open(rig);
+        await host.Act("hierarchy-add");
         Assert.Equal("Node3D", host.Get<SelectingItemsControl>("component-type").SelectedItem);
         await host.Act("ui");
         Assert.Equal("Control", host.Get<SelectingItemsControl>("component-type").SelectedItem);
@@ -136,6 +137,10 @@ public sealed partial class GamesNativeAuthoringTests
                     "[node name=\"Label\" type=\"Label\" parent=\"HUD\"]", StringComparison.Ordinal) == true)
                     placedDraftObserved = true;
             };
+            // The palette lives in the contextual add dialog. Open it before holding
+            // authorization so the held gate belongs to the placement gesture, not to
+            // the dialog action the fixture is waiting on.
+            await host.Act("hierarchy-add");
             hold = true;
             BeginUiPointerDrag(host, host.Get<Button>("palette-label"));
             var target = UiCanvasTarget(host, new(320, 180));
@@ -203,6 +208,7 @@ public sealed partial class GamesNativeAuthoringTests
         var source = await OpenUiDesignerAsync(host, rig);
         var original = source.Text!;
         var window = UiWindow(host);
+        await host.Act("hierarchy-add");
         var button = host.Get<Button>("palette-label");
         BeginUiPointerDrag(host, button);
         var target = UiCanvasTarget(host, new(320, 180));
@@ -236,6 +242,7 @@ public sealed partial class GamesNativeAuthoringTests
         var source = await OpenUiDesignerAsync(host, rig);
         var original = source.Text!;
         var window = UiWindow(host);
+        await host.Act("hierarchy-add");
         var button = host.Get<Button>("palette-control");
         BeginUiPointerDrag(host, button);
         // Both parents cover the same canvas, so bounds validation alone cannot explain rejection.
@@ -282,13 +289,16 @@ public sealed partial class GamesNativeAuthoringTests
         // A valid size entered with a bad colour must not leak a partial size edit into the draft.
         fontSize.Value = 42;
         fontColor.Text = "#12GG00";
-        await ClickUiButtonAsync(host, host.Get<Button>("apply-style"));
+        var applyButton = host.Get<Button>("apply-style");
+        await host.Page.ActAsync("apply-style");
+        host.Refresh();
         Assert.Equal(styled, source.Text);
         Assert.Contains("#RRGGBB", host.Get<TextBlock>("status").Text);
 
         await host.Select("HUD/Backdrop");
         host.Get<TextBox>("hud-fill-color").Text = "#FF800040";
-        await ClickUiButtonAsync(host, host.Get<Button>("apply-style"));
+        await host.Page.ActAsync("apply-style");
+        host.Refresh();
         document = GodotSceneDocument.Parse(rig.Project, "level.tscn", source.Text!);
         var rectangle = document.GetNode("HUD/Backdrop");
         Assert.Equal(new[] { 1d, 128d / 255, 0d, 64d / 255 }, rectangle.Property("color")!.Components);
@@ -313,6 +323,7 @@ public sealed partial class GamesNativeAuthoringTests
             var source = await OpenUiDesignerAsync(host, rig);
             var original = source.Text!;
             var baseline = GodotSceneDocument.Parse(rig.Project, "level.tscn", original);
+            await host.Act("hierarchy-add");
             phase = "palette press";
             var palette = host.Get<Button>("palette-" + paletteKey);
             var window = UiWindow(host);

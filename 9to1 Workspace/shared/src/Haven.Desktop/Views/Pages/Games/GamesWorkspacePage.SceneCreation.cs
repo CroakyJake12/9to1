@@ -18,13 +18,17 @@ internal sealed partial class GamesWorkspacePage
     ];
 
     private sealed record SceneCreationRequest(GodotProjectSnapshot? Project, GodotSourceSnapshot? Source,
-        long Revision, string Path, SceneTemplate? Template, bool FromPreview);
+        long Revision, string Path, SceneTemplate? Template, bool FromPreview, GodotLevelLightingStyle Lighting);
     private string? _sceneCreationRoot;
 
     private void MountSceneCreationControls()
     {
         Mount("scene-create-path", new TextBox());
         Mount("scene-create-type", new ComboBox { ItemsSource = SceneTemplates, SelectedIndex = 0 });
+        Mount("scene-create-lighting", new ComboBox
+        {
+            ItemsSource = new[] { "In World", "Lit" }, SelectedIndex = 0
+        });
         Mount("scene-create-project", new TextBlock()); Mount("scene-create-help", new TextBlock());
         var button = new Button(); Mount("create-scene", button);
         button.Click += async (_, _) => await ActAsync("create-scene");
@@ -32,19 +36,23 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentSceneCreation()
     {
-        _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview && (!_showProjects || !_project.Files.Any(file => file.Kind == GodotFileKind.Scene)));
+        _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview
+            && (!_project.Files.Any(file => file.Kind == GodotFileKind.Scene) || _showSceneCreation));
+        _bindings.Set("Games.NewSceneForm", _showSceneCreation);
         if (_sceneCreationRoot != _project?.Root)
         {
             _sceneCreationRoot = _project?.Root;
             Input("scene-create-path").Text = "";
             Select("scene-create-type").SelectedIndex = 0;
+            Select("scene-create-lighting").SelectedIndex = 0;
         }
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed
             && !IsPreview && _project is not null && _workspace is IGodotProjectFileOperations;
         Enabled("scene-create-path", ready); Input("scene-create-path").IsReadOnly = !ready;
         Enabled("scene-create-type", ready);
+        Enabled("scene-create-lighting", ready);
         Enabled("create-scene", ready && !HasDirtySource);
-        Label("scene-create-project", _project is null ? "Open a Godot project to create its first scene."
+        Label("scene-create-project", _project is null ? "Open a game project to create its first scene."
             : "Save in " + _project.Name + " · " + _project.Root);
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
             : "Use a .tscn path in an existing project folder. Creates and opens one scene; the project's main scene setting stays as authored.");
@@ -53,7 +61,15 @@ internal sealed partial class GamesWorkspacePage
     // Capture before authorization and renderer shutdown can yield. A delayed action
     // must never combine a previous project's typed path with a newly opened root.
     private SceneCreationRequest CaptureSceneCreation() => new(_project, _source, _sourceRevision,
-        Input("scene-create-path").Text ?? "", Select("scene-create-type").SelectedItem as SceneTemplate, IsPreview);
+        Input("scene-create-path").Text ?? "", Select("scene-create-type").SelectedItem as SceneTemplate, IsPreview,
+        LevelLightingChoice(Select("scene-create-lighting").SelectedItem as string));
+
+    private static GodotLevelLightingStyle LevelLightingChoice(string? label) =>
+        label == "Lit" ? GodotLevelLightingStyle.Lit : GodotLevelLightingStyle.InWorld;
+
+    private static string SceneTemplateText(SceneTemplate template, GodotLevelLightingStyle lighting) =>
+        template.Text + "metadata/9to1_level = true\nmetadata/9to1_lighting_style = \""
+        + GodotLevelStyle.Value(lighting) + "\"\n";
 
     private void DemandSceneCreationContext(GodotProjectSnapshot project, GodotSourceSnapshot? source, long revision)
     {
@@ -66,7 +82,7 @@ internal sealed partial class GamesWorkspacePage
     {
         token.ThrowIfCancellationRequested();
         if (request.FromPreview || IsPreview) throw new InvalidOperationException("Return to scene authoring before creating a scene.");
-        var project = request.Project ?? throw new InvalidOperationException("Open a Godot project before creating a scene.");
+        var project = request.Project ?? throw new InvalidOperationException("Open a game project before creating a scene.");
         DemandSceneCreationContext(project, request.Source, request.Revision);
         var relative = GodotDiagnostics.SafeProjectRelativePath(request.Path.Trim())
             ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");
@@ -74,15 +90,21 @@ internal sealed partial class GamesWorkspacePage
             throw new InvalidDataException("A new scene path must end in .tscn.");
         var template = request.Template is { } selected && SceneTemplates.Contains(selected) ? selected
             : throw new InvalidOperationException("Choose a 2D, UI or 3D scene root.");
+        // A Lit level depends on the trusted runtime to honour its saved style in
+        // play and export. Install it before creating the level so the file is not
+        // published with a lighting choice that would silently do nothing.
+        if (request.Lighting == GodotLevelLightingStyle.Lit)
+            await EnsureLevelRuntimeAsync(project.Root, token);
+        var text = SceneTemplateText(template, request.Lighting);
 
         // The existing service owns path/link validation, existing-parent checks,
         // complete file publication and its final non-overwriting destination check.
-        var created = await FileOperations().CreateSourceAsync(project.Root, relative, template.Text, token);
+        var created = await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
         try
         {
             token.ThrowIfCancellationRequested();
             DemandSceneCreationContext(project, request.Source, request.Revision);
-            if (created.RelativePath != relative || created.Text != template.Text)
+            if (created.RelativePath != relative || created.Text != text)
                 throw new InvalidDataException("The file provider returned a different scene than the requested creation.");
             var refreshed = await _workspace.OpenAsync(project.Root, token);
             token.ThrowIfCancellationRequested();
@@ -103,7 +125,9 @@ internal sealed partial class GamesWorkspacePage
             ValidateAdmission();
             await ShowSceneViewAsync(template.View, token, validateContext: ValidateAdmission);
             if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
-            Label("status", "Created and opened " + relative + ". Add scene objects, then save your changes explicitly.");
+            Label("status", "Created and opened " + relative + ". Lighting: " + GodotLevelStyle.Label(request.Lighting)
+                + ". Add scene objects, then save your changes explicitly.");
+            _showSceneCreation = false;
         }
         catch (Exception error)
         {

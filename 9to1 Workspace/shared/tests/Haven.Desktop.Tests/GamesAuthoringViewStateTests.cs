@@ -33,8 +33,7 @@ public sealed partial class GamesNativeAuthoringTests
         }
 
         await using var reopened = new Mounted(rig);
-        await reopened.Page.InitializeAsync(rig.TestCancellation);
-        reopened.Refresh();
+        await ReopenSceneAsync(reopened, "authoring.tscn");
         Assert.Equal("authoring.tscn", reopened.Get<TextBlock>("scene-heading").Text);
         AssertSceneChoice(reopened, "authoring.tscn");
         Assert.Equal(original, File.ReadAllBytes(otherScene));
@@ -136,7 +135,7 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "tool-select");
         Assert.Contains(warning, host.Get<TextBlock>("scene-support").Text);
 
-        await ClickAuthoringControlAsync(host, "play-scene");
+        await host.Act("play-scene");
         Assert.Contains("Authored layout preview", host.Get<TextBlock>("scene-support").Text);
         Assert.DoesNotContain(warning, host.Get<TextBlock>("scene-support").Text);
         Assert.Contains("Paused", host.Get<TextBlock>("viewport-mode").Text);
@@ -151,13 +150,25 @@ public sealed partial class GamesNativeAuthoringTests
 
     private static async Task OpenSourceFromFileListAsync(Mounted host, string relative)
     {
-        await host.Act("development");
+        await host.Act("assets");
         var files = host.Get<SelectingItemsControl>("files");
         Assert.True(files.IsEffectivelyVisible); Assert.True(files.IsEffectivelyEnabled);
         files.SelectedItem = Assert.Single(files.Items.Cast<object>(),
             x => x.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
         await ClickAuthoringControlAsync(host, "open-file");
+        await host.Act("development");
         Assert.Equal(relative, host.Get<TextBlock>("file-heading").Text);
+    }
+
+    /// <summary>A game reopens at Contents. A level is a separate destination, so tests
+    /// drive the visible Contents → file → editor route instead of assuming the old
+    /// automatically opened scene.</summary>
+    private static async Task ReopenSceneAsync(Mounted host, string relative)
+    {
+        await host.Page.InitializeAsync(host.TestCancellation);
+        host.Refresh();
+        await OpenSourceFromFileListAsync(host, relative);
+        await host.Act("editor");
     }
 
     private static void ChooseSceneForStateCheck(Mounted host, string relative)

@@ -69,4 +69,42 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
         }
     }
+
+    [AvaloniaFact]
+    public async Task Maximising_the_viewport_hides_the_panels_then_restores_them()
+    {
+        using var rig = new Rig();
+        var disk = File.ReadAllBytes(rig.Scene);
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig); await host.Select("Player");
+        var hierarchy = host.Get<ListBox>("authoring-nodes");
+        var inspector = host.Get<TextBlock>("entity-name");
+        var viewport = host.Viewport;
+        var width = viewport.Bounds.Width;
+
+        await host.Act("viewport-maximise");
+        var maximised = (bool)typeof(GamesWorkspacePage)
+            .GetField("_maximisedViewport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(host.Page)!;
+        Assert.True(maximised, "The maximise action did not switch the editor state.");
+        // A collapsed CUI container removes its children from the materialized tree;
+        // the viewport is the only authoring pane left and it takes the full width.
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Control>(),
+            control => control.Name is "games-authoring-nodes" or "games-entity-name");
+        viewport = host.Viewport;
+        Assert.True(viewport.IsVisible);
+        Assert.True(viewport.Bounds.Width > width);
+        Assert.Contains("maximised", host.Page.GetVisualDescendants().OfType<TextBlock>()
+            .Single(control => control.Name == "games-status").Text);
+
+        // The same toolbar action restores the exact panels.
+        await host.Act("viewport-maximise");
+        hierarchy = host.Get<ListBox>("authoring-nodes");
+        inspector = host.Get<TextBlock>("entity-name");
+        viewport = host.Viewport;
+        Assert.True(hierarchy.IsVisible);
+        Assert.True(inspector.IsVisible);
+        Assert.Equal(width, viewport.Bounds.Width);
+        Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
+    }
 }

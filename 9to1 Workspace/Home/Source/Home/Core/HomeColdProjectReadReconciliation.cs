@@ -839,10 +839,15 @@ public sealed partial class HomeColdProjectReadReconciliation : ITaskRunColdProj
         }
     }
 }
+/// <summary>The fresh current-project READ returns existing bytes from the exact
+/// current Files selection and grants no write, setup or execution effect. Classify
+/// it as the read-only, reversible read it is, not as an elevated action, while
+/// retaining the broker review, actor claim and selection revalidation.</summary>
 public sealed class HomeColdProjectReadActionPolicySource : IHomeActionPolicySource
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) => appId == "dev" && actionId == HomeColdProjectReadReconciliation.ReadAction
-        ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Elevated, false, false, RequiresPerActionApproval: true) : null;
+        ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Routine, IsReversible: true,
+            HasExternalSideEffects: false, RequiresPerActionApproval: true) : null;
 }
 public sealed class HomeColdProjectReadResourceResolver(Func<HomeColdProjectReadReconciliation> source)
     : IOriginalScopedCanonicalResourceAccessResolver

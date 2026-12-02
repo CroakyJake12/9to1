@@ -20,6 +20,7 @@ public sealed partial class GamesNativeAuthoringTests
             await host.Open(rig); await host.Act("development");
             var source = host.Get<TextBox>("source");
             await host.Act("2d"); await host.Select("Picture");
+            await host.Act("assets");
             var choices = host.Get<SelectingItemsControl>("scene-assets");
             foreach (var relative in new[] { "picture.png", "picture.gd" })
             {
@@ -38,7 +39,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.StartsWith("ExtResource(", saved.GetNode("Picture").Property("texture")!.RawValue);
         }
         await using var reopened = new Mounted(rig);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal("Picture", reopened.Viewport.SelectedPath);
         await reopened.Act("development");
         Assert.Contains("res://picture.png", reopened.Get<TextBox>("source").Text);
@@ -56,6 +57,7 @@ public sealed partial class GamesNativeAuthoringTests
         var source = host.Get<TextBox>("source");
         var original = source.Text;
         await host.Act("ui"); await host.Select("HUD/Score");
+        await host.Act("assets");
         var choices = host.Get<SelectingItemsControl>("scene-assets");
         choices.SelectedItem = choices.Items.Cast<object>().Single(x => x.ToString()!.EndsWith("picture.png", StringComparison.Ordinal));
         host.Refresh(); Assert.False(host.Get<Button>("assign-asset").IsEffectivelyEnabled);

@@ -39,7 +39,7 @@ internal sealed partial class GamesWorkspacePage
         && TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.HandleDescriptor == "XID";
 
     private static bool ChangesAuthoringContext(string action) => action is
-        "projects" or "development" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
+        "projects" or "development" or "assets" or "settings" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
         or "entity-source" or "inspect-asset" or "open-file" or "open-node-script" or "open-diagnostic"
         or "refresh" or "reload" or "check" or "run-engine" or "play" or "play-scene"
         or "choose-runtime" or "assign-asset" or "import-asset"
@@ -54,12 +54,12 @@ internal sealed partial class GamesWorkspacePage
         }
         if (!HasNativeAuthoringPlatform)
         {
-            _authoringNotice = "Godot rendering requires the native X11 host on this build. The declarative viewport is limited to admitted scene geometry.";
+            _authoringNotice = "Game rendering requires the native X11 host on this build. The declarative viewport is limited to admitted scene geometry.";
             return;
         }
         if (string.IsNullOrWhiteSpace(_preferences.Executable))
         {
-            _authoringNotice = "Choose the installed Godot engine to render this scene inside Games.";
+            _authoringNotice = "Choose the installed game engine to render this scene inside Games.";
             return;
         }
         if (_authoringStop is { IsCompleted: false }) await _authoringStop;
@@ -76,7 +76,7 @@ internal sealed partial class GamesWorkspacePage
         try { await SynchronizeEngineAuthoringAsync(token); }
         catch (Exception error)
         {
-            _authoringNotice = "Godot authoring rendering is unavailable: " + error.Message;
+            _authoringNotice = "Game authoring rendering is unavailable: " + error.Message;
             try { await StopEngineAuthoringAsync(); }
             catch (Exception cleanup) { _authoringNotice += " " + cleanup.Message; }
             if (!_disposed) Label("status", _authoringNotice);
@@ -348,7 +348,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void ZoomEngineAuthoring(double factor)
     {
-        if (!_authoringVisible || _activeView != "2d") throw new InvalidOperationException("Open the Godot 2D authoring viewport before changing its zoom.");
+        if (!_authoringVisible || _activeView != "2d") throw new InvalidOperationException("Open the 2D authoring viewport before changing its zoom.");
         _authoringCamera = CalculateAuthoringZoom(_authoringCamera, _sceneViewport.HudCanvasSize, factor);
     }
 

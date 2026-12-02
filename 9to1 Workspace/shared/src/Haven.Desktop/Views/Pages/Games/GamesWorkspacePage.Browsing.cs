@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -65,12 +66,17 @@ internal sealed partial class GamesWorkspacePage
         {
             new("All files", null), new("Scripts", GodotFileKind.Script), new("Scenes", GodotFileKind.Scene),
             new("Visual scripts", null, Graphs: true),
-            new("Resources", GodotFileKind.Resource), new("Assets", GodotFileKind.Asset), new("Project", GodotFileKind.Project)
+            new("Resources", GodotFileKind.Resource), new("Media", GodotFileKind.Asset), new("Project", GodotFileKind.Project)
         };
         Select("file-kind").SelectedIndex = 0;
         Select("file-kind").SelectionChanged += (_, _) => PresentFiles();
         Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
         Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
+        Select("contents-folders").SelectionChanged += (_, _) =>
+        {
+            _contentsFolder = (Select("contents-folders").SelectedItem as FolderChoice)?.Path;
+            PresentFiles();
+        };
         Select("files").DoubleTapped += async (_, _) => await ActAsync("open-file");
         Select("files").KeyDown += async (_, e) =>
         { if (e.Key == Key.Enter) { e.Handled = true; await ActAsync("open-file"); } };
@@ -78,8 +84,36 @@ internal sealed partial class GamesWorkspacePage
         { if (e.Property == TextBox.CaretIndexProperty) PresentPosition(); };
         KeyDown += async (_, e) =>
         {
-            if (e.Key == Key.S && (e.KeyModifiers == KeyModifiers.Control || e.KeyModifiers == KeyModifiers.Meta))
-            { e.Handled = true; await ActAsync("save"); }
+            var editingText = e.Source is TextBox;
+            var control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+            if (control && e.Key == Key.S)
+            { e.Handled = true; await ActAsync(IsSceneSource ? "save-scene" : "save"); return; }
+            if (control && e.Key == Key.Z && !editingText)
+            { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "history-redo" : "history-undo"); return; }
+            if (control && e.Key == Key.Y && !editingText)
+            { e.Handled = true; await ActAsync("history-redo"); return; }
+            if (e.Key == Key.F5)
+            { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "stop-preview" : "preview-toggle"); return; }
+            if (e.Key == Key.F6) { e.Handled = true; await ActAsync("preview-restart"); return; }
+            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
+            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
+            if (e.Key == Key.Escape)
+            {
+                if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
+                else if (_showSceneCreation) { _showSceneCreation = false; ShowSceneDestination(); Present(); e.Handled = true; }
+                else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
+                else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
+                return;
+            }
+            if (!editingText && IsAuthoring && !IsPreview && e.KeyModifiers == KeyModifiers.None)
+            {
+                var tool = e.Key switch
+                {
+                    Key.Q => "tool-select", Key.W => "tool-move", Key.E => "tool-rotate", Key.R => "tool-scale", _ => null
+                };
+                if (tool is not null && _activeView != "ui")
+                { e.Handled = true; await ActAsync(tool); }
+            }
         };
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
@@ -116,13 +150,41 @@ internal sealed partial class GamesWorkspacePage
                 DemandSaved();
                 var relative = NewPath().TrimEnd('/');
                 await FileOperations().CreateDirectoryAsync(Project().Root, relative, token);
+                await RefreshFilesAsync(token);
+                _contentsFolder = relative;
+                PresentFiles(); PresentContentsFolders();
                 Input("new-path").Text = relative + "/";
-                Label("status", "Created folder " + relative + ". Import an asset here or enter a source filename.");
+                Label("status", "Created folder " + relative + ". Import a file here or create a source file.");
                 break;
             }
             case "import-asset":
             {
                 await ImportAssetFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
+                break;
+            }
+            case "contents-import":
+            {
+                await ImportFilesFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
+                break;
+            }
+            case "contents-add":
+            {
+                var folder = ContentsFolder();
+                Input("new-path").Text = folder.Length == 0 ? "" : folder + "/";
+                Input("new-path").Focus(); Input("new-path").CaretIndex = Input("new-path").Text!.Length;
+                Label("status", "Type a folder name or file name in Add, then choose New folder, New source or New visual script. Existing files are never replaced.");
+                break;
+            }
+            case "contents-up":
+            {
+                if (_contentsFolder is null) { Label("status", "Showing all project contents."); break; }
+                if (_contentsFolder.Length == 0) _contentsFolder = null;
+                else
+                {
+                    var slash = _contentsFolder.LastIndexOf('/');
+                    _contentsFolder = slash < 0 ? "" : _contentsFolder[..slash];
+                }
+                PresentFiles(); PresentContentsFolders();
                 break;
             }
             case "open-diagnostic":
@@ -190,11 +252,65 @@ internal sealed partial class GamesWorkspacePage
             try
             {
                 await OpenFileAsync(imported, token);
-                Label("status", "Imported " + imported.RelativePath + ". The original file was retained. Use Import / check to process it in Godot.");
+                Label("status", "Imported " + imported.RelativePath + ". The original file was retained. Use Import / check to process it in the game engine.");
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { Label("status", "Imported " + imported.RelativePath + ", but its preview could not open: " + e.Message); }
             Input("new-path").Text = "";
+        }
+        finally { foreach (var file in picked) file.Dispose(); }
+    }
+
+    // Multi-file import into the folder currently shown in Contents. Each file is
+    // copied through the same non-overwriting writer; collisions are counted and
+    // kept rather than replaced, and a partial failure reports what was imported.
+    internal async Task ImportFilesFromPickerAsync(
+        Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>> openPicker, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(openPicker);
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring) throw new ObjectDisposedException(nameof(GamesWorkspacePage));
+        DemandSaved();
+        var project = Project();
+        var source = _source;
+        var revision = _sourceRevision;
+        var folder = ContentsFolder();
+        var picked = await openPicker(new FilePickerOpenOptions
+        {
+            Title = folder.Length == 0 ? "Import files into " + project.Name : "Import files into " + folder,
+            AllowMultiple = true
+        });
+        try
+        {
+            if (picked.Count == 0) return;
+            token.ThrowIfCancellationRequested();
+            await _authorize(token);
+            token.ThrowIfCancellationRequested();
+            if (_disposed || _retiring || !ReferenceEquals(_project, project) || !ReferenceEquals(_source, source))
+                throw new InvalidOperationException("The project or source changed while the file picker was open. The selected files were not imported; retry in the intended project.");
+            DemandUnchangedSource(revision); DemandSaved();
+            var imported = new List<GodotProjectFile>();
+            var kept = 0;
+            string? firstFailure = null;
+            foreach (var file in picked)
+            {
+                token.ThrowIfCancellationRequested();
+                var path = file.TryGetLocalPath();
+                if (path is null) { firstFailure ??= "A picked item was not a local file."; continue; }
+                var relative = folder.Length == 0 ? Path.GetFileName(path) : folder + "/" + Path.GetFileName(path);
+                if (_project!.Files.Any(existing => string.Equals(existing.RelativePath, relative, StringComparison.Ordinal))
+                    || File.Exists(Path.Combine(project.Root, relative)))
+                { kept++; continue; }
+                try { imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token)); }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                { firstFailure ??= error.Message; }
+            }
+            await RefreshFilesAsync(token);
+            PresentContentsFolders();
+            var message = "Imported " + imported.Count + (imported.Count == 1 ? " file" : " files")
+                + (kept == 0 ? "" : "; kept " + kept + (kept == 1 ? " existing file unchanged" : " existing files unchanged")) + ".";
+            if (firstFailure is not null) message += " " + firstFailure;
+            Label("status", message);
         }
         finally { foreach (var file in picked) file.Dispose(); }
     }
@@ -209,8 +325,82 @@ internal sealed partial class GamesWorkspacePage
         DemandUnchangedSource(revision);
         _project = refreshed;
         Label("project", refreshed.Name);
-        PresentFiles();
+        PresentFiles(); PresentContentsFolders();
+        await RefreshAssetTilesAsync(token);
         Label("status", "Project listing refreshed. The selected source was retained.");
+    }
+
+    // Read the saved configuration that the engine will actually load. Editing stays
+    // in the real project.godot/export_presets.cfg source, never in a duplicate form.
+    private async Task RefreshSettingsAsync(CancellationToken token)
+    {
+        var project = _project;
+        if (project is null)
+        {
+            _settingsSummary = "Open a project to read its saved input, rendering, physics, dependency and export settings.";
+            Label("settings-summary", _settingsSummary); return;
+        }
+        try
+        {
+            var config = await _workspace.ReadAsync(project.Root, "project.godot", token);
+            var summary = SummarizeSettings(config.Text, project);
+            if (project.Files.Any(x => x.RelativePath == "export_presets.cfg"))
+            {
+                var presets = await _workspace.ReadAsync(project.Root, "export_presets.cfg", token);
+                var count = presets.Text.Split('\n').Count(line =>
+                    line.TrimStart().StartsWith("[preset.", StringComparison.Ordinal));
+                summary += " · " + count + (count == 1 ? " export preset" : " export presets");
+            }
+            else summary += " · no export_presets.cfg";
+            if (_project?.Root != project.Root) return;
+            _settingsSummary = summary; Label("settings-summary", summary);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or EncoderFallbackException)
+        { _settingsSummary = "The saved project settings could not be read: " + e.Message; Label("settings-summary", _settingsSummary); }
+    }
+
+    private static string SummarizeSettings(string text, GodotProjectSnapshot project)
+    {
+        string section = "", name = project.Name, main = project.MainScene ?? "not declared";
+        string width = "not declared", height = "not declared", renderer = "not declared", physics = "not declared";
+        var input = 0; var plugins = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] == ';') continue;
+            if (line[0] == '[') { section = line; continue; }
+            var equals = line.IndexOf('=');
+            if (equals < 0) continue;
+            var key = line[..equals].Trim(); var value = line[(equals + 1)..].Trim();
+            if (section == "[input]" && key.Length > 0 && key[0] != '_') input++;
+            else if (section == "[editor_plugins]" && key == "enabled") plugins++;
+            else if (section == "[application]")
+            {
+                if (key == "config/name") name = value;
+                else if (key == "run/main_scene") main = value;
+            }
+            else if (section == "[display]")
+            {
+                if (key == "window/size/viewport_width") width = value;
+                else if (key == "window/size/viewport_height") height = value;
+            }
+            else if (section == "[rendering]")
+            {
+                if (key == "renderer/rendering_method") renderer = value;
+            }
+            else if (section == "[physics]")
+            {
+                if (key.EndsWith("/physics_engine", StringComparison.Ordinal)) physics = value;
+            }
+        }
+        if (width.StartsWith("not declared", StringComparison.Ordinal) && !height.StartsWith("not declared", StringComparison.Ordinal))
+            width = "not declared";
+        var window = width == "not declared" && height == "not declared" ? "not declared" : width + "×" + height;
+        var dependencies = project.Files.Count(x => x.RelativePath.EndsWith(".gdextension", StringComparison.OrdinalIgnoreCase));
+        return "Name · " + name + " · Main scene · " + main + " · Window · " + window + " · Rendering · " + renderer
+            + " · Physics · " + physics + " · " + input + (input == 1 ? " input action" : " input actions")
+            + " · " + dependencies + (dependencies == 1 ? " dependency" : " dependencies")
+            + " · " + plugins + (plugins == 1 ? " editor plugin" : " editor plugins");
     }
 
     private async Task OpenRememberedFileAsync(string relative, CancellationToken token)
@@ -284,7 +474,7 @@ internal sealed partial class GamesWorkspacePage
         _runGeneration++; _receivingRunOutput = true;
         Input("output").Text = "";
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
-        Label("diagnostic-summary", "Collecting Godot output…");
+        Label("diagnostic-summary", "Collecting run output…");
         Present();
     }
 
@@ -303,8 +493,8 @@ internal sealed partial class GamesWorkspacePage
         if (result.OutputTruncated) summary += " Output capture is incomplete; some diagnostics may be absent.";
         Label("diagnostic-summary", summary);
         var completion = result.Stopped
-            ? $"Godot {result.Mode}: stopped on request. Process exit code {result.ExitCode}."
-            : $"Godot {result.Mode}: exited with code {result.ExitCode}.";
+            ? $"Run output ({result.Mode}): stopped on request. Process exit code {result.ExitCode}."
+            : $"Run output ({result.Mode}): exited with code {result.ExitCode}.";
         Label("status", completion + " " +
             (report.ErrorCount > 0 ? $"{report.ErrorCount} reported errors require attention."
                 : result.Stopped ? "The owned run has ended." : "Review diagnostics and the actual game behaviour."));
@@ -385,6 +575,7 @@ internal sealed partial class GamesWorkspacePage
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Input("output").Text = "";
         Input("new-path").Text = "";
-        PresentBrowsing();
+        _contentsFolder = null;
+        PresentBrowsing(); PresentContentsFolders(); PresentFiles();
     }
 }

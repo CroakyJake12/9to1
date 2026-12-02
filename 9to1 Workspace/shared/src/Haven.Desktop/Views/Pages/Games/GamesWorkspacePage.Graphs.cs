@@ -127,7 +127,9 @@ internal sealed partial class GamesWorkspacePage
     {
         RefreshGraphProjection();
         var isFile = IsGraphPath(_source?.RelativePath);
-        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed && _activeView == "development";
+        // The asset drawer also owns graph creation, so its create action must be live
+        // there; the graph surface itself stays with the contextual source pane.
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed && _activeView is "development" or "assets";
         var valid = isFile && _gameplayGraph is not null && _graphToken is not null;
         var selected = _gameplayGraph?.Graph.Nodes.FirstOrDefault(node => node.NodeID == _graphSelection.NodeId);
         _bindings.Set("Games.GraphFile", isFile);
@@ -217,7 +219,11 @@ internal sealed partial class GamesWorkspacePage
     private void LayoutGraphs(bool narrow)
     {
         _bindings.Set("Games.GraphColumns", narrow ? "1fr" : "1fr 250");
-        _bindings.Set("Games.GraphRows", narrow ? "Auto Auto" : "Auto");
+        // The graph work area keeps a measured height. Selecting a node grows the
+        // scrolling inspector; that must not resize the canvas or shift pointer
+        // coordinates inside it.
+        _bindings.Set("Games.GraphHeight", Math.Max(320, (Bounds.Height > 0 ? Bounds.Height : 900) - 303));
+        _bindings.Set("Games.GraphRows", narrow ? "1fr 300" : "1fr");
         _bindings.Set("Games.GraphInspectorColumn", narrow ? 0 : 1);
         _bindings.Set("Games.GraphInspectorRow", narrow ? 1 : 0);
     }
@@ -239,12 +245,12 @@ internal sealed partial class GamesWorkspacePage
         Input("graph-output-path").Text ?? "");
 
     private GraphActionRequest CaptureGraphAction(string action) => new(action, _project, _source, _sourceRevision,
-        Input("source").Text ?? "", _activeView == "development", _graphToken, _graphSelection,
+        Input("source").Text ?? "", _activeView is "development" or "assets", _graphToken, _graphSelection,
         CaptureGraphFields(), Input("new-path").Text ?? "", _pendingGraphCanvasRequest, _graphPreview);
 
     private void DemandGraphContext(GraphActionRequest request)
     {
-        if (_disposed || _retiring || !_initialized || _activeView != "development" || !request.FromDevelopment
+        if (_disposed || _retiring || !_initialized || _activeView is not ("development" or "assets") || !request.FromDevelopment
             || !ReferenceEquals(_project, request.Project) || !ReferenceEquals(_source, request.Source)
             || _sourceRevision != request.SourceRevision || (Input("source").Text ?? "") != request.SourceText)
             throw new InvalidOperationException("The graph source or project changed while this action was pending. The current draft was retained; retry in the intended graph.");
@@ -434,7 +440,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task CreateGraphAsync(GraphActionRequest request, CancellationToken token)
     {
-        var project = request.Project ?? throw new InvalidOperationException("Open a Godot project first.");
+        var project = request.Project ?? throw new InvalidOperationException("Open a game project first.");
         DemandSaved();
         var relative = GodotDiagnostics.SafeProjectRelativePath(request.NewPath.Trim())
             ?? throw new InvalidDataException("Enter a safe relative .9to1graph.json path in an existing project folder.");

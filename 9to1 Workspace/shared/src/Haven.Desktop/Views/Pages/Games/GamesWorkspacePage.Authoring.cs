@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Haven.Application.Games;
 using CakeOS.Cui;
@@ -38,11 +40,31 @@ internal sealed partial class GamesWorkspacePage
     private string? _sceneGraphIdentity;
     private sealed record PropertyChoice(GodotSceneDocumentProperty Property)
     { public override string ToString() => Property.Name; }
+    private sealed record AssetTile(string RelativePath, string Name, string Kind, string Folder, IImage? Preview, string Detail)
+    { public override string ToString() => Name; }
+    private sealed record AssetDrag(AssetTile Tile, string ProjectRoot, string SceneRelativePath, string SourceSha, long Revision, IPointer Pointer, Point Start);
+    private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision);
+    private readonly List<AssetTile> _assetTiles = [];
+    private readonly List<Bitmap> _assetTileBitmaps = [];
+    private AssetDrag? _assetDrag;
+    private AssetDrop? _pendingAssetDrop;
+    private readonly List<string> _undo = [];
+    private readonly List<string> _redo = [];
+    private string _liveEditKey = "";
+    private DateTime _liveEditAt = DateTime.MinValue;
+    private bool _applyingInspector;
+    private bool _showComponentDialog;
+    private bool _showAssetDrawer = true;
+    private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 190;
+    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
+    private bool _showOutliner = true, _showDetails = true;
+    private bool _maximisedViewport;
+    private bool _preMaximiseOutliner = true, _preMaximiseDetails = true, _preMaximiseDrawer = true;
     private string _activeView = "projects";
     private bool _showProjects
     {
         get => _activeView == "projects";
-        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") SetWorkspaceView("development"); }
+        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") ShowSceneDestination(); }
     }
     private readonly GamesSceneViewport _sceneViewport = new();
     private readonly Border _sceneViewportHost = new();
@@ -63,24 +85,45 @@ internal sealed partial class GamesWorkspacePage
     private string _hudCanvasDescription = "1152 × 648 preview canvas";
     private GamesViewportTransformEventArgs? _pendingViewportTransform;
     private string? _pendingViewportSource;
-    private bool IsAuthoring => _activeView is "3d" or "2d" or "ui" or "preview";
+    private bool IsAuthoring => _activeView is "3d" or "2d" or "ui" or "preview" or "development";
     private bool IsPreview => _activeView == "preview";
+    private GamesSceneViewKind EffectiveSceneView => IsPreview ? _sceneViewport.ViewKind
+        : _activeView == "ui" ? GamesSceneViewKind.Hud
+        : _activeView == "2d" ? GamesSceneViewKind.Top2D
+        : _activeView == "development" ? _sceneViewport.ViewKind : GamesSceneViewKind.Perspective3D;
     private bool IsSceneSource => _sceneDocument is not null && _source?.RelativePath == _sceneDocument.SceneRelativePath;
     private NumericUpDown Number(string key) => (NumericUpDown)_controls[key];
     private static readonly string[] AuthoringActions =
-    ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset",
+    ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset", "set-main-level",
      "tool-select", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
-     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset"];
+     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
+     "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
+     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime"];
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
-        foreach (var key in "scene-picker hud-anchor component-property component-type".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
         foreach (var key in "authoring-nodes scene-assets".Split(' ')) Mount(key, new ListBox());
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
-            Mount(key, new NumericUpDown { Minimum = -1_000_000_000, Maximum = 1_000_000_000, Increment = .1m, FormatString = "0.###" });
+        {
+            var number = new NumericUpDown
+            {
+                Minimum = -1_000_000_000, Maximum = 1_000_000_000, Increment = .1m,
+                FormatString = "0.###", ShowButtonSpinner = false,
+                // A mounted control keeps its own compact metrics; the CUI placeholder's
+                // authored width is not a template the replacement inherits.
+                Width = 64, MinWidth = 64, MaxWidth = 64,
+                Height = 26, MinHeight = 26, MaxHeight = 26,
+                FontSize = 12, Padding = new Avalonia.Thickness(6, 0)
+            };
+            Mount(key, number);
+            // Live draft application: typing or stepping a transform field updates the
+            // scene draft after a short pause, coalesced into one undo entry per field.
+            number.ValueChanged += (_, _) => QueueLiveEdit("transform:" + key);
+        }
         Number("hud-width").Minimum = 0;
         Number("hud-height").Minimum = 0;
         foreach (var key in AuthoringActions.Where(x => x != "apply-viewport"))
@@ -88,6 +131,12 @@ internal sealed partial class GamesWorkspacePage
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
+        Mount("hierarchy-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: false)
+        { Minimum = 170, Maximum = 460, Value = _hierarchyWidth });
+        Mount("inspector-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: true)
+        { Minimum = 250, Maximum = 520, Value = _inspectorWidth });
+        Mount("asset-drawer-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Vertical, invert: true)
+        { Minimum = 120, Maximum = 400, Value = _assetDrawerHeight });
         _sceneViewportHost.Child = _sceneViewport;
         Mount("scene-viewport", _sceneViewportHost);
         _embeddedHostBorder.IsVisible = false;
@@ -104,6 +153,44 @@ internal sealed partial class GamesWorkspacePage
             new TextBlock { Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
 
         Select("component-type").SelectedItem = "Node3D";
+        Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
+        Select("level-lighting").SelectedIndex = 0;
+        Input("hierarchy-search").TextChanged += (_, _) => { if (!_presentingAuthoring) PresentAuthoringSelection(); };
+        Select("asset-kind").ItemsSource = new KindChoice[]
+        {
+            new("All assets", null), new("Scenes and models", GodotFileKind.Scene), new("Scripts", GodotFileKind.Script),
+            new("Images and audio", GodotFileKind.Asset), new("Resources", GodotFileKind.Resource)
+        };
+        Select("asset-kind").SelectedIndex = 0;
+        Select("asset-kind").SelectionChanged += (_, _) => PresentAssetTiles();
+        Select("asset-folders").SelectionChanged += (_, _) => PresentAssetTiles();
+        Input("asset-search").TextChanged += (_, _) => PresentAssetTiles();
+        var tiles = Select("asset-tiles");
+        tiles.DoubleTapped += async (_, _) => await OpenSelectedAssetAsync();
+        tiles.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; await OpenSelectedAssetAsync(); }
+            else if (e.Key == Key.Escape && _assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
+        };
+        tiles.AddHandler(PointerPressedEvent, (_, args) => BeginAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        tiles.AddHandler(PointerReleasedEvent, (_, args) => EndAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        tiles.PointerCaptureLost += (_, _) => _assetDrag = null;
+        ((GamesPanelSplitter)_controls["hierarchy-resize"]).ValueChanged += (_, _) =>
+            ResizePane(horizontal: true, ((GamesPanelSplitter)_controls["hierarchy-resize"]).Value);
+        ((GamesPanelSplitter)_controls["inspector-resize"]).ValueChanged += (_, _) =>
+            ResizePane(horizontal: false, ((GamesPanelSplitter)_controls["inspector-resize"]).Value);
+        ((GamesPanelSplitter)_controls["asset-drawer-resize"]).ValueChanged += (_, _) =>
+        {
+            _assetDrawerHeight = ((GamesPanelSplitter)_controls["asset-drawer-resize"]).Value;
+            _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
+            PersistLayoutPreference();
+        };
+        _liveTimer.Tick += (_, _) => FlushLiveEdit();
+        _layoutSaveTimer.Tick += async (_, _) => await SaveLayoutPreferenceAsync(_lifetime.Token);
+        Input("hud-text").TextChanged += (_, _) => QueueLiveEdit("hud:text");
+        Select("hud-anchor").SelectionChanged += (_, _) => QueueLiveEdit("hud:anchor");
+        foreach (var key in "hud-x hud-y hud-width hud-height".Split(' '))
+            Number(key).ValueChanged += (_, _) => QueueLiveEdit("hud:" + key);
         Select("authoring-nodes").SelectionChanged += async (_, _) =>
         {
             if (_presentingAuthoring || IsPreview) return;
@@ -159,6 +246,13 @@ internal sealed partial class GamesWorkspacePage
         { _previewDocument = null; }
         _activeView = view;
     }
+
+    // The Scene destination is not a viewport kind. Showing the creation form must
+    // keep the current 2D/3D/UI viewport option instead of resetting the viewport
+    // to perspective while a scene is being created.
+    private void ShowSceneDestination() => SetWorkspaceView(
+        _lastSceneView == GamesSceneViewKind.Hud ? "ui"
+        : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d");
 
     private async Task ShowSceneViewAsync(string view, CancellationToken token, bool startRenderer = true, Action? validateContext = null)
     {
@@ -247,6 +341,44 @@ internal sealed partial class GamesWorkspacePage
     {
         switch (action)
         {
+            case "set-main-level": await SetMainLevelAsync(token); break;
+            case "apply-level-lighting": await ApplyLevelLightingAsync(token); break;
+            case "setup-level-runtime": await SetUpLevelRuntimeAsync(token); break;
+            case "history-undo": UndoScene(); break;
+            case "history-redo": RedoScene(); break;
+            case "hierarchy-add": ShowComponentDialog(); break;
+            case "component-dialog-close": CloseComponentDialog(); break;
+            case "component-add-ui":
+                Select("component-type").SelectedItem = "Label"; ShowComponentDialog(); break;
+            case "asset-drawer-toggle":
+                _showAssetDrawer = !_showAssetDrawer; PersistLayoutPreference(); Present();
+                if (_showAssetDrawer) await RefreshAssetTilesAsync(token);
+                break;
+            case "asset-drawer-close":
+                _showAssetDrawer = false; PersistLayoutPreference(); Present(); break;
+            case "viewport-maximise":
+                if (_maximisedViewport)
+                {
+                    _maximisedViewport = false;
+                    _showOutliner = _preMaximiseOutliner; _showDetails = _preMaximiseDetails;
+                    _showAssetDrawer = _preMaximiseDrawer;
+                    Label("status", "Restored the editor panels.");
+                }
+                else
+                {
+                    _preMaximiseOutliner = _showOutliner; _preMaximiseDetails = _showDetails;
+                    _preMaximiseDrawer = _showAssetDrawer;
+                    _maximisedViewport = true;
+                    _showOutliner = false; _showDetails = false; _showAssetDrawer = false;
+                    Label("status", "Viewport maximised. Toggle again to restore the editor panels.");
+                }
+                break;
+            case "asset-refresh":
+                DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
+            case "scene-create-close":
+                _showSceneCreation = false; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+            case "output-close": _showOutput = false; Present(); break;
+            case "place-asset": await PlaceAssetAsync(token); break;
             case "open-scene":
                 DemandSaved();
                 if (Select("scene-picker").SelectedItem is SceneChoice choice)
@@ -328,6 +460,7 @@ internal sealed partial class GamesWorkspacePage
                     return text;
                 });
                 _selectedSceneNode = path; Input("component-name").Text = "";
+                _showComponentDialog = false;
                 await RememberSceneSelectionAsync();
                 break;
             }
@@ -393,16 +526,19 @@ internal sealed partial class GamesWorkspacePage
     private void SetNumberVector(string prefix, Vector3 value)
     { Number(prefix + "-x").Value = (decimal)value.X; Number(prefix + "-y").Value = (decimal)value.Y; Number(prefix + "-z").Value = (decimal)value.Z; }
 
-    private void EditScene(Func<GodotSceneDocument, GodotSceneDocumentNode, string> edit)
+    private void EditScene(Func<GodotSceneDocument, GodotSceneDocumentNode, string> edit, string? coalesceKey = null)
     {
         var selected = DemandEditableSceneNode();
         var current = GodotSceneDocument.Parse(Project().Root, _sceneDocument!.SceneRelativePath, Input("source").Text ?? "");
+        var previous = Input("source").Text ?? "";
         var replacement = edit(current, current.GetNode(selected.NodePath));
+        if (replacement == previous) return;
+        PushUndo(previous, coalesceKey);
         Input("source").Text = replacement;
         UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
         Label("status", "Scene draft updated. Save scene publishes these changes to the same project file.");
     }
-    private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale)
+    private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)
     {
         var selected = DemandEditableSceneNode();
         // Translation can remain editable even when a sheared/reflected basis cannot
@@ -415,9 +551,9 @@ internal sealed partial class GamesWorkspacePage
             { text = next.SetRotationDegrees(text, node.Identity, rotation); next = GodotSceneDocument.Parse(doc.ProjectRoot, doc.SceneRelativePath, text); }
             if (selected.Scale is { } originalScale && scale != originalScale) text = next.SetScale(text, node.Identity, scale);
             return text;
-        });
+        }, coalesceKey);
     }
-    private void ApplyHud()
+    private void ApplyHud(string? coalesceKey = null)
     {
         var selected = DemandEditableSceneNode();
         var baseline = _hudBaseline ?? throw new InvalidOperationException("Select a HUD element before applying its properties.");
@@ -432,7 +568,7 @@ internal sealed partial class GamesWorkspacePage
             || x != baseline.X || y != baseline.Y || width != baseline.Width || height != baseline.Height;
         if (changesLayout && baseline.ResolvedSize is not null && ReadHudInspection(selected) != baseline)
             throw new InvalidOperationException("The computed UI layout changed. Reselect the element before applying layout changes. Its text and source draft were preserved.");
-        EditScene((doc, node) => GamesHudEditor.Apply(doc, node, baseline, text, anchors, x, y, width, height));
+        EditScene((doc, node) => GamesHudEditor.Apply(doc, node, baseline, text, anchors, x, y, width, height), coalesceKey);
     }
 
     private void OnEngineStateChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
@@ -654,15 +790,16 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoringViewport()
     {
         var document = IsPreview ? _previewDocument : _sceneDocument;
-        _sceneViewport.ViewKind = IsPreview ? _lastSceneView : _activeView == "ui" ? GamesSceneViewKind.Hud
-            : _activeView == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+        _sceneViewport.ViewKind = EffectiveSceneView;
         _sceneViewport.ShowHudOverlay = IsPreview;
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
-        Label("viewport-mode", IsPreview ? (_enginePreview
+        var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
+            ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
+        Label("viewport-mode", (IsPreview ? (_enginePreview
                 ? _runner.IsRunning ? (_runner.IsPaused ? "Paused · engine" : "Playing · engine") : "Starting · engine"
                 : "Paused · authored scene")
-            : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D · perspective");
+            : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D") + projection);
         Label("viewport-space", _activeView == "ui" ? "Responsive" : "World");
         Label("viewport-footer", _activeView == "ui" ? "CUI Visual Builder · authored scene controls · " + _hudCanvasDescription
             : IsPreview ? "Preview state is separate from saved scene data." : (_selectedSceneNode ?? "No object selected") + " · project scene coordinates");
@@ -690,6 +827,27 @@ internal sealed partial class GamesWorkspacePage
                 .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
             var rows = new List<AuthoringNodeChoice>();
             var visited = new HashSet<string>(StringComparer.Ordinal);
+            var query = Input("hierarchy-search").Text?.Trim() ?? "";
+            var matched = new HashSet<string>(StringComparer.Ordinal);
+            var matchedPaths = new HashSet<string>(sourceNodes.Select(node => node.NodePath), StringComparer.Ordinal);
+            if (query.Length > 0)
+            {
+                var hits = sourceNodes.Where(node => node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || node.NodePath.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+                matched.UnionWith(hits.Select(node => node.NodePath));
+                var pending = hits.Select(node => node.Parent).Where(parent => parent is not null).ToArray();
+                while (pending.Length > 0)
+                {
+                    var next = new List<string?>();
+                    foreach (var path in pending)
+                    {
+                        if (path is null || !matched.Add(path)) continue;
+                        next.Add(sourceNodes.FirstOrDefault(node => node.NodePath == path)?.Parent);
+                    }
+                    pending = next.Where(parent => parent is not null).ToArray();
+                }
+            }
+            else matched.UnionWith(matchedPaths);
             if (_selectedSceneNode is { } selectedPath)
             {
                 var current = sourceNodes.FirstOrDefault(node => node.NodePath == selectedPath);
@@ -700,9 +858,10 @@ internal sealed partial class GamesWorkspacePage
             void Visit(GodotSceneDocumentNode root, int depth)
             {
                 if (!visited.Add(root.NodePath)) return;
-                var show = _activeView != "ui" || root.Control is not null;
+                var show = (_activeView != "ui" || root.Control is not null)
+                    && (query.Length == 0 || matched.Contains(root.NodePath));
                 var descendants = children.GetValueOrDefault(root.NodePath) ?? [];
-                var collapsed = show && _collapsedSceneNodes.Contains(root.NodePath);
+                var collapsed = show && query.Length == 0 && _collapsedSceneNodes.Contains(root.NodePath);
                 if (show) rows.Add(new(root, depth, descendants.Length > 0, collapsed));
                 foreach (var child in descendants)
                 {
@@ -721,7 +880,8 @@ internal sealed partial class GamesWorkspacePage
             Select("authoring-nodes").ItemsSource = nodes;
             Select("authoring-nodes").SelectedItem = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
             var selected = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
-            CuiPropertyPresentation.Set(_controls["toggle-branch"], "Content", selected?.Collapsed == true ? "Expand branch" : "Collapse branch", CuiPropertyLevel.Instance, "Games", order: 2);
+            ToolTip.SetTip(_controls["toggle-branch"], selected?.Collapsed == true
+                ? "Expand the selected branch" : "Collapse the selected branch");
         }
         finally { _presentingAuthoring = false; }
     }
@@ -739,6 +899,9 @@ internal sealed partial class GamesWorkspacePage
         {
             _inspectorIdentity = identity;
             _hudBaseline = null;
+            _applyingInspector = true;
+            try
+            {
             if (selected is not null)
             {
                 SetNumberVector("position", selected.Position);
@@ -766,6 +929,8 @@ internal sealed partial class GamesWorkspacePage
                 .Select(x => new PropertyChoice(x)).ToArray();
             Select("component-property").ItemsSource = properties;
             Select("component-property").SelectedItem = properties.FirstOrDefault(x => x.Property.Name == propertyName) ?? properties.FirstOrDefault();
+            }
+            finally { _applyingInspector = false; }
         }
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview;
         var editable = ready && IsSceneSource && selected?.IsEditable == true;
@@ -808,7 +973,22 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoring()
     {
         if (!_controls.ContainsKey("scene-heading")) return;
+        // CUI authored Number inputs render a tall spinner by default. Scene transforms
+        // stay dense single-line fields so the viewport keeps the available height.
+        foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
+            if (_controls.TryGetValue(key, out var field) && field is NumericUpDown number)
+                number.ShowButtonSpinner = false;
         _bindings.Set("Games.Authoring", IsAuthoring);
+        _bindings.Set("Games.Outliner", IsAuthoring && _showOutliner);
+        _bindings.Set("Games.Details", IsAuthoring && _showDetails);
+        _bindings.Set("Games.ViewportMaximised", IsAuthoring && _maximisedViewport);
+        _bindings.Set("Games.WideLayout", !IsNarrowLayout);
+        _bindings.Set("Games.Axis3D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
+        _bindings.Set("Games.Axis2D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Top2D);
+        _bindings.Set("Games.AssetDrawer", IsAuthoring && _showAssetDrawer);
+        _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
+        _bindings.Set("Games.ComponentDialog", _showComponentDialog);
+        _bindings.Set("Games.EngineRunning", _enginePreview || _authoringVisible || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EnginePreview", _enginePreview);
         _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
@@ -816,6 +996,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.TwoD", _activeView == "2d");
         _bindings.Set("Games.EngineTwoD", _activeView == "2d" && _authoringVisible);
         _bindings.Set("Games.Hud", _activeView == "ui");
+        _bindings.Set("Games.Perspective", !_sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
+        _bindings.Set("Games.Orthographic", _sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
         _bindings.Set("Games.Preview", IsPreview);
         _bindings.Set("Games.EditScene", !IsPreview);
         _bindings.Set("Games.TransformScene", !IsPreview && _activeView != "ui" && !_authoringVisible);
@@ -825,11 +1007,27 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ToolRotate", _sceneViewport.Tool == GamesSceneTool.Rotate);
         _bindings.Set("Games.ToolScale", _sceneViewport.Tool == GamesSceneTool.Scale);
         Label("scene-heading", _sceneDocument?.SceneRelativePath ?? "Choose a scene");
+        var scenePath = _sceneDocument?.SceneRelativePath;
+        // project.godot stores the startup scene as a res:// reference; compare it
+        // with the open project-relative scene path rather than the raw setting.
+        var mainScene = _project?.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
+        var isMainLevel = scenePath is not null && string.Equals(mainScene, scenePath, StringComparison.Ordinal);
+        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : "Level");
+        _bindings.Set("Games.Level", scenePath is not null);
+        var levelStyle = _sceneDocument is null ? GodotLevelLightingStyle.InWorld : GodotLevelStyle.Read(_sceneDocument);
+        var levelStyleLabel = GodotLevelStyle.Label(levelStyle);
+        if (!Equals(Select("level-lighting").SelectedItem, levelStyleLabel))
+            Select("level-lighting").SelectedItem = levelStyleLabel;
+        var levelRuntimeReady = _project?.Files.Any(file =>
+            string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) == true;
+        Label("level-runtime-state", levelRuntimeReady ? "Level runtime ready" : "Runtime not set up");
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved scene draft" : "Saved scene source");
-        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene graph");
+        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Outliner");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset")))
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "projection-perspective" or "projection-orthographic")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
+        Enabled("projection-perspective", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && _sceneViewport.Orthographic);
+        Enabled("projection-orthographic", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && !_sceneViewport.Orthographic);
         PresentScenePicker();
         var assets = _project?.Files.Where(x => x.Kind is GodotFileKind.Asset or GodotFileKind.Resource or GodotFileKind.Script).Select(x => new FileChoice(x)).ToArray() ?? [];
         var selectedAsset = (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath;
@@ -840,21 +1038,148 @@ internal sealed partial class GamesWorkspacePage
         Enabled("preview-restart", ready || _ownedRunCancellation is not null);
         Enabled("stop-preview", ready || _ownedRunCancellation is not null);
         Enabled("focus-game", (_enginePreview && _runner.IsRunning || _authoringVisible && _authoringRunner?.IsRunning == true) && _embeddedHost.HasAttachedGame);
-        CuiPropertyPresentation.Set(_controls["preview-toggle"], "Content",
-            _enginePreview && _runner.IsRunning ? (_runner.IsPaused ? "Resume" : "Pause") : "Play",
-            CuiPropertyLevel.Instance, "Games", order: 2);
+        CuiPropertyPresentation.Set(_controls["preview-toggle"], "Selected",
+            _enginePreview && _runner.IsRunning, CuiPropertyLevel.Instance, "Games", order: 2);
+        ToolTip.SetTip(_controls["preview-toggle"], _enginePreview && _runner.IsRunning
+            ? (_runner.IsPaused ? "Resume the embedded game" : "Pause the embedded game")
+            : "Play the saved scene in the embedded engine");
+        Enabled("history-undo", ready && IsSceneSource && _undo.Count > 0 && !IsPreview);
+        Enabled("history-redo", ready && IsSceneSource && _redo.Count > 0 && !IsPreview);
+        Enabled("set-main-level", ready && IsSceneSource && !HasDirtySource && !IsPreview && !isMainLevel);
+        Enabled("level-lighting", ready && IsSceneSource && !IsPreview);
+        Enabled("apply-level-lighting", ready && IsSceneSource && !IsPreview);
+        Enabled("setup-level-runtime", ready && _project is not null);
+        Enabled("hierarchy-add", ready && IsSceneSource && !IsPreview);
+        Enabled("hierarchy-search", ready && IsSceneSource);
+        Enabled("asset-drawer-toggle", ready);
+        Enabled("asset-drawer-close", ready);
+        Enabled("asset-refresh", ready);
+        Enabled("asset-search", ready);
+        Enabled("asset-kind", ready);
+        Enabled("asset-folders", ready);
+        Enabled("asset-tiles", ready);
+        Enabled("component-add-ui", ready && IsSceneSource && _activeView == "ui" && !IsPreview);
+        SetComponentDialogHelp();
         var notices = _sceneDocument?.Warnings.Concat(_sceneDocument.Nodes.Where(x => x.TransformNotice is not null).Select(x => x.Name + ": " + x.TransformNotice)).Distinct().Take(4).ToArray() ?? [];
-        Label("scene-support", IsPreview ? PreviewSupportMessage()
-            : string.Join(" ", notices.Concat(string.IsNullOrEmpty(_authoringNotice) ? [] : new[] { _authoringNotice })));
+        var supportText = IsPreview ? PreviewSupportMessage()
+            : string.Join(" ", notices.Concat(string.IsNullOrEmpty(_authoringNotice) ? [] : new[] { _authoringNotice }));
+        Label("scene-support", supportText);
+        _bindings.Set("Games.SceneSupportTip", supportText);
+    }
+
+    /// <summary>Persists the start-up world through the real project.godot writer,
+    /// preserving conflict detection and everything else in the file. This is the
+    /// explicit main-level choice, never a hidden change on selection.</summary>
+    private async Task SetMainLevelAsync(CancellationToken token)
+    {
+        var project = Project();
+        var scene = _sceneDocument?.SceneRelativePath
+            ?? throw new InvalidOperationException("Open a level before setting it as the main level.");
+        DemandSaved();
+        if (!scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Only a text scene can be the main level.");
+        var config = await _workspace.ReadAsync(project.Root, "project.godot", token);
+        var lines = config.Text.Replace("\r\n", "\n").Split('\n').ToList();
+        var setting = "run/main_scene=\"res://" + scene + "\"";
+        var application = lines.FindIndex(line => line.Trim() == "[application]");
+        if (application < 0)
+        {
+            application = lines.FindIndex(line => line.TrimStart().StartsWith("[", StringComparison.Ordinal));
+            if (application < 0) application = lines.Count;
+            lines.Insert(application, "[application]");
+        }
+        var end = lines.FindIndex(application + 1, line => line.TrimStart().StartsWith("[", StringComparison.Ordinal));
+        if (end < 0) end = lines.Count;
+        var existing = lines.FindIndex(application + 1, line => line.TrimStart().StartsWith("run/main_scene=", StringComparison.Ordinal));
+        if (existing >= 0 && existing < end) lines[existing] = setting;
+        else lines.Insert(Math.Min(application + 1, end), setting);
+        var updated = string.Join('\n', lines);
+        if (!updated.EndsWith('\n')) updated += "\n";
+        var saved = await _workspace.SaveAsync(project.Root, config, updated, token);
+        var refreshed = await _workspace.OpenAsync(project.Root, token);
+        _project = refreshed;
+        Label("status", "Set " + scene + " as the main level. The game engine now starts this scene; other project settings were preserved.");
+        PresentFiles(); PresentContentsFolders(); PresentAuthoring(); PresentBrowsing();
+    }
+
+    /// <summary>Persists a level's lighting style on the scene root and makes sure the
+    /// trusted runtime is installed, so the saved choice affects actual play and
+    /// export. The scene itself remains the source of truth; only root metadata is
+    /// drafted, and the owner still saves explicitly.</summary>
+    private async Task ApplyLevelLightingAsync(CancellationToken token)
+    {
+        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before changing level lighting.");
+        if (!IsSceneSource || _sceneDocument is not { IsEditable: true })
+            throw new InvalidOperationException("Open the level's scene source before changing its lighting style.");
+        var requested = LevelLightingChoice(Select("level-lighting").SelectedItem as string);
+        var project = Project();
+        // The scene metadata is meaningful only when the runtime that reads it is
+        // present. Install first so a failure cannot leave a Lit-looking draft that
+        // would not change play or export.
+        await EnsureLevelRuntimeAsync(project.Root, token);
+        var current = GodotSceneDocument.Parse(project.Root, _sceneDocument.SceneRelativePath, Input("source").Text ?? "");
+        var previous = Input("source").Text ?? "";
+        var replacement = current.SetLevelLightingStyle(current.SourceText, requested);
+        if (!string.Equals(replacement, previous, StringComparison.Ordinal))
+        {
+            PushUndo(previous, "level-lighting");
+            Input("source").Text = replacement;
+            UpdateAuthoringDocument();
+        }
+        await RefreshFilesAsync(token);
+        PresentAuthoring(); PresentSource();
+        Label("status", "Level lighting set to " + GodotLevelStyle.Label(requested)
+            + " in the scene draft. Save scene to publish it; the level runtime applies it in play and export.");
+    }
+
+    /// <summary>Explicit installation of the trusted level runtime. It provides the
+    /// documented Level.Load API and applies the saved lighting style at runtime;
+    /// an existing different script or conflicting autoload is refused, not replaced.</summary>
+    private async Task SetUpLevelRuntimeAsync(CancellationToken token)
+    {
+        var project = Project();
+        var installer = _workspace as IGodotLevelRuntimeInstaller
+            ?? throw new InvalidOperationException("This project provider cannot install the level runtime.");
+        var result = await installer.EnsureLevelRuntimeAsync(project.Root, token);
+        await RefreshFilesAsync(token);
+        PresentFiles(); PresentContentsFolders(); PresentAuthoring();
+        Label("status", result.ScriptCreated || result.ProjectUpdated
+            ? "Installed the level runtime. Level.Load(\"res://levels/name.tscn\") is available in play and export."
+            : "The level runtime is already installed and up to date.");
+    }
+
+    private async Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token)
+    {
+        var installer = _workspace as IGodotLevelRuntimeInstaller
+            ?? throw new InvalidOperationException("This project provider cannot install the level runtime required for Lit levels.");
+        return await installer.EnsureLevelRuntimeAsync(root, token);
     }
 
     private void LayoutAuthoring(bool narrow)
     {
-        _bindings.Set("Games.SceneColumns", narrow ? "1fr" : IsPreview ? "0 1fr 260" : Bounds.Width < 1000 ? "165 1fr 215" : "205 1fr 245");
-        _bindings.Set("Games.SceneRows", narrow ? "Auto Auto Auto" : "Auto");
-        _bindings.Set("Games.HierarchyRow", narrow ? 1 : 0);
-        _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", narrow ? 0 : 1);
-        _bindings.Set("Games.InspectorRow", narrow ? 2 : 0); _bindings.Set("Games.InspectorColumn", narrow ? 0 : 2);
+        // Narrow windows stack the same three panes instead of dropping them, so the
+        // hierarchy and inspector stay reachable while their own scroll regions persist.
+        _bindings.Set("Games.WideLayout", !narrow);
+        if (narrow)
+        {
+            _bindings.Set("Games.SceneColumns", "1fr");
+            _bindings.Set("Games.SceneRows", _maximisedViewport ? "1fr 0 0" : "1fr 210 232");
+            _bindings.Set("Games.HierarchyRow", 1); _bindings.Set("Games.HierarchyColumn", 0);
+            _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 0);
+            _bindings.Set("Games.InspectorRow", 2); _bindings.Set("Games.InspectorColumn", 0);
+        }
+        else
+        {
+            var hierarchy = _showOutliner ? Math.Clamp((int)_hierarchyWidth, 170, 460) + " 4 " : "0 0 ";
+            var inspector = _showDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 250, 520) : " 0 0";
+            _bindings.Set("Games.SceneColumns", hierarchy + "1fr" + inspector);
+            _bindings.Set("Games.SceneRows", "1fr");
+            _bindings.Set("Games.HierarchyRow", 0); _bindings.Set("Games.HierarchyColumn", 0);
+            _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 2);
+            _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 4);
+        }
+        _bindings.Set("Games.AssetColumns", narrow ? "220 1fr" : "260 1fr");
+        _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
     }
     private void ResetAuthoring()
     {

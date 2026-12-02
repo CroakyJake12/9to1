@@ -21,6 +21,7 @@ public sealed partial class GamesNativeAuthoringTests
         var source = await OpenUiDesignerAsync(host, rig);
         var originalText = source.Text!;
         var window = UiWindow(host);
+        await host.Act("hierarchy-add");
         var palette = host.Get<Button>("palette-label");
         BeginUiPointerDrag(host, palette);
 
@@ -71,6 +72,7 @@ public sealed partial class GamesNativeAuthoringTests
         await using var host = new Mounted(rig, 1480);
         var source = await OpenUiDesignerAsync(host, rig);
         var originalText = source.Text!;
+        await host.Act("hierarchy-add");
         Assert.True(host.Get<Button>("palette-label").IsEffectivelyEnabled);
         await host.Select("HUD/IntrinsicLabel/PlacementParent");
         var parent = GodotSceneDocument.Parse(rig.Project, "level.tscn", source.Text!).GetNode("HUD/IntrinsicLabel/PlacementParent");
@@ -130,6 +132,7 @@ public sealed partial class GamesNativeAuthoringTests
         await using var host = new Mounted(rig, 1480);
         var source = await OpenUiDesignerAsync(host, rig);
         var originalText = source.Text!;
+        await host.Act("hierarchy-add");
         Assert.True(host.Get<Button>("palette-label").IsEffectivelyEnabled);
 
         await host.Select(targetPath);

@@ -6,7 +6,7 @@ public enum GodotLaunchMode { Editor, Run, Check }
 /// <summary>A view of an existing Godot project, never a conversion into the native scene format.</summary>
 public sealed record GodotProjectFile(string RelativePath, GodotFileKind Kind, long Bytes, bool CanEdit);
 public sealed record GodotProjectSnapshot(string Root, string Name, string? MainScene,
-    IReadOnlyList<GodotProjectFile> Files, bool Truncated);
+    IReadOnlyList<GodotProjectFile> Files, bool Truncated, IReadOnlyList<string>? Directories = null);
 public sealed record GodotSourceSnapshot(string RelativePath, string Text, string Sha256, bool Utf8Bom);
 public sealed record GodotRunResult(GodotLaunchMode Mode, int ProcessId, int ExitCode, string Output, bool Stopped, bool OutputTruncated = false);
 /// <summary>Original encoded image bytes with bounded header dimensions; the UI owns decoding and disposal.</summary>
@@ -31,6 +31,42 @@ public interface IGodotProjectFileOperations
     Task CreateDirectoryAsync(string root, string relativePath, CancellationToken token = default);
     Task<GodotProjectFile> ImportAssetAsync(string root, string sourcePath, string relativePath, CancellationToken token = default);
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
+}
+
+/// <summary>Bootstrap of a new game project inside a user-selected empty local
+/// folder: the engine project and the 9to1 manifest are published together, then
+/// the caller adds the initial scene through IGodotProjectFileOperations, because
+/// those operations deliberately require an existing project. An existing file is
+/// never replaced, and a failed manifest publication removes only the files this
+/// operation just wrote.</summary>
+public interface IGodotProjectBootstrap
+{
+    Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName,
+        string mainSceneRelativePath, CancellationToken token = default);
+}
+
+/// <summary>Admitted 9to1 manifest identity for an existing game project.</summary>
+public sealed record GodotProjectManifestSnapshot(string Root, string RelativePath, string Id,
+    string Name, string EngineProject);
+
+/// <summary>Explicit, user-requested conversion of an existing engine project to a
+/// 9to1 game project. Only the manifest is added; the engine project is never
+/// modified, replaced or forced to change format.</summary>
+public interface IGodotProjectManifestWriter
+{
+    Task<GodotProjectManifestSnapshot> CreateManifestAsync(string root, string projectName,
+        CancellationToken token = default);
+}
+
+/// <summary>The trusted level runtime installed into a project when an owner configures
+/// level lighting. Installing is explicit and non-destructive: an existing different
+/// script or a conflicting `Level` autoload is reported, never replaced.</summary>
+public sealed record GodotLevelRuntimeSnapshot(string Root, string RelativePath,
+    bool ScriptCreated, bool ProjectUpdated);
+
+public interface IGodotLevelRuntimeInstaller
+{
+    Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token = default);
 }
 
 /// <summary>

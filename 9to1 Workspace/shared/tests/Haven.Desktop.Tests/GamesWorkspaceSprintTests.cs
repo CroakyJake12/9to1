@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Desktop.Views.Pages.Games;
@@ -53,8 +54,24 @@ public sealed class GamesWorkspaceSprintTests
         public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
         public void Dispose() => _window.Close();
     }
-    private static T Control<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.GetVisualDescendants().OfType<T>().Single(c => c.Name == "games-" + key);
+    private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
+    {
+        var matches = page.GetVisualDescendants().OfType<T>().Where(c => c.Name == "games-" + key).ToArray();
+        return matches.Length == 1 ? matches[0]
+            : throw new InvalidOperationException($"Expected one mounted {typeof(T).Name} named games-{key}; found {matches.Length}. "
+                + "Materialized controls: " + string.Join(", ", page.GetVisualDescendants().OfType<Control>()
+                    .Select(c => c.Name).Where(name => name is not null).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
+    }
+    private static IStorageFile StorageFile(string path)
+    {
+        // The maintained Avalonia local storage item, as returned by the native
+        // picker. Only the returned-item continuation is exercised here.
+        var type = typeof(IStorageFile).Assembly.GetType("Avalonia.Platform.Storage.FileIO.BclStorageFile")
+            ?? throw new InvalidOperationException("The maintained local storage-file type is unavailable.");
+        return (IStorageFile)(Activator.CreateInstance(type, new FileInfo(path))
+            ?? throw new InvalidOperationException("The actual local storage file was not created."));
+    }
+
     private static void ChooseFile(GamesWorkspacePage page, string relative)
     {
         var list = Control<SelectingItemsControl>(page, "files");
@@ -76,20 +93,25 @@ public sealed class GamesWorkspaceSprintTests
             try
             {
                 await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "scripts";
                 await page.ActAsync("new-folder");
                 Assert.True(Directory.Exists(Path.Combine(rig.Project, "scripts")));
                 Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
                 await page.ActAsync("new-script"); mount.Refresh();
+                await page.ActAsync("development"); mount.Refresh();
                 var source = Control<TextBox>(page, "source");
                 Assert.Equal("extends Node\n", source.Text);
                 source.Text += "# authored test edit\n";
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "blocked.gd";
                 await page.ActAsync("new-script");
                 Assert.False(File.Exists(Path.Combine(rig.Project, "blocked.gd"))); Assert.True(page.HasDirtySource);
-                await page.ActAsync("save"); await page.ActAsync("refresh"); mount.Refresh();
+                await page.ActAsync("save"); await page.ActAsync("refresh");
+                await page.ActAsync("development"); mount.Refresh();
                 Assert.Contains("authored test edit", source.Text);
                 Assert.Equal("scripts/new_script.gd", Control<TextBlock>(page, "file-heading").Text);
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
                 await page.ActAsync("new-script");
                 Assert.Contains("already exists", Control<TextBlock>(page, "status").Text);
@@ -112,12 +134,15 @@ public sealed class GamesWorkspaceSprintTests
         using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var mount = new Mount(page, 700);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         Control<SelectingItemsControl>(page, "file-kind").SelectedIndex = 2; mount.Refresh();
         Assert.Single(Control<SelectingItemsControl>(page, "files").Items);
         await page.ActAsync("open-file"); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         Assert.Single(Control<SelectingItemsControl>(page, "scene-nodes").Items);
         Assert.True(Control<Button>(page, "open-node-script").IsEffectivelyEnabled);
-        await page.ActAsync("open-node-script"); mount.Refresh();
+        await page.ActAsync("open-node-script");
+        await page.ActAsync("development"); mount.Refresh();
         Assert.Equal("main.gd", Control<TextBlock>(page, "file-heading").Text);
         var input = Control<TextBox>(page, "source");
         var original = input.Text;
@@ -139,9 +164,11 @@ public sealed class GamesWorkspaceSprintTests
         {
             using var mount = new Mount(page);
             await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+            await page.ActAsync("assets"); mount.Refresh();
             ChooseFile(page, "sprite.png"); await page.ActAsync("open-file"); mount.Refresh();
-            Assert.NotNull(Control<Image>(page, "asset-preview").Source);
             Assert.Equal("sprite.png", Control<TextBlock>(page, "file-heading").Text);
+            await page.ActAsync("assets"); mount.Refresh();
+            Assert.NotNull(Control<Image>(page, "asset-preview").Source);
             Assert.Contains("1 × 1", Control<TextBlock>(page, "asset-info").Text);
             Assert.True(page.PrepareToClose());
         }
@@ -152,9 +179,11 @@ public sealed class GamesWorkspaceSprintTests
         using var reopened = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var reopenedMount = new Mount(reopened);
         await reopened.InitializeAsync(token); reopenedMount.Refresh();
+        await reopened.ActAsync("assets"); reopenedMount.Refresh();
         Assert.Contains("Preview unavailable", Control<TextBlock>(reopened, "asset-info").Text);
         Assert.Null(Control<Image>(reopened, "asset-preview").Source);
-        ChooseFile(reopened, "main.gd"); await reopened.ActAsync("open-file"); reopenedMount.Refresh();
+        ChooseFile(reopened, "main.gd"); await reopened.ActAsync("open-file");
+        await reopened.ActAsync("development"); reopenedMount.Refresh();
         Assert.Equal("main.gd", Control<TextBlock>(reopened, "file-heading").Text);
         Assert.False(Control<TextBox>(reopened, "source").IsReadOnly);
     }
@@ -170,7 +199,8 @@ public sealed class GamesWorkspaceSprintTests
         rig.SaveRuntime(executable);
         using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var mount = new Mount(page);
-        await page.InitializeAsync(token); await page.ActAsync("check"); mount.Refresh();
+        await page.InitializeAsync(token); await page.ActAsync("development");
+        await page.ActAsync("toggle-output"); await page.ActAsync("check"); mount.Refresh();
         Assert.Contains("1 errors", Control<TextBlock>(page, "diagnostic-summary").Text);
         Assert.Contains("code 0", Control<TextBlock>(page, "status").Text);
         Assert.Contains("reported errors", Control<TextBlock>(page, "status").Text);
@@ -223,6 +253,165 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Create_project_writes_a_real_godot_project_in_an_empty_folder_and_opens_its_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var folder = Path.Combine(rig.Root, "new-game");
+        Directory.CreateDirectory(folder);
+        var created = await page.CreateProjectAsync(folder, null, token);
+        mount.Refresh();
+        Assert.Equal(folder, created.Root);
+        Assert.Equal("new-game", created.Name);
+        var configuration = File.ReadAllText(Path.Combine(folder, "project.godot"));
+        Assert.Contains("config/name=\"new-game\"", configuration);
+        Assert.Contains("run/main_scene=\"res://scenes/main.tscn\"", configuration);
+        // The created project must not paint the engine's branded boot splash into the
+        // embedded viewport; the boot surface uses the native neutral canvas colour.
+        Assert.Contains("boot_splash/show_image=false", configuration);
+        Assert.Contains("boot_splash/bg_color=Color(0.09, 0.09, 0.09, 1)", configuration);
+        // A new project is a 9to1 project: the bounded manifest sits beside the
+        // engine project and both files open the same root.
+        var manifestText = File.ReadAllText(Path.Combine(folder, "project.9to1game"));
+        Assert.Contains("\"schema\": \"9to1.game-project\"", manifestText);
+        Assert.Contains("\"version\": 1", manifestText);
+        Assert.Contains("\"project\": \"project.godot\"", manifestText);
+        Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", File.ReadAllText(Path.Combine(folder, "scenes/main.tscn")));
+        Assert.Contains(created.Files, file => file.RelativePath == "scenes/main.tscn"
+            && file.Kind == Haven.Application.Games.GodotFileKind.Scene && file.CanEdit);
+        Assert.Equal("new-game", Control<TextBlock>(page, "project").Text);
+        Assert.Contains("Created a game project", Control<TextBlock>(page, "status").Text);
+        // The project is admitted, so the Projects destination lists it and the Scene
+        // destination holds its scene without leaving Games for the Dev app.
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(folder, Control<TextBlock>(page, "location").Text);
+        Assert.Contains(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>(),
+            item => item.ToString()!.Contains(folder, StringComparison.Ordinal));
+
+        var occupied = Path.Combine(rig.Root, "occupied");
+        Directory.CreateDirectory(occupied);
+        File.WriteAllText(Path.Combine(occupied, "existing.txt"), "keep this file");
+        await Assert.ThrowsAsync<InvalidDataException>(() => page.CreateProjectAsync(occupied, "Other", token));
+        Assert.Equal("keep this file", File.ReadAllText(Path.Combine(occupied, "existing.txt")));
+        Assert.False(File.Exists(Path.Combine(occupied, "project.godot")));
+    }
+
+    [AvaloniaFact]
+    public async Task Opening_the_manifest_entry_point_reaches_the_same_recent_project()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var folder = Path.Combine(rig.Root, "manifest-entry");
+        Directory.CreateDirectory(folder);
+        await page.CreateProjectAsync(folder, null, token); mount.Refresh();
+        // Opening the 9to1 manifest resolves the same canonical root as the engine
+        // entry point, so the recent list keeps one entry, not a duplicate alias.
+        await page.OpenProjectAsync(Path.Combine(folder, "project.9to1game"), token); mount.Refresh();
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(folder, Control<TextBlock>(page, "location").Text);
+        Assert.Equal("manifest-entry", Control<TextBlock>(page, "project").Text);
+        var recent = Control<SelectingItemsControl>(page, "recent").Items.Cast<object>().ToArray();
+        Assert.Single(recent);
+        Assert.Contains(folder, recent[0]!.ToString()!);
+        await page.OpenProjectAsync(Path.Combine(folder, "project.godot"), token); mount.Refresh();
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Single(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>());
+    }
+
+    [AvaloniaFact]
+    public async Task The_native_open_picker_distinguishes_both_project_formats_and_opens_the_returned_entry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        File.WriteAllText(Path.Combine(rig.Project, "project.9to1game"),
+            "{\"schema\": \"9to1.game-project\", \"version\": 1, \"id\": \"" +
+            Guid.NewGuid().ToString("N") + "\", \"name\": \"Picker fixture\", " +
+            "\"engine\": { \"project\": \"project.godot\" }, \"metadata\": {} }");
+        FilePickerOpenOptions? captured = null;
+        await page.OpenProjectFromPickerAsync(options =>
+        {
+            captured = options;
+            return Task.FromResult<IReadOnlyList<IStorageFile>>(
+                [StorageFile(Path.Combine(rig.Project, "project.9to1game"))]);
+        }, token); mount.Refresh();
+        Assert.NotNull(captured);
+        Assert.False(captured.AllowMultiple);
+        Assert.Equal("Open existing game project", captured.Title);
+        Assert.Equal(2, captured.FileTypeFilter!.Count);
+        Assert.Equal("Native game project", captured.FileTypeFilter![0].Name);
+        Assert.Equal(["project.9to1game"], captured.FileTypeFilter![0].Patterns);
+        Assert.Equal("Compatible engine project", captured.FileTypeFilter![1].Name);
+        Assert.Equal(["project.godot"], captured.FileTypeFilter![1].Patterns);
+        // The manifest entry point resolves the engine project's own identity.
+        Assert.Equal("Disposable Games workflow", Control<TextBlock>(page, "project").Text);
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(rig.Project, Control<TextBlock>(page, "location").Text);
+        Assert.Single(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>());
+        // A dismissed picker changes nothing; the admitted project stays visible.
+        await page.OpenProjectFromPickerAsync(
+            _ => Task.FromResult<IReadOnlyList<IStorageFile>>([]), token); mount.Refresh();
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(rig.Project, Control<TextBlock>(page, "location").Text);
+        Assert.Equal("Disposable Games workflow", Control<TextBlock>(page, "project").Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Saving_an_existing_engine_project_as_a_9to1_project_adds_only_the_manifest()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token);
+        await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+        var engine = File.ReadAllBytes(Path.Combine(rig.Project, "project.godot"));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "project.9to1game")));
+        await page.ActAsync("save-native"); mount.Refresh();
+        Assert.True(File.Exists(Path.Combine(rig.Project, "project.9to1game")));
+        Assert.Equal(engine, File.ReadAllBytes(Path.Combine(rig.Project, "project.godot")));
+        var manifest = File.ReadAllText(Path.Combine(rig.Project, "project.9to1game"));
+        Assert.Contains("\"schema\": \"9to1.game-project\"", manifest);
+        Assert.Contains("\"name\": \"Disposable Games workflow\"", manifest);
+        Assert.Contains("Saved project.9to1game", Control<TextBlock>(page, "status").Text);
+        await page.ActAsync("assets"); mount.Refresh();
+        var choices = Control<SelectingItemsControl>(page, "files").Items.Cast<object>().Select(x => x!.ToString()!).ToArray();
+        Assert.Contains(choices, x => x.EndsWith(" · project.9to1game", StringComparison.Ordinal));
+        // A second explicit save refuses to replace the published manifest and
+        // reports the next action instead of accumulating duplicate identity.
+        await page.ActAsync("save-native"); mount.Refresh();
+        Assert.Contains("already has", Control<TextBlock>(page, "status").Text);
+        Assert.Equal(manifest, File.ReadAllText(Path.Combine(rig.Project, "project.9to1game")));
+        Assert.Equal(engine, File.ReadAllBytes(Path.Combine(rig.Project, "project.godot")));
+    }
+
+    [AvaloniaFact]
+    public async Task Choosing_a_scene_destination_without_an_open_project_reports_an_actionable_status()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        // A destination click before any project is opened must not be a silent no-op:
+        // the contextual status row carries the reason and the next step.
+        await page.ActAsync("scene"); mount.Refresh();
+        // The engine status row belongs to an open project; the projects destination
+        // reports the refusal beside its own actions.
+        var notice = Control<TextBlock>(page, "project-notice");
+        Assert.True(notice.IsEffectivelyVisible);
+        Assert.Contains("Open a game project first", notice.Text);
+    }
+
+    [AvaloniaFact]
     public async Task A_failed_preference_write_keeps_the_visible_project_and_files_consistent_with_the_opened_root()
     {
         var token = TestContext.Current.CancellationToken;
@@ -240,13 +429,97 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("Second disposable project", Control<TextBlock>(page, "project").Text);
         await page.ActAsync("projects"); mount.Refresh();
         Assert.Equal(other, Control<TextBlock>(page, "location").Text);
-        await page.ActAsync("development"); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         var choices = Control<SelectingItemsControl>(page, "files").Items.Cast<object>().Select(x => x.ToString()).ToArray();
         Assert.Contains(choices, x => x!.EndsWith(" · second.gd", StringComparison.Ordinal));
         Assert.DoesNotContain(choices, x => x!.EndsWith(" · main.gd", StringComparison.Ordinal));
-        ChooseFile(page, "second.gd"); await page.ActAsync("open-file"); mount.Refresh();
+        ChooseFile(page, "second.gd"); await page.ActAsync("open-file");
+        await page.ActAsync("development"); mount.Refresh();
         Assert.Equal("second.gd", Control<TextBlock>(page, "file-heading").Text);
         Assert.Contains("second project identity", Control<TextBox>(page, "source").Text);
         Assert.Equal(corrupt, File.ReadAllText(preferences));
+    }
+
+    [AvaloniaFact]
+    public async Task Contents_browser_navigates_folders_creates_content_and_imports_multiple_files_safely()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "art"));
+        File.WriteAllText(Path.Combine(rig.Project, "art", "readme.txt"), "art folder");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // Opening a project lands on Contents: the project-scoped browser, not the Scene editor.
+        Assert.True(Control<Button>(page, "contents").IsEffectivelyVisible);
+        Assert.Contains("Disposable Games workflow", Control<TextBlock>(page, "contents-path").Text);
+        Assert.Contains("matching files in this project", Control<TextBlock>(page, "file-count").Text);
+        var folders = Control<SelectingItemsControl>(page, "contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "art");
+        mount.Refresh();
+        Assert.Contains("art", Control<TextBlock>(page, "contents-path").Text);
+        var visible = Control<SelectingItemsControl>(page, "files").Items.Cast<object>().Select(item => item.ToString()).ToArray();
+        Assert.Single(visible); Assert.EndsWith(" · art/readme.txt", visible[0]);
+        await page.ActAsync("contents-up"); mount.Refresh();
+        // Up from a top-level folder lands on the project root, not the all-contents view.
+        Assert.Contains("matching files in the project root", Control<TextBlock>(page, "file-count").Text);
+        Assert.Contains("Project", Control<TextBlock>(page, "contents-path").Text);
+
+        // Create level is visible from Contents, not buried in another destination.
+        Assert.True(Control<Button>(page, "contents-create-level").IsEffectivelyVisible);
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // Add is visible from the browser; folder creation and source creation publish real files.
+        Control<TextBox>(page, "new-path").Text = "notes";
+        await page.ActAsync("new-folder"); mount.Refresh();
+        Assert.True(Directory.Exists(Path.Combine(rig.Project, "notes")));
+        Assert.Contains("notes", Control<TextBlock>(page, "contents-path").Text);
+        Control<TextBox>(page, "new-path").Text = "notes/hello.gd";
+        await page.ActAsync("new-script"); mount.Refresh();
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.gd")));
+
+        // Multi-file import copies into the current folder, keeps originals and never overwrites.
+        var first = Path.Combine(rig.Root, "incoming-one.png");
+        var second = Path.Combine(rig.Root, "incoming-two.txt");
+        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(first, bytes); File.WriteAllText(second, "incoming text");
+        await page.ImportFilesFromPickerAsync(_ => Task.FromResult<IReadOnlyList<IStorageFile>>(
+            [StorageFile(first), StorageFile(second)]), token); mount.Refresh();
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "notes", "incoming-one.png")));
+        Assert.Equal("incoming text", File.ReadAllText(Path.Combine(rig.Project, "notes", "incoming-two.txt")));
+        Assert.Equal(bytes, File.ReadAllBytes(first));
+        Assert.Contains("Imported 2 files", Control<TextBlock>(page, "status").Text);
+        await page.ImportFilesFromPickerAsync(_ => Task.FromResult<IReadOnlyList<IStorageFile>>(
+            [StorageFile(first)]), token); mount.Refresh();
+        Assert.Contains("kept 1 existing file", Control<TextBlock>(page, "status").Text);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "notes", "incoming-one.png")));
+    }
+
+    [AvaloniaFact]
+    public async Task Setting_the_main_level_updates_only_the_startup_scene_in_project_godot()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        File.WriteAllText(Path.Combine(rig.Project, "project.godot"),
+            "config_version=5\n\n[application]\n\nconfig/name=\"Disposable Games workflow\"\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+        Assert.Equal("Level", Control<TextBlock>(page, "level-badge").Text);
+        await page.ActAsync("set-main-level"); mount.Refresh();
+        Assert.Contains("as the main level", Control<TextBlock>(page, "status").Text);
+        var config = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
+        Assert.Contains("run/main_scene=\"res://main.tscn\"", config);
+        Assert.Contains("config/name=\"Disposable Games workflow\"", config);
+        Assert.Contains("renderer/rendering_method=\"gl_compatibility\"", config);
+        Assert.Single(config.Split('\n'), line => line.StartsWith("run/main_scene=", StringComparison.Ordinal));
+        Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
+        Assert.False(Control<Button>(page, "set-main-level").IsEffectivelyEnabled);
     }
 }
