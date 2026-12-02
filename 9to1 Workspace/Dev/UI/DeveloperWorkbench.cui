@@ -327,7 +327,7 @@
           </Container>
         </Container>
         <Container Type="Vertical Stack" id="dev-project-context" CellGap="18" Padding="24" IsVisible="{Binding LayoutProjectVisible}" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
-          <Text Text="Project and source control" FontSize="18" FontWeight="750" />
+          <Text Text="Project and source control" FontSize="18" FontRole="SectionTitle" />
           <Text text="{Binding ProjectSummary}" text-wrapping="Wrap" accessible-name="Existing project and task" foreground="{Resource CuiTextSoftBrush}" />
           <Text text="{Binding ProjectSourceSummary}" text-wrapping="Wrap" accessible-name="Last captured saved source" foreground="{Resource CuiTextSoftBrush}" />
           <Text text="Git shows saved files. Unsaved editor changes are kept separately." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />

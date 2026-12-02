@@ -78,14 +78,15 @@ public sealed class GamesNativeGraphTests
         {
             await Page.InitializeAsync(TestContext.Current.CancellationToken);
             await Page.OpenProjectAsync(rig.Project, TestContext.Current.CancellationToken);
-            await Act("development");
             await OpenFile("project.godot"); // Materialize and retain the real existing source editor before visual mode hides it.
         }
         public async Task OpenFile(string relative)
         {
+            await Act("assets");
             var files = Get<SelectingItemsControl>("files");
             files.SelectedItem = files.ItemsSource!.Cast<object>().Single(item => item.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
             await Act("open-file");
+            await Act("development");
         }
         public async Task Act(string action) { await Page.ActAsync(action); Refresh(); }
         public async Task Click(string name)
@@ -197,7 +198,9 @@ public sealed class GamesNativeGraphTests
         string saved, generated; Guid graphId; int revision;
         await using (var host = new Mounted(rig))
         {
-            await host.Open(rig); host.Get<TextBox>("new-path").Text = GraphPath;
+            await host.Open(rig);
+            await host.Act("assets");
+            host.Get<TextBox>("new-path").Text = GraphPath;
             await host.Click("graph-new");
             Assert.Equal(GraphPath, host.Get<TextBlock>("file-heading").Text);
             Assert.Empty(host.Canvas.Graph!.Graph.Nodes);

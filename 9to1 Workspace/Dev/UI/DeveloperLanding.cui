@@ -12,7 +12,7 @@
       <Container Type="Vertical Stack" id="dev-start-sidebar" CellGap="27" Padding="{Binding StartSidebarPadding}" IsVisible="{Binding StartSidebarVisible}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0" Background="{Resource CuiPanelBrush}">
         <Container Type="Horizontal Stack" CellGap="12" Margin="10 0 0 0">
           <Image Source="ownerbrand:build|code" Width="32" Height="32" />
-          <Text Text="Build" FontSize="21" FontWeight="750" VerticalAlignment="Center" IsVisible="{Binding StartSidebarLabels}" />
+          <Text Text="Build" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center" IsVisible="{Binding StartSidebarLabels}" />
         </Container>
         <Container Type="Vertical Stack" CellGap="5">
           <Button id="dev-start-projects" Action="dev.start.projects" Selected="{Binding StartProjectsSelected}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Projects" Tooltip="Projects" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
@@ -35,7 +35,7 @@
           </Button>
         </Container>
         <Container Type="Vertical Stack" CellGap="9" Padding="13 0" IsVisible="{Binding StartSidebarLabels}">
-          <Text Text="DEVELOP" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="DEVELOP" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
           <Text Text="Open a project to edit source, inspect its preview or run its declared tasks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
@@ -65,7 +65,7 @@
                 <Image Source="icon:plus" Width="23" Height="23" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Container>
               <Container id="dev-start-new-card-title-row" Type="Grid" ColumnSizes="1fr 20" CellGap="10">
-                <Text Text="New project" FontSize="16" FontWeight="800" TextWrapping="Wrap" />
+                <Text Text="New project" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                 <Image id="dev-start-new-card-chevron" Source="icon:chevron-right" Column="1" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Container>
               <Text Text="Choose an installed template and a folder." FontSize="14" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -77,7 +77,7 @@
                 <Image Source="icon:folder-open" Width="23" Height="23" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Container>
               <Container id="dev-start-open-card-title-row" Type="Grid" ColumnSizes="1fr 20" CellGap="10">
-                <Text Text="Open your work" FontSize="16" FontWeight="800" TextWrapping="Wrap" />
+                <Text Text="Open your work" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                 <Image id="dev-start-open-card-chevron" Source="icon:chevron-right" Column="1" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Container>
               <Text Text="Continue a project or open an existing repository." FontSize="14" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -89,7 +89,7 @@
                 <Image Source="icon:puzzle" Width="23" Height="23" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Container>
               <Container id="dev-start-extension-card-title-row" Type="Grid" ColumnSizes="1fr 20" CellGap="10">
-                <Text Text="9to1 Extension" FontSize="16" FontWeight="800" TextWrapping="Wrap" />
+                <Text Text="9to1 Extension" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                 <Image id="dev-start-extension-card-chevron" Source="icon:chevron-right" Column="1" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Container>
               <Text Text="Check installed target and contribution support." FontSize="14" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -97,7 +97,7 @@
           </Button>
         </Container>
         <Container Type="Vertical Stack" id="dev-extension-unavailable" CellGap="12" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding StartIsExtension}" Role="status">
-          <Text Text="Extension setup is not available in this host" FontSize="18" FontWeight="750" TextWrapping="Wrap" />
+          <Text Text="Extension setup is not available in this host" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
           <Text Text="The connected template catalogue does not expose installed extension SDK targets or compatible contributions. Build cannot validate a new extension here. Existing extension source can still be opened as a project." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button Content="Open existing extension source" Action="dev.start.open" IsEnabled="{Binding StartCanNavigate}" HorizontalAlignment="Left" />
         </Container>
@@ -126,7 +126,7 @@
             <Text text="{Binding RetainedAttempt}" text-wrapping="Wrap" accessible-name="Retained manual setup recovery state" foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="dev-landing-template-section" Type="Vertical Stack" CellGap="7" Background="{Resource CuiTransparentBrush}" CornerRadius="0" Padding="0" Row="1" IsVisible="{Binding StartIsNew}">
-            <Text Text="Starting point" FontSize="18" FontWeight="750" />
+            <Text Text="Starting point" FontSize="18" FontRole="SectionTitle" />
             <Container Type="Wrap" CellGap="11">
               <Repeat id="dev-general-starter-tiles" Source="{Binding GeneralStarters}" As="item" Key="{Binding item.SelectionKey}">
                 <Button id="dev-select-general-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
@@ -200,7 +200,7 @@
             <Container id="dev-setup-summary-mark" Type="Grid" Width="57" Height="57" CornerRadius="12" Background="{Resource CuiAccentSoftBrush}" HorizontalAlignment="Left">
               <Image Source="icon:folder" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Container>
-            <Text Text="Project summary" FontSize="17" FontWeight="850" text-wrapping="Wrap" />
+            <Text Text="Project summary" FontSize="17" FontRole="SectionTitle" text-wrapping="Wrap" />
             <Text text="Name" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" font-size="11" />
             <Text text="{Binding StartProjectName}" accessible-name="Project name" font-weight="600" text-wrapping="Wrap" />
             <Text Text="Destination" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
@@ -224,7 +224,7 @@
           </Container>
         </Container>
         <Container id="dev-setup-draft-form" Type="Vertical Stack" CellGap="10" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="22" IsVisible="{Binding SetupFormVisible}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
-          <Text id="dev-setup-draft-heading" Text="Keep your setup choices" FontSize="16" FontWeight="700" />
+          <Text id="dev-setup-draft-heading" Text="Keep your setup choices" FontSize="16" FontRole="SectionTitle" />
           <Input id="dev-setup-draft-name" Type="Text" Value="{Binding SetupDraftName}" PlaceholderText="Setup draft name" AccessibleName="Setup draft name" IsEnabled="{Binding StartInputsEnabled}" MinWidth="0" MinHeight="40" />
           <Text id="dev-setup-draft-name-help" Text="Saved with your project name by default. Rename the setup only if you want a different label; saving creates no folders and starts no agent." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           <Container id="dev-setup-draft-actions" Type="Wrap" CellGap="8">
@@ -235,7 +235,7 @@
         </Container>
         <Container id="dev-landing-saved-section" Type="Vertical Stack" CellGap="15" IsVisible="{Binding StartShowsProjects}">
           <Container Type="Wrap" CellGap="16">
-            <Text Text="Your projects" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+            <Text Text="Your projects" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
             <Input id="dev-project-query" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="290" MinWidth="0" MinHeight="36" CornerRadius="14" Padding="10 4" />
           </Container>
           <Container id="dev-project-views" Type="Wrap" CellGap="6">

@@ -67,7 +67,7 @@ public sealed class GamesPreferencesTests
     }
     private static async Task ChooseFile(Mounted host, string relative)
     {
-        await host.Page.ActAsync("development");
+        await host.Page.ActAsync("assets");
         host.Layout();
         var list = host.Page.GetVisualDescendants().OfType<ListBox>().Single(x => x.Name == "games-files");
         list.SelectedItem = list.Items.Cast<object>().Single(x => x.ToString()!.EndsWith(relative, StringComparison.Ordinal));

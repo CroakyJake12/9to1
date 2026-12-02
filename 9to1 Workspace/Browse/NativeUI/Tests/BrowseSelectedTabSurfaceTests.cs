@@ -150,7 +150,7 @@ public sealed partial class BrowseNativeUiTests
             var icon = Assert.Single(home.GetVisualDescendants().OfType<Image>());
             Assert.NotNull(icon.Source);
             Assert.Equal(17, icon.Bounds.Width);
-            Assert.Equal((FontWeight)800, Title(home).FontWeight);
+            Assert.Equal((FontWeight)CuiAtlasDensityRoles.SelectedNavigationWeight, Title(home).FontWeight);
             Assert.True(Title(home).Padding.Left >= icon.Bounds.Width + 10);
             Assert.Equal(new CornerRadius(9), home.CornerRadius);
 
@@ -166,8 +166,8 @@ public sealed partial class BrowseNativeUiTests
             await Click(window, workspace, Find(window, "BrowseNewTabButton")); Layout(window);
             var tabs = Tabs(window);
             Assert.Equal(2, tabs.Length);
-            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800);
-            var unselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)750);
+            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)CuiAtlasDensityRoles.SelectedNavigationWeight);
+            var unselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)CuiAtlasDensityRoles.NavigationWeight);
 
             // One surface contains both title and close.
             Assert.True(Contains(selected, Title(selected)));
@@ -182,8 +182,8 @@ public sealed partial class BrowseNativeUiTests
 
             // Selecting the other tab (real pointer) moves the joined surface.
             await Pointer(window, workspace, Title(unselected)); Layout(window);
-            Assert.Equal((FontWeight)800, Title(unselected).FontWeight);
-            Assert.Equal((FontWeight)750, Title(selected).FontWeight);
+            Assert.Equal((FontWeight)CuiAtlasDensityRoles.SelectedNavigationWeight, Title(unselected).FontWeight);
+            Assert.Equal((FontWeight)CuiAtlasDensityRoles.NavigationWeight, Title(selected).FontWeight);
         }
         finally { await Retire(window); }
     }
@@ -209,9 +209,9 @@ public sealed partial class BrowseNativeUiTests
 
             var tabs = Tabs(window);
             Assert.Equal(3, tabs.Length);
-            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800);
+            var selected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)CuiAtlasDensityRoles.SelectedNavigationWeight);
             var selectedId = chrome.State.SelectedTabId;
-            var closableUnselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)750 && Close(tab).IsEffectivelyVisible);
+            var closableUnselected = tabs.Single(tab => Title(tab).FontWeight == (FontWeight)CuiAtlasDensityRoles.NavigationWeight && Close(tab).IsEffectivelyVisible);
 
             // A single surface still contains both controls at narrow width.
             Assert.True(Contains(selected, Title(selected)));
@@ -222,7 +222,7 @@ public sealed partial class BrowseNativeUiTests
             Assert.Equal(selectedId, chrome.State.SelectedTabId);
             tabs = Tabs(window);
             Assert.Equal(2, tabs.Length);
-            Assert.False(IsTransparent(tabs.Single(tab => Title(tab).FontWeight == (FontWeight)800).Background));
+            Assert.False(IsTransparent(tabs.Single(tab => Title(tab).FontWeight == (FontWeight)CuiAtlasDensityRoles.SelectedNavigationWeight).Background));
         }
         finally { await Retire(window); }
     }

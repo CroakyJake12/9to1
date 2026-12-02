@@ -76,20 +76,25 @@ public sealed class GamesWorkspaceSprintTests
             try
             {
                 await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "scripts";
                 await page.ActAsync("new-folder");
                 Assert.True(Directory.Exists(Path.Combine(rig.Project, "scripts")));
                 Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
                 await page.ActAsync("new-script"); mount.Refresh();
+                await page.ActAsync("development"); mount.Refresh();
                 var source = Control<TextBox>(page, "source");
                 Assert.Equal("extends Node\n", source.Text);
                 source.Text += "# authored test edit\n";
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "blocked.gd";
                 await page.ActAsync("new-script");
                 Assert.False(File.Exists(Path.Combine(rig.Project, "blocked.gd"))); Assert.True(page.HasDirtySource);
-                await page.ActAsync("save"); await page.ActAsync("refresh"); mount.Refresh();
+                await page.ActAsync("save"); await page.ActAsync("refresh");
+                await page.ActAsync("development"); mount.Refresh();
                 Assert.Contains("authored test edit", source.Text);
                 Assert.Equal("scripts/new_script.gd", Control<TextBlock>(page, "file-heading").Text);
+                await page.ActAsync("assets"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
                 await page.ActAsync("new-script");
                 Assert.Contains("already exists", Control<TextBlock>(page, "status").Text);
@@ -112,12 +117,15 @@ public sealed class GamesWorkspaceSprintTests
         using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var mount = new Mount(page, 700);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         Control<SelectingItemsControl>(page, "file-kind").SelectedIndex = 2; mount.Refresh();
         Assert.Single(Control<SelectingItemsControl>(page, "files").Items);
         await page.ActAsync("open-file"); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         Assert.Single(Control<SelectingItemsControl>(page, "scene-nodes").Items);
         Assert.True(Control<Button>(page, "open-node-script").IsEffectivelyEnabled);
-        await page.ActAsync("open-node-script"); mount.Refresh();
+        await page.ActAsync("open-node-script");
+        await page.ActAsync("development"); mount.Refresh();
         Assert.Equal("main.gd", Control<TextBlock>(page, "file-heading").Text);
         var input = Control<TextBox>(page, "source");
         var original = input.Text;
@@ -139,9 +147,11 @@ public sealed class GamesWorkspaceSprintTests
         {
             using var mount = new Mount(page);
             await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+            await page.ActAsync("assets"); mount.Refresh();
             ChooseFile(page, "sprite.png"); await page.ActAsync("open-file"); mount.Refresh();
-            Assert.NotNull(Control<Image>(page, "asset-preview").Source);
             Assert.Equal("sprite.png", Control<TextBlock>(page, "file-heading").Text);
+            await page.ActAsync("assets"); mount.Refresh();
+            Assert.NotNull(Control<Image>(page, "asset-preview").Source);
             Assert.Contains("1 × 1", Control<TextBlock>(page, "asset-info").Text);
             Assert.True(page.PrepareToClose());
         }
@@ -152,9 +162,11 @@ public sealed class GamesWorkspaceSprintTests
         using var reopened = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var reopenedMount = new Mount(reopened);
         await reopened.InitializeAsync(token); reopenedMount.Refresh();
+        await reopened.ActAsync("assets"); reopenedMount.Refresh();
         Assert.Contains("Preview unavailable", Control<TextBlock>(reopened, "asset-info").Text);
         Assert.Null(Control<Image>(reopened, "asset-preview").Source);
-        ChooseFile(reopened, "main.gd"); await reopened.ActAsync("open-file"); reopenedMount.Refresh();
+        ChooseFile(reopened, "main.gd"); await reopened.ActAsync("open-file");
+        await reopened.ActAsync("development"); reopenedMount.Refresh();
         Assert.Equal("main.gd", Control<TextBlock>(reopened, "file-heading").Text);
         Assert.False(Control<TextBox>(reopened, "source").IsReadOnly);
     }
@@ -170,7 +182,8 @@ public sealed class GamesWorkspaceSprintTests
         rig.SaveRuntime(executable);
         using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var mount = new Mount(page);
-        await page.InitializeAsync(token); await page.ActAsync("check"); mount.Refresh();
+        await page.InitializeAsync(token); await page.ActAsync("development");
+        await page.ActAsync("toggle-output"); await page.ActAsync("check"); mount.Refresh();
         Assert.Contains("1 errors", Control<TextBlock>(page, "diagnostic-summary").Text);
         Assert.Contains("code 0", Control<TextBlock>(page, "status").Text);
         Assert.Contains("reported errors", Control<TextBlock>(page, "status").Text);
@@ -240,11 +253,12 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("Second disposable project", Control<TextBlock>(page, "project").Text);
         await page.ActAsync("projects"); mount.Refresh();
         Assert.Equal(other, Control<TextBlock>(page, "location").Text);
-        await page.ActAsync("development"); mount.Refresh();
+        await page.ActAsync("assets"); mount.Refresh();
         var choices = Control<SelectingItemsControl>(page, "files").Items.Cast<object>().Select(x => x.ToString()).ToArray();
         Assert.Contains(choices, x => x!.EndsWith(" · second.gd", StringComparison.Ordinal));
         Assert.DoesNotContain(choices, x => x!.EndsWith(" · main.gd", StringComparison.Ordinal));
-        ChooseFile(page, "second.gd"); await page.ActAsync("open-file"); mount.Refresh();
+        ChooseFile(page, "second.gd"); await page.ActAsync("open-file");
+        await page.ActAsync("development"); mount.Refresh();
         Assert.Equal("second.gd", Control<TextBlock>(page, "file-heading").Text);
         Assert.Contains("second project identity", Control<TextBox>(page, "source").Text);
         Assert.Equal(corrupt, File.ReadAllText(preferences));

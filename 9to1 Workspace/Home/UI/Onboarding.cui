@@ -89,7 +89,7 @@
           <Container id="onboarding-card" Padding="30 52" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Top" Type="Vertical Stack" CellGap="0">
             <If Condition="{Binding RecoveryRequired}">
               <Container id="onboarding-recovery" Type="Vertical Stack" CellGap="0">
-                <Text id="onboarding-atlas-text-1" Text="GET STARTED" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                <Text id="onboarding-atlas-text-1" Text="GET STARTED" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                 <Text id="onboarding-recovery-title" Text="Your setup needs attention" FontSize="32" FontWeight="900" Margin="0 15" TextWrapping="Wrap" TextAlignment="Center" />
                 <Container id="onboarding-atlas-container-2" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
                   <Text id="onboarding-recovery-code" Text="{Binding RecoveryCode}" Foreground="{Resource CuiAccentTextForegroundBrush}" FontWeight="750" TextWrapping="Wrap" />
@@ -108,7 +108,7 @@
                 <If Condition="{Binding StepWelcome}">
                   <Container id="onboarding-welcome" Type="Vertical Stack" CellGap="0">
                     <Text id="onboarding-logo" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
-                    <Text id="onboarding-atlas-text-4" Text="GET STARTED" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-atlas-text-4" Text="GET STARTED" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                     <Text id="onboarding-welcome-title" Text="Welcome to 9to1" FontSize="32" FontWeight="900" Margin="0 15" TextWrapping="Wrap" TextAlignment="Center" />
                     <Text id="onboarding-welcome-copy" Text="Choose how to set up this device." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
                     <Container id="onboarding-app-icons" Type="Wrap" HorizontalAlignment="Center" CellGap="12" Margin="0 30">
@@ -120,7 +120,7 @@
                       <Image id="onboarding-atlas-image-10" Source="icon:build" Width="48" Height="48" />
                     </Container>
                     <Container id="onboarding-local-choice" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="0">
-                      <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontWeight="850" TextAlignment="Center" TextWrapping="Wrap" />
+                      <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-atlas-text-12" Text="Your documents save locally. You can add an account and AI models whenever you’re ready." Margin="0 12 0 22" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-files-quick-guide" Text="Before your first project, set up an empty workspace folder in Files." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
                       <Button id="onboarding-continue-local" Action="notnow" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
@@ -146,7 +146,7 @@
                 <If Condition="{Binding StepSignIn}">
                   <Container id="onboarding-signin" Type="Vertical Stack" CellGap="0">
                     <Text id="onboarding-atlas-text-22" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" />
-                    <Text id="onboarding-atlas-text-23" Text="ACCOUNT (OPTIONAL)" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-atlas-text-23" Text="ACCOUNT (OPTIONAL)" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                     <Text id="onboarding-signin-title" Text="Sign in to sync" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
                     <Container id="onboarding-atlas-container-24" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
                       <Text id="onboarding-signin-copy" Text="Signing in provides access to cloud and connection features. Your local tools keep working either way." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" FontWeight="650" TextWrapping="Wrap" TextAlignment="Center" />
@@ -160,7 +160,7 @@
                 <If Condition="{Binding StepDownload}">
                   <Container id="onboarding-download" Type="Vertical Stack" CellGap="0">
                     <Text id="onboarding-atlas-text-27" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" />
-                    <Text id="onboarding-atlas-text-28" Text="MODELS (OPTIONAL)" FontSize="12" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                    <Text id="onboarding-atlas-text-28" Text="MODELS (OPTIONAL)" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                     <Text id="onboarding-download-title" Text="Download Models?" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
                     <Container id="onboarding-atlas-container-29" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
                       <Text id="onboarding-download-copy" Text="Local models give you on-device AI. Recommended model downloads are not available in this setup flow yet. Browse and install models in Home’s model settings." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />

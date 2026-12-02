@@ -47,12 +47,12 @@
           <If Condition="{Binding study.topicManagement}">
             <Container Type="Vertical Stack" CellGap="20" accessible-name="Subject topics">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
-                <Text Text="Topics" FontSize="16" FontWeight="850" VerticalAlignment="Center" />
+                <Text Text="Topics" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Button id="study-import-open" Column="1" MinHeight="40" CornerRadius="14" Padding="16,9" action="OpenStudyImport" Content="Import structure" IsVisible="{Binding study.importAvailable}" accessible-name="Import topic structure" />
               </Container>
               <If Condition="{Binding study.importOpen}">
                 <Container Type="Vertical Stack" CellGap="16" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Review before adding topics">
-                  <Text Text="Review before adding topics" FontSize="16" FontWeight="850" TextWrapping="Wrap" />
+                  <Text Text="Review before adding topics" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                   <Text Text="Topic hierarchy · one topic per line, use Section > Topic" TextWrapping="Wrap" />
                   <Input id="study-import-text" Type="Text" Value="{Binding study.importText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxHeight="220" IsEnabled="{Binding study.importCanEdit}" accessible-name="Topic hierarchy" />
                   <Button id="study-import-preview" action="PreviewStudyImport" Content="Preview import" IsEnabled="{Binding study.importCanEdit}" HorizontalAlignment="Left" />
@@ -95,7 +95,7 @@
                   </Repeat>
                 </Container>
                   <Container Type="Vertical Stack" Padding="20" CellGap="16" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                    <Text Text="Add a topic" FontSize="16" FontWeight="850" />
+                    <Text Text="Add a topic" FontSize="16" FontRole="SectionTitle" />
                     <Container Type="Wrap" CellGap="12">
                       <Container Type="Vertical Stack" Width="{Binding study.topicNameWidth}" CellGap="6"><Text Text="Topic name" /><Input id="study-topic-name" Type="Text" Value="{Binding study.topicName}" SubmitAction="SubmitStudyTopic" MinHeight="44" accessible-name="Topic name" /></Container>
                       <Container Type="Vertical Stack" Width="{Binding study.topicSectionWidth}" CellGap="6"><Text Text="Section · optional" /><Input id="study-topic-section" Type="Text" Value="{Binding study.topicSection}" SubmitAction="SubmitStudyTopic" MinHeight="44" accessible-name="Topic section" /></Container>
@@ -127,7 +127,7 @@
           <Button id="study-topic-rename-backdrop" action="CancelStudyRename" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#66000000" BorderWidth="0" CornerRadius="0" accessible-name="Dismiss rename topic" />
           <Container id="study-topic-rename-dialog" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="16" Width="{Binding study.dialogWidth}" MaxHeight="{Binding study.dialogHeight}" Padding="20" CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" accessible-name="Rename topic">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-              <Text Text="Rename topic" FontSize="20" FontWeight="750" VerticalAlignment="Center" />
+              <Text Text="Rename topic" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
               <Button id="study-topic-rename-close" Column="1" action="CancelStudyRename" Content="×" Width="40" Height="40" CornerRadius="20" BorderWidth="0" accessible-name="Close rename topic" />
             </Container>
             <Container Row="1" Type="Vertical Stack" CellGap="8" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False">

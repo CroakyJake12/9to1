@@ -90,14 +90,15 @@ public sealed class GamesGraphAttachmentTests
         {
             await Page.InitializeAsync(TestContext.Current.CancellationToken);
             await Page.OpenProjectAsync(rig.Project, TestContext.Current.CancellationToken);
-            await Act("development"); await OpenFile("project.godot");
+            await OpenFile("project.godot");
         }
         public async Task OpenFile(string relative)
         {
-            await Act("development");
+            await Act("assets");
             var files = Get<SelectingItemsControl>("files");
             files.SelectedItem = files.ItemsSource!.Cast<object>().Single(item => item.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
             await Act("open-file");
+            await Act("development");
         }
         public async Task Export(Rig rig)
         {

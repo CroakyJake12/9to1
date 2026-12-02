@@ -127,7 +127,9 @@ internal sealed partial class GamesWorkspacePage
     {
         RefreshGraphProjection();
         var isFile = IsGraphPath(_source?.RelativePath);
-        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed && _activeView == "development";
+        // The asset drawer also owns graph creation, so its create action must be live
+        // there; the graph surface itself stays with the contextual source pane.
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed && _activeView is "development" or "assets";
         var valid = isFile && _gameplayGraph is not null && _graphToken is not null;
         var selected = _gameplayGraph?.Graph.Nodes.FirstOrDefault(node => node.NodeID == _graphSelection.NodeId);
         _bindings.Set("Games.GraphFile", isFile);
@@ -239,12 +241,12 @@ internal sealed partial class GamesWorkspacePage
         Input("graph-output-path").Text ?? "");
 
     private GraphActionRequest CaptureGraphAction(string action) => new(action, _project, _source, _sourceRevision,
-        Input("source").Text ?? "", _activeView == "development", _graphToken, _graphSelection,
+        Input("source").Text ?? "", _activeView is "development" or "assets", _graphToken, _graphSelection,
         CaptureGraphFields(), Input("new-path").Text ?? "", _pendingGraphCanvasRequest, _graphPreview);
 
     private void DemandGraphContext(GraphActionRequest request)
     {
-        if (_disposed || _retiring || !_initialized || _activeView != "development" || !request.FromDevelopment
+        if (_disposed || _retiring || !_initialized || _activeView is not ("development" or "assets") || !request.FromDevelopment
             || !ReferenceEquals(_project, request.Project) || !ReferenceEquals(_source, request.Source)
             || _sourceRevision != request.SourceRevision || (Input("source").Text ?? "") != request.SourceText)
             throw new InvalidOperationException("The graph source or project changed while this action was pending. The current draft was retained; retry in the intended graph.");

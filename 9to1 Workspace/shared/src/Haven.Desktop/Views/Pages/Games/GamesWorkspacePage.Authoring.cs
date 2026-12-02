@@ -161,7 +161,6 @@ internal sealed partial class GamesWorkspacePage
             if (view is "2d" or "3d" or "ui")
                 Select("component-type").SelectedItem = _componentTypesByView.GetValueOrDefault(view)
                     ?? (view == "ui" ? "Control" : view == "2d" ? "Node2D" : "Node3D");
-            if (view != "development") _showOutput = false;
         }
         if (_activeView == "preview" && view != "preview")
         { _previewDocument = null; }
@@ -865,13 +864,29 @@ internal sealed partial class GamesWorkspacePage
 
     private void LayoutAuthoring(bool narrow)
     {
-        var outliner = _showOutliner && !narrow;
-        var details = _showDetails && !narrow;
-        _bindings.Set("Games.SceneColumns", (outliner ? Bounds.Width < 1200 ? "180 " : "240 " : "0 ") + "1fr" + (details ? Bounds.Width < 1200 ? " 240" : " 320" : " 0"));
-        _bindings.Set("Games.SceneRows", "1fr");
-        _bindings.Set("Games.HierarchyRow", 0);
-        _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 1);
-        _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 2);
+        // Narrow windows stack the same three panes instead of dropping them, so the
+        // outliner and Details stay reachable while their own scroll regions persist.
+        if (narrow)
+        {
+            _bindings.Set("Games.SceneColumns", "1fr");
+            _bindings.Set("Games.SceneRows", "Auto Auto Auto");
+            _bindings.Set("Games.HierarchyRow", 1); _bindings.Set("Games.HierarchyColumn", 0);
+            _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 0);
+            _bindings.Set("Games.InspectorRow", 2); _bindings.Set("Games.InspectorColumn", 0);
+        }
+        else
+        {
+            var outliner = _showOutliner;
+            var details = _showDetails;
+            _bindings.Set("Games.SceneColumns", (outliner ? Bounds.Width < 1200 ? "180 " : "240 " : "0 ") + "1fr" + (details ? Bounds.Width < 1200 ? " 240" : " 320" : " 0"));
+            _bindings.Set("Games.SceneRows", "1fr");
+            _bindings.Set("Games.HierarchyRow", 0); _bindings.Set("Games.HierarchyColumn", 0);
+            _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 1);
+            _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 2);
+        }
+        _bindings.Set("Games.AssetColumns", narrow ? "1fr" : "280 1fr");
+        _bindings.Set("Games.AssetPreviewRow", narrow ? 1 : 0);
+        _bindings.Set("Games.AssetPreviewColumn", narrow ? 0 : 1);
     }
     private void ResetAuthoring()
     {

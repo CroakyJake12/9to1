@@ -19,18 +19,19 @@
           <Text Text="Apps" FontSize="{Binding apps.headingSize}" FontRole="PageTitle" VerticalAlignment="Center" />
           <Container id="home-apps-controls" Type="Grid" Row="{Binding apps.controlsRow}" Column="{Binding apps.controlsColumn}"
                      ColumnSizes="{Binding apps.controlsColumns}" RowSizes="{Binding apps.controlsRows}" CellGap="12">
-            <Container id="home-apps-search-row" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8"
-                       ColumnSpan="{Binding apps.searchColumnSpan}" MinHeight="40" Padding="12 4"
-                       Background="{Resource CuiPanelBrush}" CornerRadius="17">
-              <Image Source="icon:search" Width="19" Height="19" VerticalAlignment="Center" IsHitTestVisible="False" />
-              <Input id="home-app-search" Column="1" Type="Text" Value="{Binding apps.query, mode=TwoWay}"
+            <Container id="home-apps-search-row" Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto Auto"
+                       ColumnSpan="{Binding apps.searchColumnSpan}" MinHeight="40" Padding="12 4" MaxWidth="520"
+                       HorizontalAlignment="Left" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Input id="home-app-search" Type="Text" Value="{Binding apps.query, mode=TwoWay}"
                      AccessibleName="Search apps" PlaceholderText="Search apps" MinWidth="0" FontSize="13" FontWeight="750"
                      Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="0" VerticalContentAlignment="Center" />
-              <Button id="home-apps-clear" Column="2" Action="home.clear-app-query" AccessibleName="Clear app search"
+              <Button id="home-apps-clear" Column="1" Action="home.clear-app-query" AccessibleName="Clear app search"
                       Tooltip="Clear app search" Width="28" Height="28" Padding="6" VerticalAlignment="Center"
                       Chromeless="True" IsVisible="{Binding apps.hasQuery}">
                 <Image Source="icon:close" Width="16" Height="16" />
               </Button>
+              <Text id="home-apps-count" Row="1" ColumnSpan="2" Text="{Binding apps.resultCount}" FontSize="12"
+                    Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Installed app count" />
             </Container>
             <Button id="home-apps-filter" Row="{Binding apps.filterRow}" Column="{Binding apps.filterColumn}"
                     Action="home.app-filters" AccessibleName="{Binding apps.filterLabel}" Tooltip="Filter apps"
@@ -118,7 +119,6 @@
         <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 28 0 0">
           <Container Type="Grid" ColumnSizes="1fr Auto">
             <Text Text="ALL APPS" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="home-apps-count" Column="1" Text="{Binding apps.resultCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="App count" />
           </Container>
           <Repeat Source="{Binding apps.hubs}" As="hub" Key="{Binding hub.key}" Panel="Vertical Stack">
             <Container id="home-apps-hub" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
@@ -158,7 +158,7 @@
           <Container id="home-apps-empty" Type="Vertical Stack" CellGap="8" Padding="20 44" IsVisible="{Binding apps.hasNoResults}"
                      Background="{Resource CuiPanelBrush}" CornerRadius="{Binding apps.cardRadius}" Role="status">
             <Image Source="icon:search" Width="28" Height="28" HorizontalAlignment="Center" />
-            <Text id="home-apps-empty-title" Text="{Binding apps.resultEmptyTitle}" FontSize="18" FontWeight="750" TextAlignment="Center" />
+            <Text id="home-apps-empty-title" Text="{Binding apps.resultEmptyTitle}" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" />
             <Text id="home-apps-empty-detail" Text="{Binding apps.resultEmptyDetail}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" />
             <Button Action="home.clear-app-query" Content="Clear search" IsVisible="{Binding apps.hasQuery}"
                     HorizontalAlignment="Center" MinHeight="36" Margin="0 10 0 0" />

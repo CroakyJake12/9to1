@@ -2,7 +2,7 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche Swarm Mode">
       <Container Type="Vertical Stack" CellGap="8">
-        <Text Text="Swarm Mode" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
+        <Text Text="Swarm Mode" TextWrapping="Wrap" FontRole="SectionTitle" FontSize="17" />
         <Container Type="Wrap" CellGap="8">
           <Button id="sw-monitor" Content="Monitor" />
           <Button id="sw-configure" Content="Configure" />
@@ -85,7 +85,7 @@
             </Container>
           </Container>
           <Button id="sw-find-presets" Content="Find RAM-backed presets" HorizontalAlignment="Left" />
-          <Text Text="Mentor" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
+          <Text Text="Mentor" TextWrapping="Wrap" FontRole="SectionTitle" FontSize="17" />
           <Container Type="Wrap" CellGap="8">
             <Container Type="Vertical Stack" CellGap="6">
               <Text Text="Mentor model and device" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -120,7 +120,7 @@
               <Input id="sw-partial-profile" Type="Select" AccessibleName="Partial mentor profile" Width="220" HorizontalAlignment="Left" />
             </Container>
           </Container>
-          <Text Text="Worker" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
+          <Text Text="Worker" TextWrapping="Wrap" FontRole="SectionTitle" FontSize="17" />
           <Container Type="Wrap" CellGap="8">
             <Container Type="Vertical Stack" CellGap="6">
               <Text Text="Worker model and device" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -178,7 +178,7 @@
             <Button id="sw-remove-role" Content="Remove selected role" />
           </Container>
           <Text id="sw-worker-plan" TextWrapping="Wrap" AccessibleName="Worker plan" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="Check-ins" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
+          <Text Text="Check-ins" TextWrapping="Wrap" FontRole="SectionTitle" FontSize="17" />
           <Container Type="Wrap" CellGap="8">
             <Container Type="Vertical Stack" CellGap="6">
               <Text Text="Scheduling preset" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -211,7 +211,7 @@
               <Input id="sw-on-conflict" Type="Select" AccessibleName="On conflict" Width="135" HorizontalAlignment="Left" />
             </Container>
           </Container>
-          <Text Text="Resource limits and stop conditions" TextWrapping="Wrap" FontWeight="700" FontSize="17" />
+          <Text Text="Resource limits and stop conditions" TextWrapping="Wrap" FontRole="SectionTitle" FontSize="17" />
           <Container Type="Wrap" CellGap="8">
             <Container Type="Vertical Stack" CellGap="6">
               <Text Text="Concurrent workers" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

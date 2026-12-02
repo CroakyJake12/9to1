@@ -85,7 +85,7 @@
       </Container>
       <Container Type="Vertical Stack" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 0 0 1" Padding="0 12">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Text Text="Primary Accent" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+          <Text Text="Primary Accent" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
           <Container Column="1" Type="Overlay"><Theme Name="9to1 Draft Theme Preview">
             <Button Content="{Binding ThemeCreatorPrimaryStyle}" Action="ThemeCreatorSelectPrimary" AccentRole="Primary" AccessibleName="Edit primary accent material" Padding="14 6" CornerRadius="10" />
           </Theme></Container>
@@ -94,7 +94,7 @@
       </Container>
       <Container Type="Vertical Stack" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 0 0 1" Padding="0 12">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Text Text="Secondary Accent" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+          <Text Text="Secondary Accent" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
           <Container Column="1" Type="Overlay"><Theme Name="9to1 Draft Theme Preview">
             <Button Content="{Binding ThemeCreatorSecondaryStyle}" Action="ThemeCreatorSelectSecondary" AccentRole="Secondary" AccessibleName="Edit secondary accent material" Padding="14 6" CornerRadius="10" />
           </Theme></Container>
@@ -103,7 +103,7 @@
       </Container>
       <Container Type="Vertical Stack" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 0 0 1" Padding="0 12">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Text Text="Tertiary Accent" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+          <Text Text="Tertiary Accent" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
           <Container Column="1" Type="Overlay"><Theme Name="9to1 Draft Theme Preview">
             <Button Content="{Binding ThemeCreatorTertiaryStyle}" Action="ThemeCreatorSelectTertiary" AccentRole="Tertiary" AccessibleName="Edit tertiary accent material" Padding="14 6" CornerRadius="10" />
           </Theme></Container>

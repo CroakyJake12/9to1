@@ -106,7 +106,7 @@ def main() -> int:
     if scene_grid is None:
         failures.append("scene editor grid is missing")
     else:
-        if scene_grid.get("RowSizes") != "1fr":
+        if scene_grid.get("RowSizes") not in {"1fr", "{Binding Games.SceneRows}"}:
             failures.append("scene editor grid does not fill the available height")
         for identifier in ("games-hierarchy-title", "games-entity-name"):
             element = by_id.get(identifier)

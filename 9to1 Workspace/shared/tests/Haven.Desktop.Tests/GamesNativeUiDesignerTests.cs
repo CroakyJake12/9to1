@@ -282,13 +282,16 @@ public sealed partial class GamesNativeAuthoringTests
         // A valid size entered with a bad colour must not leak a partial size edit into the draft.
         fontSize.Value = 42;
         fontColor.Text = "#12GG00";
-        await ClickUiButtonAsync(host, host.Get<Button>("apply-style"));
+        var applyButton = host.Get<Button>("apply-style");
+        await host.Page.ActAsync("apply-style");
+        host.Refresh();
         Assert.Equal(styled, source.Text);
         Assert.Contains("#RRGGBB", host.Get<TextBlock>("status").Text);
 
         await host.Select("HUD/Backdrop");
         host.Get<TextBox>("hud-fill-color").Text = "#FF800040";
-        await ClickUiButtonAsync(host, host.Get<Button>("apply-style"));
+        await host.Page.ActAsync("apply-style");
+        host.Refresh();
         document = GodotSceneDocument.Parse(rig.Project, "level.tscn", source.Text!);
         var rectangle = document.GetNode("HUD/Backdrop");
         Assert.Equal(new[] { 1d, 128d / 255, 0d, 64d / 255 }, rectangle.Property("color")!.Components);

@@ -37,7 +37,9 @@ public sealed class GamesAssetPickerAdmissionTests
         Assert.Equal(rig.AssetBytes, File.ReadAllBytes(rig.Imported));
         Assert.Equal(rig.AssetBytes, File.ReadAllBytes(rig.ExternalAsset));
         Assert.NotNull(rig.Get<Image>("asset-preview").Source);
+        await rig.ShowAsync("development");
         Assert.Equal("assets/texture.png", rig.Get<TextBlock>("file-heading").Text);
+        await rig.ShowAsync("assets");
         Assert.Equal(Rig.Script, File.ReadAllText(rig.ScriptPath));
 
         rig.Get<TextBox>("new-path").Text = "assets/";
@@ -61,6 +63,9 @@ public sealed class GamesAssetPickerAdmissionTests
             return denied ? Task.FromException(new UnauthorizedAccessException("Original Games actor changed.")) : Task.CompletedTask;
         });
         await rig.OpenAsync(token);
+        await rig.ShowAsync("development");
+        var source = rig.Get<TextBox>("source");
+        await rig.ShowAsync("assets");
         rig.Get<TextBox>("new-path").Text = "assets/";
         var picker = NewSignal<IReadOnlyList<IStorageFile>>();
         var before = reads;
@@ -80,7 +85,7 @@ public sealed class GamesAssetPickerAdmissionTests
         Assert.IsType<UnauthorizedAccessException>(failure);
         Assert.Equal(before + 1, reads);
         Assert.False(File.Exists(rig.Imported));
-        Assert.Equal(Rig.Script, rig.Get<TextBox>("source").Text);
+        Assert.Equal(Rig.Script, source.Text);
         Assert.Equal(Rig.Script, File.ReadAllText(rig.ScriptPath));
         Assert.Equal(rig.AssetBytes, File.ReadAllBytes(rig.ExternalAsset));
     }
@@ -112,7 +117,7 @@ public sealed class GamesAssetPickerAdmissionTests
             await entered.Task.WaitAsync(Deadline, token);
             Assert.False(pending.IsCompleted);
             if (changeProject) await rig.Page.OpenProjectAsync(rig.OtherProject, token);
-            else rig.Get<TextBox>("source").Text = Rig.Script + "# unsaved current draft\n";
+            else { await rig.ShowAsync("development"); rig.Get<TextBox>("source").Text = Rig.Script + "# unsaved current draft\n"; }
         }
         finally
         {
@@ -161,6 +166,7 @@ public sealed class GamesAssetPickerAdmissionTests
         Assert.True(pending.IsCanceled);
         Assert.Equal(before, reads);
         Assert.False(File.Exists(rig.Imported));
+        await rig.ShowAsync("development");
         Assert.Equal(Rig.Script, rig.Get<TextBox>("source").Text);
         Assert.Equal(rig.AssetBytes, File.ReadAllBytes(rig.ExternalAsset));
     }
@@ -209,13 +215,19 @@ public sealed class GamesAssetPickerAdmissionTests
         {
             await Page.InitializeAsync(token);
             await Page.OpenProjectAsync(Project, token);
-            await Page.ActAsync("development");
+            await Page.ActAsync("assets");
             Refresh();
             var files = Get<SelectingItemsControl>("files");
             files.SelectedItem = files.Items.Cast<object>().Single(value => value.ToString()!.EndsWith(" · main.gd", StringComparison.Ordinal));
-            await Page.ActAsync("open-file"); Refresh();
+            await Page.ActAsync("open-file");
+            await Page.ActAsync("development");
+            Refresh();
             Assert.Equal(Script, Get<TextBox>("source").Text);
+            await Page.ActAsync("assets");
+            Refresh();
         }
+
+        internal async Task ShowAsync(string destination) { await Page.ActAsync(destination); Refresh(); }
 
         internal IStorageFile StorageFile()
         {

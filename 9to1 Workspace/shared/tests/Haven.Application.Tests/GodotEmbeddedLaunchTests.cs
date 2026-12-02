@@ -19,7 +19,7 @@ public sealed class GodotEmbeddedLaunchTests
         var expected = new List<string>
         { "--wid", "12345", "--windowed", "--single-window", "--resolution", "900x500", "--position", "-32000,-32000" };
         if (OperatingSystem.IsLinux()) expected.AddRange(["--display-driver", "x11"]);
-        expected.AddRange(["--headless", "--path", fixture.Root]);
+        expected.AddRange(["--path", fixture.Root]);
         Assert.Equal(expected, start.ArgumentList);
         Assert.False(start.UseShellExecute);
         Assert.True(start.RedirectStandardOutput);

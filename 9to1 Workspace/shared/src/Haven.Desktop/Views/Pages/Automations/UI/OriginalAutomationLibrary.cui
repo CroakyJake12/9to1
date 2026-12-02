@@ -13,11 +13,11 @@
   <Page id="saved-automation-library" AccessibleName="Saved automation library" Background="{Resource CuiWorkspaceBrush}">
     <Container Type="Grid" ColumnSizes="232 1fr" RowSizes="Auto 1fr" id="automation-library-atlas-layout">
       <Container Type="Vertical Stack" Column="1" MinHeight="64" Padding="20,10" CellGap="4" Background="{Resource CuiPanelBrush}">
-        <Text Text="Saved automation library" FontSize="16" FontWeight="650" TextWrapping="Wrap" />
+        <Text Text="Saved automation library" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
         <Text Text="Browse saved settings, review legacy automations, and edit disabled automations with individual Home approval." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
       </Container>
       <Container Type="Vertical Stack" RowSpan="2" id="automation-library-atlas-rail" Padding="12" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
-        <Text Text="Automations" FontSize="18" FontWeight="650" TextWrapping="Wrap" />
+        <Text Text="Automations" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
         <Text Text="LIBRARY" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
         <Input id="automation-library-search" Type="Text" PlaceholderText="Search names and instructions" AccessibleName="Search saved automations" Value="{Binding Search, Mode=TwoWay}" Interactive="{Binding CanRefresh}" MinHeight="36" />
         <Container Type="Vertical Stack" CellGap="8">

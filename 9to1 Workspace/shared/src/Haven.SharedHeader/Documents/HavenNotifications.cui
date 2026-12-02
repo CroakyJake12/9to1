@@ -9,7 +9,7 @@
       <!-- The shared panel shell owns the sole backdrop, frame, close action and
            scrolling viewport. This document supplies notification content only. -->
       <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Stretch">
-        <Text Text="Notifications" FontSize="20" FontWeight="Bold" />
+        <Text Text="Notifications" FontSize="20" FontRole="SectionTitle" />
         <Repeat Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
           <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="8" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
             <Text Text="{Binding n.Title}" FontWeight="SemiBold" />

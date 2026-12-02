@@ -1,10 +1,10 @@
 <Cui id="games.workspace" version="1">
   <Theme Name="user_preference">
     <Page id="games-page" Role="main" AccessibleName="Games" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-      <Container Type="Grid" RowSizes="Auto Auto Auto 1fr Auto" ColumnSizes="1fr" CellGap="0">
+      <Container Type="Grid" RowSizes="Auto Auto Auto 1fr Auto Auto" ColumnSizes="1fr" CellGap="0">
         <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto" CellGap="18" Padding="25 22 25 8">
           <Container Type="Vertical Stack" CellGap="4">
-            <Text Text="Games" FontSize="27" FontWeight="850" />
+            <Text Text="Games" FontSize="27" FontRole="PageTitle" />
             <Text id="games-project" TextWrapping="Wrap" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
@@ -24,6 +24,7 @@
           <Button id="games-preview-toggle" FontSize="12" FontWeight="750" Padding="13 8" MinHeight="32" Content="Play / Pause" AccessibleName="Play or pause the embedded scene" />
           <Button id="games-preview-restart" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" Content="Restart" AccessibleName="Restart the embedded scene" />
           <Button id="games-stop-preview" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" Content="Stop" AccessibleName="Stop the embedded scene" />
+          <Button id="games-play-scene" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" BorderWidth="0" Content="Preview layout" AccessibleName="Preview the authored layout without running project code" />
           <Button id="games-source-pane" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" Content="Source" Selected="{Binding Games.SourcePane}" AccessibleName="Show the selected source in the contextual pane" />
           <Button id="games-outliner-toggle" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" Content="Outliner" Selected="{Binding Games.Outliner}" AccessibleName="Show or collapse the Outliner" />
           <Button id="games-details-toggle" FontSize="12" FontWeight="700" Padding="11 8" MinHeight="32" Content="Details" Selected="{Binding Games.Details}" AccessibleName="Show or collapse the Details inspector" />
@@ -53,7 +54,7 @@
         <Container id="games-library-container-01" Type="Vertical Stack" CellGap="18" IsVisible="{Binding Games.Projects}" Padding="{Binding Games.Padding}" VerticalScrolling="True" VerticalAlignment="Stretch">
           <!-- Atlas v5g-home: section heading, project article, and responsive view-card grid. -->
           <Container id="games-library-container-02" Type="Grid" ColumnSizes="{Binding Games.LibraryHeadingColumns}" RowSizes="{Binding Games.LibraryHeadingRows}" CellGap="16">
-            <Text id="games-library-text-03" Text="Projects" FontSize="18" FontWeight="800" VerticalAlignment="Center" />
+            <Text id="games-library-text-03" Text="Projects" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
             <Container id="games-library-container-04" Column="{Binding Games.LibraryHeadingColumn}" Row="{Binding Games.LibraryHeadingRow}" Type="Grid" ColumnSizes="17 1fr Auto" CellGap="9" Padding="13 4" Background="{Resource CuiPanelBrush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" Width="{Binding Games.LibrarySearchWidth}" HorizontalAlignment="Right">
               <Image id="games-library-image-05" Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
               <Input id="games-project-search" Column="1" Type="Text" AccessibleName="Search saved game projects" PlaceholderText="Search projects" FontSize="12" FontWeight="600" MinHeight="36" MinWidth="0" />
@@ -67,14 +68,14 @@
               <Button id="games-card-art" Padding="0" MinHeight="{Binding Games.LibraryArtHeight}" Background="{Resource CuiWorkspaceBrush}" BorderWidth="0" CornerRadius="0" AccessibleName="Open selected saved project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center">
                 <Container id="games-library-container-08" Type="Vertical Stack" CellGap="12" Padding="24" HorizontalAlignment="Stretch">
                   <Image id="games-library-image-09" Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="52" Height="52" HorizontalAlignment="Center" />
-                  <Text id="games-card-preview" FontSize="22" FontWeight="800" TextWrapping="Wrap" TextAlignment="Center" />
+                  <Text id="games-card-preview" FontSize="22" FontRole="SectionTitle" TextWrapping="Wrap" TextAlignment="Center" />
                   <Text id="games-library-text-10" Text="Godot project" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                 </Container>
               </Button>
               <Container id="games-library-container-11" Column="{Binding Games.LibraryInfoColumn}" Row="{Binding Games.LibraryInfoRow}" Type="Vertical Stack" CellGap="12" Padding="{Binding Games.LibraryInfoPadding}" VerticalAlignment="Center">
                 <Container id="games-library-container-12" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
                   <Container id="games-library-container-13" Type="Vertical Stack" CellGap="5">
-                    <Text id="games-card-name" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
+                    <Text id="games-card-name" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
                     <Text id="games-card-scene" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Button id="games-pin" Column="1" Content="Pin" Chromeless="True" Padding="12 9" MinHeight="40" FontSize="13" FontWeight="750" VerticalAlignment="Top" />
@@ -88,7 +89,7 @@
             </Container>
           </Container>
           <Container id="games-library-container-15" Type="Vertical Stack" CellGap="12" IsVisible="{Binding Games.EmptyProjects}" Padding="30" MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
-            <Text id="games-empty-title" FontSize="18" FontWeight="800" TextAlignment="Center" />
+            <Text id="games-empty-title" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" />
             <Text id="games-empty-description" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextAlignment="Center" />
           </Container>
           <Container Type="Wrap" CellGap="8">
@@ -96,7 +97,7 @@
             <Button id="games-open" Content="Open existing project…" AccessibleName="Choose an existing Godot project" MinHeight="40" Padding="16 9" FontWeight="750" />
           </Container>
           <Container id="games-library-container-16" Type="Vertical Stack" CellGap="15" Margin="0 12 0 0" IsVisible="{Binding Games.HasProjectChoices}">
-            <Text id="games-library-text-17" Text="{Binding Games.LibraryViewsTitle, fallback=Project views}" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
+            <Text id="games-library-text-17" Text="{Binding Games.LibraryViewsTitle, fallback=Project views}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
             <Container id="games-library-container-18" Type="Grid" ColumnSizes="{Binding Games.LibraryViewColumns}" RowSizes="{Binding Games.LibraryViewRows}" CellGap="12">
               <Button id="games-card-3d" Column="{Binding Games.LibraryViewColumn0}" Row="{Binding Games.LibraryViewRow0}" AccessibleName="3D scene" MinHeight="118" Padding="{Binding Games.LibraryViewPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                 <Container id="games-library-container-19" Type="Vertical Stack" CellGap="10">
@@ -153,7 +154,7 @@
         </Container>
         <Container Type="Grid" RowSizes="Auto Auto 1fr" CellGap="8" IsVisible="{Binding Games.Scene}" VerticalAlignment="Stretch">
           <Container Row="0" Type="Wrap" CellGap="8">
-            <Text id="games-scene-heading" FontSize="20" FontWeight="700" />
+            <Text id="games-scene-heading" FontSize="20" FontRole="SectionTitle" />
             <Text id="games-scene-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button id="games-save-scene" Content="Save scene" AccentRole="Primary" />
             <Button id="games-scene-source" Content="Source" AccessibleName="Open the scene source in the contextual source pane" />
@@ -163,8 +164,8 @@
           <Container Row="1" Type="Wrap" CellGap="8" IsVisible="{Binding Games.EditScene}">
             <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" MinWidth="220" />
           </Container>
-          <Container Row="2" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="1fr" CellGap="0" VerticalAlignment="Stretch">
-            <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.Outliner}" Row="0" Column="0" VerticalScrolling="True">
+          <Container Row="2" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" VerticalAlignment="Stretch">
+            <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="True">
               <Text id="games-hierarchy-title" Text="Outliner" FontWeight="700" />
               <Input id="games-authoring-nodes" Type="List" AccessibleName="Scene and HUD elements" MinHeight="120" HorizontalAlignment="Stretch" />
               <Button id="games-toggle-branch" Content="Collapse branch" HorizontalAlignment="Left" />
@@ -188,9 +189,9 @@
               <Text id="games-viewport-footer" Row="2" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               <Text id="games-scene-support" Row="3" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.Details}" Row="0" Column="2" VerticalScrolling="True">
+            <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.Details}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}" VerticalScrolling="True">
               <Text Text="Details" FontWeight="700" />
-              <Text id="games-entity-name" FontSize="17" FontWeight="700" TextWrapping="Wrap" />
+              <Text id="games-entity-name" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text id="games-entity-role" FontWeight="650" TextWrapping="Wrap" />
               <Text id="games-entity-type" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.TransformInspector}">
@@ -255,6 +256,19 @@
                 <Input id="games-component-value" Type="Text" AccessibleName="Component property value" />
                 <Button id="games-apply-property" Content="Apply property to draft" />
               </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.Hud}">
+                <Text Text="Components" FontWeight="700" />
+                <Text Text="Select a Control parent, then drag a component onto its canvas." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button id="games-palette-control" Content="Control" />
+                  <Button id="games-palette-label" Content="Label" />
+                  <Button id="games-palette-button" Content="Button" />
+                  <Button id="games-palette-image" Content="Image" />
+                  <Button id="games-palette-rectangle" Content="Rectangle" />
+                  <Button id="games-palette-panel" Content="Panel" />
+                  <Button id="games-palette-text" Content="Text input" />
+                </Container>
+              </Container>
               <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.EditScene}">
                 <Text Text="Add component" FontWeight="700" />
                 <Input id="games-component-type" Type="Select" AccessibleName="Registered node type" HorizontalAlignment="Stretch" />
@@ -269,12 +283,12 @@
         <Container Type="Vertical Stack" CellGap="12" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.AssetsView}" VerticalScrolling="True">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Container Type="Vertical Stack" CellGap="4">
-              <Text Text="Assets" FontSize="22" FontWeight="800" />
+              <Text Text="Assets" FontSize="22" FontRole="SectionTitle" />
               <Text Text="Project files, textures and scenes from the saved project. Import keeps the original file." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="games-assets-refresh" Column="1" Content="Refresh" AccessibleName="Refresh the project asset list" />
           </Container>
-          <Container Type="Grid" ColumnSizes="minmax(240px, 320px) 1fr" RowSizes="Auto" CellGap="14">
+          <Container Type="Grid" ColumnSizes="{Binding Games.AssetColumns}" RowSizes="Auto Auto" CellGap="14">
             <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
               <Input id="games-file-kind" Type="Select" AccessibleName="Filter project files by kind" HorizontalAlignment="Stretch" />
               <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Find a file or scene" />
@@ -282,7 +296,7 @@
               <Button id="games-open-file" Content="Open selected file" AccentRole="Primary" />
               <Text id="games-file-count" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="8" Column="1" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" VerticalScrolling="True">
+            <Container Type="Vertical Stack" CellGap="8" Row="{Binding Games.AssetPreviewRow}" Column="{Binding Games.AssetPreviewColumn}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" VerticalScrolling="True">
               <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.HasAsset}">
                 <Image id="games-asset-preview" AccessibleName="Selected project asset preview" MaxHeight="360" />
                 <Text id="games-asset-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -321,7 +335,7 @@
         <Container Type="Vertical Stack" CellGap="12" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.SettingsView}" VerticalScrolling="True">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Container Type="Vertical Stack" CellGap="4">
-              <Text Text="Project Settings" FontSize="22" FontWeight="800" />
+              <Text Text="Project Settings" FontSize="22" FontRole="SectionTitle" />
               <Text Text="The saved project.godot and export_presets.cfg values. Open the real configuration source to change input, rendering, physics, dependencies or export settings." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="games-settings-refresh" Column="1" Content="Refresh" AccessibleName="Read the saved project settings again" />
@@ -450,7 +464,9 @@
             </Container>
             <Input id="games-agent-output" Type="Text" AccessibleName="Observed project task output" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="220" />
           </Container>
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.Output}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+        </Container>
+        </Container>
+          <Container Row="4" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.Output}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
             <Container Type="Wrap" CellGap="8">
               <Button id="games-choose-runtime" Content="Advanced: engine override…" />
               <Text id="games-runtime" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -463,9 +479,7 @@
             </Container>
             <Input id="games-output" Type="Text" AccessibleName="Godot output and errors" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="monospace" MinHeight="110" MaxHeight="260" />
           </Container>
-        </Container>
-        </Container>
-        <Container Row="4" Type="Wrap" CellGap="8" Padding="24 6 24 8" IsVisible="{Binding Games.EngineStatus}">
+        <Container Row="5" Type="Wrap" CellGap="8" Padding="24 6 24 8" IsVisible="{Binding Games.EngineStatus}">
           <Text id="games-status" AccessibleName="Games operation status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" />
           <Button id="games-stop" Content="Stop engine" />
         </Container>

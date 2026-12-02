@@ -67,7 +67,7 @@
             <Button id="space-switcher" action="ToggleSwitcher" accessible-name="Switch Space" Tooltip="Switch to another Space" Height="66" MinHeight="44" Padding="7 0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
               <Container Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
                 <Image id="space-heading-icon" Source="{Binding selection.iconSource}" Width="25" Height="25" VerticalAlignment="Center" />
-                <Text Column="1" id="space-heading-name" Text="{Binding selection.name}" FontSize="22" FontWeight="850" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Text Column="1" id="space-heading-name" Text="{Binding selection.name}" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <Image Column="2" id="space-heading-chevron" Source="icon:chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
             </Button>

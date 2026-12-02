@@ -24,10 +24,31 @@ namespace Haven.Desktop.Tests;
 public static class TestAppBuilder
 {
     /// <summary>
+    /// Credential custody requires a private application root and deliberately
+    /// refuses to rewrite an existing insecure one. The developer's real profile
+    /// is not private on every machine, so a headless run must never adopt it:
+    /// give the whole test process its own 0700 data directory instead. This is
+    /// test isolation only; production custody is unchanged and still refuses an
+    /// insecure root rather than repairing it.
+    /// </summary>
+    private static void UseIsolatedDataDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HAVEN_DATA_DIR"))) return;
+        var root = Path.Combine(Path.GetTempPath(), "haven-desktop-tests",
+            Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (OperatingSystem.IsLinux())
+            Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else
+            Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("HAVEN_DATA_DIR", root);
+    }
+
+    /// <summary>
     /// Builds avalonia app from the currently available inputs.
     /// </summary>
     public static AppBuilder BuildAvaloniaApp()
     {
+        UseIsolatedDataDirectory();
         var captureFrames = !string.IsNullOrWhiteSpace(
             Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR"));
         var builder = AppBuilder.Configure<App>();

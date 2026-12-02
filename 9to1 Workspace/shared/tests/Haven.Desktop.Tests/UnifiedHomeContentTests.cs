@@ -2702,6 +2702,9 @@ public sealed partial class UnifiedHomeContentTests
             window = new Window { Width = width, Height = height, Content = page };
             window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             using var frame = window.CaptureRenderedFrame();
+            // The installed-app count follows the production app-record rule, so a new
+            // built-in app updates the expectation instead of breaking a pinned literal.
+            var expectedAppCount = $"{BuiltInModeSeed.Modes.Count(HomeAppHubCatalogue.IsAppRecord)} apps";
             Assert.NotNull(frame);
             Assert.Equal(width, frame.PixelSize.Width); Assert.Equal(height, frame.PixelSize.Height);
             // Preserve the actual frame/mode before checking the requested appearance.
@@ -2732,7 +2735,7 @@ public sealed partial class UnifiedHomeContentTests
                     control => control.Name == "home-apps-count");
                 Assert.Equal("Search apps", AutomationProperties.GetName(search));
                 Assert.Equal("Installed app count", AutomationProperties.GetName(count));
-                Assert.Equal("19 apps", count.Text);
+                Assert.Equal(expectedAppCount, count.Text);
                 Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
                     control => control.Name == "home-apps-clear");
                 AssertSearchGeometry();
@@ -2748,7 +2751,7 @@ public sealed partial class UnifiedHomeContentTests
                 Assert.True(clear.IsEnabled);
                 Assert.Equal("Clear app search", AutomationProperties.GetName(clear));
                 Assert.True(clear.Focus(), "The query-visible Clear action must remain keyboard-focusable.");
-                Assert.Equal("19 apps", count.Text);
+                Assert.Equal(expectedAppCount, count.Text);
                 // Search includes descriptions: Canvas mentions whiteboards/study boards.
                 // Both genuine catalogue matches must remain, with exactly one Boards tile.
                 var filteredTiles = page.GetVisualDescendants().OfType<Button>()
@@ -2767,7 +2770,7 @@ public sealed partial class UnifiedHomeContentTests
                 Assert.False(clear.IsEffectivelyVisible);
                 Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
                     control => control.Name == "home-apps-clear");
-                Assert.Equal("19 apps", count.Text);
+                Assert.Equal(expectedAppCount, count.Text);
                 Assert.Same(search, Assert.Single(page.GetVisualDescendants().OfType<TextBox>(),
                     control => control.Name == "home-app-search"));
                 Assert.True(page.GetVisualDescendants().OfType<Button>()

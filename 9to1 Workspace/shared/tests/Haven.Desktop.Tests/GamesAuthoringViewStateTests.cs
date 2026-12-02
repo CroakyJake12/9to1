@@ -151,12 +151,13 @@ public sealed partial class GamesNativeAuthoringTests
 
     private static async Task OpenSourceFromFileListAsync(Mounted host, string relative)
     {
-        await host.Act("development");
+        await host.Act("assets");
         var files = host.Get<SelectingItemsControl>("files");
         Assert.True(files.IsEffectivelyVisible); Assert.True(files.IsEffectivelyEnabled);
         files.SelectedItem = Assert.Single(files.Items.Cast<object>(),
             x => x.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
         await ClickAuthoringControlAsync(host, "open-file");
+        await host.Act("development");
         Assert.Equal(relative, host.Get<TextBlock>("file-heading").Text);
     }
 

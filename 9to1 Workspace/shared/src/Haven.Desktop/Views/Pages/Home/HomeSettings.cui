@@ -12,7 +12,7 @@
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
             <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="10 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
               <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
-              <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="21" FontWeight="750" VerticalAlignment="Center"
+              <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center"
                     IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
               <Button id="home-settings-back" Column="2" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
                       Width="36" Height="36" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8">
@@ -91,7 +91,7 @@
             <Container id="home-settings-legacy-owner-host" Type="Overlay" IsVisible="{Binding SettingsLegacyOwnerVisible, fallback=false}" />
                       <If Condition="{Binding SettingsDulcheLifecycleVisible, fallback=false}">
                         <Container id="home-settings-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="8">
-                          <Text Text="Keep Models Loaded" FontSize="18" FontWeight="700" />
+                          <Text Text="Keep Models Loaded" FontSize="18" FontRole="SectionTitle" />
                           <Text Text="Choose what Dulche does when you close 9to1." Foreground="{Resource CuiTextSoftBrush}" />
                           <Container Type="Wrap" CellGap="8">
                             <Button id="home-settings-dulche-always" action="DulchePolicyAlways" Content="Always" Selected="{Binding DulchePolicy_always, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />

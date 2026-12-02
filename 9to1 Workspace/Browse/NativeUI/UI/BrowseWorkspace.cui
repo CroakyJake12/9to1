@@ -54,7 +54,7 @@
               <Container id="BrowseTabPresentationGroup" Type="Horizontal Stack" CellGap="0" Margin="{Binding Browse.TabMargin}" Padding="{Binding stripGroup.Padding}" CornerRadius="11" Background="{Binding stripGroup.Background}" AccessibleDescription="{Binding stripGroup.Description}">
               <Repeat Source="{Binding stripGroup.Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
               <Container id="BrowseTabRow" Type="Grid" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="260" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
-                <Button id="BrowseTabButton" HorizontalContentAlignment="Left" action="SelectTab" Text="{Binding tab.Label}" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="36" Padding="{Binding tab.TitlePadding}" FontSize="14" FontWeight="{Binding tab.TitleWeight}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9" />
+                <Button id="BrowseTabButton" HorizontalContentAlignment="Left" action="SelectTab" Text="{Binding tab.Label}" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="36" Padding="{Binding tab.TitlePadding}" FontSize="14" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9" />
                   <Container Type="Context Menu" AccessibleName="Tab actions">
                     <Button Type="Menu Item" Content="New tab" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" />
                     <Button Type="Menu Item" Content="{Binding tab.ContextPinLabel}" action="TabContextPin" Interactive="{Binding tab.CanContextPin}" />
@@ -281,7 +281,7 @@
     <Container id="BrowseTabSearchOverlay" Type="Grid" RowSizes="Auto Auto 1fr" Width="{Binding TabSearchWidth}" MaxHeight="{Binding TabSearchMaxHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 43 18 12" Padding="0 0 0 12" CellGap="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" IsVisible="{Binding TabSearchOpen}" AccessibleName="Search open tabs">
       <Container Type="Grid" ColumnSizes="1fr Auto" Margin="20 16 20 0">
         <Container Type="Vertical Stack" CellGap="2">
-          <Text Text="Open tabs" FontSize="18" FontWeight="800" Foreground="{Resource CuiTextBrush}" />
+          <Text Text="Open tabs" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Text Text="{Binding TabSearchSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}">×</Button>
@@ -503,7 +503,7 @@
     </Container>
     <Container id="BrowseTabGroupMoveOverlay" Type="Overlay" IsVisible="{Binding TabGroupMoveOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Move tab to a group">
       <Container Type="Vertical Stack" Width="360" MaxHeight="420" VerticalScrolling="True" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="14">
-        <Text Text="Move tab to a group" FontSize="18" FontWeight="Bold" />
+        <Text Text="Move tab to a group" FontSize="18" FontRole="SectionTitle" />
         <Repeat Source="{Binding TabGroups}" As="group" Key="{Binding group.Key}">
           <Button id="BrowseJoinContextGroupButton" Text="{Binding group.Name}" action="JoinContextGroup" Interactive="{Binding group.CanJoinContext}" HorizontalContentAlignment="Left" BorderWidth="0" />
         </Repeat>

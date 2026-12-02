@@ -82,6 +82,8 @@ public sealed partial class GamesNativeAuthoringTests
         var external = File.ReadAllText(rig.Scene) + "; external edit after the scene was opened\n";
         File.WriteAllText(rig.Scene, external);
         var externalBytes = File.ReadAllBytes(rig.Scene);
+        await host.Act("development");
+        await host.Act("toggle-output");
         var previousOutput = host.Get<TextBox>("output").Text;
 
         await ClickAuthoringControlAsync(host, "run-engine");
@@ -117,6 +119,7 @@ public sealed partial class GamesNativeAuthoringTests
         var sceneBytes = File.ReadAllBytes(rig.Scene);
         var scriptPath = Path.Combine(rig.Project, "movement.gd");
         var scriptBytes = File.ReadAllBytes(scriptPath);
+        await host.Act("toggle-output");
         var previousOutput = host.Get<TextBox>("output").Text;
 
         await ClickAuthoringControlAsync(host, "run-engine");
