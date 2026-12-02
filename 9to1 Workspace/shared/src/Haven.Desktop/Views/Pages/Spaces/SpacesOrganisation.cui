@@ -12,7 +12,7 @@
     <Container id="organisation-layout" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="14" Padding="20">
       <Container id="organisation-header" Row="0" Type="Vertical Stack" CellGap="10">
         <Container id="organisation-heading-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-          <Text id="organisation-heading" Text="{Binding organisation.title}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+          <Text id="organisation-heading" Text="{Binding organisation.title}" FontSize="26" FontRole="PageTitle" TextWrapping="Wrap" />
           <Button id="organisation-refresh" Column="1" action="Refresh" Content="Refresh" />
         </Container>
         <Text id="organisation-subtitle" Text="{Binding organisation.subtitle}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

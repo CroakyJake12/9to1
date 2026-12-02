@@ -12,7 +12,7 @@
   </Actions>
   <Page id="PictureEditor" AccessibleName="Picture image editor">
     <Container Type="Vertical Stack" VerticalScrolling="True" Margin="18" CellGap="12">
-      <Text FontSize="28" FontWeight="Bold">Picture</Text>
+      <Text FontSize="28" FontRole="PageTitle">Picture</Text>
       <Text TextWrapping="Wrap">Create, edit and export. Your original stays intact.</Text>
       <Container Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto">
         <Button id="NewButton" action="9to1.Picture.New" Margin="0,0,6,6">New</Button>

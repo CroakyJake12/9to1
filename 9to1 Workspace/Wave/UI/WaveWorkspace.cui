@@ -2,7 +2,7 @@
   <Page>
     <Container id="WaveScroll" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
       <Container Type="Vertical Stack" Margin="16" CellGap="10">
-        <Text Text="{Binding ProjectLabel}" FontSize="24" FontWeight="SemiBold" />
+        <Text Text="{Binding ProjectLabel}" FontSize="24" FontRole="PageTitle" />
         <Text Text="{Binding AudioConfiguration}" />
         <Container Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto Auto">
           <Button id="WaveSaveButton" action="9to1.Wave.Save" Margin="0,0,4,4" Interactive="{Binding CanSave}">Save</Button>

@@ -4,7 +4,7 @@
       <Container Type="Vertical Stack" Padding="24" Background="{Resource CuiBackgroundBrush}" VerticalScrolling="True">
         <Container Type="Vertical Stack" MaxWidth="580" HorizontalAlignment="Center" CellGap="0" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}">
           <Container Type="Vertical Stack" Padding="28 26 28 20" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-            <Text Text="9to1 directory missing" FontSize="24" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
+            <Text Text="9to1 directory missing" FontSize="24" FontRole="PageTitle" Foreground="{Resource CuiTextBrush}" />
           </Container>
           <Container Type="Vertical Stack" Padding="28 22" CellGap="12">
             <Text id="files-recovery-detail" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />

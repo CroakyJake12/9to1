@@ -228,7 +228,7 @@
             <Container id="model-picker-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="20" Margin="0 0 0 23">
               <Container Type="Vertical Stack" CellGap="0">
                 <Text id="model-settings-eyebrow" Text="Current conversation" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text id="model-picker-title" Text="Model settings" FontSize="27" FontWeight="800" Margin="0 7 0 0" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
+                <Text id="model-picker-title" Text="Model settings" FontSize="27" FontRole="PageTitle" Margin="0 7 0 0" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
                 <Text id="model-picker-description" Text="Choose the model and participant for each role." FontSize="13" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Container Column="1" Type="Wrap" CellGap="8" VerticalAlignment="Center">

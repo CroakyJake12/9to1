@@ -125,7 +125,7 @@
                   <Container id="library-page" Type="Vertical Stack" VerticalScrolling="{Binding LibraryScroll, fallback=true}" HorizontalScrolling="False" CellGap="{Binding LibrarySectionGap, fallback=16}">
                     <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container Type="Vertical Stack" CellGap="5">
-                        <Text Text="Library" FontSize="34" FontWeight="800" />
+                        <Text Text="Library" FontSize="34" FontRole="PageTitle" />
                         <Text Text="Your documents and files, in one place." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                       </Container>
                     </If>
@@ -302,7 +302,7 @@
                   <Container id="home-settings-page" Type="Vertical Stack">
                     <Container id="home-appearance-settings" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="{Binding HomeAppearanceMaxWidth, fallback=1220}" CellGap="24" Padding="{Binding HomeAppearancePadding, fallback=36 32 36 48}">
                       <Container id="home-palette-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding HomePaletteVisible, fallback=false}">
-                        <Text id="home-palette-title" Text="Accent palette" FontSize="32" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Text id="home-palette-title" Text="Accent palette" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button id="home-palette-back" Column="1" Action="SettingsPaletteBack" Content="Back to appearance" AccessibleName="Back to appearance" FontWeight="700" Padding="14 8" CornerRadius="20" VerticalAlignment="Center" />
                       </Container>
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 0 0 8" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}">

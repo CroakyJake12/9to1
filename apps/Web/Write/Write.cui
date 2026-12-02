@@ -17,7 +17,7 @@
               <AppAccentMenu ID="write-start-accent" Column="1" />
             </Container>
             <Container Type="Vertical Stack" CellGap="8">
-              <Text Text="Write" FontSize="32" FontWeight="SemiBold" />
+              <Text Text="Write" FontSize="32" FontRole="PageTitle" />
               <Text Text="Make room for your next idea." FontSize="18" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Wrap" CellGap="12">

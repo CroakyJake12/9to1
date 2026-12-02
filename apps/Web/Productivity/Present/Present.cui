@@ -154,7 +154,7 @@
               <AppAccentMenu ID="present-start-accent" Column="1" />
             </Container>
             <Container ID="present-ui-3" Type="Vertical Stack" CellGap="8">
-              <Text ID="present-ui-4" Text="Present" FontSize="32" FontWeight="SemiBold" />
+              <Text ID="present-ui-4" Text="Present" FontSize="32" FontRole="PageTitle" />
               <Text ID="present-ui-5" Text="Give your next story a place to start." FontSize="18" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container ID="present-ui-6" Type="Wrap" CellGap="12">
