@@ -73,7 +73,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes".Split(' ')) Mount(key, new ComboBox());
         Mount("files", new ListBox());
-        foreach (var key in ("build create-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
+        foreach (var key in ("build create-project destination-projects destination-scene destination-assets projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play").Split(' '))
         {
             var button = new Button(); Mount(key, button);
@@ -196,6 +196,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "new-script": case "new-folder": case "import-asset":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
+                case "destination-projects": SetWorkspaceView("projects"); break;
+                case "destination-scene": await ShowSceneViewAsync("auto", token); break;
+                case "destination-assets": SetWorkspaceView("development"); break;
                 case "projects": SetWorkspaceView("projects"); break;
                 case "development": SetWorkspaceView("development"); await RememberSceneSelectionAsync(); break;
                 case "3d": case "2d": case "ui":
@@ -654,8 +657,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
+        var scene = !_showProjects && _activeView is not "development";
         _bindings.Set("Games.Projects", _showProjects); _bindings.Set("Games.Development", _activeView == "development");
-        foreach (var key in "open reopen pin projects development refresh open-file choose-runtime copy-help open-chat build create-project".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
+        _bindings.Set("Games.SceneDestination", scene);
+        _bindings.Set("Games.AssetsDestination", !_showProjects && _activeView == "development");
+        foreach (var key in "open reopen pin destination-projects destination-scene destination-assets projects development refresh open-file choose-runtime copy-help open-chat build create-project".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && Select("recent").SelectedItem is ProjectChoice && !HasDirtySource);

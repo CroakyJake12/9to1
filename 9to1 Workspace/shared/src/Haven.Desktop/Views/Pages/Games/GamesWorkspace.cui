@@ -9,15 +9,12 @@
           </Container>
           <Button id="games-build" Column="1" Content="Build projects ↗" AccessibleName="Open Build projects" />
         </Container>
-        <Container Row="1" Type="Horizontal Stack" CellGap="5" Padding="24 0 24 13" HorizontalScrolling="True" AccessibleName="Games view navigation">
-          <Button id="games-projects" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Projects" Selected="{Binding Games.Projects}" />
-          <Button id="games-3d" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="3D" Selected="{Binding Games.ThreeD}" AccessibleName="Open native 3D scene authoring" />
-          <Button id="games-2d" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="2D" Selected="{Binding Games.TwoD}" AccessibleName="Open native 2D scene authoring" />
-          <Button id="games-ui" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="UI" Selected="{Binding Games.Hud}" AccessibleName="Open native game HUD builder" />
-          <Button id="games-development" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Development" Selected="{Binding Games.Development}" />
-          <Button id="games-play" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Play test" Selected="{Binding Games.Preview}" AccessibleName="Open the separate scene preview" />
+        <Container Row="1" Type="Horizontal Stack" CellGap="5" Padding="24 0 24 9" HorizontalScrolling="True" AccessibleName="Games destinations">
+          <Button id="games-destination-projects" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Projects" Selected="{Binding Games.Projects}" />
+          <Button id="games-destination-scene" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Scene" Selected="{Binding Games.SceneDestination}" AccessibleName="Open the scene editor" />
+          <Button id="games-destination-assets" FontSize="12" FontWeight="700" Padding="13 10" MinHeight="36" BorderWidth="0" Content="Assets" Selected="{Binding Games.AssetsDestination}" AccessibleName="Open the project assets" />
         </Container>
-        <Container Row="2" Type="Vertical Stack" CellGap="16" Padding="{Binding Games.Padding}" VerticalScrolling="True">
+        <Container Row="2" Type="Vertical Stack" CellGap="12" Padding="{Binding Games.Padding}" VerticalScrolling="False" MinHeight="0">
         <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.SceneCreation}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
           <Text Text="Create scene" FontWeight="700" />
           <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
@@ -182,6 +179,10 @@
               <Container Type="Wrap" CellGap="6">
                 <Text id="games-viewport-mode" FontSize="11" FontWeight="750" />
                 <Text id="games-viewport-space" Text="World" FontSize="10" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="games-3d" Content="3D" Selected="{Binding Games.EngineThreeD}" IsVisible="{Binding Games.Authoring}" />
+                <Button id="games-2d" Content="2D" Selected="{Binding Games.EngineTwoD}" IsVisible="{Binding Games.Authoring}" />
+                <Button id="games-ui" Content="UI" Selected="{Binding Games.Hud}" IsVisible="{Binding Games.Authoring}" />
+                <Button id="games-play" Content="Play" IsVisible="{Binding Games.Authoring}" />
                 <Button id="games-tool-select" Content="Select" Selected="{Binding Games.ToolSelect}" IsVisible="{Binding Games.EditScene}" />
                 <Button id="games-tool-move" Content="Move" Selected="{Binding Games.ToolMove}" IsVisible="{Binding Games.EditScene}" />
                 <Button id="games-tool-rotate" Content="Rotate" Selected="{Binding Games.ToolRotate}" IsVisible="{Binding Games.TransformScene}" />
@@ -193,8 +194,8 @@
                 <Button id="games-preview-restart" Content="Restart" IsVisible="{Binding Games.Preview}" />
                 <Button id="games-focus-game" Content="Focus viewport" IsVisible="{Binding Games.EngineSurface}" />
               </Container>
-              <Container id="games-scene-viewport" IsVisible="{Binding Games.DataViewport}" Type="Overlay" MinHeight="270" Height="460" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" CornerRadius="{Resource CuiCardRadius}" />
-              <Container id="games-play-host" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" MinHeight="270" Height="460" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" />
+              <Container id="games-scene-viewport" IsVisible="{Binding Games.DataViewport}" Type="Overlay" MinHeight="270" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" CornerRadius="{Resource CuiCardRadius}" />
+              <Container id="games-play-host" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" MinHeight="270" HorizontalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" />
               <Text id="games-viewport-footer" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               <Text id="games-scene-support" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
             </Container>
