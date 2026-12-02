@@ -787,6 +787,19 @@ public static class CuiThemeResourceApplier
         resources["CuiFocusIndicatorThickness"] = settings.HighContrast ? 3d : 2d;
         resources["CuiStateCommunication"] = "IconAndLabel";
 
+        // Atlas v5.2 owner density roles. The Professional appearance is the
+        // Atlas-matched rendering (the same appearance that carries the final
+        // ordinary-button metrics); every other preset and high contrast keep
+        // their existing typography, so the keys are removed rather than
+        // republished with a substitute weight.
+        var ownerDensity = expression.Theme == CuiTheme.Professional && !settings.HighContrast;
+        foreach (var role in CuiAtlasDensityRoles.WeightedRoles)
+        {
+            var key = CuiAtlasDensityRoles.ResourceKey(role);
+            if (ownerDensity) resources[key] = (FontWeight)CuiAtlasDensityRoles.Weight(role);
+            else resources.Remove(key);
+        }
+
         var culture = localization ?? new CuiLocalizationContext();
         resources["CuiCultureName"] = culture.Culture.Name;
         resources["CuiFlowDirection"] = culture.FlowDirection;

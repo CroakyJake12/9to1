@@ -10,7 +10,7 @@
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
                 <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontWeight="800" TextWrapping="Wrap" />
+                <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontRole="PageTitle" TextWrapping="Wrap" />
                 <Text Text="Describe your idea and find the app for it." IsVisible="{Binding explore.welcome}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Button id="home-explore-new" Column="1" Action="ExploreNewBrief" Interactive="{Binding explore.canNew}" IsVisible="{Binding explore.hasConversation}" VerticalAlignment="Top" Padding="14 10" MinHeight="38" CornerRadius="{Resource CuiControlRadius}">New brief</Button>

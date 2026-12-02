@@ -168,6 +168,11 @@ public static class CuiPropertyPresentation
             Watch("CuiInterfaceFontFamily", "FontFamily");
             Watch("CuiFontWeightBody", "FontWeight");
             Watch("CuiFontSizeBody", "FontSize");
+            // Atlas v5.2 owner density roles. Reading one role weight is a
+            // semantic font projection, never a new element property: the role
+            // re-resolves when the active theme republishes it.
+            foreach (var densityRole in CuiAtlasDensityRoles.WeightedRoles)
+                WatchCustom(CuiAtlasDensityRoles.ResourceKey(densityRole), _ => RefreshFontRole());
             Register("FontRole", typeof(CuiFontRole), CuiFontRole.Main, value =>
             { _fontRole = (CuiFontRole)value!; RefreshFontRole(); });
             WatchCustom("CuiCustomTypography", value => { _customFonts = value as CuiCustomFonts; RefreshFontRole(); });
@@ -436,6 +441,15 @@ public static class CuiPropertyPresentation
             if (_customFonts is null)
             {
                 Store.RemoveSource(CuiPropertyLevel.Theme, source);
+                // Atlas v5.2 owner density: the shared shell carries the
+                // semantic weight for page, section, navigation, field and
+                // dialog roles. It sits at theme level (priority 2) so a
+                // deliberate authored instance weight still wins, and it is
+                // absent outside the Atlas-matched appearance.
+                if (CuiAtlasDensityRoles.WeightedRoles.Contains(role) &&
+                    _resources.TryGetValue(CuiAtlasDensityRoles.ResourceKey(role), out var densityWeight) &&
+                    densityWeight is FontWeight roleWeight)
+                    Set("FontWeight", roleWeight, CuiPropertyLevel.Theme, source, 2);
                 return;
             }
             var font = role switch
@@ -444,7 +458,13 @@ public static class CuiPropertyPresentation
                 CuiFontRole.SecondaryButton => _customFonts.SecondaryButton,
                 CuiFontRole.TertiaryButton => _customFonts.TertiaryButton,
                 CuiFontRole.Heading => _customFonts.Heading, CuiFontRole.Body => _customFonts.Body,
-                CuiFontRole.Code => _customFonts.Code, _ => _customFonts.Main
+                CuiFontRole.Code => _customFonts.Code,
+                // These Atlas roles name a title, label or navigation surface;
+                // a custom theme keeps its own heading, body and main typography
+                // for them rather than inventing new user settings.
+                CuiFontRole.PageTitle or CuiFontRole.SectionTitle or CuiFontRole.DialogHeading => _customFonts.Heading,
+                CuiFontRole.SectionLabel or CuiFontRole.FieldLabel => _customFonts.Body,
+                _ => _customFonts.Main
             };
             Set("FontFamily", new FontFamily(CuiCustomThemeFonts.ResourceFamily(font.Family)), CuiPropertyLevel.Theme, source, 2);
             Set("FontWeight", (FontWeight)font.Weight, CuiPropertyLevel.Theme, source, 2);

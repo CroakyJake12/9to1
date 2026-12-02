@@ -4,7 +4,26 @@ using Avalonia.Media;
 
 namespace CakeOS.Cui.Themes;
 
-public enum CuiFontRole { Main, PrimaryButton, SecondaryButton, TertiaryButton, Heading, Body, Code }
+public enum CuiFontRole
+{
+    Main,
+    PrimaryButton,
+    SecondaryButton,
+    TertiaryButton,
+    Heading,
+    Body,
+    Code,
+    // Atlas v5.2 owner density roles. They name a semantic surface, not a new
+    // component, and their built-in weights are defined by
+    // <see cref="CuiAtlasDensityRoles"/>.
+    PageTitle,
+    SectionTitle,
+    SectionLabel,
+    Navigation,
+    SelectedNavigation,
+    FieldLabel,
+    DialogHeading
+}
 public enum CuiAccentRole { None = 0, Primary = 1, Secondary = 2, Tertiary = 3, Text = 4, Negative = 5 }
 
 /// <summary>Backend conversion of a validated portable custom theme into existing shared CUI resources.</summary>
