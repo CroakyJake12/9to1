@@ -93,6 +93,38 @@ public sealed class CuiAtlasDensityRoleTests
     }
 
     [Fact]
+    public async Task Atlas_role_binding_updates_with_the_row_state()
+    {
+        // The shared Settings navigation binds FontRole per row, so the role has
+        // to travel through the literal/binding projection, not only as markup.
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            var resources = new ResourceDictionary();
+            CuiThemeResourceApplier.ApplyToResources(resources,
+                CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional), new());
+            var model = new CuiViewModel();
+            model.Set("RowRole", "Navigation");
+            using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
+            var (root, diagnostics) = loader.LoadMarkup("<Page><Container Type='Vertical Stack'>" +
+                "<Text Text='Row' FontRole='{Binding RowRole}'/>" +
+                "</Container></Page>");
+            Assert.Empty(diagnostics); Assert.NotNull(root); loader.WireBindings(root!);
+            var window = new Window { Content = root, Resources = resources, Width = 480, Height = 480 };
+            try
+            {
+                window.Show(); window.UpdateLayout();
+                var row = root!.GetVisualDescendants().OfType<TextBlock>().Single();
+                Assert.Equal((FontWeight)700, row.FontWeight);
+                model.Set("RowRole", "SelectedNavigation");
+                loader.RefreshBindings(); window.UpdateLayout();
+                Assert.Equal((FontWeight)800, row.FontWeight);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Atlas_roles_keep_custom_theme_heading_and_body_typography()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));

@@ -9,7 +9,7 @@
           <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="35">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
-                <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontRole="PageTitle" TextWrapping="Wrap" />
                 <Text Text="Describe your idea and find the app for it." IsVisible="{Binding explore.welcome}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>

@@ -39,10 +39,10 @@
           </Container>
         </Container>
         <Container Column="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="34 24 36 32" CellGap="13">
-          <Text IsVisible="{Binding ShowTitle, fallback=true}" Text="{Binding Scope}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text IsVisible="{Binding ShowTitle, fallback=true}" Text="{Binding Scope}" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
           <Text IsVisible="{Binding ShowTitle, fallback=true}" Text="{Binding Heading}" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" />
           <Text Text="{Binding Description}" IsVisible="{Binding HasDescription, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="{Binding SectionTitle}" IsVisible="{Binding ShowSectionTitle, fallback=false}" FontSize="18" FontWeight="700" />
+          <Text Text="{Binding SectionTitle}" IsVisible="{Binding ShowSectionTitle, fallback=false}" FontSize="18" FontRole="SectionTitle" />
           <Container id="settings-owner" Type="Vertical Stack" AccessibleName="Current settings controls" />
           <Repeat Source="{Binding Links}" As="link" Key="{Binding link.Key}" Panel="Vertical Stack">
             <Button action="RelatedSetting" AccessibleName="{Binding link.Accessible}" BorderThickness="0 0 0 1" BorderColor="{Resource CuiLineBrush}"
