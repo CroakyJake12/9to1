@@ -33,14 +33,29 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
-/// <summary>Bootstrap of a new plain Godot project inside a user-selected empty
-/// local folder. Only project.godot is published here; the caller then adds the
-/// initial scene through IGodotProjectFileOperations, because those operations
-/// deliberately require an existing project. An existing file is never replaced.</summary>
+/// <summary>Bootstrap of a new game project inside a user-selected empty local
+/// folder: the engine project and the 9to1 manifest are published together, then
+/// the caller adds the initial scene through IGodotProjectFileOperations, because
+/// those operations deliberately require an existing project. An existing file is
+/// never replaced, and a failed manifest publication removes only the files this
+/// operation just wrote.</summary>
 public interface IGodotProjectBootstrap
 {
     Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName,
         string mainSceneRelativePath, CancellationToken token = default);
+}
+
+/// <summary>Admitted 9to1 manifest identity for an existing game project.</summary>
+public sealed record GodotProjectManifestSnapshot(string Root, string RelativePath, string Id,
+    string Name, string EngineProject);
+
+/// <summary>Explicit, user-requested conversion of an existing engine project to a
+/// 9to1 game project. Only the manifest is added; the engine project is never
+/// modified, replaced or forced to change format.</summary>
+public interface IGodotProjectManifestWriter
+{
+    Task<GodotProjectManifestSnapshot> CreateManifestAsync(string root, string projectName,
+        CancellationToken token = default);
 }
 
 /// <summary>

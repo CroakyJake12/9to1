@@ -436,7 +436,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task CreateGraphAsync(GraphActionRequest request, CancellationToken token)
     {
-        var project = request.Project ?? throw new InvalidOperationException("Open a Godot project first.");
+        var project = request.Project ?? throw new InvalidOperationException("Open a game project first.");
         DemandSaved();
         var relative = GodotDiagnostics.SafeProjectRelativePath(request.NewPath.Trim())
             ?? throw new InvalidDataException("Enter a safe relative .9to1graph.json path in an existing project folder.");

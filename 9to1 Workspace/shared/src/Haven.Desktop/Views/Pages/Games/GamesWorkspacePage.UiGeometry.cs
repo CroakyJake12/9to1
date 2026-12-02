@@ -73,7 +73,7 @@ internal sealed partial class GamesWorkspacePage
             throw new InvalidOperationException("Wait for this scene's current UI layout before placing a component.");
         }
         if (!HasSupportedHudAncestors(parent, _sceneDocument!))
-            throw new InvalidOperationException("This parent requires Godot's computed layout before placing a component.");
+            throw new InvalidOperationException("This parent requires the engine's computed layout before placing a component.");
         var outer = HudParentRect(parent, _sceneDocument!);
         var layout = parent.Control!.ResolveRect(new((float)outer.Width, (float)outer.Height));
         return new(new Rect(outer.X + layout.X, outer.Y + layout.Y, layout.Width, layout.Height), new(layout.Width, layout.Height));

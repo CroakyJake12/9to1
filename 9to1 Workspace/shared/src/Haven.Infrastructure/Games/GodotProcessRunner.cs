@@ -11,7 +11,7 @@ namespace Haven.Infrastructure.Games;
 /// A Run/Check process remains owned until its exit is observed and its output capture settles.</summary>
 public sealed class GodotProcessRunner
 {
-    private const string ExternalEditorUnavailable = "External Godot editor launches are disabled; author scenes in the native Games views.";
+    private const string ExternalEditorUnavailable = "External editor launches are disabled; author scenes in the native Games views.";
     private const int MaximumOutputCharacters = 131072;
     private static readonly TimeSpan OutputDrainGrace = TimeSpan.FromSeconds(2);
     private sealed class RunState(Process process, GodotLaunchMode mode, bool readyToPause)
@@ -98,7 +98,7 @@ public sealed class GodotProcessRunner
     {
         if (mode == GodotLaunchMode.Editor) throw new NotSupportedException(ExternalEditorUnavailable);
         if (!Enum.IsDefined(mode) || !Path.IsPathFullyQualified(executable) || !File.Exists(executable))
-            throw new InvalidDataException("Select the installed Godot executable before running this project.");
+            throw new InvalidDataException("Select the installed game engine executable before running this project.");
         if (embeddedWindow is not null)
         {
             if (mode != GodotLaunchMode.Run)
@@ -108,7 +108,7 @@ public sealed class GodotProcessRunner
                 throw new InvalidDataException("The embedded game window is unavailable or its pixel dimensions are invalid.");
             if (!(OperatingSystem.IsLinux() && embeddedWindow.HandleDescriptor == "XID")
                 && !(OperatingSystem.IsWindows() && embeddedWindow.HandleDescriptor == "HWND"))
-                throw new PlatformNotSupportedException("Embedded Godot play requires a real X11 or Windows child window. No external-window fallback is permitted.");
+                throw new PlatformNotSupportedException("Embedded play requires a real X11 or Windows child window. No external-window fallback is permitted.");
         }
         _ = LocalGodotProjectWorkspace.Resolve(projectRoot, "project.godot");
         if (sceneRelativePath is not null)
@@ -171,9 +171,9 @@ public sealed class GodotProcessRunner
         lock (_gate)
         {
             if (_run is not null)
-            { run.DrainCancellation.Dispose(); process.Dispose(); throw new InvalidOperationException("Stop the current Godot run before starting another."); }
+            { run.DrainCancellation.Dispose(); process.Dispose(); throw new InvalidOperationException("Stop the current game run before starting another."); }
             _run = run;
-            try { if (!process.Start()) throw new IOException("Godot did not start."); }
+            try { if (!process.Start()) throw new IOException("The game engine did not start."); }
             catch { _run = null; run.DrainCancellation.Dispose(); process.Dispose(); throw; }
         }
         var pid = process.Id;

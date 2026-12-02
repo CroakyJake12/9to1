@@ -28,6 +28,43 @@ FORBIDDEN_DESTINATIONS = {"games-development", "games-play"}
 SCENE_UTILITY = {"games-scene-create-path", "games-graph-attach-scene"}
 
 
+def check_project_formats(cui_text: str) -> list[str]:
+    """The open route accepts both project formats and ordinary UI text stays
+    engine-neutral. This is a source contract, not native picker evidence."""
+    failures: list[str] = []
+    page_path = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspacePage.cs"
+    creation_path = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspacePage.ProjectCreation.cs"
+    workspace_path = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/LocalGodotProjectWorkspace.cs"
+    manifest_path = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/GameProjectManifest.cs"
+    page = page_path.read_text(encoding="utf-8")
+    creation = creation_path.read_text(encoding="utf-8")
+    # The picker route and new-project reporting are partial page sources.
+    route = page + creation
+    workspace = workspace_path.read_text(encoding="utf-8")
+    manifest = manifest_path.read_text(encoding="utf-8")
+    for required, text, description in (
+        ('Patterns = ["project.9to1game"]', route, "the Open picker lists the 9to1 game project file"),
+        ('Patterns = ["project.godot"]', route, "the Open picker lists the compatible engine project file"),
+        ("Native game project", route, "the Open filter names the native game project"),
+        ("Compatible engine project", route, "the Open filter names the compatible engine project"),
+        ("project.9to1game", creation, "new projects report the 9to1 manifest they write"),
+        ("IGodotProjectManifestWriter", workspace, "the explicit conversion route is unavailable"),
+        ('FileName = "project.9to1game"', manifest, "the manifest file name is not the 9to1 one"),
+        ("DemandEngineEntry", workspace, "the manifest engine entry point is not validated"),
+    ):
+        if required not in text:
+            failures.append("missing " + description)
+    for element in ElementTree.fromstring(cui_text).iter():
+        for attribute in ("Text", "Content", "AccessibleName", "PlaceholderText", "ToolTip.Tip"):
+            if "Godot" in (element.get(attribute) or ""):
+                failures.append("user-facing Godot wording remains on " + (element.get("id") or attribute))
+    for forbidden in ('"Create a new Godot project', '"Open a Godot project', '"Godot project files"',
+                      '"Godot source editor"'):
+        if forbidden in page:
+            failures.append("user-facing engine wording remains: " + forbidden)
+    return failures
+
+
 def main() -> int:
     failures: list[str] = []
     text = CUI.read_text(encoding="utf-8")
@@ -169,6 +206,8 @@ def main() -> int:
     viewport = VIEWPORT.read_text(encoding="utf-8")
     if "public bool Orthographic" not in viewport or "CreateOrthographic(" not in viewport:
         failures.append("the 3D viewport has no real orthographic projection option")
+
+    failures.extend(check_project_formats(text))
 
     if failures:
         for failure in failures:

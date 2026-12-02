@@ -46,7 +46,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("scene-create-path", ready); Input("scene-create-path").IsReadOnly = !ready;
         Enabled("scene-create-type", ready);
         Enabled("create-scene", ready && !HasDirtySource);
-        Label("scene-create-project", _project is null ? "Open a Godot project to create its first scene."
+        Label("scene-create-project", _project is null ? "Open a game project to create its first scene."
             : "Save in " + _project.Name + " · " + _project.Root);
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
             : "Use a .tscn path in an existing project folder. Creates and opens one scene; the project's main scene setting stays as authored.");
@@ -68,7 +68,7 @@ internal sealed partial class GamesWorkspacePage
     {
         token.ThrowIfCancellationRequested();
         if (request.FromPreview || IsPreview) throw new InvalidOperationException("Return to scene authoring before creating a scene.");
-        var project = request.Project ?? throw new InvalidOperationException("Open a Godot project before creating a scene.");
+        var project = request.Project ?? throw new InvalidOperationException("Open a game project before creating a scene.");
         DemandSceneCreationContext(project, request.Source, request.Revision);
         var relative = GodotDiagnostics.SafeProjectRelativePath(request.Path.Trim())
             ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");

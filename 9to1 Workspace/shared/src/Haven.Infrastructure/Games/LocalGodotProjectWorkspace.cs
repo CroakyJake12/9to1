@@ -5,8 +5,9 @@ using Haven.Application.Games;
 
 namespace Haven.Infrastructure.Games;
 
-/// <summary>Bounded local Godot source access. Godot owns its scenes, resources and generated cache.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotSourceWriteCapacity
+/// <summary>Bounded local project access. The engine owns its scenes, resources and
+/// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -17,21 +18,27 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     public const int MaximumPreviewPixels = 16 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
-    { ".gd", ".cs", ".tscn", ".tres", ".godot", ".gdshader", ".shader", ".glsl", ".json", ".cfg", ".ini", ".txt", ".md", ".csv", ".csproj", ".sln", ".gdextension" };
+    { ".gd", ".cs", ".tscn", ".tres", ".godot", ".9to1game", ".gdshader", ".shader", ".glsl", ".json", ".cfg", ".ini", ".txt", ".md", ".csv", ".csproj", ".sln", ".gdextension" };
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".godot", ".git", ".svn", ".import", "node_modules", "bin", "obj", ".9to1" };
     // Every native Games tab participates so two editors cannot publish from the same old snapshot.
     private static readonly SemaphoreSlim Writes = new(1, 1);
+    private readonly IGameProjectManifestPublisher _manifests;
+
+    public LocalGodotProjectWorkspace() : this(new AtomicGameProjectManifestPublisher()) { }
+
+    /// <summary>The publication seam is internal so a source-level test can prove the
+    /// rollback of a partial new project. Production always uses the atomic writer.</summary>
+    internal LocalGodotProjectWorkspace(IGameProjectManifestPublisher manifests)
+    { _manifests = manifests; }
 
     public Task<GodotProjectSnapshot> OpenAsync(string selectedPath, CancellationToken token = default) => Task.Run(async () =>
     {
-        if (string.IsNullOrWhiteSpace(selectedPath) || !Path.IsPathFullyQualified(selectedPath))
-            throw new InvalidDataException("Choose an existing local project folder or project.godot file.");
-        var root = File.Exists(selectedPath) && Path.GetFileName(selectedPath) == "project.godot"
-            ? Path.GetDirectoryName(Path.GetFullPath(selectedPath))! : Path.GetFullPath(selectedPath);
-        root = Path.TrimEndingDirectorySeparator(root);
+        // A folder, project.godot and project.9to1game all resolve to the same
+        // canonical root, so both entry points share one project identity.
+        var (root, engineProject) = await ResolveProjectEntryAsync(selectedPath, token).ConfigureAwait(false);
         DemandDirectory(root);
-        var config = await ReadAsync(root, "project.godot", token).ConfigureAwait(false);
+        var config = await ReadAsync(root, engineProject, token).ConfigureAwait(false);
         var (name, main) = GodotProjectSettings.ReadIdentity(config.Text, Path.GetFileName(root));
         List<GodotProjectFile> files = [];
         // Iterative traversal already avoids call-stack growth. Do not omit valid
@@ -149,10 +156,11 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         return snapshot;
     }
 
-    /// <summary>Publishes only project.godot inside an empty, user-selected folder.
-    /// The folder is re-checked while the shared writer is held, and the new file is
-    /// moved into place without overwrite. The caller adds the initial scene
-    /// afterwards through the ordinary additions, which now see a real project.</summary>
+    /// <summary>Publishes a new game project into an empty, user-selected folder:
+    /// project.godot and its 9to1 manifest. The folder is re-checked while the
+    /// shared writer is held, nothing is overwritten, and a failed manifest leaves
+    /// no half-published project. The caller adds the initial scene afterwards
+    /// through the ordinary additions, which now see a real project.</summary>
     public async Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName,
         string mainSceneRelativePath, CancellationToken token = default)
     {
@@ -175,39 +183,184 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             "\"\nrun/main_scene=\"res://" + mainSceneRelativePath + "\"\nboot_splash/show_image=false" +
             "\nboot_splash/bg_color=Color(0.09, 0.09, 0.09, 1)\n";
         var bytes = Utf8.GetBytes(text);
+        var manifest = Utf8.GetBytes(GameProjectManifest.Serialize(Guid.NewGuid().ToString("N"), projectName));
         await Writes.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
         try
         {
-            // Re-check emptiness under the same writer that publishes the file, so a
+            // Re-check emptiness under the same writer that publishes the files, so a
             // folder populated after the picker cannot be overwritten silently.
             if (Directory.EnumerateFileSystemEntries(root).Any())
-                throw new InvalidDataException("Choose an empty folder. Games creates project.godot without overwriting existing files.");
+                throw new InvalidDataException("Choose an empty folder. Games creates project.godot and " +
+                    GameProjectManifest.FileName + " without overwriting existing files.");
             token.ThrowIfCancellationRequested();
             temporary = Path.Combine(root, ".9to1-save-" + Guid.NewGuid().ToString("N"));
-            await using (var output = new FileStream(temporary, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-                BufferSize = 65536,
-                Options = FileOptions.Asynchronous | FileOptions.WriteThrough,
-                PreallocationSize = bytes.LongLength
-            }))
-            {
-                await output.WriteAsync(bytes, token).ConfigureAwait(false);
-                await output.FlushAsync(token).ConfigureAwait(false);
-                output.Flush(flushToDisk: true);
-            }
+            await WriteDurableAsync(temporary, bytes, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, Path.Combine(root, "project.godot"), overwrite: false);
             temporary = null;
+            try
+            {
+                await _manifests.PublishAsync(root, GameProjectManifest.FileName, manifest, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // A project without its manifest must not appear half created. Remove
+                // only the files this operation wrote, and only while they still hold
+                // exactly the bytes published above.
+                Rollback(root, "project.godot", bytes);
+                Rollback(root, GameProjectManifest.FileName, manifest);
+                throw new InvalidOperationException("Games could not publish " + GameProjectManifest.FileName +
+                    ". The new project files it had written were removed; nothing else in the folder was changed. " +
+                    error.Message, error);
+            }
             return Decode("project.godot", bytes);
         }
         finally
         {
             try { if (temporary is not null) File.Delete(temporary); }
             finally { Writes.Release(); }
+        }
+    }
+
+    /// <summary>Explicit conversion of an existing engine project. Only the 9to1
+    /// manifest is published; project.godot is read and never modified. The
+    /// conversion refuses an existing manifest instead of replacing it.</summary>
+    public async Task<GodotProjectManifestSnapshot> CreateManifestAsync(string root, string projectName,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
+            throw new InvalidDataException("Open the existing project folder before making it a 9to1 game project.");
+        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        DemandDirectory(project);
+        if (!File.Exists(Path.Combine(project, GameProjectManifest.EngineFileName)))
+            throw new InvalidDataException("This folder has no project.godot to identify. Open an existing game project first.");
+        var existing = await GameProjectManifest.ReadAsync(project, token).ConfigureAwait(false);
+        if (existing is not null || Directory.Exists(Path.Combine(project, GameProjectManifest.FileName)))
+            throw new InvalidDataException("This project already has " + GameProjectManifest.FileName +
+                ". Opening either file uses the same project; no conversion is needed.");
+        // The engine project's own display identity wins. The manifest only adds
+        // 9to1 identity beside it, so both entry points show the same name.
+        var configuration = await ReadAsync(project, GameProjectManifest.EngineFileName, token).ConfigureAwait(false);
+        var name = GodotProjectSettings.ReadIdentity(configuration.Text, Path.GetFileName(project)).Name;
+        if (name.Length == 0 || name.Length > GameProjectManifest.MaximumNameCharacters
+            || name.Any(character => char.IsControl(character)))
+            name = SafeManifestName(projectName, Path.GetFileName(project));
+        var identity = Guid.NewGuid().ToString("N");
+        var bytes = Utf8.GetBytes(GameProjectManifest.Serialize(identity, name));
+        await Writes.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            // Re-check immediately before publication. A manifest written while the
+            // engine project was read is never replaced.
+            if (File.Exists(Path.Combine(project, GameProjectManifest.FileName))
+                || Directory.Exists(Path.Combine(project, GameProjectManifest.FileName)))
+                throw new IOException("That project already has " + GameProjectManifest.FileName + ". Nothing was replaced.");
+            token.ThrowIfCancellationRequested();
+            await _manifests.PublishAsync(project, GameProjectManifest.FileName, bytes, token).ConfigureAwait(false);
+        }
+        finally { Writes.Release(); }
+        return new GodotProjectManifestSnapshot(project, GameProjectManifest.FileName, identity, name,
+            GameProjectManifest.EngineFileName);
+    }
+
+    private static string SafeManifestName(string projectName, string fallback)
+    {
+        var name = Clean(projectName);
+        return name.Length > 0 ? name : Clean(fallback) is { Length: > 0 } cleaned ? cleaned : "Game";
+    }
+
+    private static string Clean(string? value)
+    {
+        var name = new string((value ?? "").Where(character => !char.IsControl(character)).ToArray()).Trim();
+        return name.Length <= GameProjectManifest.MaximumNameCharacters
+            ? name : name[..GameProjectManifest.MaximumNameCharacters].TrimEnd();
+    }
+
+    private static async Task<(string Root, string EngineProject)> ResolveProjectEntryAsync(string selectedPath,
+        CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(selectedPath) || !Path.IsPathFullyQualified(selectedPath))
+            throw new InvalidDataException("Choose an existing game project folder, project.godot or " +
+                GameProjectManifest.FileName + " file.");
+        var fullPath = Path.GetFullPath(selectedPath);
+        if (File.Exists(fullPath))
+        {
+            var fileName = Path.GetFileName(fullPath);
+            if (string.Equals(fileName, GameProjectManifest.EngineFileName, StringComparison.Ordinal))
+                return (Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(fullPath)!),
+                    GameProjectManifest.EngineFileName);
+            if (!string.Equals(fileName, GameProjectManifest.FileName, StringComparison.Ordinal))
+                throw new InvalidDataException("Choose a game project folder, project.godot or " +
+                    GameProjectManifest.FileName + ".");
+            var root = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(fullPath)!);
+            DemandDirectory(root);
+            var manifest = await GameProjectManifest.ReadAsync(root, token).ConfigureAwait(false)
+                ?? throw new IOException("The selected " + GameProjectManifest.FileName +
+                    " disappeared before it could be opened.");
+            return (root, DemandEngineEntry(root, manifest));
+        }
+        var directory = Path.TrimEndingDirectorySeparator(fullPath);
+        DemandDirectory(directory);
+        // A folder's manifest, when present, names the engine entry point. Reading
+        // it here keeps the folder and the manifest entry point on the same project
+        // and rejects a malformed manifest instead of ignoring it.
+        var document = await GameProjectManifest.ReadAsync(directory, token).ConfigureAwait(false);
+        if (document is not null) return (directory, DemandEngineEntry(directory, document));
+        if (File.Exists(Path.Combine(directory, GameProjectManifest.EngineFileName)))
+            return (directory, GameProjectManifest.EngineFileName);
+        throw new InvalidDataException("This folder has no game project. Choose a folder that contains " +
+            GameProjectManifest.EngineFileName + " or " + GameProjectManifest.FileName + ".");
+    }
+
+    /// <summary>Resolves the manifest's relative engine entry point inside the
+    /// admitted root. The file must exist, must not leave the root and must not be
+    /// a link, so a manifest cannot redirect Games to another project.</summary>
+    private static string DemandEngineEntry(string root, GameProjectManifestDocument manifest)
+    {
+        var parent = Path.TrimEndingDirectorySeparator(root);
+        foreach (var part in manifest.EngineProject.Split('/')[..^1])
+        {
+            parent = Path.Combine(parent, part);
+            DemandDirectory(parent);
+        }
+        var engine = Path.Combine(parent, manifest.EngineProject.Split('/')[^1]);
+        if (!File.Exists(engine))
+            throw new InvalidDataException("This 9to1 game project manifest points at " + manifest.EngineProject +
+                ", which is missing. Restore it or open the engine project directly.");
+        if ((File.GetAttributes(engine) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Games cannot open a linked engine project file. Choose a regular file inside the project.");
+        return manifest.EngineProject;
+    }
+
+    private static async Task WriteDurableAsync(string path, byte[] bytes, CancellationToken token)
+    {
+        await using var output = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            BufferSize = 65536,
+            Options = FileOptions.Asynchronous | FileOptions.WriteThrough,
+            PreallocationSize = bytes.LongLength
+        });
+        await output.WriteAsync(bytes, token).ConfigureAwait(false);
+        await output.FlushAsync(token).ConfigureAwait(false);
+        output.Flush(flushToDisk: true);
+    }
+
+    private static void Rollback(string root, string relativePath, byte[] published)
+    {
+        var path = Path.Combine(root, relativePath);
+        try
+        {
+            if (!File.Exists(path) || !File.ReadAllBytes(path).SequenceEqual(published)) return;
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The failed publication already reports the problem. A file that could
+            // not be removed stays visible and is never treated as a complete project.
         }
     }
 
@@ -479,7 +632,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     private static void DemandNotGodotIgnored(string directory)
     {
         if (File.Exists(Path.Combine(directory, ".gdignore")))
-            throw new IOException("Godot ignores this project folder (.gdignore). Choose a visible folder or remove the marker outside Games before refreshing.");
+            throw new IOException("The game engine ignores this project folder (.gdignore). Choose a visible folder or remove the marker outside Games before refreshing.");
     }
 
     private static void DemandDirectory(string path)
@@ -499,7 +652,53 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         ".gd" or ".cs" or ".gdshader" or ".shader" or ".glsl" => GodotFileKind.Script,
         ".tscn" or ".scn" => GodotFileKind.Scene,
         ".tres" or ".res" => GodotFileKind.Resource,
-        ".godot" or ".csproj" or ".sln" => GodotFileKind.Project,
+        ".godot" or ".9to1game" or ".csproj" or ".sln" => GodotFileKind.Project,
         _ => GodotFileKind.Asset
     };
+}
+
+/// <summary>Publishes manifest bytes without replacing an existing file. The
+/// caller holds the shared project writer, so this is the only publication.</summary>
+internal interface IGameProjectManifestPublisher
+{
+    Task PublishAsync(string root, string relativePath, byte[] bytes, CancellationToken token);
+}
+
+/// <summary>Writes a temporary sibling, flushes it durably, then moves it into
+/// place without overwrite. A failed publication leaves no partial manifest.</summary>
+internal sealed class AtomicGameProjectManifestPublisher : IGameProjectManifestPublisher
+{
+    public async Task PublishAsync(string root, string relativePath, byte[] bytes, CancellationToken token)
+    {
+        var destination = Path.Combine(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), relativePath);
+        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, ".9to1-save-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using (var output = new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 65536,
+                Options = FileOptions.Asynchronous | FileOptions.WriteThrough,
+                PreallocationSize = bytes.LongLength
+            }))
+            {
+                await output.WriteAsync(bytes, token).ConfigureAwait(false);
+                await output.FlushAsync(token).ConfigureAwait(false);
+                output.Flush(flushToDisk: true);
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, destination, overwrite: false);
+            temporary = "";
+        }
+        finally
+        {
+            if (temporary.Length > 0)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
 }

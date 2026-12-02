@@ -83,7 +83,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
+        foreach (var key in "save-native scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -177,7 +177,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             Label("status", "Stopping the engine and waiting for its actual exit.");
             return Task.CompletedTask;
         }
-        if (action == "stop") { _ownedRunCancellation?.Cancel(); _runner.Stop(); Label("status", "Stopping the owned Godot run; waiting for its actual exit."); return Task.CompletedTask; }
+        if (action == "stop") { _ownedRunCancellation?.Cancel(); _runner.Stop(); Label("status", "Stopping the game run; waiting for its actual exit."); return Task.CompletedTask; }
         if (_busy || _loadingProject) return Task.CompletedTask;
         var sceneCreation = action == "create-scene" ? CaptureSceneCreation() : null;
         var graphAttachment = CaptureGraphAttachmentAction(action);
@@ -230,7 +230,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     DemandSaved();
                     if (_project is not null && _project.Files.Any(x => x.RelativePath == "export_presets.cfg"))
                     { await OpenSourceAsync("export_presets.cfg", token); SetWorkspaceView("development"); }
-                    else Label("status", "This project has no export_presets.cfg. Export settings appear after Godot creates the file.");
+                    else Label("status", "This project has no export_presets.cfg. Export settings appear after the game engine creates the file.");
                     break;
                 case "development": SetWorkspaceView("development"); await RememberSceneSelectionAsync(); break;
                 case "3d": case "2d": case "ui":
@@ -249,19 +249,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "new-scene": _showSceneCreation = !_showSceneCreation; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
-                    var projects = await Picker().OpenFilePickerAsync(new FilePickerOpenOptions
-                    { Title = "Open existing Godot project", AllowMultiple = false,
-                        FileTypeFilter = [new FilePickerFileType("Godot project") { Patterns = ["project.godot"] }] });
-                    try
-                    {
-                        if (projects.Count == 1)
-                        {
-                            await OpenProjectAsync(projects[0].TryGetLocalPath()
-                                ?? throw new InvalidDataException("Choose a local Godot project."), token);
-                            await ShowSceneViewAsync("auto", token);
-                        }
-                    }
-                    finally { foreach (var file in projects) file.Dispose(); }
+                    await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
                     break;
                 case "card-development": case "card-dev": case "card-3d": case "card-2d": case "card-ui": case "card-play":
                     DemandSaved();
@@ -326,7 +314,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "choose-runtime":
                     var executables = await Picker().OpenFilePickerAsync(new FilePickerOpenOptions
-                    { Title = "Choose installed Godot executable", AllowMultiple = false });
+                    { Title = "Choose installed game engine executable", AllowMultiple = false });
                     try
                     {
                         if (executables.Count == 1)
@@ -403,6 +391,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (Select("recent").SelectedItem is ProjectChoice pin)
                     { _preferences = _preferences with { Projects = (_preferences.Projects ?? []).Select(x => x.Root == pin.Root ? x with { Pinned = !x.Pinned } : x).ToArray() }; await SavePreferencesAsync(token); PresentProjects(); }
                     break;
+                case "save-native":
+                    DemandSaved();
+                    var manifestWriter = _workspace as IGodotProjectManifestWriter
+                        ?? throw new InvalidOperationException("This project provider cannot write a 9to1 project manifest.");
+                    var manifestProject = Project();
+                    var manifest = await manifestWriter.CreateManifestAsync(manifestProject.Root, manifestProject.Name, token);
+                    await RefreshFilesAsync(token);
+                    Label("status", "Saved " + manifest.RelativePath + " beside project.godot. " +
+                        "Open either file to reach the same project; project.godot was not modified.");
+                    break;
                 case "prepare-help":
                     var prepare = _prepareHelp ?? throw new InvalidOperationException("Saved AI help is unavailable for this profile.");
                     if (_navigate is null) throw new InvalidOperationException("The host cannot open Spaces from this workspace.");
@@ -417,7 +415,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "copy-help":
                     var clipboard = TopLevel.GetTopLevel(this)?.Clipboard ?? throw new InvalidOperationException("Clipboard is unavailable in this host.");
                     var source = _source ?? throw new InvalidOperationException("Open the source file you want explained.");
-                    await clipboard.SetTextAsync("Help me understand and debug my own Godot project. Explain the relevant concepts and ask guiding questions. " +
+                    await clipboard.SetTextAsync("Help me understand and debug my own game project. Explain the relevant concepts and ask guiding questions. " +
                         "This may be assessed coursework: do not complete it for me. Identify suggestions so I can record and acknowledge assistance.\n\n" +
                         "File: " + source.RelativePath + "\n\n" + (Input("source").Text ?? ""));
                     Label("status", "Explanation request copied. Open AI chat and review the prompt before sending it.");
@@ -571,8 +569,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     }
     private IStorageProvider Picker() => TopLevel.GetTopLevel(this)?.StorageProvider
         ?? throw new InvalidOperationException("The native file picker is unavailable.");
-    private GodotProjectSnapshot Project() => _project ?? throw new InvalidOperationException("Open a Godot project first.");
-    private string Executable() => _preferences.Executable ?? throw new InvalidOperationException("Choose the installed Godot executable first.");
+    private GodotProjectSnapshot Project() => _project ?? throw new InvalidOperationException("Open a game project first.");
+    private string Executable() => _preferences.Executable ?? throw new InvalidOperationException("Choose the installed game engine executable first.");
     private void DemandSaved()
     { if (HasDirtySource) throw new InvalidOperationException("Save the current draft before leaving it or running the disk version. If saving conflicts, copy your draft to preserve it before resolving the external change."); }
     private void DemandUnchangedSource(long revision)
@@ -639,7 +637,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EmptyProjects", projects.Length == 0);
         Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
         Label("empty-description", query.Length == 0
-            ? "Create a new Godot project in an empty folder, or open an existing project to edit its scenes, assets, gameplay and UI in Games."
+            ? "Create a new game project in an empty folder, or open an existing project to edit its scenes, assets, gameplay and UI in Games."
             : "Try another search, open a different project, or create one in an empty folder.");
         PresentProjectCard();
     }
@@ -709,9 +707,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_statusMessage.StartsWith("Opening a project reads its files.", StringComparison.Ordinal);
         _bindings.Set("Games.ProjectNotice", notice ? _statusMessage : "");
         _bindings.Set("Games.ProjectNoticeVisible", notice);
+        _bindings.Set("Games.CanSaveNative", _initialized && !_busy && !_loadingProject && !_retiring
+            && _project is not null
+            && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
+        foreach (var key in "open reopen pin save-native new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))

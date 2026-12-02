@@ -159,11 +159,16 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Project_requires_existing_manifest()
+    public async Task Project_requires_a_folder_with_an_engine_project_or_a_9to1_manifest()
     {
         using var rig = new Rig();
         File.Delete(Path.Combine(rig.Root, "project.godot"));
-        await Assert.ThrowsAnyAsync<IOException>(() => rig.Workspace.OpenAsync(rig.Root, TestContext.Current.CancellationToken));
+        // A folder that holds neither entry point is not a project; the refusal
+        // names both accepted files instead of failing on an arbitrary read.
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.OpenAsync(rig.Root, TestContext.Current.CancellationToken));
+        Assert.Contains("project.godot", error.Message, StringComparison.Ordinal);
+        Assert.Contains("project.9to1game", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

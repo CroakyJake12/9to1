@@ -18,7 +18,7 @@ internal sealed partial class GamesWorkspacePage
         var picker = Picker();
         if (!picker.CanPickFolder) throw new NotSupportedException("The native folder picker is unavailable.");
         var folders = await picker.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        { Title = "Choose an empty folder for the new Godot project", AllowMultiple = false });
+        { Title = "Choose an empty folder for the new game project", AllowMultiple = false });
         try
         {
             if (folders.Count == 0) return;
@@ -28,6 +28,34 @@ internal sealed partial class GamesWorkspacePage
             await CreateProjectAsync(root, null, token);
         }
         finally { foreach (var folder in folders) folder.Dispose(); }
+    }
+
+    /// <summary>The native Open picker distinguishes a native 9to1 game project
+    /// from a compatible engine project. A returned 9to1 manifest or project.godot
+    /// resolves to the same canonical root; only the returned local file is admitted.</summary>
+    internal async Task OpenProjectFromPickerAsync(
+        Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>> pick, CancellationToken token)
+    {
+        var projects = await pick(new FilePickerOpenOptions
+        {
+            Title = "Open existing game project",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Native game project") { Patterns = ["project.9to1game"] },
+                new FilePickerFileType("Compatible engine project") { Patterns = ["project.godot"] }
+            ]
+        });
+        try
+        {
+            if (projects.Count == 1)
+            {
+                await OpenProjectAsync(projects[0].TryGetLocalPath()
+                    ?? throw new InvalidDataException("Choose a local game project."), token);
+                await ShowSceneViewAsync("auto", token);
+            }
+        }
+        finally { foreach (var file in projects) file.Dispose(); }
     }
 
     internal async Task<GodotProjectSnapshot> CreateProjectAsync(string path, string? name, CancellationToken token)
@@ -42,7 +70,7 @@ internal sealed partial class GamesWorkspacePage
         if (Directory.EnumerateFileSystemEntries(root).Any())
             throw new InvalidDataException(File.Exists(Path.Combine(root, "project.godot"))
                 ? "That folder already contains a project.godot. Use Open existing project to read it."
-                : "Choose an empty folder. Games creates project.godot and " + NewProjectScene + " without overwriting anything.");
+                : "Choose an empty folder. Games creates project.godot, project.9to1game and " + NewProjectScene + " without overwriting anything.");
         var operations = FileOperations();
         var bootstrap = _workspace as IGodotProjectBootstrap
             ?? throw new InvalidOperationException("This project provider cannot create a new project.");
@@ -62,13 +90,13 @@ internal sealed partial class GamesWorkspacePage
         catch (Exception error)
         {
             throw new InvalidOperationException("Created " + Path.Combine(root, "project.godot") +
-                " but could not finish " + NewProjectScene + ". The folder is now a project you can open; add the scene there. " +
+                " and project.9to1game but could not finish " + NewProjectScene + ". The folder is now a project you can open; add the scene there. " +
                 error.Message, error);
         }
         await OpenProjectAsync(root, token);
         token.ThrowIfCancellationRequested();
         await ShowSceneViewAsync("2d", token);
-        Label("status", "Created a Godot project with project.godot and " + NewProjectScene +
+        Label("status", "Created a game project with project.godot, project.9to1game and " + NewProjectScene +
             ". Add scene objects, then save explicitly.");
         return Project();
     }

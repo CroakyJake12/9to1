@@ -191,7 +191,7 @@ internal sealed partial class GamesWorkspacePage
             try
             {
                 await OpenFileAsync(imported, token);
-                Label("status", "Imported " + imported.RelativePath + ". The original file was retained. Use Import / check to process it in Godot.");
+                Label("status", "Imported " + imported.RelativePath + ". The original file was retained. Use Import / check to process it in the game engine.");
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { Label("status", "Imported " + imported.RelativePath + ", but its preview could not open: " + e.Message); }
@@ -358,7 +358,7 @@ internal sealed partial class GamesWorkspacePage
         _runGeneration++; _receivingRunOutput = true;
         Input("output").Text = "";
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
-        Label("diagnostic-summary", "Collecting Godot output…");
+        Label("diagnostic-summary", "Collecting run output…");
         Present();
     }
 
@@ -377,8 +377,8 @@ internal sealed partial class GamesWorkspacePage
         if (result.OutputTruncated) summary += " Output capture is incomplete; some diagnostics may be absent.";
         Label("diagnostic-summary", summary);
         var completion = result.Stopped
-            ? $"Godot {result.Mode}: stopped on request. Process exit code {result.ExitCode}."
-            : $"Godot {result.Mode}: exited with code {result.ExitCode}.";
+            ? $"Run output ({result.Mode}): stopped on request. Process exit code {result.ExitCode}."
+            : $"Run output ({result.Mode}): exited with code {result.ExitCode}.";
         Label("status", completion + " " +
             (report.ErrorCount > 0 ? $"{report.ErrorCount} reported errors require attention."
                 : result.Stopped ? "The owned run has ended." : "Review diagnostics and the actual game behaviour."));

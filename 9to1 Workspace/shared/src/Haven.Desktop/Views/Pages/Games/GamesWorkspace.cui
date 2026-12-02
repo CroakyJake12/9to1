@@ -48,7 +48,7 @@
                 <Container id="games-library-container-08" Type="Vertical Stack" CellGap="12" Padding="24" HorizontalAlignment="Stretch">
                   <Image id="games-library-image-09" Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="52" Height="52" HorizontalAlignment="Center" />
                   <Text id="games-card-preview" FontSize="22" FontRole="SectionTitle" TextWrapping="Wrap" TextAlignment="Center" />
-                  <Text id="games-library-text-10" Text="Godot project" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
+                  <Text id="games-library-text-10" Text="Game project" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
                 </Container>
               </Button>
               <Container id="games-library-container-11" Column="{Binding Games.LibraryInfoColumn}" Row="{Binding Games.LibraryInfoRow}" Type="Vertical Stack" CellGap="12" Padding="{Binding Games.LibraryInfoPadding}" VerticalAlignment="Center">
@@ -72,9 +72,10 @@
             <Text id="games-empty-description" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextAlignment="Center" />
           </Container>
           <Container Type="Wrap" CellGap="8">
-            <Button id="games-new-project" Content="New game project…" AccentRole="Primary" AccessibleName="Create a local Godot project in an empty folder" MinHeight="40" Padding="16 9" FontWeight="750" />
-            <Button id="games-open" Content="Open existing project…" AccessibleName="Choose an existing Godot project" MinHeight="40" Padding="16 9" FontWeight="750" />
-            <Button id="games-create-project" Content="Build template ↗" AccessibleName="Create a Godot game using Build project templates" MinHeight="40" Padding="16 9" FontWeight="700" />
+            <Button id="games-new-project" Content="New game project…" AccentRole="Primary" AccessibleName="Create a local game project in an empty folder" MinHeight="40" Padding="16 9" FontWeight="750" />
+            <Button id="games-open" Content="Open existing project…" AccessibleName="Choose an existing game project" MinHeight="40" Padding="16 9" FontWeight="750" />
+            <Button id="games-create-project" Content="Build template ↗" AccessibleName="Create a game using Build project templates" MinHeight="40" Padding="16 9" FontWeight="700" />
+            <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save a 9to1 project manifest beside project.godot without changing the engine project" MinHeight="40" Padding="16 9" FontWeight="700" />
             <Button id="games-open-scene-creation" Content="Create the first scene…" AccessibleName="Open the Scene destination to create this project's first scene" IsVisible="{Binding Games.SceneCreation}" MinHeight="40" Padding="16 9" FontWeight="700" />
           </Container>
           <!-- A refusal or an unavailable native picker is reported beside the
@@ -299,7 +300,7 @@
             <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
               <Input id="games-file-kind" Type="Select" AccessibleName="Filter project files by kind" HorizontalAlignment="Stretch" />
               <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Find a file or scene" />
-              <Input id="games-files" Type="List" AccessibleName="Godot project files" HorizontalAlignment="Stretch" MinHeight="240" />
+              <Input id="games-files" Type="List" AccessibleName="Project files" HorizontalAlignment="Stretch" MinHeight="240" />
               <Button id="games-open-file" Content="Open selected file" FontWeight="700" Padding="12 7" MinHeight="32" />
               <Text id="games-file-count" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
             </Container>
@@ -441,7 +442,7 @@
                   <Input id="games-go-line" Type="Text" AccessibleName="Source line number" PlaceholderText="Line number" Width="105" />
                   <Button id="games-go-to-line" Content="Go to line" />
                 </Container>
-                <Input id="games-source" Type="Text" AccessibleName="Godot source editor" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="360" MaxHeight="700" />
+                <Input id="games-source" Type="Text" AccessibleName="Source editor" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="360" MaxHeight="700" />
               </Container>
             </Container>
           </Container>
@@ -449,7 +450,7 @@
             <Text Text="Development help" FontWeight="700" />
             <Text Text="Prepare an editable help draft in Spaces using the current source and selected diagnostic. Review before sending. For coursework, keep your own implementation and record any assistance you use." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="8">
-              <Button id="games-prepare-help" Content="Prepare AI help ↗" AccessibleName="Create an unsent Godot help draft in Spaces" FontWeight="700" Padding="12 7" MinHeight="32" />
+              <Button id="games-prepare-help" Content="Prepare AI help ↗" AccessibleName="Create an unsent game development help draft in Spaces" FontWeight="700" Padding="12 7" MinHeight="32" />
               <Button id="games-copy-help" Content="Copy explanation request" />
               <Button id="games-open-chat" Content="Open AI chat ↗" />
             </Container>
@@ -481,10 +482,10 @@
             <Container Type="Wrap" CellGap="8"><Button id="games-run-engine" Content="Run saved scene" /><Text Text="Engine execution and diagnostics" FontWeight="700" /></Container>
             <Text id="games-diagnostic-summary" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-              <Input id="games-diagnostics" Type="Select" AccessibleName="Godot errors and warnings" HorizontalAlignment="Stretch" />
+              <Input id="games-diagnostics" Type="Select" AccessibleName="Game engine errors and warnings" HorizontalAlignment="Stretch" />
               <Button id="games-open-diagnostic" Column="1" Content="Open diagnostic source" />
             </Container>
-            <Input id="games-output" Type="Text" AccessibleName="Godot output and errors" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="monospace" MinHeight="110" MaxHeight="260" />
+            <Input id="games-output" Type="Text" AccessibleName="Run output and errors" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="monospace" MinHeight="110" MaxHeight="260" />
           </Container>
         <Container Row="5" Type="Wrap" CellGap="8" Padding="24 6 24 8" IsVisible="{Binding Games.EngineStatus}">
           <Text id="games-status" AccessibleName="Games operation status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" />
