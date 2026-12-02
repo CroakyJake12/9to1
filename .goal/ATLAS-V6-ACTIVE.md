@@ -12,9 +12,9 @@ commits `959df81f6`, `c0fa18195`, `8744d626d`, `61396e136` (not pushed, see bloc
   Navigation/SelectedNavigation/FieldLabel/DialogHeading; `CuiAtlasDensityRoles` owns the
   weights; every appearance publishes them; the CUI projection resolves them and an authored
   weight still wins.
-- B2/B3 Settings, Explore, Home, Apps, Models, Hubs, Specialists, Dashboard, Train and New
-  Tab page titles are `PageTitle`; Settings section titles `SectionTitle`; scope/eyebrow
-  labels `SectionLabel`; Settings navigation Navigation 700 / SelectedNavigation 800.
+- B2/B3 page titles in Settings, Explore, Home, Apps, Models, Hubs, Specialists, Dashboard,
+  Train and New Tab are `PageTitle`; Settings section titles `SectionTitle`, scope/eyebrow
+  labels `SectionLabel`, navigation 700/800.
 - B4 Spaces rail, conversation rows and switcher use `navigationRole` 700/800, not 750/850.
 
 ## Verified
@@ -26,8 +26,8 @@ unchanged baseline. `HavenOS.Spaces.Tests` SpacesHomeCuiRenderingTests 16 pass, 
 ## Blockers
 
 - Push: no configured remote credential/route in this checkout; nothing was accessed.
-- `Haven.Desktop.Tests` cannot start (`LinuxProviderSecretStore.DemandPrivate` during App
-  init), so authored `.cui` documents lack Desktop-suite coverage here.
+- `Haven.Desktop.Tests` cannot start (`LinuxProviderSecretStore.DemandPrivate` at App init),
+  so authored `.cui` screens lack Desktop-suite coverage here.
 
 ## Queue
 
