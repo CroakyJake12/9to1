@@ -125,7 +125,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;
     private IBuildBorrowedResources Borrowed => _borrowed ?? throw new InvalidOperationException("Games Home admission is unavailable.");
     public AppContentAddress Address => _request.Address;
-    public string Title => "Games";
+    public string Title => "Manage Game";
     public string IconKey => "gamepad";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }

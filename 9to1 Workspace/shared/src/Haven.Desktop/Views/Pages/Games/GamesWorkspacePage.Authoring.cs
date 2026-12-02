@@ -110,7 +110,12 @@ internal sealed partial class GamesWorkspacePage
             var number = new NumericUpDown
             {
                 Minimum = -1_000_000_000, Maximum = 1_000_000_000, Increment = .1m,
-                FormatString = "0.###", ShowButtonSpinner = false
+                FormatString = "0.###", ShowButtonSpinner = false,
+                // A mounted control keeps its own compact metrics; the CUI placeholder's
+                // authored width is not a template the replacement inherits.
+                Width = 64, MinWidth = 64, MaxWidth = 64,
+                Height = 26, MinHeight = 26, MaxHeight = 26,
+                FontSize = 12, Padding = new Avalonia.Thickness(6, 0)
             };
             Mount(key, number);
             // Live draft application: typing or stepping a transform field updates the
@@ -945,6 +950,11 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoring()
     {
         if (!_controls.ContainsKey("scene-heading")) return;
+        // CUI authored Number inputs render a tall spinner by default. Scene transforms
+        // stay dense single-line fields so the viewport keeps the available height.
+        foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
+            if (_controls.TryGetValue(key, out var field) && field is NumericUpDown number)
+                number.ShowButtonSpinner = false;
         _bindings.Set("Games.Authoring", IsAuthoring);
         _bindings.Set("Games.Outliner", IsAuthoring && _showOutliner);
         _bindings.Set("Games.Details", IsAuthoring && _showDetails);
@@ -1081,9 +1091,7 @@ internal sealed partial class GamesWorkspacePage
             _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 2);
             _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 4);
         }
-        _bindings.Set("Games.AssetColumns", narrow ? "1fr" : "280 1fr");
-        _bindings.Set("Games.AssetPreviewRow", narrow ? 1 : 0);
-        _bindings.Set("Games.AssetPreviewColumn", narrow ? 0 : 1);
+        _bindings.Set("Games.AssetColumns", narrow ? "220 1fr" : "260 1fr");
         _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
     }
     private void ResetAuthoring()
