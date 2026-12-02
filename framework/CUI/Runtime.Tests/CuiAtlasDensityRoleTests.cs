@@ -19,7 +19,7 @@ namespace CakeOS.Cui.Runtime.Tests;
 public sealed class CuiAtlasDensityRoleTests
 {
     [Fact]
-    public void Atlas_role_weights_publish_for_the_atlas_matched_appearance_only()
+    public void Atlas_role_weights_publish_for_every_appearance()
     {
         var resources = new ResourceDictionary();
         CuiThemeResourceApplier.ApplyToResources(resources,
@@ -32,9 +32,8 @@ public sealed class CuiAtlasDensityRoleTests
         Assert.Equal((FontWeight)700, resources["CuiFieldLabelFontWeight"]);
         Assert.Equal((FontWeight)850, resources["CuiDialogTitleFontWeight"]);
 
-        // A reused dictionary must not keep a stale role weight after switching
-        // to an appearance that does not carry the owner density patch, and high
-        // contrast keeps the existing typography rather than a substituted weight.
+        // The roles are surface semantics, so every appearance carries the same
+        // weights; high contrast changes contrast, not these role weights.
         foreach (var (theme, highContrast) in new[]
                  {
                      (CuiTheme.Glow, false), (CuiTheme.Playful, false), (CuiTheme.Cinematic, false),
@@ -44,7 +43,8 @@ public sealed class CuiAtlasDensityRoleTests
             CuiThemeResourceApplier.ApplyToResources(resources,
                 CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, theme), new() { HighContrast = highContrast });
             foreach (var role in CuiAtlasDensityRoles.WeightedRoles)
-                Assert.False(resources.ContainsKey(CuiAtlasDensityRoles.ResourceKey(role)));
+                Assert.Equal((FontWeight)CuiAtlasDensityRoles.Weight(role),
+                    resources[CuiAtlasDensityRoles.ResourceKey(role)]);
         }
     }
 

@@ -16,7 +16,7 @@
                  Padding="{Binding apps.pagePadding}" Background="{Resource CuiWorkspaceBrush}">
         <Container id="home-apps-heading" Type="Grid" ColumnSizes="{Binding apps.headingColumns}"
                    RowSizes="{Binding apps.headingRows}" CellGap="20" MinHeight="54" Margin="0 0 0 28">
-          <Text Text="Apps" FontSize="{Binding apps.headingSize}" FontWeight="800" VerticalAlignment="Center" />
+          <Text Text="Apps" FontSize="{Binding apps.headingSize}" FontRole="PageTitle" VerticalAlignment="Center" />
           <Container id="home-apps-controls" Type="Grid" Row="{Binding apps.controlsRow}" Column="{Binding apps.controlsColumn}"
                      ColumnSizes="{Binding apps.controlsColumns}" RowSizes="{Binding apps.controlsRows}" CellGap="12">
             <Container id="home-apps-search-row" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8"

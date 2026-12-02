@@ -98,7 +98,7 @@
                  Padding="{Binding WidgetPickerPadding, fallback=18}" Background="{Resource CuiPanelBrush}" CornerRadius="22"
                  role="dialog" accessible-name="Add widgets">
         <Container id="newtab-widget-picker-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-          <Text Text="Add widgets" FontSize="25" FontWeight="800" VerticalAlignment="Center" />
+          <Text Text="Add widgets" FontSize="25" FontRole="PageTitle" VerticalAlignment="Center" />
           <Button id="newtab-widget-picker-close" Column="1" Action="home.newtab-widget-close" Content="×"
                   AccessibleName="Close widgets" ToolTip="Close widgets" Width="36" Height="36" Padding="0"
                   FontSize="20" Chromeless="True" />

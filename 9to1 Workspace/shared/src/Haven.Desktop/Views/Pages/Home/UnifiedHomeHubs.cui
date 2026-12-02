@@ -25,7 +25,7 @@
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
               <Text Text="9TO1 APPS" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="Hubs" FontSize="36" FontWeight="800" />
+              <Text Text="Hubs" FontSize="36" FontRole="PageTitle" />
               <Text Text="Browse apps by hub." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container Type="Wrap" Row="{Binding hubs.actionsRow}" Column="{Binding hubs.actionsColumn}" CellGap="9" VerticalAlignment="Center">
@@ -58,7 +58,7 @@
                      Background="{Resource CuiPanelBrush}" IsVisible="{Binding hubs.hasSelection}">
             <Container Type="Wrap" CellGap="14">
               <Container Type="Vertical Stack" CellGap="6">
-                <Text Text="{Binding hubs.selectedName}" FontSize="24" FontWeight="800" />
+                <Text Text="{Binding hubs.selectedName}" FontSize="24" FontRole="SectionTitle" />
                 <Text Text="{Binding hubs.selectedDescription}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="14" Padding="11 7" VerticalAlignment="Center">
@@ -117,7 +117,7 @@
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
               <Text Text="HUBS" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="Your arrangement" FontSize="30" FontWeight="800" TextWrapping="Wrap" />
+              <Text Text="Your arrangement" FontSize="30" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="Choose how apps appear together." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="home-hubs-back" Row="{Binding hubs.actionsRow}" Column="{Binding hubs.actionsColumn}" Content="Back to hubs"

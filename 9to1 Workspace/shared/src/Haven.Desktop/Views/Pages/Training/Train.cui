@@ -4,7 +4,7 @@
       <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="18" Padding="{Binding Train.Padding}">
         <Container Type="Vertical Stack" CellGap="6">
           <Text Text="TRAIN" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text id="train-heading" FontSize="30" FontWeight="800" TextWrapping="Wrap" />
+          <Text id="train-heading" FontSize="30" FontRole="PageTitle" TextWrapping="Wrap" />
           <Text id="train-subtitle" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" CellGap="8">
             <Button id="train-new" Content="New configuration" AccessibleName="New training configuration" MinHeight="36" />

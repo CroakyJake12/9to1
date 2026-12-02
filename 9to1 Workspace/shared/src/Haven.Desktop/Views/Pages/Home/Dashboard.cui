@@ -12,7 +12,7 @@
             <Text id="dashboard-date" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="dashboard-briefing-heading" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowHomeBriefing, fallback=false}">
-            <Text id="dashboard-briefing-title" Text="Dashboard" FontSize="34" FontWeight="800" TextWrapping="Wrap" />
+            <Text id="dashboard-briefing-title" Text="Dashboard" FontSize="34" FontRole="PageTitle" TextWrapping="Wrap" />
             <Text Text="Pick up where you left off." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="dashboard-arrange-widgets" Column="1" Content="{Binding CustomiseLabel}" AccessibleName="Customise dashboard" VerticalAlignment="Center" Padding="12 8" CornerRadius="10" />

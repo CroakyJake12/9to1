@@ -17,7 +17,7 @@
       <Container id="discover-root" Type="Vertical Stack" Padding="{Binding models.padding}" CellGap="{Binding models.spacing, fallback=16}" VerticalScrolling="True" HorizontalScrolling="False" MinWidth="0" Background="{Resource CuiTransparentBrush}">
         <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="16" IsVisible="{Binding models.headingVisible, fallback=true}">
           <Container Type="Vertical Stack" CellGap="8">
-            <Text Text="{Binding models.title, fallback=Models}" FontSize="{Binding models.headingSize, fallback=36}" FontWeight="800" />
+            <Text Text="{Binding models.title, fallback=Models}" FontSize="{Binding models.headingSize, fallback=36}" FontRole="PageTitle" />
             <Text Text="{Binding models.subtitle}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="discover-browse" Content="Find or install models" AccessibleName="Find and install model files"
@@ -112,12 +112,12 @@
           </Repeat>
         </Container>
         <Container id="discover-empty" Type="Vertical Stack" CellGap="8" Padding="24" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding models.empty, fallback=false}">
-          <Text Text="No models in this view" FontSize="19" FontWeight="750" />
+          <Text Text="No models in this view" FontSize="19" FontRole="SectionTitle" />
           <Text Text="Adjust the filters, refresh your providers, or find a model to install. Unreported installation and capability checks stay unverified." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="discover-provider-details" Type="Vertical Stack" CellGap="15" IsVisible="{Binding models.details, fallback=false}">
           <Container Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-            <Text Text="{Binding model.name}" FontSize="28" FontWeight="800" TextWrapping="Wrap" />
+            <Text Text="{Binding model.name}" FontSize="28" FontRole="PageTitle" TextWrapping="Wrap" />
             <Text Text="{Binding model.capabilities}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button id="discover-use-model" Content="Use model" Action="models.use" IsEnabled="{Binding model.canUse, fallback=false}" AccessibleDescription="{Binding model.useReason}" Tooltip="{Binding model.useReason}" AccentRole="Primary" HorizontalAlignment="Left" />
           </Container>

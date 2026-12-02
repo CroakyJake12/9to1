@@ -18,7 +18,7 @@ internal sealed class HomeAtlasSettingsView : UserControl, ICuiActionDispatcher,
 {
     private sealed record Entry(string Key,string Label,string Route,string Icon,string Group,string Parent,string Description,string Scope);
     private sealed record NavRow(string Key,string Label,string Accessible,string Description,string Mark,string Chevron,
-        string Padding,string Weight,bool IsGroup,bool Selected,bool HasIcon,string IconSource);
+        string Padding,string FontRole,bool IsGroup,bool Selected,bool HasIcon,string IconSource);
     private sealed record Link(string Key,string Label,string Detail) { public string Accessible=>"Open "+Label; }
     private readonly CuiControlLoader _loader=new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly CuiViewModel _bindings=new();
@@ -89,22 +89,23 @@ internal sealed class HomeAtlasSettingsView : UserControl, ICuiActionDispatcher,
             if(query.Length>0&&include.Count==0)continue;
             var expanded=query.Length>0?!_searchCollapsed.Contains(group.Key):_expanded.Contains(group.Key);
             rows.Add(new(group.Key,group.Label,group.Label+" settings group",group.Description,"",expanded?"⌄":"›",
-                "5 7 7 5","700",true,false,false,"icon:settings"));
+                "5 7 7 5","SectionLabel",true,false,false,"icon:settings"));
             if(!expanded)continue;
             foreach(var entry in members.Where(e=>query.Length==0||include.Contains(e.Key)))
             {
                 var child=entry.Parent.Length>0;
                 var parent=child?_entries.First(e=>e.Key==entry.Parent).Label:null;
+                var selected=entry.Route==_route||(_route=="settings-provider"&&entry.Route=="settings-providers");
                 rows.Add(new(entry.Key,entry.Label,string.Join(" › ",new[]{group.Label,parent,entry.Label}.Where(v=>!string.IsNullOrEmpty(v))),"",
-                    child?"└":"","",child?"21 5 4 5":"5 7 4 7",child?"600":"700",false,
-                    entry.Route==_route||(_route=="settings-provider"&&entry.Route=="settings-providers"),
-                    !child,"icon:"+IconKey(entry.Icon)));
+                    child?"└":"","",child?"21 5 4 5":"5 7 4 7",
+                    // Atlas v5.2 owner density: navigation 700, selected navigation 800.
+                    selected?"SelectedNavigation":"Navigation",false,selected,!child,"icon:"+IconKey(entry.Icon)));
             }
         }
         _bindings.Set("Rows",rows.Select(r => new Dictionary<string,object?>
         {
             ["Key"]=r.Key, ["Label"]=r.Label, ["Accessible"]=r.Accessible, ["Description"]=r.Description,
-            ["Mark"]=r.Mark, ["Chevron"]=r.Chevron, ["Padding"]=r.Padding, ["Weight"]=r.Weight,
+            ["Mark"]=r.Mark, ["Chevron"]=r.Chevron, ["Padding"]=r.Padding, ["FontRole"]=r.FontRole,
             ["IsGroup"]=r.IsGroup, ["Selected"]=r.Selected, ["HasIcon"]=r.HasIcon, ["IconSource"]=r.IconSource
         }).ToArray());_bindings.Set("HasQuery",query.Length>0);_bindings.Set("NoResults",rows.Count==0);
     }

@@ -151,7 +151,7 @@
                      VerticalAlignment="Top" MaxWidth="1120" Padding="{Binding newTab.contentPadding, fallback=12 16 12 16}"
                      VerticalScrolling="True" HorizontalScrolling="False">
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="20" MinHeight="44">
-              <Text id="home-newtab-heading" Text="Home" FontSize="36" FontWeight="800" />
+              <Text id="home-newtab-heading" Text="Home" FontSize="36" FontRole="PageTitle" />
               <Button id="home-newtab-customise-open" Column="2" Action="home.newtab-customise-open" Content="Customise"
                       VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
               <Button id="home-newtab-customise-add-widget" Column="1" Action="OpenCustomiseWidgetPicker"

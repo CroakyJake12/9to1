@@ -59,7 +59,7 @@
                      MaxWidth="1120" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="24">
             <Container Type="Vertical Stack" CellGap="6" Margin="0 0 0 10">
               <Text id="home-settings-catalog-scope" Text="{Binding SettingsCatalogScope}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="32" FontWeight="750" TextWrapping="Wrap" />
+              <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="{Binding SettingsCatalogDescription}" IsVisible="{Binding SettingsShowCatalogDescription}"
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -137,7 +137,7 @@
                      MaxWidth="1000" Padding="14 28" CellGap="20">
             <Container Type="Vertical Stack" CellGap="4">
               <Text id="home-settings-overview-eyebrow" Text="GLOBAL SETTINGS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-overview-title" Text="Appearance" FontSize="32" FontWeight="750" />
+              <Text id="home-settings-overview-title" Text="Appearance" FontSize="32" FontRole="PageTitle" />
             </Container>
             <Container id="home-settings-overview-links" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="18" CellGap="4">
               <Button id="home-settings-overview-theme" Action="SettingsTheme" Content="Theme and accent preferences" HorizontalContentAlignment="Left" />
@@ -150,7 +150,7 @@
                      MaxWidth="1120" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="24">
             <Container Type="Vertical Stack" CellGap="6" Margin="0 0 0 10">
               <Text Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-theme-options-title" Text="Theme Options" FontSize="32" FontWeight="750" />
+              <Text id="home-settings-theme-options-title" Text="Theme Options" FontSize="32" FontRole="PageTitle" />
             </Container>
             <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
               <Text Text="Theme options" FontSize="18" FontWeight="750" Margin="0 0 0 10" />
@@ -220,7 +220,7 @@
                      MaxWidth="1120" Padding="{Binding SettingsAccessibilityPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="26">
             <Container id="home-accessibility-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 16">
               <Text id="home-accessibility-scope" Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-accessibility-title" Text="Accessibility" FontSize="32" FontWeight="750" TextWrapping="Wrap" />
+              <Text id="home-accessibility-title" Text="Accessibility" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" />
             </Container>
             <Container id="home-accessibility-display" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
               <Text id="home-accessibility-display-heading" Text="Display and reading" FontSize="18" FontWeight="750" Margin="0 0 0 10" />
@@ -309,7 +309,7 @@
                      VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1120" Padding="{Binding SettingsLayoutPadding}" CellGap="26">
             <Container id="home-settings-layout-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 8">
               <Text id="home-settings-layout-eyebrow" Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-layout-title" Text="Layout" FontSize="32" FontWeight="750" />
+              <Text id="home-settings-layout-title" Text="Layout" FontSize="32" FontRole="PageTitle" />
             </Container>
             <Container id="home-settings-layout-workspace" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
               <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="18" FontWeight="750" Margin="0 0 0 10" />

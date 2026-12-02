@@ -12,7 +12,7 @@
         <Container Type="Grid" ColumnSizes="{Binding specialists.headerColumns}" RowSizes="{Binding specialists.headerRows}" CellGap="14">
           <Container Type="Vertical Stack" CellGap="8">
             <Text Text="CONFIGURED EXPERTISE" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="Specialists" FontSize="36" FontWeight="800" />
+            <Text Text="Specialists" FontSize="36" FontRole="PageTitle" />
             <Text Text="Find a Specialist by name, skill or task." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="specialists-create" Row="{Binding specialists.actionRow}" Column="{Binding specialists.actionColumn}"
@@ -82,7 +82,7 @@
                    Background="{Resource CuiPanelBrush}" IsVisible="{Binding specialists.hasSelection}" AccessibleName="Specialist definition">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="{Binding specialist.name}" FontSize="24" FontWeight="800" TextWrapping="Wrap" />
+              <Text Text="{Binding specialist.name}" FontSize="24" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text Text="{Binding specialist.description}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="specialist-close-details" Column="1" Action="specialists.close-details" AccessibleName="Close Specialist details"

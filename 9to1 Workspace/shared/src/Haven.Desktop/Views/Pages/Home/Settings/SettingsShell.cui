@@ -24,7 +24,7 @@
                   <Image Source="{Binding row.IconSource}" IsVisible="{Binding row.HasIcon}" Width="16" Height="16" VerticalAlignment="Center" />
                   <Text Text="{Binding row.Mark}" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
                   <Container Column="1" Type="Vertical Stack" CellGap="2">
-                    <Text Text="{Binding row.Label}" FontSize="13" FontWeight="{Binding row.Weight}" TextWrapping="Wrap" />
+                    <Text Text="{Binding row.Label}" FontSize="13" FontRole="{Binding row.FontRole}" TextWrapping="Wrap" />
                     <Text Text="{Binding row.Description}" IsVisible="{Binding row.IsGroup}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Text Column="2" Text="{Binding row.Chevron}" VerticalAlignment="Center" />
