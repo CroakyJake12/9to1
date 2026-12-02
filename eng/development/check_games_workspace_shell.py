@@ -25,6 +25,7 @@ VIEWPORT_OPTIONS = {"games-3d", "games-2d", "games-ui",
                     "games-projection-perspective", "games-projection-orthographic"}
 TOOLBAR = {"games-preview-toggle", "games-preview-restart", "games-stop-preview"}
 FORBIDDEN_DESTINATIONS = {"games-development", "games-play"}
+SCENE_UTILITY = {"games-scene-create-path", "games-graph-attach-scene"}
 
 
 def main() -> int:
@@ -78,6 +79,10 @@ def main() -> int:
                        "games-asset-info", "games-file-search"):
         if identifier not in by_id:
             failures.append("missing destination content " + identifier)
+    if "games-new-project" not in by_id:
+        failures.append("Projects has no native new-project action")
+    if "games-create-project" not in by_id:
+        failures.append("the Build template hand-off remains part of the Projects actions")
     for identifier, binding in (("games-outliner-toggle", "Games.Outliner"),
                                 ("games-details-toggle", "Games.Details"),
                                 ("games-source-pane", "Games.SourcePane")):
@@ -131,6 +136,35 @@ def main() -> int:
         if identifier in {"games-scene-viewport", "games-play-host"}:
             if element.get("Height") is not None or element.get("MinHeight") is not None:
                 failures.append(identifier + " keeps a fixed viewport height instead of filling the pane")
+
+    scene_destination = None
+    picker = by_id.get("games-scene-picker")
+    ancestor = parents.get(picker) if picker is not None else None
+    while ancestor is not None:
+        if ancestor.get("IsVisible") == "{Binding Games.Scene}":
+            scene_destination = ancestor
+            break
+        ancestor = parents.get(ancestor)
+    if scene_destination is None:
+        failures.append("the Scene destination body is missing")
+    else:
+        for identifier in sorted(SCENE_UTILITY):
+            element = by_id.get(identifier)
+            if element is None:
+                failures.append("missing scene utility control " + identifier)
+                continue
+            ancestor, inside = parents.get(element), False
+            while ancestor is not None:
+                if ancestor is scene_destination:
+                    inside = True
+                    break
+                ancestor = parents.get(ancestor)
+            if not inside:
+                failures.append(identifier + " overlays other destinations instead of living in the Scene body")
+
+    accents = text.count('AccentRole="Primary"')
+    if accents > 4:
+        failures.append(str(accents) + " primary accent actions; the Games chrome must stay restrained")
 
     viewport = VIEWPORT.read_text(encoding="utf-8")
     if "public bool Orthographic" not in viewport or "CreateOrthographic(" not in viewport:

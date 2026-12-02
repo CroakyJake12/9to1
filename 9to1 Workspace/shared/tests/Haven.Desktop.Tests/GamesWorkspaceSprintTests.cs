@@ -236,6 +236,43 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Create_project_writes_a_real_godot_project_in_an_empty_folder_and_opens_its_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var folder = Path.Combine(rig.Root, "new-game");
+        Directory.CreateDirectory(folder);
+        var created = await page.CreateProjectAsync(folder, null, token);
+        mount.Refresh();
+        Assert.Equal(folder, created.Root);
+        Assert.Equal("new-game", created.Name);
+        var configuration = File.ReadAllText(Path.Combine(folder, "project.godot"));
+        Assert.Contains("config/name=\"new-game\"", configuration);
+        Assert.Contains("run/main_scene=\"res://scenes/main.tscn\"", configuration);
+        Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", File.ReadAllText(Path.Combine(folder, "scenes/main.tscn")));
+        Assert.Contains(created.Files, file => file.RelativePath == "scenes/main.tscn"
+            && file.Kind == Haven.Application.Games.GodotFileKind.Scene && file.CanEdit);
+        Assert.Equal("new-game", Control<TextBlock>(page, "project").Text);
+        Assert.Contains("Created a Godot project", Control<TextBlock>(page, "status").Text);
+        // The project is admitted, so the Projects destination lists it and the Scene
+        // destination holds its scene without leaving Games for the Dev app.
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(folder, Control<TextBlock>(page, "location").Text);
+        Assert.Contains(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>(),
+            item => item.ToString()!.Contains(folder, StringComparison.Ordinal));
+
+        var occupied = Path.Combine(rig.Root, "occupied");
+        Directory.CreateDirectory(occupied);
+        File.WriteAllText(Path.Combine(occupied, "existing.txt"), "keep this file");
+        await Assert.ThrowsAsync<InvalidDataException>(() => page.CreateProjectAsync(occupied, "Other", token));
+        Assert.Equal("keep this file", File.ReadAllText(Path.Combine(occupied, "existing.txt")));
+        Assert.False(File.Exists(Path.Combine(occupied, "project.godot")));
+    }
+
+    [AvaloniaFact]
     public async Task A_failed_preference_write_keeps_the_visible_project_and_files_consistent_with_the_opened_root()
     {
         var token = TestContext.Current.CancellationToken;

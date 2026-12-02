@@ -29,6 +29,8 @@ public sealed partial class GamesNativeAuthoringTests
         {
             await OpenEmptySceneProjectAsync(host, rig);
             await host.Act("projects");
+            Assert.True(host.Get<Button>("open-scene-creation").IsEffectivelyVisible);
+            await host.Act("open-scene-creation");
             ConfigureSceneCreation(host, relative, template);
             await ClickAuthoringControlAsync(host, "create-scene");
 

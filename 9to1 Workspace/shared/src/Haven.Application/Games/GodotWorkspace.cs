@@ -33,6 +33,16 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
+/// <summary>Bootstrap of a new plain Godot project inside a user-selected empty
+/// local folder. Only project.godot is published here; the caller then adds the
+/// initial scene through IGodotProjectFileOperations, because those operations
+/// deliberately require an existing project. An existing file is never replaced.</summary>
+public interface IGodotProjectBootstrap
+{
+    Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName,
+        string mainSceneRelativePath, CancellationToken token = default);
+}
+
 /// <summary>
 /// Optional admission information from the actual source-file writer. This is the maximum
 /// UTF-8 byte count of the text supplied to CreateSourceAsync; the writer must already reserve

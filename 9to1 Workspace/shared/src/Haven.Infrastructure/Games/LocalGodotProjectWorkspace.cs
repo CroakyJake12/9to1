@@ -6,7 +6,7 @@ using Haven.Application.Games;
 namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local Godot source access. Godot owns its scenes, resources and generated cache.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotSourceWriteCapacity
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotSourceWriteCapacity
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -147,6 +147,62 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         await using var input = new MemoryStream(bytes, writable: false);
         await PublishNewFileAsync(root, relativePath, input, bytes.LongLength, token).ConfigureAwait(false);
         return snapshot;
+    }
+
+    /// <summary>Publishes only project.godot inside an empty, user-selected folder.
+    /// The folder is re-checked while the shared writer is held, and the new file is
+    /// moved into place without overwrite. The caller adds the initial scene
+    /// afterwards through the ordinary additions, which now see a real project.</summary>
+    public async Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName,
+        string mainSceneRelativePath, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(selectedFolder) || !Path.IsPathFullyQualified(selectedFolder))
+            throw new InvalidDataException("Choose an existing local folder for the new project.");
+        if (string.IsNullOrWhiteSpace(projectName) || projectName.Length > 80
+            || projectName.Any(character => char.IsControl(character) || character is '"' or '\\'))
+            throw new InvalidDataException("Enter a project name without quotes, slashes or control characters.");
+        if (GodotDiagnostics.SafeProjectRelativePath(mainSceneRelativePath) != mainSceneRelativePath
+            || !mainSceneRelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The new project needs a project-contained .tscn main scene.");
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedFolder));
+        DemandDirectory(root);
+        var text = "config_version=5\n\n[application]\n\nconfig/name=\"" + projectName +
+            "\"\nrun/main_scene=\"res://" + mainSceneRelativePath + "\"\n";
+        var bytes = Utf8.GetBytes(text);
+        await Writes.WaitAsync(token).ConfigureAwait(false);
+        string? temporary = null;
+        try
+        {
+            // Re-check emptiness under the same writer that publishes the file, so a
+            // folder populated after the picker cannot be overwritten silently.
+            if (Directory.EnumerateFileSystemEntries(root).Any())
+                throw new InvalidDataException("Choose an empty folder. Games creates project.godot without overwriting existing files.");
+            token.ThrowIfCancellationRequested();
+            temporary = Path.Combine(root, ".9to1-save-" + Guid.NewGuid().ToString("N"));
+            await using (var output = new FileStream(temporary, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 65536,
+                Options = FileOptions.Asynchronous | FileOptions.WriteThrough,
+                PreallocationSize = bytes.LongLength
+            }))
+            {
+                await output.WriteAsync(bytes, token).ConfigureAwait(false);
+                await output.FlushAsync(token).ConfigureAwait(false);
+                output.Flush(flushToDisk: true);
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, Path.Combine(root, "project.godot"), overwrite: false);
+            temporary = null;
+            return Decode("project.godot", bytes);
+        }
+        finally
+        {
+            try { if (temporary is not null) File.Delete(temporary); }
+            finally { Writes.Release(); }
+        }
     }
 
     public async Task CreateDirectoryAsync(string root, string relativePath, CancellationToken token = default)

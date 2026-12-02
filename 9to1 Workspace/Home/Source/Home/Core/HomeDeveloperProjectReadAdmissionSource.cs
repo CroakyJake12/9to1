@@ -266,11 +266,18 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     }
 }
 
+/// <summary>Reading the already-selected local project is a read-only, reversible read
+/// with no external side effect: it returns bytes from the exact Files-issued root and
+/// never copies or mutates source. Home still prepares the review, authorizes the
+/// actor-scoped READ claim and revalidates the same Files selection; this policy only
+/// stops describing that read as an elevated action and lets a user choose trust for
+/// repeated reads of the same exact scope.</summary>
 public sealed class HomeDeveloperProjectReadActionPolicySource : IHomeActionPolicySource
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
         appId == "dev" && actionId == HomeDeveloperProjectReadAdmissionSource.ReadAction
-            ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Elevated, false, false, RequiresPerActionApproval: true) : null;
+            ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Routine, IsReversible: true,
+                HasExternalSideEffects: false, RequiresPerActionApproval: true) : null;
 }
 
 /// <summary>The actual Home composition receives this SAME lazy resolver before it builds

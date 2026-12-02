@@ -75,13 +75,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes".Split(' ')) Mount(key, new ComboBox());
         Mount("files", new ListBox());
-        foreach (var key in ("build create-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
+        foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play").Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle".Split(' '))
+        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -242,6 +242,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
+                case "new-project": await CreateProjectFromPickerAsync(token); break;
+                case "open-scene-creation": SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
                     var projects = await Picker().OpenFilePickerAsync(new FilePickerOpenOptions
@@ -631,8 +633,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.HasProjectChoices", projects.Length > 0);
         _bindings.Set("Games.MultipleProjectChoices", projects.Length > 1);
         _bindings.Set("Games.EmptyProjects", projects.Length == 0);
-        Label("empty-title", query.Length == 0 ? "Open your first project" : "No matching projects");
-        Label("empty-description", query.Length == 0 ? "Open an existing project to edit its scenes, assets, gameplay and UI in Games." : "Try another search or open a different project.");
+        Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
+        Label("empty-description", query.Length == 0
+            ? "Create a new Godot project in an empty folder, or open an existing project to edit its scenes, assets, gameplay and UI in Games."
+            : "Try another search, open a different project, or create one in an empty folder.");
         PresentProjectCard();
     }
     private void PresentProjectCard()
@@ -696,7 +700,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.SourcePane", _activeView == "development");
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle".Split(' '))
+        foreach (var key in "open reopen pin new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
