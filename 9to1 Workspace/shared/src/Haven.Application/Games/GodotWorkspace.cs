@@ -58,6 +58,17 @@ public interface IGodotProjectManifestWriter
         CancellationToken token = default);
 }
 
+/// <summary>The trusted level runtime installed into a project when an owner configures
+/// level lighting. Installing is explicit and non-destructive: an existing different
+/// script or a conflicting `Level` autoload is reported, never replaced.</summary>
+public sealed record GodotLevelRuntimeSnapshot(string Root, string RelativePath,
+    bool ScriptCreated, bool ProjectUpdated);
+
+public interface IGodotLevelRuntimeInstaller
+{
+    Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token = default);
+}
+
 /// <summary>
 /// Optional admission information from the actual source-file writer. This is the maximum
 /// UTF-8 byte count of the text supplied to CreateSourceAsync; the writer must already reserve

@@ -7,7 +7,7 @@ namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -267,6 +267,60 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         finally { Writes.Release(); }
         return new GodotProjectManifestSnapshot(project, GameProjectManifest.FileName, identity, name,
             GameProjectManifest.EngineFileName);
+    }
+
+    /// <summary>Installs the trusted project-contained level runtime. The generated
+    /// script is published only when absent, an existing identical script is reused,
+    /// and a different script or a conflicting Level autoload is refused rather than
+    /// replaced. project.godot is updated through the normal conflict-safe writer.</summary>
+    public async Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
+            throw new InvalidDataException("Open a local game project before setting up the level runtime.");
+        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        DemandDirectory(project);
+        if (!File.Exists(Path.Combine(project, GameProjectManifest.EngineFileName)))
+            throw new InvalidDataException("This folder has no project.godot to receive the level runtime.");
+
+        // Resolve the autoload change before publishing anything. A project that
+        // already uses Level for another script is a conflict, and a failed check
+        // must leave no generated files behind.
+        var configuration = await ReadAsync(project, GameProjectManifest.EngineFileName, token).ConfigureAwait(false);
+        var updated = GodotLevelRuntimeScript.EnsureAutoload(configuration.Text);
+        var projectUpdated = !string.Equals(updated, configuration.Text, StringComparison.Ordinal);
+
+        // Folder creation uses the same relative-path and link checks as every other
+        // project write. Existing folders are reused so a second setup is idempotent.
+        token.ThrowIfCancellationRequested();
+        if (!Directory.Exists(Path.Combine(project, "addons")))
+            await CreateDirectoryAsync(project, "addons", token).ConfigureAwait(false);
+        if (!Directory.Exists(Path.Combine(project, GodotLevelRuntimeScript.Directory)))
+            await CreateDirectoryAsync(project, GodotLevelRuntimeScript.Directory, token).ConfigureAwait(false);
+
+        var scriptPath = Path.Combine(project, GodotLevelRuntimeScript.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        var scriptCreated = false;
+        if (!File.Exists(scriptPath))
+        {
+            token.ThrowIfCancellationRequested();
+            await CreateSourceAsync(project, GodotLevelRuntimeScript.RelativePath,
+                GodotLevelRuntimeScript.Text, token).ConfigureAwait(false);
+            scriptCreated = true;
+        }
+        else
+        {
+            var existing = await ReadAsync(project, GodotLevelRuntimeScript.RelativePath, token).ConfigureAwait(false);
+            if (!string.Equals(existing.Text, GodotLevelRuntimeScript.Text, StringComparison.Ordinal))
+                throw new InvalidDataException("This project already has a different " +
+                    GodotLevelRuntimeScript.RelativePath + ". Review it; Games did not overwrite it.");
+        }
+
+        if (projectUpdated)
+        {
+            token.ThrowIfCancellationRequested();
+            await SaveAsync(project, configuration, updated, token).ConfigureAwait(false);
+        }
+        return new GodotLevelRuntimeSnapshot(project, GodotLevelRuntimeScript.RelativePath,
+            scriptCreated, projectUpdated);
     }
 
     private static string SafeManifestName(string projectName, string fallback)

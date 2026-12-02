@@ -1,0 +1,45 @@
+namespace Haven.Application.Games;
+
+/// <summary>The saved lighting model of a playable level. <see cref="InWorld"/> keeps
+/// the engine's normal lighting and shadows. <see cref="Lit"/> is 9to1's intentional
+/// flat style: the level runtime renders its visual nodes unshaded so world lights and
+/// light-dependent shadows do not change their appearance.</summary>
+public enum GodotLevelLightingStyle { InWorld, Lit }
+
+/// <summary>Project-bound level metadata stored on the scene root node. The property
+/// names are ordinary Godot metadata keys, so the values travel with the real .tscn
+/// file and remain readable by the engine and by exported builds. Nothing here
+/// executes a command or rewrites a shared material.</summary>
+public static class GodotLevelStyle
+{
+    public const string LightingProperty = "metadata/9to1_lighting_style";
+    public const string LevelProperty = "metadata/9to1_level";
+    public const string InWorldValue = "in_world";
+    public const string LitValue = "lit";
+
+    public static string Value(GodotLevelLightingStyle style) =>
+        style == GodotLevelLightingStyle.Lit ? LitValue : InWorldValue;
+
+    public static string Label(GodotLevelLightingStyle style) =>
+        style == GodotLevelLightingStyle.Lit ? "Lit" : "In World";
+
+    /// <summary>Reads the saved style from the declared root node. An absent or
+    /// unrecognised value is In World, so imported engine projects keep their
+    /// original lighting until an owner explicitly changes it.</summary>
+    public static GodotLevelLightingStyle Read(GodotSceneDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
+        var value = root?.Property(LightingProperty);
+        return value is { Kind: GodotSceneValueKind.String }
+            && string.Equals(value.Text, LitValue, StringComparison.Ordinal)
+            ? GodotLevelLightingStyle.Lit : GodotLevelLightingStyle.InWorld;
+    }
+
+    public static bool IsLevel(GodotSceneDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
+        return root?.Property(LevelProperty) is { Kind: GodotSceneValueKind.Boolean, Boolean: true };
+    }
+}

@@ -6,7 +6,8 @@ namespace Haven.Desktop.Views.Pages.Games;
 internal sealed partial class GamesWorkspacePage
 {
     private const string NewProjectScene = "scenes/main.tscn";
-    private const string NewProjectSceneText = "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n";
+    private const string NewProjectSceneText = "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"
+        + "metadata/9to1_level = true\nmetadata/9to1_lighting_style = \"in_world\"\n";
 
     /// <summary>Games owns the creation of a plain local Godot project. The owner picks
     /// an existing empty folder and Games writes only project.godot and scenes/main.tscn
@@ -78,6 +79,18 @@ internal sealed partial class GamesWorkspacePage
         // The writer publishes only project.godot into the empty folder. The scene is
         // added afterwards through the ordinary additions, which now see a real project.
         await bootstrap.CreateProjectAsync(root, projectName, NewProjectScene, token);
+        var runtimeNote = "";
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await EnsureLevelRuntimeAsync(root, token);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The project itself is already durable. Keep it usable and report the
+            // missing runtime honestly; applying a level lighting style retries.
+            runtimeNote = " The level runtime could not be installed: " + error.Message;
+        }
         try
         {
             token.ThrowIfCancellationRequested();
@@ -95,7 +108,7 @@ internal sealed partial class GamesWorkspacePage
         await OpenProjectAsync(root, token);
         token.ThrowIfCancellationRequested();
         Label("status", "Created a game project with project.godot, project.9to1game and " + NewProjectScene +
-            ". Start from Contents to add or import content.");
+            ". Start from Contents to add or import content." + runtimeNote);
         return Project();
     }
 

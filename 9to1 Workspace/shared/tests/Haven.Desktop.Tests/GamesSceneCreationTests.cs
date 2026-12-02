@@ -447,6 +447,70 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal("Control", Assert.Single(GodotSceneDocument.Parse(rig.Project, relative, File.ReadAllText(path)).Nodes).Type);
     }
 
+    [AvaloniaFact]
+    public async Task Creating_a_lit_level_persists_the_style_and_installs_the_level_runtime()
+    {
+        using var rig = EmptySceneCreationRig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "levels"));
+        const string relative = "levels/lit.tscn";
+        await using var host = new SceneCreationMount(rig, new LocalGodotProjectWorkspace());
+        await host.Open(rig.Project);
+        host.Get<TextBox>("scene-create-path").Text = relative;
+        host.Get<SelectingItemsControl>("scene-create-type").SelectedItem = Assert.Single(
+            host.Get<SelectingItemsControl>("scene-create-type").Items.Cast<object>(),
+            item => item.ToString() == "2D · Node2D");
+        host.Get<SelectingItemsControl>("scene-create-lighting").SelectedItem = "Lit";
+        await host.Page.ActAsync("create-scene"); host.Refresh();
+
+        var text = File.ReadAllText(Path.Combine(rig.Project, relative));
+        Assert.Contains("metadata/9to1_level = true", text);
+        Assert.Contains("metadata/9to1_lighting_style = \"lit\"", text);
+        var document = GodotSceneDocument.Parse(rig.Project, relative, text);
+        Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(document));
+        Assert.True(GodotLevelStyle.IsLevel(document));
+        Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
+        var configuration = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
+        Assert.Contains("[autoload]", configuration);
+        Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"", configuration);
+        Assert.Equal("Level runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+        Assert.Contains("Lighting: Lit", host.Get<TextBlock>("status").Text);
+        Assert.False(host.Page.HasDirtySource);
+    }
+
+    [AvaloniaFact]
+    public async Task Applying_level_lighting_is_a_reversible_draft_and_saved_style_survives_reopen()
+    {
+        using var rig = new Rig();
+        var baseline = File.ReadAllBytes(rig.Scene);
+        await using (var host = new Mounted(rig))
+        {
+            await host.Open(rig);
+            host.Get<SelectingItemsControl>("level-lighting").SelectedItem = "Lit";
+            await ClickAuthoringControlAsync(host, "apply-level-lighting");
+            Assert.True(host.Page.HasDirtySource, host.Get<TextBlock>("status").Text + " / selected="
+                + host.Get<SelectingItemsControl>("level-lighting").SelectedItem);
+            Assert.Equal(baseline, File.ReadAllBytes(rig.Scene));
+            Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
+            Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"",
+                File.ReadAllText(Path.Combine(rig.Project, "project.godot")));
+            Assert.Equal("Level runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+
+            await host.Act("history-undo");
+            Assert.False(host.Page.HasDirtySource);
+            Assert.DoesNotContain("9to1_lighting_style", File.ReadAllText(rig.Scene));
+            await host.Act("history-redo");
+            Assert.True(host.Page.HasDirtySource);
+            await ClickAuthoringControlAsync(host, "save-scene");
+            Assert.False(host.Page.HasDirtySource);
+            var saved = GodotSceneDocument.Parse(rig.Project, "level.tscn", File.ReadAllText(rig.Scene));
+            Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(saved));
+        }
+        await using var reopened = new Mounted(rig);
+        await ReopenSceneAsync(reopened, "level.tscn");
+        Assert.Equal("Lit", reopened.Get<SelectingItemsControl>("level-lighting").SelectedItem?.ToString());
+        Assert.Equal("Level runtime ready", reopened.Get<TextBlock>("level-runtime-state").Text);
+    }
+
     private static Rig EmptySceneCreationRig()
     {
         var rig = new Rig();

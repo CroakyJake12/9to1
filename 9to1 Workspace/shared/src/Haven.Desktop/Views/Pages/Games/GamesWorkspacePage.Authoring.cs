@@ -99,13 +99,13 @@ internal sealed partial class GamesWorkspacePage
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
      "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
-     "projection-perspective", "projection-orthographic"];
+     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime"];
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state level-badge hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
-        foreach (var key in "scene-picker hud-anchor component-property component-type".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
         foreach (var key in "authoring-nodes scene-assets".Split(' ')) Mount(key, new ListBox());
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
         {
@@ -153,6 +153,8 @@ internal sealed partial class GamesWorkspacePage
             new TextBlock { Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
 
         Select("component-type").SelectedItem = "Node3D";
+        Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
+        Select("level-lighting").SelectedIndex = 0;
         Input("hierarchy-search").TextChanged += (_, _) => { if (!_presentingAuthoring) PresentAuthoringSelection(); };
         Select("asset-kind").ItemsSource = new KindChoice[]
         {
@@ -340,6 +342,8 @@ internal sealed partial class GamesWorkspacePage
         switch (action)
         {
             case "set-main-level": await SetMainLevelAsync(token); break;
+            case "apply-level-lighting": await ApplyLevelLightingAsync(token); break;
+            case "setup-level-runtime": await SetUpLevelRuntimeAsync(token); break;
             case "history-undo": UndoScene(); break;
             case "history-redo": RedoScene(); break;
             case "hierarchy-add": ShowComponentDialog(); break;
@@ -1010,6 +1014,13 @@ internal sealed partial class GamesWorkspacePage
         var isMainLevel = scenePath is not null && string.Equals(mainScene, scenePath, StringComparison.Ordinal);
         Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : "Level");
         _bindings.Set("Games.Level", scenePath is not null);
+        var levelStyle = _sceneDocument is null ? GodotLevelLightingStyle.InWorld : GodotLevelStyle.Read(_sceneDocument);
+        var levelStyleLabel = GodotLevelStyle.Label(levelStyle);
+        if (!Equals(Select("level-lighting").SelectedItem, levelStyleLabel))
+            Select("level-lighting").SelectedItem = levelStyleLabel;
+        var levelRuntimeReady = _project?.Files.Any(file =>
+            string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) == true;
+        Label("level-runtime-state", levelRuntimeReady ? "Level runtime ready" : "Runtime not set up");
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved scene draft" : "Saved scene source");
         Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Outliner");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
@@ -1035,6 +1046,9 @@ internal sealed partial class GamesWorkspacePage
         Enabled("history-undo", ready && IsSceneSource && _undo.Count > 0 && !IsPreview);
         Enabled("history-redo", ready && IsSceneSource && _redo.Count > 0 && !IsPreview);
         Enabled("set-main-level", ready && IsSceneSource && !HasDirtySource && !IsPreview && !isMainLevel);
+        Enabled("level-lighting", ready && IsSceneSource && !IsPreview);
+        Enabled("apply-level-lighting", ready && IsSceneSource && !IsPreview);
+        Enabled("setup-level-runtime", ready && _project is not null);
         Enabled("hierarchy-add", ready && IsSceneSource && !IsPreview);
         Enabled("hierarchy-search", ready && IsSceneSource);
         Enabled("asset-drawer-toggle", ready);
@@ -1086,6 +1100,59 @@ internal sealed partial class GamesWorkspacePage
         _project = refreshed;
         Label("status", "Set " + scene + " as the main level. The game engine now starts this scene; other project settings were preserved.");
         PresentFiles(); PresentContentsFolders(); PresentAuthoring(); PresentBrowsing();
+    }
+
+    /// <summary>Persists a level's lighting style on the scene root and makes sure the
+    /// trusted runtime is installed, so the saved choice affects actual play and
+    /// export. The scene itself remains the source of truth; only root metadata is
+    /// drafted, and the owner still saves explicitly.</summary>
+    private async Task ApplyLevelLightingAsync(CancellationToken token)
+    {
+        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before changing level lighting.");
+        if (!IsSceneSource || _sceneDocument is not { IsEditable: true })
+            throw new InvalidOperationException("Open the level's scene source before changing its lighting style.");
+        var requested = LevelLightingChoice(Select("level-lighting").SelectedItem as string);
+        var project = Project();
+        // The scene metadata is meaningful only when the runtime that reads it is
+        // present. Install first so a failure cannot leave a Lit-looking draft that
+        // would not change play or export.
+        await EnsureLevelRuntimeAsync(project.Root, token);
+        var current = GodotSceneDocument.Parse(project.Root, _sceneDocument.SceneRelativePath, Input("source").Text ?? "");
+        var previous = Input("source").Text ?? "";
+        var replacement = current.SetLevelLightingStyle(current.SourceText, requested);
+        if (!string.Equals(replacement, previous, StringComparison.Ordinal))
+        {
+            PushUndo(previous, "level-lighting");
+            Input("source").Text = replacement;
+            UpdateAuthoringDocument();
+        }
+        await RefreshFilesAsync(token);
+        PresentAuthoring(); PresentSource();
+        Label("status", "Level lighting set to " + GodotLevelStyle.Label(requested)
+            + " in the scene draft. Save scene to publish it; the level runtime applies it in play and export.");
+    }
+
+    /// <summary>Explicit installation of the trusted level runtime. It provides the
+    /// documented Level.Load API and applies the saved lighting style at runtime;
+    /// an existing different script or conflicting autoload is refused, not replaced.</summary>
+    private async Task SetUpLevelRuntimeAsync(CancellationToken token)
+    {
+        var project = Project();
+        var installer = _workspace as IGodotLevelRuntimeInstaller
+            ?? throw new InvalidOperationException("This project provider cannot install the level runtime.");
+        var result = await installer.EnsureLevelRuntimeAsync(project.Root, token);
+        await RefreshFilesAsync(token);
+        PresentFiles(); PresentContentsFolders(); PresentAuthoring();
+        Label("status", result.ScriptCreated || result.ProjectUpdated
+            ? "Installed the level runtime. Level.Load(\"res://levels/name.tscn\") is available in play and export."
+            : "The level runtime is already installed and up to date.");
+    }
+
+    private async Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token)
+    {
+        var installer = _workspace as IGodotLevelRuntimeInstaller
+            ?? throw new InvalidOperationException("This project provider cannot install the level runtime required for Lit levels.");
+        return await installer.EnsureLevelRuntimeAsync(root, token);
     }
 
     private void LayoutAuthoring(bool narrow)
