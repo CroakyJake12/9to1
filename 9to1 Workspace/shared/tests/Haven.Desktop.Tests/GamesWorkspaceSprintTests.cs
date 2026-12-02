@@ -252,6 +252,10 @@ public sealed class GamesWorkspaceSprintTests
         var configuration = File.ReadAllText(Path.Combine(folder, "project.godot"));
         Assert.Contains("config/name=\"new-game\"", configuration);
         Assert.Contains("run/main_scene=\"res://scenes/main.tscn\"", configuration);
+        // The created project must not paint the engine's branded boot splash into the
+        // embedded viewport; the boot surface uses the native neutral canvas colour.
+        Assert.Contains("boot_splash/show_image=false", configuration);
+        Assert.Contains("boot_splash/bg_color=Color(0.09, 0.09, 0.09, 1)", configuration);
         Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", File.ReadAllText(Path.Combine(folder, "scenes/main.tscn")));
         Assert.Contains(created.Files, file => file.RelativePath == "scenes/main.tscn"
             && file.Kind == Haven.Application.Games.GodotFileKind.Scene && file.CanEdit);
@@ -270,6 +274,24 @@ public sealed class GamesWorkspaceSprintTests
         await Assert.ThrowsAsync<InvalidDataException>(() => page.CreateProjectAsync(occupied, "Other", token));
         Assert.Equal("keep this file", File.ReadAllText(Path.Combine(occupied, "existing.txt")));
         Assert.False(File.Exists(Path.Combine(occupied, "project.godot")));
+    }
+
+    [AvaloniaFact]
+    public async Task Choosing_a_scene_destination_without_an_open_project_reports_an_actionable_status()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        // A destination click before any project is opened must not be a silent no-op:
+        // the contextual status row carries the reason and the next step.
+        await page.ActAsync("scene"); mount.Refresh();
+        // The engine status row belongs to an open project; the projects destination
+        // reports the refusal beside its own actions.
+        var notice = Control<TextBlock>(page, "project-notice");
+        Assert.True(notice.IsEffectivelyVisible);
+        Assert.Contains("Open a Godot project first", notice.Text);
     }
 
     [AvaloniaFact]

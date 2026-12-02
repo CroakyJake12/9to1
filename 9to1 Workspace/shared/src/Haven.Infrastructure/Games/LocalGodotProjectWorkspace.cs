@@ -166,8 +166,14 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             throw new InvalidDataException("The new project needs a project-contained .tscn main scene.");
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedFolder));
         DemandDirectory(root);
+        // The engine paints its branded boot splash into the embedded viewport before
+        // the main scene's first frame. A captured project still owns its own splash
+        // identity, but the project Games creates is ours: keep the engine mark out of
+        // the viewport and let the boot surface use the same neutral canvas colour as
+        // the native workspace, so the hand-off to the scene is not a branded flash.
         var text = "config_version=5\n\n[application]\n\nconfig/name=\"" + projectName +
-            "\"\nrun/main_scene=\"res://" + mainSceneRelativePath + "\"\n";
+            "\"\nrun/main_scene=\"res://" + mainSceneRelativePath + "\"\nboot_splash/show_image=false" +
+            "\nboot_splash/bg_color=Color(0.09, 0.09, 0.09, 1)\n";
         var bytes = Utf8.GetBytes(text);
         await Writes.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;

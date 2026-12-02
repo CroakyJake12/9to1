@@ -258,6 +258,9 @@ public sealed partial class GamesNativeAuthoringTests
         finally { workspace.Release.TrySetResult(); await action.WaitAsync(TimeSpan.FromSeconds(5), rig.TestCancellation); host.Refresh(); }
         Assert.True(host.Page.HasDirtySource);
         Assert.Contains("newer draft arrived", source.Text);
+        // The focused document's heading lives in the contextual Source pane, which
+        // belongs to the Code destination; the Scene destination keeps the viewport.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(original, File.ReadAllText(Path.Combine(rig.Project, "working.tscn")));
         Assert.True(File.Exists(Path.Combine(rig.Project, "delayed.tscn")));
@@ -302,6 +305,8 @@ public sealed partial class GamesNativeAuthoringTests
             }
         }
         finally { workspace.Release.TrySetResult(); await action.WaitAsync(TimeSpan.FromSeconds(5), rig.TestCancellation); host.Refresh(); }
+        // The focused document's heading lives in the contextual Source pane.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(previous, source.Text); Assert.False(host.Page.HasDirtySource);
         Assert.Equal(expectedDisk, File.ReadAllText(Path.Combine(rig.Project, "delayed.tscn")));
@@ -428,6 +433,8 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Contains("Created deleted-target.tscn", host.Get<TextBlock>("status").Text);
         Assert.Contains("recovery draft", host.Get<TextBlock>("status").Text);
         Assert.DoesNotContain("Created and opened", host.Get<TextBlock>("status").Text);
+        // The focused document's heading lives in the contextual Source pane.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(previous, source.Text); Assert.False(host.Page.HasDirtySource);
         Assert.Equal(journalBytes, File.ReadAllBytes(journalPath));
@@ -481,6 +488,7 @@ public sealed partial class GamesNativeAuthoringTests
             _window = new Window { Content = Page, Width = 1180, Height = 900 }; _window.Show(); Refresh();
         }
         public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
+        public async Task Act(string action) { await Page.ActAsync(action); Refresh(); }
         public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + name);
         public async Task Open(string project)
         { await Page.InitializeAsync(_testCancellation); await Page.OpenProjectAsync(project, _testCancellation); Refresh(); }

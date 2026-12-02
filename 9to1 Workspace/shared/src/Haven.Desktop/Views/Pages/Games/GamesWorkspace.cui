@@ -77,6 +77,10 @@
             <Button id="games-create-project" Content="Build template ↗" AccessibleName="Create a Godot game using Build project templates" MinHeight="40" Padding="16 9" FontWeight="700" />
             <Button id="games-open-scene-creation" Content="Create the first scene…" AccessibleName="Open the Scene destination to create this project's first scene" IsVisible="{Binding Games.SceneCreation}" MinHeight="40" Padding="16 9" FontWeight="700" />
           </Container>
+          <!-- A refusal or an unavailable native picker is reported beside the
+               project actions, not only in the engine status row. -->
+          <Text id="games-project-notice" Text="{Binding Games.ProjectNotice}" IsVisible="{Binding Games.ProjectNoticeVisible}"
+                TextWrapping="Wrap" FontSize="12" FontWeight="600" AccessibleName="Project action status" />
           <Container id="games-library-container-16" Type="Vertical Stack" CellGap="15" Margin="0 12 0 0" IsVisible="{Binding Games.HasProjectChoices}">
             <Text id="games-library-text-17" Text="{Binding Games.LibraryViewsTitle, fallback=Project views}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
             <Container id="games-library-container-18" Type="Grid" ColumnSizes="{Binding Games.LibraryViewColumns}" RowSizes="{Binding Games.LibraryViewRows}" CellGap="12">

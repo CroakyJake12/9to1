@@ -46,6 +46,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private bool _showSceneCreation;
     private bool _busy, _loadingProject, _assigning, _disposed, _retiring, _initialized, _discardArmed;
     private long _sourceRevision, _statusRevision;
+    private string _statusMessage = "";
     private Task? _action;
     internal bool HasDirtySource => _source is not null && Input("source").Text != _source.Text;
     internal bool IsRetiring => _retiring;
@@ -244,8 +245,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
                 case "new-project": await CreateProjectFromPickerAsync(token); break;
-                case "open-scene-creation": _showSceneCreation = true; SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
-                case "new-scene": _showSceneCreation = !_showSceneCreation; SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
+                case "open-scene-creation": _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                case "new-scene": _showSceneCreation = !_showSceneCreation; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
                     var projects = await Picker().OpenFilePickerAsync(new FilePickerOpenOptions
@@ -585,7 +586,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private void Label(string key, string text)
     {
         CuiPropertyPresentation.Set(_controls[key], "Text", text, CuiPropertyLevel.Instance, "Games", order: 2);
-        if (key == "status") _statusRevision++;
+        if (key == "status") { _statusRevision++; _statusMessage = text; }
     }
     private void Enabled(string key, bool value) => CuiPropertyPresentation.Set(_controls[key], "IsEnabled", value, CuiPropertyLevel.Instance, "Games", order: 2);
     private void AssignSource()
@@ -701,6 +702,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.AssetsView", destination == "assets");
         _bindings.Set("Games.SettingsView", destination == "settings");
         _bindings.Set("Games.SourcePane", _activeView == "development");
+        // The engine status row belongs to an open project. A refusal while choosing a
+        // project (no folder picked, no native picker, no open project) is reported
+        // beside the project actions instead, so the click is never a silent no-op.
+        var notice = destination == "projects" && !string.IsNullOrWhiteSpace(_statusMessage)
+            && !_statusMessage.StartsWith("Opening a project reads its files.", StringComparison.Ordinal);
+        _bindings.Set("Games.ProjectNotice", notice ? _statusMessage : "");
+        _bindings.Set("Games.ProjectNoticeVisible", notice);
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
         foreach (var key in "open reopen pin new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))

@@ -43,7 +43,7 @@ internal sealed partial class GamesWorkspacePage
     private bool _showProjects
     {
         get => _activeView == "projects";
-        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") SetWorkspaceView("scene"); }
+        set { if (value) SetWorkspaceView("projects"); else if (_activeView == "projects") ShowSceneDestination(); }
     }
     private readonly GamesSceneViewport _sceneViewport = new();
     private readonly Border _sceneViewportHost = new();
@@ -166,6 +166,13 @@ internal sealed partial class GamesWorkspacePage
         { _previewDocument = null; }
         _activeView = view;
     }
+
+    // The Scene destination is not a viewport kind. Showing the creation form must
+    // keep the current 2D/3D/UI viewport option instead of resetting the viewport
+    // to perspective while a scene is being created.
+    private void ShowSceneDestination() => SetWorkspaceView(
+        _lastSceneView == GamesSceneViewKind.Hud ? "ui"
+        : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d");
 
     private async Task ShowSceneViewAsync(string view, CancellationToken token, bool startRenderer = true, Action? validateContext = null)
     {
