@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Core;
 using HavenOS.Apps.Spaces.Home;
@@ -216,8 +217,10 @@ public sealed class SpacesHomeCuiRenderingTests
                     Assert.True(choice.Bounds.Height >= 44);
                     Assert.Single(choice.GetVisualDescendants().OfType<Image>());
                 });
-                Assert.Equal(850, (int)Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
-                Assert.Equal(750, (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
+                // Atlas v5.2 owner density: selected navigation 800, navigation 700.
+                Assert.Equal(800, (int)Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
+                Assert.Equal(CuiAtlasDensityRoles.NavigationWeight,
+                    (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
                 Assert.Equal(new[] { "Open Chat", "Open Study", "Open Recipes" },
                     choices.Select(AutomationProperties.GetName));
 

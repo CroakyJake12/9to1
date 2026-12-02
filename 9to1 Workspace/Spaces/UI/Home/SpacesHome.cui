@@ -138,8 +138,8 @@
                 <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                   <Image Source="icon:messages-square" Width="16" Height="16" VerticalAlignment="Center" />
                   <Container Column="1" Type="Overlay">
-                    <If Condition="{Binding spaces.groupsSelected}"><Text Text="Chat Groups" FontSize="14" FontWeight="850" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
-                    <If Condition="!{Binding spaces.groupsSelected}"><Text Text="Chat Groups" FontSize="14" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                    <If Condition="{Binding spaces.groupsSelected}"><Text Text="Chat Groups" FontSize="14" FontRole="SelectedNavigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                    <If Condition="!{Binding spaces.groupsSelected}"><Text Text="Chat Groups" FontSize="14" FontRole="Navigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
                   </Container>
                 </Container>
               </Button>
@@ -147,8 +147,8 @@
                 <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                   <Image Source="icon:user-check" Width="16" Height="16" VerticalAlignment="Center" />
                   <Container Column="1" Type="Overlay">
-                    <If Condition="{Binding spaces.specialistsSelected}"><Text Text="Specialists" FontSize="14" FontWeight="850" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
-                    <If Condition="!{Binding spaces.specialistsSelected}"><Text Text="Specialists" FontSize="14" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                    <If Condition="{Binding spaces.specialistsSelected}"><Text Text="Specialists" FontSize="14" FontRole="SelectedNavigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                    <If Condition="!{Binding spaces.specialistsSelected}"><Text Text="Specialists" FontSize="14" FontRole="Navigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
                   </Container>
                 </Container>
               </Button>
@@ -244,7 +244,7 @@
                     <Button id="open-space-conversation" HorizontalContentAlignment="Stretch" action="OpenConversation" accessible-name="{Binding conversation.openLabel}" Tooltip="{Binding conversation.tooltip}" Selected="{Binding conversation.isCurrent}" AccentRole="Primary" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 9" Foreground="{Resource CuiTextSoftBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
                       <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                         <Image Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />
-                        <Text Column="1" id="space-conversation-title" text="{Binding conversation.title}" font-size="14" font-weight="{Binding conversation.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Text Column="1" id="space-conversation-title" Text="{Binding conversation.title}" FontSize="14" FontRole="{Binding conversation.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                   </Container>
@@ -430,7 +430,7 @@
                   <Button id="space-switcher-builtin-row" HorizontalContentAlignment="Stretch" action="SelectRow" accessible-name="{Binding space.openLabel}" Selected="{Binding space.isSelected}" AccentRole="Primary" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14">
                     <Container id="space-switcher-builtin-content" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
                       <Image id="space-switcher-builtin-icon" Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
-                      <Text id="space-switcher-builtin-label" Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Text id="space-switcher-builtin-label" Column="1" Text="{Binding space.name}" FontSize="14" FontRole="{Binding space.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                 </Repeat>
@@ -438,7 +438,7 @@
                   <Button id="space-switcher-custom-row" HorizontalContentAlignment="Stretch" action="SelectRow" accessible-name="{Binding space.openLabel}" Selected="{Binding space.isSelected}" AccentRole="Primary" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14">
                     <Container id="space-switcher-custom-content" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
                       <Image id="space-switcher-custom-icon" Source="{Binding space.iconSource}" Width="16" Height="16" VerticalAlignment="Center" />
-                      <Text id="space-switcher-custom-label" Column="1" Text="{Binding space.name}" FontSize="14" FontWeight="{Binding space.navigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Text id="space-switcher-custom-label" Column="1" Text="{Binding space.name}" FontSize="14" FontRole="{Binding space.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                 </Repeat>

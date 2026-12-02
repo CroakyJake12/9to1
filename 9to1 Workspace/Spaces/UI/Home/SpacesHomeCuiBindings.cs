@@ -287,7 +287,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
                 : path.Equals("restoreLabel", StringComparison.OrdinalIgnoreCase) ? $"Restore {homeItem.Name}"
                 : path.Equals("name", StringComparison.OrdinalIgnoreCase) ? homeItem.Name
                 : path.Equals("iconSource", StringComparison.OrdinalIgnoreCase) ? IconSource(homeItem.IconKey)
-                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (snapshot.Selection?.Id == homeItem.Id ? 850 : 750)
+                : path.Equals("navigationRole", StringComparison.OrdinalIgnoreCase) ? (snapshot.Selection?.Id == homeItem.Id ? "SelectedNavigation" : "Navigation")
                 : path.Equals("isSelected", StringComparison.OrdinalIgnoreCase) ? snapshot.Selection?.Id == homeItem.Id
                 : path.Equals("tooltip", StringComparison.OrdinalIgnoreCase) ?
                     string.IsNullOrWhiteSpace(homeItem.Summary) ? homeItem.Name : $"{homeItem.Name}\n{homeItem.Summary}"
@@ -315,7 +315,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
                 : path.Equals("title", StringComparison.OrdinalIgnoreCase) ? conversation.Title
                 : path.Equals("updatedLabel", StringComparison.OrdinalIgnoreCase) ? conversation.UpdatedLabel
                 : path.Equals("tooltip", StringComparison.OrdinalIgnoreCase) ? $"{conversation.Title}\n{conversation.UpdatedLabel}"
-                : path.Equals("navigationWeight", StringComparison.OrdinalIgnoreCase) ? (conversation.IsCurrent ? 850 : 750)
+                : path.Equals("navigationRole", StringComparison.OrdinalIgnoreCase) ? (conversation.IsCurrent ? "SelectedNavigation" : "Navigation")
                 : path.Equals("isCurrent", StringComparison.OrdinalIgnoreCase) ? conversation.IsCurrent
                 : path.Equals("openLabel", StringComparison.OrdinalIgnoreCase) ? $"Open conversation {conversation.Title}"
                 : null;

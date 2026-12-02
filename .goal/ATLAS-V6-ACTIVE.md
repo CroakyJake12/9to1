@@ -16,12 +16,17 @@ Branch `main`; local commit `959df81f6` not pushed (see blockers).
   Models/Discover, Hubs, Specialists, Dashboard, Train, New Tab widgets/shortcuts.
 - B2 Settings navigation uses Navigation 700 / SelectedNavigation 800 / SectionLabel 750
   instead of literal 600/700 with no selected weight.
+- B3 Settings section titles → SectionTitle (900); scope and eyebrow labels →
+  SectionLabel (750).
+- B4 Spaces sidebar and switcher navigation use Navigation 700 / SelectedNavigation 800
+  instead of 750/850, bound as `navigationRole` and covered by the rendering test.
 
 ## Verified
 
 `framework/CUI/Runtime.Tests`: 887 tests, 872 pass, 15 fail; the 15 names are identical at
-the unchanged baseline (recorded in the batch logs), so no new regression. Desktop app
-compiles.
+the unchanged baseline, so no new regression. Desktop and Spaces compile.
+`HavenOS.Spaces.Tests`: SpacesHomeCuiRenderingTests 16 pass, 1 fail ("Manage Spaces"),
+that failure is identical at the unchanged baseline.
 
 ## Blockers
 
