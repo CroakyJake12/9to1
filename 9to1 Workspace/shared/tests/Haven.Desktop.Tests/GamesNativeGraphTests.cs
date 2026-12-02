@@ -458,6 +458,10 @@ public sealed class GamesNativeGraphTests
         finally { workspace.Release.TrySetResult(); await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); host.Refresh(); }
         Assert.False(File.Exists(rig.FilePath("scripts/blocked.gd"))); Assert.False(File.Exists(rig.FilePath("scripts/blocked.gd", other: true)));
         Assert.Null(host.Canvas.Graph); Assert.False(host.Page.HasDirtySource);
+        // Opening another project lands on its Contents browser; the refused graph
+        // publication left no source draft and no generated file in either project.
+        Assert.Contains("Graph fixture", host.Get<TextBlock>("contents-path").Text);
+        await host.Act("development");
         Assert.Equal("Choose a source file", host.Get<TextBlock>("file-heading").Text);
         Assert.Contains("changed", host.Get<TextBlock>("status").Text);
     }

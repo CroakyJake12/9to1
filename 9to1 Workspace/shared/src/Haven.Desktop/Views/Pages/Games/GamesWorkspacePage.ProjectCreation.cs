@@ -52,7 +52,6 @@ internal sealed partial class GamesWorkspacePage
             {
                 await OpenProjectAsync(projects[0].TryGetLocalPath()
                     ?? throw new InvalidDataException("Choose a local game project."), token);
-                await ShowSceneViewAsync("auto", token);
             }
         }
         finally { foreach (var file in projects) file.Dispose(); }
@@ -95,9 +94,8 @@ internal sealed partial class GamesWorkspacePage
         }
         await OpenProjectAsync(root, token);
         token.ThrowIfCancellationRequested();
-        await ShowSceneViewAsync("2d", token);
         Label("status", "Created a game project with project.godot, project.9to1game and " + NewProjectScene +
-            ". Add scene objects, then save explicitly.");
+            ". Start from Contents to add or import content.");
         return Project();
     }
 

@@ -87,7 +87,12 @@ public sealed partial class GamesNativeAuthoringTests
         public async Task Open(Rig rig)
         { await Page.InitializeAsync(TestCancellation); await Page.OpenProjectAsync(rig.Project, TestCancellation); await Act("3d"); }
         public async Task Act(string action) { await Page.ActAsync(action); Refresh(); }
-        public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(x => x.Name == "games-" + name);
+        public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>()
+            .SingleOrDefault(x => x.Name == "games-" + name)
+            ?? throw new InvalidOperationException("The native Games visual tree has no control named games-" + name
+                + ". Materialized controls: " + string.Join(", ", Page.GetVisualDescendants().OfType<Control>()
+                    .Select(control => control.Name).Where(controlName => controlName is not null)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
         public GamesSceneViewport Viewport => Page.GetVisualDescendants().OfType<GamesSceneViewport>().Single();
         public async Task Select(string path)
         {
@@ -246,7 +251,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal(2f, doc.GetNode("Player").Position.X);
         }
         await using var reopened = new Mounted(rig, 700);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal(GamesSceneViewKind.Hud, reopened.Viewport.ViewKind);
         Assert.Equal("HUD/Score", reopened.Viewport.SelectedPath);
         Assert.Equal("Collected toys", reopened.Get<TextBox>("hud-text").Text);

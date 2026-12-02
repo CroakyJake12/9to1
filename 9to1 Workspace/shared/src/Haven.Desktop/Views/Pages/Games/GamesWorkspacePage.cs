@@ -24,7 +24,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private sealed record FileChoice(GodotProjectFile File)
     { public override string ToString() => (IsGraphPath(File.RelativePath) ? "Visual script" : File.Kind.ToString()) + " · " + File.RelativePath; }
     private sealed record Preferences(int Schema = 1, string? Executable = null,
-        ProjectChoice[]? Projects = null, string? SelectedRoot = null, string? SelectedFile = null);
+        ProjectChoice[]? Projects = null, string? SelectedRoot = null, string? SelectedFile = null,
+        double? HierarchyWidth = null, double? InspectorWidth = null, double? AssetDrawerHeight = null,
+        bool? AssetDrawer = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;
@@ -72,18 +74,20 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary".Split(' ')) Mount(key, new TextBlock());
-        foreach (var key in "output project-search file-search new-path go-line".Split(' ')) Mount(key, new TextBox());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
-        foreach (var key in "recent file-kind diagnostics scene-nodes".Split(' ')) Mount(key, new ComboBox());
-        Mount("files", new ListBox());
+        foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders".Split(' ')) Mount(key, new ComboBox());
+        Mount("files", CreateFileTileList());
+        Mount("contents-folders", new ListBox());
+        Mount("asset-tiles", CreateAssetTileList());
         foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play").Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -135,6 +139,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         await _authorize(token);
         await LoadPreferencesAsync(token);
         _preferences = _preferences with { Executable = _preferences.Executable ?? GodotProcessRunner.FindExecutable() };
+        RestoreLayoutPreferences();
         _initialized = true;
         PresentProjects(); Present();
         if (_preferences.SelectedRoot is { } root)
@@ -148,6 +153,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _loadingProject = true; Present();
                     try { await OpenRememberedFileAsync(selectedFile, token); }
                     finally { _loadingProject = false; Present(); }
+                    // Restoring a source document shows that document; a project
+                    // without a remembered document opens at Contents.
+                    if (_source is not null && !_source.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+                    { SetWorkspaceView("development"); Present(); }
                 }
                 var restoredView = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == root)?.View;
                 if ((restoredView is "3d" or "2d" or "ui") && _sceneDocument is not null)
@@ -205,12 +214,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
                 case "clear-search": Input("project-search").Text = ""; break;
                 case "new-script": case "new-folder": case "import-asset":
+                case "contents-add": case "contents-import": case "contents-up":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects": SetWorkspaceView("projects"); break;
                 case "scene": await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
                     : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d", token); break;
-                case "assets": SetWorkspaceView("assets"); break;
+                case "assets": case "contents": SetWorkspaceView("assets"); break;
                 case "settings": SetWorkspaceView("settings"); await RefreshSettingsAsync(token); break;
                 case "source-pane":
                     if (_activeView == "development") { _showOutput = false; SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); }
@@ -240,12 +250,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "scene-source": case "entity-source": case "open-scene": case "fit-scene": case "inspect-asset": case "assign-asset":
                 case "toggle-branch": case "tool-select": case "tool-move": case "tool-rotate": case "tool-scale": case "tool-resize": case "zoom-in": case "zoom-out":
                 case "apply-transform": case "apply-hud": case "apply-property": case "apply-viewport": case "add-component":
+                case "set-main-level":
+                case "history-undo": case "history-redo": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
+                case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
                 case "new-project": await CreateProjectFromPickerAsync(token); break;
-                case "open-scene-creation": _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                case "open-scene-creation": case "contents-create-level":
+                    _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "new-scene": _showSceneCreation = !_showSceneCreation; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
@@ -264,7 +278,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "reopen":
                     DemandSaved();
                     if (Select("recent").SelectedItem is ProjectChoice recent)
-                    { await OpenProjectAsync(recent.Root, token); await ShowSceneViewAsync(recent.View is "3d" or "2d" or "ui" ? recent.View : "auto", token); }
+                        await OpenProjectAsync(recent.Root, token);
                     break;
                 case "refresh": DemandSaved(); if (_project is not null) await RefreshFilesAsync(token); break;
                 case "open-file":
@@ -463,11 +477,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             // The visible identity and file list must match the admitted project even
             // when durable preference publication fails. Run/Open use this same root.
             _showProjects = false;
+            SetWorkspaceView("assets");
             Label("project", project.Name); Label("location", project.Root);
-            PresentProjects(project.Root); PresentFiles();
+            PresentProjects(project.Root); PresentFiles(); PresentContentsFolders();
             await SavePreferencesAsync(token);
             PresentProjects(project.Root);
             await RefreshSettingsAsync(token);
+            await RefreshAssetTilesAsync(token);
             Label("status", "Project opened. No project code was executed.");
         }
         finally { _loadingProject = false; Present(); }
@@ -570,7 +586,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private IStorageProvider Picker() => TopLevel.GetTopLevel(this)?.StorageProvider
         ?? throw new InvalidOperationException("The native file picker is unavailable.");
     private GodotProjectSnapshot Project() => _project ?? throw new InvalidOperationException("Open a game project first.");
-    private string Executable() => _preferences.Executable ?? throw new InvalidOperationException("Choose the installed game engine executable first.");
+    private string Executable() => _preferences.Executable ?? throw new InvalidOperationException(
+        "No installed game engine was found automatically. Choose one from Engine override in the Run output drawer, then run the project.");
     private void DemandSaved()
     { if (HasDirtySource) throw new InvalidOperationException("Save the current draft before leaving it or running the disk version. If saving conflicts, copy your draft to preserve it before resolving the external change."); }
     private void DemandUnchangedSource(long revision)
@@ -619,10 +636,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         var selected = (Select("files").SelectedItem as FileChoice)?.File.RelativePath;
         var query = Input("file-search").Text?.Trim() ?? "";
-        var files = _project?.Files.Where(x => MatchesKind(x) && x.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase)).Select(x => new FileChoice(x)).ToArray() ?? [];
+        var inFolder = _contentsFolder;
+        var files = _project?.Files.Where(x => MatchesKind(x)
+                && x.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && (inFolder is null || string.Equals(AssetFolder(x.RelativePath) == "/" ? "" : AssetFolder(x.RelativePath), inFolder, StringComparison.OrdinalIgnoreCase)))
+            .Select(x => new FileChoice(x)).ToArray() ?? [];
         Select("files").ItemsSource = files;
         Select("files").SelectedItem = files.FirstOrDefault(x => x.File.RelativePath == selected) ?? files.FirstOrDefault();
-        Label("file-count", $"{files.Length} matching files" + (_project?.Truncated == true ? " · listing capped at the supported file limit" : ""));
+        var scope = inFolder is null ? "in this project" : inFolder.Length == 0 ? "in the project root" : "in " + inFolder;
+        Label("file-count", $"{files.Length} matching files {scope}" + (_project?.Truncated == true ? " · listing capped at the supported file limit" : ""));
+        PresentContentsPath();
     }
     private void PresentProjects(string? openedRoot = null)
     {
@@ -694,10 +717,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         var destination = _activeView is "assets" or "settings" ? _activeView : _activeView == "projects" ? "projects" : "scene";
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
+        _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
         _bindings.Set("Games.Projects", destination == "projects");
         _bindings.Set("Games.Scene", destination == "scene");
-        _bindings.Set("Games.AssetsView", destination == "assets");
+        _bindings.Set("Games.ContentsView", destination == "assets");
         _bindings.Set("Games.SettingsView", destination == "settings");
         _bindings.Set("Games.SourcePane", _activeView == "development");
         // The engine status row belongs to an open project. A refusal while choosing a
@@ -712,7 +736,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin save-native new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
+        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
@@ -756,6 +780,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             throw new InvalidOperationException("Drain the trusted authoring renderer before retiring its native surface.");
         ReleaseCleanDraft();
         CancelUiPaletteDrag();
+        CancelAssetDrag();
+        _liveTimer.Stop(); _layoutSaveTimer.Stop();
+        ClearAssetTiles();
         ClearAssetPreview();
         _runner.StateChanged -= OnEngineStateChanged;
         _embeddedHost.Dispose();

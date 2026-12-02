@@ -80,7 +80,9 @@ public sealed class GamesGraphAttachmentTests
             _window = new Window { Content = Page, Width = 1500, Height = 1100 }; _window.Show(); Refresh();
         }
         public TextBox Source => _source ?? throw new InvalidOperationException("Materialize the real source editor in Development first.");
-        public T Get<T>(string key) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
+        public T Get<T>(string key) where T : Control => Page.GetVisualDescendants().OfType<T>()
+            .SingleOrDefault(control => control.Name == "games-" + key)
+            ?? throw new InvalidOperationException("The native Games visual tree has no control named games-" + key + ".");
         public void Refresh()
         {
             Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();
@@ -561,7 +563,7 @@ public sealed class GamesGraphAttachmentTests
                 saved = File.ReadAllText(rig.FilePath(ScenePath));
                 Assert.NotEqual(SceneText, saved); Assert.Equal(host.Source.Text, saved);
                 Assert.Equal(17f, GodotSceneDocument.Parse(rig.Project, ScenePath, saved).GetNode("Other").Position.X);
-                if (openSourceView) await host.Click("scene-source");
+                if (openSourceView) await host.Act("scene-source");
                 Assert.Equal("Target", RememberedNode(rig));
             }
             finally
@@ -667,7 +669,6 @@ public sealed class GamesGraphAttachmentTests
         Assert.DoesNotContain("Saved scene attachment", host.Get<TextBlock>("graph-attachment-status").Text);
         await host.OpenFile(changedPath); host.Source.Text += "\n";
         Assert.Contains("changed in the editor", host.Get<TextBlock>("graph-attachment-status").Text);
-        Assert.False(host.Get<Button>("graph-attach-open-scene").IsEffectivelyEnabled);
         Assert.Equal(SceneText, File.ReadAllText(rig.FilePath(ScenePath)));
     }
 }

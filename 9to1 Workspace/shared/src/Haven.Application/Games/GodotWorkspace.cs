@@ -6,7 +6,7 @@ public enum GodotLaunchMode { Editor, Run, Check }
 /// <summary>A view of an existing Godot project, never a conversion into the native scene format.</summary>
 public sealed record GodotProjectFile(string RelativePath, GodotFileKind Kind, long Bytes, bool CanEdit);
 public sealed record GodotProjectSnapshot(string Root, string Name, string? MainScene,
-    IReadOnlyList<GodotProjectFile> Files, bool Truncated);
+    IReadOnlyList<GodotProjectFile> Files, bool Truncated, IReadOnlyList<string>? Directories = null);
 public sealed record GodotSourceSnapshot(string RelativePath, string Text, string Sha256, bool Utf8Bom);
 public sealed record GodotRunResult(GodotLaunchMode Mode, int ProcessId, int ExitCode, string Output, bool Stopped, bool OutputTruncated = false);
 /// <summary>Original encoded image bytes with bounded header dimensions; the UI owns decoding and disposal.</summary>

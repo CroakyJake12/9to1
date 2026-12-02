@@ -39,7 +39,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.StartsWith("ExtResource(", saved.GetNode("Picture").Property("texture")!.RawValue);
         }
         await using var reopened = new Mounted(rig);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal("Picture", reopened.Viewport.SelectedPath);
         await reopened.Act("development");
         Assert.Contains("res://picture.png", reopened.Get<TextBox>("source").Text);

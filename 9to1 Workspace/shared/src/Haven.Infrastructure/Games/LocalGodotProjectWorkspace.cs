@@ -41,6 +41,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         var config = await ReadAsync(root, engineProject, token).ConfigureAwait(false);
         var (name, main) = GodotProjectSettings.ReadIdentity(config.Text, Path.GetFileName(root));
         List<GodotProjectFile> files = [];
+        List<string> directories = [];
         // Iterative traversal already avoids call-stack growth. Do not omit valid
         // resources solely because their path has more than 32 components.
         var pending = new Stack<string>();
@@ -62,6 +63,9 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
                         && !File.Exists(Path.Combine(entry.FullName, ".gdignore")))
                     {
                         pending.Push(entry.FullName);
+                        if (directories.Count < 2000)
+                            directories.Add(Path.GetRelativePath(root, entry.FullName)
+                                .Replace(Path.DirectorySeparatorChar, '/'));
                     }
                     continue;
                 }
@@ -76,7 +80,8 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         // Resolve it against the indexed text scenes without starting the engine.
         main = await GodotMainSceneResolver.ResolveAsync(root, main, files, truncated, token).ConfigureAwait(false);
         return new GodotProjectSnapshot(root, name, main,
-            files.OrderBy(x => x.Kind).ThenBy(x => x.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray(), truncated);
+            files.OrderBy(x => x.Kind).ThenBy(x => x.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray(), truncated,
+            directories.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray());
     }, token);
 
     public async Task<GodotSourceSnapshot> ReadAsync(string root, string relativePath, CancellationToken token = default)

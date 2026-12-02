@@ -219,7 +219,11 @@ internal sealed partial class GamesWorkspacePage
     private void LayoutGraphs(bool narrow)
     {
         _bindings.Set("Games.GraphColumns", narrow ? "1fr" : "1fr 250");
-        _bindings.Set("Games.GraphRows", narrow ? "Auto Auto" : "Auto");
+        // The graph work area keeps a measured height. Selecting a node grows the
+        // scrolling inspector; that must not resize the canvas or shift pointer
+        // coordinates inside it.
+        _bindings.Set("Games.GraphHeight", Math.Max(320, (Bounds.Height > 0 ? Bounds.Height : 900) - 303));
+        _bindings.Set("Games.GraphRows", narrow ? "1fr 300" : "1fr");
         _bindings.Set("Games.GraphInspectorColumn", narrow ? 0 : 1);
         _bindings.Set("Games.GraphInspectorRow", narrow ? 1 : 0);
     }

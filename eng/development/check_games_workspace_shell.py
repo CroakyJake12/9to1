@@ -2,10 +2,10 @@
 """Check the native Games workspace shell against the owner's product shape.
 
 This is a structural source check, not rendered-pixel or pointer-routing evidence.
-It reads the authored CUI and the native viewport source so the permanent
-destination, viewport-option, toolbar, outliner/details and scrolling contracts
-cannot silently regress. Native appearance and interaction still require the desktop
-harness.
+It reads the authored CUI and the native viewport source so the compact editor
+toolbar, hierarchy/inspector panes, docked asset browser, contextual add dialog,
+live draft/undo contract and honest scrolling cannot silently regress. Native
+appearance and interaction still require the desktop harness.
 """
 
 from __future__ import annotations
@@ -17,28 +17,45 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CUI = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspace.cui"
-VIEWPORT = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesSceneViewport.cs"
+GAMES = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games"
+CUI = GAMES / "GamesWorkspace.cui"
+VIEWPORT = GAMES / "GamesSceneViewport.cs"
+AUTHORING = GAMES / "GamesWorkspacePage.Authoring.cs"
+EDITOR_SHELL = GAMES / "GamesWorkspacePage.EditorShell.cs"
+RUNNER = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/GodotProcessRunner.cs"
 
-DESTINATIONS = {"games-projects", "games-scene", "games-assets", "games-settings"}
+DESTINATIONS = {"games-projects", "games-scene", "games-contents", "games-settings"}
 VIEWPORT_OPTIONS = {"games-3d", "games-2d", "games-ui",
                     "games-projection-perspective", "games-projection-orthographic"}
-TOOLBAR = {"games-preview-toggle", "games-preview-restart", "games-stop-preview"}
+TOOLS = {"games-tool-select", "games-tool-move", "games-tool-rotate", "games-tool-scale"}
+TOOLBAR_REQUIRED = {"games-new-scene", "games-open-scene", "games-save-scene",
+                    "games-history-undo", "games-history-redo",
+                    "games-preview-toggle", "games-preview-restart", "games-stop-preview",
+                    "games-fit-scene", "games-asset-drawer-toggle", "games-outliner-toggle",
+                    "games-details-toggle", "games-output-toggle", "games-scene-picker"}
 FORBIDDEN_DESTINATIONS = {"games-development", "games-play"}
-SCENE_UTILITY = {"games-scene-create-path", "games-graph-attach-scene"}
+SCENE_UTILITY = {"games-scene-create-path"}
+ICON_FIRST = {"games-new-scene", "games-open-scene", "games-save-scene", "games-history-undo",
+              "games-history-redo", "games-preview-toggle", "games-preview-restart",
+              "games-stop-preview", "games-tool-select", "games-tool-move", "games-tool-rotate",
+              "games-tool-scale", "games-3d", "games-2d", "games-ui", "games-fit-scene",
+              "games-asset-drawer-toggle", "games-outliner-toggle", "games-details-toggle",
+              "games-output-toggle", "games-hierarchy-add"}
+COMPACT_FIELDS = {"games-position-x", "games-position-y", "games-position-z",
+                  "games-rotation-x", "games-rotation-y", "games-rotation-z",
+                  "games-scale-x", "games-scale-y", "games-scale-z"}
 
 
 def check_project_formats(cui_text: str) -> list[str]:
     """The open route accepts both project formats and ordinary UI text stays
     engine-neutral. This is a source contract, not native picker evidence."""
     failures: list[str] = []
-    page_path = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspacePage.cs"
-    creation_path = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspacePage.ProjectCreation.cs"
+    page_path = GAMES / "GamesWorkspacePage.cs"
+    creation_path = GAMES / "GamesWorkspacePage.ProjectCreation.cs"
     workspace_path = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/LocalGodotProjectWorkspace.cs"
     manifest_path = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/GameProjectManifest.cs"
     page = page_path.read_text(encoding="utf-8")
     creation = creation_path.read_text(encoding="utf-8")
-    # The picker route and new-project reporting are partial page sources.
     route = page + creation
     workspace = workspace_path.read_text(encoding="utf-8")
     manifest = manifest_path.read_text(encoding="utf-8")
@@ -79,6 +96,7 @@ def main() -> int:
     if duplicates:
         failures.append("duplicate authored ids: " + ", ".join(duplicates))
     by_id = {element.get("id"): element for element in document.iter() if element.get("id")}
+    parents = {child: parent for parent in document.iter() for child in parent}
 
     for identifier in sorted(DESTINATIONS - by_id.keys()):
         failures.append("missing primary destination " + identifier)
@@ -91,21 +109,27 @@ def main() -> int:
         failures.append("destination row has no accessible name")
     else:
         navigation_ids = {child.get("id") for child in navigation}
-        for identifier in sorted((VIEWPORT_OPTIONS | TOOLBAR) & navigation_ids):
-            failures.append("viewport option or toolbar action sits in the destination row: " + identifier)
+        for identifier in sorted((VIEWPORT_OPTIONS | TOOLS | TOOLBAR_REQUIRED) & navigation_ids):
+            failures.append("toolbar control sits in the destination row: " + identifier)
         for identifier in sorted(DESTINATIONS - navigation_ids):
             failures.append("destination is not in the destination row: " + identifier)
 
     toolbar = next((element for element in document.iter()
-                    if element.get("AccessibleName") == "Scene viewport options and play controls"), None)
+                    if element.get("AccessibleName") == "Scene editor toolbar"), None)
     if toolbar is None:
-        failures.append("toolbar/viewport-option row is missing")
+        failures.append("compact editor toolbar is missing")
     else:
-        toolbar_ids = {child.get("id") for child in toolbar}
-        for identifier in sorted(TOOLBAR - toolbar_ids):
-            failures.append("missing toolbar action " + identifier)
-        for identifier in sorted(VIEWPORT_OPTIONS - toolbar_ids):
-            failures.append("missing viewport option " + identifier)
+        toolbar_ids = {element.get("id") for element in toolbar.iter() if element.get("id")}
+        for identifier in sorted((TOOLBAR_REQUIRED | VIEWPORT_OPTIONS | TOOLS) - toolbar_ids):
+            failures.append("missing toolbar control " + identifier)
+        for identifier in sorted(ICON_FIRST & toolbar_ids):
+            element = by_id[identifier]
+            if element.tag != "Button":
+                failures.append(identifier + " is not a toolbar button")
+            elif not any(child.tag == "Image" for child in element.iter() if child is not element):
+                failures.append(identifier + " is not icon-first")
+        if "AccessibleName" not in (toolbar.attrib or {}):
+            failures.append("the editor toolbar has no accessible name")
 
     for identifier in ("games-outliner-toggle", "games-details-toggle", "games-source-pane",
                        "games-output-toggle"):
@@ -116,13 +140,23 @@ def main() -> int:
                        "games-asset-info", "games-file-search"):
         if identifier not in by_id:
             failures.append("missing destination content " + identifier)
+    # Contents is a project-scoped browser with always-available Add and Import,
+    # folder navigation and the same tile model as the docked drawer.
+    for identifier in ("games-contents-add", "games-contents-import", "games-contents-up",
+                       "games-contents-folders", "games-contents-path", "games-set-main-level",
+                       "games-level-badge"):
+        if identifier not in by_id:
+            failures.append("missing Contents browser control " + identifier)
+    if by_id.get("games-contents") is not None and by_id["games-contents"].get("Selected") != "{Binding Games.ContentsView}":
+        failures.append("Contents destination is not selected from Games.ContentsView")
     if "games-new-project" not in by_id:
         failures.append("Projects has no native new-project action")
     if "games-create-project" not in by_id:
         failures.append("the Build template hand-off remains part of the Projects actions")
     for identifier, binding in (("games-outliner-toggle", "Games.Outliner"),
                                 ("games-details-toggle", "Games.Details"),
-                                ("games-source-pane", "Games.SourcePane")):
+                                ("games-source-pane", "Games.SourcePane"),
+                                ("games-asset-drawer-toggle", "Games.AssetDrawer")):
         if by_id.get(identifier) is not None and by_id[identifier].get("Selected") != "{Binding " + binding + "}":
             failures.append(identifier + " is not bound to " + binding)
 
@@ -132,47 +166,86 @@ def main() -> int:
     elif page.get("VerticalScrolling") == "True":
         failures.append("the whole Games page scrolls globally")
 
-    body = next((element for element in document.iter()
-                 if element.get("Row") == "3" and element.get("Type") == "Grid"), None)
-    if body is None:
-        failures.append("Games body is not an independent scrolling grid at row 3")
-    elif body.get("VerticalScrolling") == "True":
-        failures.append("the Games editor body scrolls globally")
-
-    parents = {child: parent for parent in document.iter() for child in parent}
-    scene = by_id.get("games-scene")
     scene_grid = next((element for element in document.iter()
                        if element.get("ColumnSizes") == "{Binding Games.SceneColumns}"), None)
-    if scene is None or scene.get("Selected") != "{Binding Games.Scene}":
+    if by_id.get("games-scene") is not None and by_id["games-scene"].get("Selected") != "{Binding Games.Scene}":
         failures.append("Scene destination is not selected from Games.Scene")
     if scene_grid is None:
         failures.append("scene editor grid is missing")
     else:
         if scene_grid.get("RowSizes") not in {"1fr", "{Binding Games.SceneRows}"}:
             failures.append("scene editor grid does not fill the available height")
+        if scene_grid.get("VerticalScrolling") == "True":
+            failures.append("the scene editor scrolls globally")
         for identifier in ("games-hierarchy-title", "games-entity-name"):
-            element = by_id.get(identifier)
-            if element is None:
-                failures.append("missing Outliner/Details content " + identifier)
+            if identifier not in by_id:
+                failures.append("missing hierarchy/inspector content " + identifier)
         for identifier, binding in (("games-authoring-nodes", "Games.Outliner"),
-                                    ("games-position-x", "Games.Details")):
+                                    ("games-entity-name", "Games.Details")):
             element = by_id.get(identifier)
             if element is None:
                 failures.append("missing pane control " + identifier)
-            else:
-                ancestor = parents.get(element)
-                pane = None
-                while ancestor is not None and ancestor is not scene_grid:
-                    if ancestor.get("IsVisible") == "{Binding " + binding + "}": pane = ancestor
-                    ancestor = parents.get(ancestor)
-                if pane is None:
-                    failures.append(identifier + " is not inside a collapsible " + binding + " pane")
+                continue
+            ancestor = parents.get(element)
+            pane = None
+            while ancestor is not None and ancestor is not scene_grid:
+                if ancestor.get("IsVisible") == "{Binding " + binding + "}":
+                    pane = ancestor
+                ancestor = parents.get(ancestor)
+            if pane is None:
+                failures.append(identifier + " is not inside a collapsible " + binding + " pane")
+        if by_id.get("games-hierarchy-add") is None or by_id.get("games-hierarchy-search") is None:
+            failures.append("the hierarchy has no contextual add/search controls")
 
-    for element in document.iter():
-        identifier = element.get("id") or ""
-        if identifier in {"games-scene-viewport", "games-play-host"}:
-            if element.get("Height") is not None or element.get("MinHeight") is not None:
-                failures.append(identifier + " keeps a fixed viewport height instead of filling the pane")
+    for identifier in ("games-scene-viewport", "games-play-host"):
+        element = by_id.get(identifier)
+        if element is None:
+            failures.append("missing viewport surface " + identifier)
+        elif element.get("Height") is not None or element.get("MinHeight") is not None:
+            failures.append(identifier + " keeps a fixed viewport height instead of filling the pane")
+
+    for identifier, binding in (("games-position-z", "Games.Axis3D"),
+                                ("games-scale-z", "Games.Axis3D")):
+        if by_id.get(identifier) is None:
+            failures.append("missing compact axis field " + identifier)
+        elif by_id[identifier].get("IsVisible") != "{Binding " + binding + "}":
+            failures.append(identifier + " does not hide outside the 3D view")
+
+    for identifier in sorted(COMPACT_FIELDS):
+        element = by_id.get(identifier)
+        if element is None:
+            failures.append("missing compact transform field " + identifier)
+        elif element.get("Height") != "26":
+            failures.append(identifier + " is not a dense single-line field")
+
+    component_dialog = next((element for element in document.iter() if element.get("id") == "games-component-name"), None)
+    ancestor = parents.get(component_dialog) if component_dialog is not None else None
+    dialog_visible = False
+    while ancestor is not None:
+        if ancestor.get("IsVisible") == "{Binding Games.ComponentDialog}":
+            dialog_visible = True
+            break
+        ancestor = parents.get(ancestor)
+    if not dialog_visible:
+        failures.append("the add-component form is not a contextual dialog")
+
+    drawer = by_id.get("games-asset-tiles")
+    if drawer is None:
+        failures.append("the docked asset browser tiles are missing")
+    else:
+        ancestor = parents.get(drawer)
+        drawer_visible = False
+        while ancestor is not None:
+            if ancestor.get("IsVisible") == "{Binding Games.AssetDrawer}":
+                drawer_visible = True
+                break
+            ancestor = parents.get(ancestor)
+        if not drawer_visible:
+            failures.append("the asset browser is not a collapsible drawer")
+    for identifier in ("games-asset-search", "games-asset-kind", "games-asset-folders",
+                       "games-asset-drawer-resize", "games-hierarchy-resize", "games-inspector-resize"):
+        if identifier not in by_id:
+            failures.append("missing resizable/filterable asset browser control " + identifier)
 
     scene_destination = None
     picker = by_id.get("games-scene-picker")
@@ -207,14 +280,42 @@ def main() -> int:
     if "public bool Orthographic" not in viewport or "CreateOrthographic(" not in viewport:
         failures.append("the 3D viewport has no real orthographic projection option")
 
+    authoring = AUTHORING.read_text(encoding="utf-8")
+    for required, description in (
+        ("ShowButtonSpinner = false", "compact numeric fields still show tall steppers"),
+        ("_bindings.Set(\"Games.Axis3D\"", "the editor never hides 3D-only axis fields"),
+        ("PushUndo(", "scene edits do not record undo history"),
+        ("QueueLiveEdit(", "transform/UI fields do not apply to the draft live"),
+    ):
+        if required not in authoring:
+            failures.append("missing editor contract: " + description)
+    shell = EDITOR_SHELL.read_text(encoding="utf-8")
+    for required, description in (
+        ("UndoScene", "scene undo is not implemented"),
+        ("RedoScene", "scene redo is not implemented"),
+        ("BeginAssetDrag", "asset tiles cannot be dragged into the scene"),
+        ("PlaceAssetAsync", "a dropped asset is not placed"),
+        ("_assetTiles", "the asset browser has no tile model"),
+        ("SavePreferencesAsync", "the editor layout is not persisted"),
+    ):
+        if required not in shell:
+            failures.append("missing editor contract: " + description)
+
+    runner = RUNNER.read_text(encoding="utf-8")
+    for required, description in (("VerifyExecutable", "the engine install is not verified"),
+                                  ("EnumerateExecutableCandidates", "the engine install is not discovered")):
+        if required not in runner:
+            failures.append("missing engine discovery contract: " + description)
+
     failures.extend(check_project_formats(text))
 
     if failures:
         for failure in failures:
             print("FAIL " + failure)
         return 1
-    print("Games workspace shell: destinations, viewport options, toolbar, outliner/details, "
-          "local scrolling and orthographic projection are structurally present.")
+    print("Games workspace shell: compact toolbar, hierarchy/inspector panes, docked asset "
+          "browser, contextual add dialog, live draft/undo, resizable panes, verified engine "
+          "discovery and local scrolling are structurally present.")
     return 0
 
 

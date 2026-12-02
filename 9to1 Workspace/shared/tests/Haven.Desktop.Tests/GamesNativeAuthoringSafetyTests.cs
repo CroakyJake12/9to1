@@ -30,7 +30,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal("Player", host.Viewport.SelectedPath);
         }
         await using var reopened = new Mounted(rig);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal(GamesSceneViewKind.Top2D, reopened.Viewport.ViewKind);
         Assert.Equal("Player", reopened.Viewport.SelectedPath);
     }
