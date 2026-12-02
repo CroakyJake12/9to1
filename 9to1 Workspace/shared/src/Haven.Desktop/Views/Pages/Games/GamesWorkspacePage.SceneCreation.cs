@@ -32,7 +32,9 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentSceneCreation()
     {
-        _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview && (!_showProjects || !_project.Files.Any(file => file.Kind == GodotFileKind.Scene)));
+        _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview
+            && (!_project.Files.Any(file => file.Kind == GodotFileKind.Scene) || _showSceneCreation));
+        _bindings.Set("Games.NewSceneForm", _showSceneCreation);
         if (_sceneCreationRoot != _project?.Root)
         {
             _sceneCreationRoot = _project?.Root;
@@ -104,6 +106,7 @@ internal sealed partial class GamesWorkspacePage
             await ShowSceneViewAsync(template.View, token, validateContext: ValidateAdmission);
             if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
             Label("status", "Created and opened " + relative + ". Add scene objects, then save your changes explicitly.");
+            _showSceneCreation = false;
         }
         catch (Exception error)
         {

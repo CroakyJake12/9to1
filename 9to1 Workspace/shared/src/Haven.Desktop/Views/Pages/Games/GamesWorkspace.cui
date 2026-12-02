@@ -138,6 +138,7 @@
             <Text id="games-scene-heading" FontSize="20" FontRole="SectionTitle" />
             <Text id="games-scene-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button id="games-save-scene" Content="Save scene" AccentRole="Primary" FontSize="12" FontWeight="750" Padding="12 7" MinHeight="32" />
+            <Button id="games-new-scene" Content="New scene" Selected="{Binding Games.NewSceneForm}" AccessibleName="Show or hide the new scene form" FontSize="12" FontWeight="700" Padding="12 7" MinHeight="32" />
             <Button id="games-scene-source" Content="Source" AccessibleName="Open the scene source in the contextual source pane" FontSize="12" FontWeight="700" Padding="12 7" MinHeight="32" />
             <Button id="games-open-scene" Content="Open scene" FontSize="12" FontWeight="700" Padding="12 7" MinHeight="32" />
             <Button id="games-fit-scene" Content="Frame scene" FontSize="12" FontWeight="700" Padding="12 7" MinHeight="32" />

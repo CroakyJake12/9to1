@@ -42,7 +42,9 @@ public sealed partial class GamesNativeAuthoringTests
             var document = GodotSceneDocument.Parse(rig.Project, relative, initial);
             Assert.True(document.IsEditable);
             Assert.Equal(rootType, Assert.Single(document.Nodes).Type);
-            Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
+            Assert.True(host.Get<Button>("new-scene").IsEffectivelyVisible);
+            Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
             host.Get<SelectingItemsControl>("component-type").SelectedItem = childType;
             host.Get<TextBox>("component-name").Text = "Object";
             await ClickAuthoringControlAsync(host, "add-component");
@@ -132,6 +134,9 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "create-scene");
         var saved = File.ReadAllBytes(Path.Combine(rig.Project, "working.tscn"));
         var config = File.ReadAllBytes(Path.Combine(rig.Project, "project.godot"));
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
+        await host.Act("new-scene");
         foreach (var relative in new[] { "wrong.gd", "../escaped.tscn", Path.Combine(rig.Root, "absolute.tscn"),
                      "missing/new.tscn", ".godot/new.tscn", "working.tscn" })
         {
@@ -165,6 +170,7 @@ public sealed partial class GamesNativeAuthoringTests
         host.Get<TextBox>("component-name").Text = "Unsaved";
         await ClickAuthoringControlAsync(host, "add-component");
         var draft = source.Text;
+        await host.Act("new-scene");
         ConfigureSceneCreation(host, "blocked.tscn", "UI · Control", canCreate: false);
         await host.Act("create-scene"); // Exercise the same refusal behind the disabled control.
         Assert.Contains("Save the current draft", host.Get<TextBlock>("status").Text);
@@ -240,6 +246,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Page.ActAsync("create-scene"); await host.Page.ActAsync("development"); host.Refresh();
         var source = host.Get<TextBox>("source"); var original = source.Text!;
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         try
@@ -270,6 +277,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Page.ActAsync("create-scene"); await host.Page.ActAsync("development"); host.Refresh();
         var source = host.Get<TextBox>("source"); var previous = source.Text!;
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         string? expectedDisk = null, journalPath = null;
@@ -317,6 +325,7 @@ public sealed partial class GamesNativeAuthoringTests
             var source = host.Get<TextBox>("source");
             var previous = source.Text!;
             File.Delete(path);
+            await host.Act("new-scene");
             host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
             var templates = host.Get<SelectingItemsControl>("scene-create-type");
             templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");
@@ -361,6 +370,7 @@ public sealed partial class GamesNativeAuthoringTests
         var path = Path.Combine(rig.Project, "delayed.tscn");
         File.Delete(path);
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         var external = previous + "; another editor changed the recreated target\n";
@@ -408,6 +418,7 @@ public sealed partial class GamesNativeAuthoringTests
         var journalPath = Assert.Single(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json"));
         var journalBytes = File.ReadAllBytes(journalPath);
         File.Delete(path);
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = relative;
         var templates = host.Get<SelectingItemsControl>("scene-create-type");
         templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");

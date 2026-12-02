@@ -43,6 +43,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private string _draftState = "";
     private string _settingsSummary = "";
     private bool _showOutput;
+    private bool _showSceneCreation;
     private bool _busy, _loadingProject, _assigning, _disposed, _retiring, _initialized, _discardArmed;
     private long _sourceRevision, _statusRevision;
     private Task? _action;
@@ -81,7 +82,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation".Split(' '))
+        foreach (var key in "scene assets settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -243,7 +244,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
                 case "new-project": await CreateProjectFromPickerAsync(token); break;
-                case "open-scene-creation": SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
+                case "open-scene-creation": _showSceneCreation = true; SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
+                case "new-scene": _showSceneCreation = !_showSceneCreation; SetWorkspaceView("scene"); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
                     var projects = await Picker().OpenFilePickerAsync(new FilePickerOpenOptions
@@ -453,6 +455,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             DemandUnchangedSource(revision); DemandSaved();
             ReleaseCleanDraft();
             _project = project; _source = null; ResetBrowsing(); ResetAuthoring(); AssignSource();
+            _showSceneCreation = false;
             var previous = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == project.Root);
             _selectionPreferenceChanged = true;
             _preferences = _preferences with { SelectedRoot = project.Root, SelectedFile = restoreFile,
@@ -700,7 +703,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.SourcePane", _activeView == "development");
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation".Split(' '))
+        foreach (var key in "open reopen pin new-project projects scene assets settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation new-scene".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
