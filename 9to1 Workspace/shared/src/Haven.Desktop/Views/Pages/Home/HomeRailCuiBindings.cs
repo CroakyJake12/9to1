@@ -61,9 +61,12 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     {
         var section = _section();
         var selectedSection = section is "hubs" or "hubs-customise" ? "apps" : section;
-        if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontWeight", StringComparison.Ordinal))
+        // Atlas v5.2 owner density: a rail row is navigation (700) and the
+        // current row is selected navigation (800).
+        if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontRole", StringComparison.Ordinal))
         {
-            value = path.AsSpan(5, path.Length - 5 - "FontWeight".Length).SequenceEqual(selectedSection) ? "850" : "750";
+            value = path.AsSpan(5, path.Length - 5 - "FontRole".Length).SequenceEqual(selectedSection)
+                ? "SelectedNavigation" : "Navigation";
             return true;
         }
         value = path switch

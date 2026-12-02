@@ -250,7 +250,7 @@
               <Container id="model-settings-columns" Type="Grid" ColumnSizes="1.1fr 1fr" CellGap="28">
                 <Container id="settings-model-column" Type="Vertical Stack" CellGap="10">
                   <Text Text="Model" FontSize="15" FontWeight="750" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
-                  <Text id="settings-model-active-name" Text="{Binding CompactModelName}" FontSize="16" FontWeight="750"
+                  <Text id="settings-model-active-name" Text="{Binding CompactModelName}" FontSize="16" FontRole="SectionTitle"
                         Foreground="{Resource CuiAccentTextForegroundBrush}" TextWrapping="Wrap" />
                   <Text id="settings-model-active-source" Text="{Binding CompactModelSource}" FontSize="12" FontWeight="600"
                         Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -422,7 +422,7 @@
             <Container id="model-settings-routes" Type="Vertical Stack" CellGap="10" Margin="0 18 0 0">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 0 0 2">
                 <Container Type="Vertical Stack" CellGap="2">
-                  <Text Text="Routes" FontSize="18" FontWeight="750" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
+                  <Text Text="Routes" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
                   <Text Text="Route order applies only after eligibility and policy checks." FontSize="11" FontWeight="550"
                         Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>

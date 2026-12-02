@@ -9,7 +9,7 @@
         <Container Type="Grid" Column="0" RowSizes="Auto Auto 1fr Auto" Width="{Binding SidebarWidth}" AccessibleName="Settings navigation"
           Background="{Resource CuiChromeMaterial}" Padding="12 12 8 8" CellGap="9">
           <Container Type="Horizontal Stack" CellGap="10" Margin="8 0 0 3">
-            <Button id="settings-home" AccessibleName="Back to Home" Tooltip="Back to Home" Padding="4" Width="28" Height="28"><Image Source="icon:settings" Width="18" Height="18" /></Button><Text Text="Settings" FontSize="18" FontWeight="700" />
+            <Button id="settings-home" AccessibleName="Back to Home" Tooltip="Back to Home" Padding="4" Width="28" Height="28"><Image Source="icon:settings" Width="18" Height="18" /></Button><Text Text="Settings" FontSize="18" FontRole="SectionTitle" />
           </Container>
           <Container Row="1" Type="Grid" ColumnSizes="1fr Auto" CellGap="4">
             <Input id="settings-search" Type="Text" PlaceholderText="Search settings" AccessibleName="Search settings" />

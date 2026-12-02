@@ -191,7 +191,8 @@ public sealed class SpacesHomeCuiRenderingTests
                 Assert.Equal("Switch Space", AutomationProperties.GetName(switcher));
                 var headingName = Assert.Single(switcher.GetVisualDescendants().OfType<TextBlock>());
                 Assert.Equal("Chat", headingName.Text);
-                Assert.Equal(850, (int)headingName.FontWeight);
+                // Atlas v5.2 owner density: the selected Space heading is a section title.
+                Assert.Equal(CuiAtlasDensityRoles.SectionTitleWeight, (int)headingName.FontWeight);
                 Assert.Equal(TextTrimming.CharacterEllipsis, headingName.TextTrimming);
                 Assert.Equal(66, switcher.Bounds.Height);
                 Assert.Equal(2, switcher.GetVisualDescendants().OfType<Image>().Count());

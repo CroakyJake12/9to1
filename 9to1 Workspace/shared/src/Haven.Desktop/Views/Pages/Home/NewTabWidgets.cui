@@ -11,7 +11,7 @@
     <Page id="newtab-widgets-content-page" AccessibleName="New Tab widgets">
       <Container id="newtab-widgets" Type="Vertical Stack" CellGap="12">
         <Container Type="Grid" ColumnSizes="1fr Auto">
-          <Text Text="Widgets" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+          <Text Text="Widgets" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
           <Button id="newtab-widget-picker-open" Column="1" Action="home.newtab-widget-picker" Content="Add widget"
                   IsEnabled="{Binding WidgetCanOpenEditor}" Chromeless="True" />
         </Container>

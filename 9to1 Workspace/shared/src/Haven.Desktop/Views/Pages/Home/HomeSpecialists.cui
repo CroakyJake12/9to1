@@ -11,7 +11,7 @@
                  Padding="{Binding specialists.pagePadding}" CellGap="17" Background="{Resource CuiTransparentBrush}">
         <Container Type="Grid" ColumnSizes="{Binding specialists.headerColumns}" RowSizes="{Binding specialists.headerRows}" CellGap="14">
           <Container Type="Vertical Stack" CellGap="8">
-            <Text Text="CONFIGURED EXPERTISE" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="CONFIGURED EXPERTISE" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Specialists" FontSize="36" FontRole="PageTitle" />
             <Text Text="Find a Specialist by name, skill or task." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>

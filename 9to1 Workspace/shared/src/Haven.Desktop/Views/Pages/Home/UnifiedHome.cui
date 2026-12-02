@@ -20,7 +20,7 @@
                   HorizontalAlignment="Left" HorizontalContentAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
             <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
               <Image id="home-brand-mark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png" Width="30" Height="30" />
-              <Text Text="Home" FontSize="18" FontWeight="900" VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              <Text Text="Home" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
             </Container>
           </Button>
           <Container id="home-rail-nav" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="0" Padding="0 3 0 0">
@@ -30,7 +30,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-explore-icon" Source="home-nav:compass" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Explore" FontSize="13" FontWeight="{Binding rail.exploreFontWeight, fallback=550}"
+                <Text Text="Explore" FontSize="13" FontRole="{Binding rail.exploreFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -40,7 +40,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-dashboard-icon" Source="home-nav:layout-dashboard" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Dashboard" FontSize="13" FontWeight="{Binding rail.dashboardFontWeight, fallback=550}"
+                <Text Text="Dashboard" FontSize="13" FontRole="{Binding rail.dashboardFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -50,7 +50,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-newtab-icon" Source="home-nav:square-plus" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="New Tab" FontSize="13" FontWeight="{Binding rail.newtabFontWeight, fallback=550}"
+                <Text Text="New Tab" FontSize="13" FontRole="{Binding rail.newtabFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -62,7 +62,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-library-icon" Source="home-nav:library-shelves" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Files" FontSize="13" FontWeight="{Binding rail.libraryFontWeight, fallback=550}"
+                <Text Text="Files" FontSize="13" FontRole="{Binding rail.libraryFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -72,7 +72,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-assistants-icon" Source="home-nav:assistant-bot" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Assistants" FontSize="13" FontWeight="{Binding rail.assistantsFontWeight, fallback=550}"
+                <Text Text="Assistants" FontSize="13" FontRole="{Binding rail.assistantsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -82,7 +82,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-specialists-icon" Source="home-nav:user-check" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Specialists" FontSize="13" FontWeight="{Binding rail.specialistsFontWeight, fallback=550}"
+                <Text Text="Specialists" FontSize="13" FontRole="{Binding rail.specialistsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -94,7 +94,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-apps-icon" Source="home-nav:apps" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="9to1 Apps" FontSize="13" FontWeight="{Binding rail.appsFontWeight, fallback=550}"
+                <Text Text="9to1 Apps" FontSize="13" FontRole="{Binding rail.appsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -104,7 +104,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-models-icon" Source="home-nav:cpu" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Models" FontSize="13" FontWeight="{Binding rail.modelsFontWeight, fallback=550}"
+                <Text Text="Models" FontSize="13" FontRole="{Binding rail.modelsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -114,7 +114,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-mesh-icon" Source="home-nav:devices-network" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Mesh" FontSize="13" FontWeight="{Binding rail.meshFontWeight, fallback=550}"
+                <Text Text="Mesh" FontSize="13" FontRole="{Binding rail.meshFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -126,7 +126,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-account-icon" Source="home-nav:account-user" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Account" FontSize="13" FontWeight="{Binding rail.accountFontWeight, fallback=550}"
+                <Text Text="Account" FontSize="13" FontRole="{Binding rail.accountFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -136,7 +136,7 @@
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-settings-icon" Source="home-nav:settings" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Settings" FontSize="13" FontWeight="{Binding rail.settingsFontWeight, fallback=550}"
+                <Text Text="Settings" FontSize="13" FontRole="{Binding rail.settingsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -146,7 +146,7 @@
         <Container id="home-canvas" Column="1" Type="Overlay" IsHitTestVisible="False"
                    IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiWorkspaceBrush}" />
         <Container id="home-main" Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
-          <Text id="home-heading" Text="Apps" FontSize="24" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
+          <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False"
                      VerticalAlignment="Top" MaxWidth="1120" Padding="{Binding newTab.contentPadding, fallback=12 16 12 16}"
                      VerticalScrolling="True" HorizontalScrolling="False">
@@ -200,7 +200,7 @@
                     TextWrapping="Wrap" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="home-newtab-shortcuts-section" Type="Vertical Stack" CellGap="15" Margin="0 0 0 30">
-              <Text id="home-newtab-shortcuts-heading" Text="Shortcuts" FontSize="18" FontWeight="750" />
+              <Text id="home-newtab-shortcuts-heading" Text="Shortcuts" FontSize="18" FontRole="SectionTitle" />
               <Container id="home-newtab-shortcuts" Type="Grid" CellGap="14"
                          ColumnSizes="{Binding newTab.shortcut.Columns, fallback=1fr}"
                          RowSizes="{Binding newTab.shortcut.Rows, fallback=Auto}">

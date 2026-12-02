@@ -5,7 +5,7 @@
   <Page>
     <Container id="data-results-shell" Type="Grid" RowSizes="Auto Auto Auto Auto 1fr Auto Auto Auto" CellGap="8" Padding="22 28" Background="{Resource CuiBackgroundBrush}" accessible-name="Read-only Data query results">
       <Container Type="Vertical Stack" CellGap="4" Row="0" Padding="0 0 0 10">
-        <Text Text="Query results" FontSize="20" FontWeight="650" />
+        <Text Text="Query results" FontSize="20" FontRole="SectionTitle" />
         <Text text="{Binding Source}" accessible-name="Executed workbook identity" />
         <Text text="{Binding Revision}" />
         <Text text="{Binding InputSnapshot}" accessible-name="Exact query input snapshot fingerprint" />

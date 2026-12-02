@@ -158,7 +158,7 @@
           <Container id="home-apps-empty" Type="Vertical Stack" CellGap="8" Padding="20 44" IsVisible="{Binding apps.hasNoResults}"
                      Background="{Resource CuiPanelBrush}" CornerRadius="{Binding apps.cardRadius}" Role="status">
             <Image Source="icon:search" Width="28" Height="28" HorizontalAlignment="Center" />
-            <Text id="home-apps-empty-title" Text="{Binding apps.resultEmptyTitle}" FontSize="18" FontWeight="750" TextAlignment="Center" />
+            <Text id="home-apps-empty-title" Text="{Binding apps.resultEmptyTitle}" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" />
             <Text id="home-apps-empty-detail" Text="{Binding apps.resultEmptyDetail}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" />
             <Button Action="home.clear-app-query" Content="Clear search" IsVisible="{Binding apps.hasQuery}"
                     HorizontalAlignment="Center" MinHeight="36" Margin="0 10 0 0" />

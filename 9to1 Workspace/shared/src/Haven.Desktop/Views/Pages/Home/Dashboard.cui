@@ -49,7 +49,7 @@
                          Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiAccentBrush}" BorderWidth="1"
                          IsVisible="{Binding HasDashboardAttention, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="4">
-                  <Text id="dashboard-attention-title" Text="{Binding DashboardAttentionTitle}" FontWeight="750" FontSize="16" TextWrapping="Wrap" />
+                  <Text id="dashboard-attention-title" Text="{Binding DashboardAttentionTitle}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
                   <Text id="dashboard-attention-detail" Text="{Binding DashboardAttentionDetail}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text id="dashboard-attention-freshness" Text="{Binding DashboardAttentionFreshness}" FontSize="12"
                         Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -70,7 +70,7 @@
               </Container>
               <Container id="dashboard-continue-working" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasBriefingLibrary, fallback=false}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                  <Text Text="Continue working" FontSize="20" FontWeight="750" VerticalAlignment="Center" />
+                  <Text Text="Continue working" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
                   <Button id="dashboard-briefing-library" Column="1" Action="OpenBriefingLibrary" Content="View files"
                           AccessibleName="View files in Home Library" VerticalAlignment="Center" Chromeless="True" />
                 </Container>
@@ -85,7 +85,7 @@
                            Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                     <Container Type="Vertical Stack" CellGap="3">
-                      <Text Text="Today" FontSize="20" FontWeight="750" />
+                      <Text Text="Today" FontSize="20" FontRole="SectionTitle" />
                       <Text Text="Your schedule from Planner" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       <Text id="dashboard-briefing-date" Text="{Binding BriefingTodayDate}" FontSize="12"
                             Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -109,7 +109,7 @@
                 </Container>
                 <Container id="dashboard-study-week" Row="{Binding BriefingStudyRow, fallback=1}" Column="{Binding BriefingStudyColumn, fallback=0}"
                            Type="Vertical Stack" CellGap="8" Padding="18" CornerRadius="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                  <Text Text="Study this week" FontSize="20" FontWeight="750" TextWrapping="Wrap" />
+                  <Text Text="Study this week" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
                   <Text Text="{Binding BriefingStudyTime}" IsVisible="{Binding HasBriefingStudyTime, fallback=false}"
                         FontSize="32" FontWeight="800" TextWrapping="Wrap" />
                   <Text Text="{Binding BriefingStudyStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

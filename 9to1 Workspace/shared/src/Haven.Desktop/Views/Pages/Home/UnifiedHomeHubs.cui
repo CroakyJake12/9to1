@@ -24,7 +24,7 @@
         <Container id="home-hubs-browse" Type="Vertical Stack" CellGap="20" IsVisible="{Binding hubs.browsing}">
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
-              <Text Text="9TO1 APPS" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="9TO1 APPS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Hubs" FontSize="36" FontRole="PageTitle" />
               <Text Text="Browse apps by hub." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -50,7 +50,7 @@
           </Container>
           <Container id="home-hubs-empty-arrangement" Type="Vertical Stack" Padding="24" CellGap="8" CornerRadius="{Binding apps.cardRadius}"
                      Background="{Resource CuiPanelBrush}" IsVisible="{Binding hubs.noHubs}" Role="status">
-            <Text Text="Your arrangement has no hubs" FontSize="19" FontWeight="750" />
+            <Text Text="Your arrangement has no hubs" FontSize="19" FontRole="SectionTitle" />
             <Text Text="Add a hub in Customise hubs, or turn customisation off to show the standard hubs. Your saved arrangement is kept."
                   TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -116,7 +116,7 @@
         <Container id="home-hubs-editor" Type="Vertical Stack" CellGap="20" IsVisible="{Binding hubs.editing}">
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
-              <Text Text="HUBS" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="HUBS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Your arrangement" FontSize="30" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="Choose how apps appear together." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -125,7 +125,7 @@
           </Container>
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" Padding="20" CornerRadius="{Binding apps.cardRadius}" Background="{Resource CuiPanelBrush}">
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="Customise hubs" FontSize="16" FontWeight="750" />
+              <Text Text="Customise hubs" FontSize="16" FontRole="SectionTitle" />
               <Text Text="Turn off to show the standard hubs. Your custom arrangement stays saved."
                     FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -147,7 +147,7 @@
           <Container Type="Grid" ColumnSizes="{Binding hubs.editorColumns}" RowSizes="{Binding hubs.editorRows}" CellGap="18">
             <Container Type="Vertical Stack" CellGap="14" Padding="20" CornerRadius="{Binding apps.cardRadius}" Background="{Resource CuiPanelBrush}">
               <Container Type="Wrap" CellGap="12">
-                <Text Text="Hub order and names" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+                <Text Text="Hub order and names" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Button id="home-hubs-reset" Content="Reset arrangement" Action="home.hub-reset" IsEnabled="{Binding hubs.editEnabled}"
                         MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" />
               </Container>
