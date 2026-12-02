@@ -226,8 +226,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (_activeView == "development") { _showOutput = false; SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); }
                     else SetWorkspaceView("development");
                     await RememberSceneSelectionAsync(); break;
-                case "toggle-outliner": _showOutliner = !_showOutliner; break;
-                case "toggle-details": _showDetails = !_showDetails; break;
+                case "toggle-outliner": _maximisedViewport = false; _showOutliner = !_showOutliner; break;
+                case "toggle-details": _maximisedViewport = false; _showDetails = !_showDetails; break;
                 case "toggle-output": _showOutput = !_showOutput; break;
                 case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
                 case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;
@@ -253,6 +253,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "set-main-level":
                 case "history-undo": case "history-redo": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
                 case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
+                case "viewport-maximise":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;

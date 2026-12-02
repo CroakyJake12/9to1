@@ -58,6 +58,8 @@ internal sealed partial class GamesWorkspacePage
     private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 190;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
+    private bool _maximisedViewport;
+    private bool _preMaximiseOutliner = true, _preMaximiseDetails = true, _preMaximiseDrawer = true;
     private string _activeView = "projects";
     private bool _showProjects
     {
@@ -96,7 +98,7 @@ internal sealed partial class GamesWorkspacePage
      "tool-select", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
-     "source-pane", "toggle-outliner", "toggle-details", "toggle-output",
+     "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic"];
 
     private void MountAuthoringControls()
@@ -350,6 +352,23 @@ internal sealed partial class GamesWorkspacePage
                 break;
             case "asset-drawer-close":
                 _showAssetDrawer = false; PersistLayoutPreference(); Present(); break;
+            case "viewport-maximise":
+                if (_maximisedViewport)
+                {
+                    _maximisedViewport = false;
+                    _showOutliner = _preMaximiseOutliner; _showDetails = _preMaximiseDetails;
+                    _showAssetDrawer = _preMaximiseDrawer;
+                    Label("status", "Restored the editor panels.");
+                }
+                else
+                {
+                    _preMaximiseOutliner = _showOutliner; _preMaximiseDetails = _showDetails;
+                    _preMaximiseDrawer = _showAssetDrawer;
+                    _maximisedViewport = true;
+                    _showOutliner = false; _showDetails = false; _showAssetDrawer = false;
+                    Label("status", "Viewport maximised. Toggle again to restore the editor panels.");
+                }
+                break;
             case "asset-refresh":
                 DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
             case "scene-create-close":
@@ -958,6 +977,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.Authoring", IsAuthoring);
         _bindings.Set("Games.Outliner", IsAuthoring && _showOutliner);
         _bindings.Set("Games.Details", IsAuthoring && _showDetails);
+        _bindings.Set("Games.ViewportMaximised", IsAuthoring && _maximisedViewport);
         _bindings.Set("Games.WideLayout", !IsNarrowLayout);
         _bindings.Set("Games.Axis3D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
         _bindings.Set("Games.Axis2D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Top2D);
@@ -1076,7 +1096,7 @@ internal sealed partial class GamesWorkspacePage
         if (narrow)
         {
             _bindings.Set("Games.SceneColumns", "1fr");
-            _bindings.Set("Games.SceneRows", "1fr 210 232");
+            _bindings.Set("Games.SceneRows", _maximisedViewport ? "1fr 0 0" : "1fr 210 232");
             _bindings.Set("Games.HierarchyRow", 1); _bindings.Set("Games.HierarchyColumn", 0);
             _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 0);
             _bindings.Set("Games.InspectorRow", 2); _bindings.Set("Games.InspectorColumn", 0);

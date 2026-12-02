@@ -95,10 +95,13 @@ internal sealed partial class GamesWorkspacePage
             if (e.Key == Key.F5)
             { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "stop-preview" : "preview-toggle"); return; }
             if (e.Key == Key.F6) { e.Handled = true; await ActAsync("preview-restart"); return; }
+            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
+            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             if (e.Key == Key.Escape)
             {
                 if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { _showSceneCreation = false; ShowSceneDestination(); Present(); e.Handled = true; }
+                else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
                 else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
                 return;
             }
