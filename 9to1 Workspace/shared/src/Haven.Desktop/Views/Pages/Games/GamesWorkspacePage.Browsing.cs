@@ -72,6 +72,7 @@ internal sealed partial class GamesWorkspacePage
     private string? _contentsSelection;
     private bool _presentingContentsBrowser;
     private bool _showContentsCreate;
+    internal bool IsContentsCreateOpen => _showContentsCreate;
 
     private void InitializeBrowsing()
     {

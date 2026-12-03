@@ -399,7 +399,7 @@
             </Container>
 
             <!-- CONTENTS DESTINATION -->
-            <Container Type="Vertical Stack" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.ContentsView}" VerticalScrolling="True" id="games-auto-369">
+            <Container Type="Grid" RowSizes="Auto 1fr" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.ContentsView}" ClipToBounds="True" id="games-auto-369">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-370">
                 <Container Type="Vertical Stack" CellGap="2" id="games-auto-371">
                   <Text Text="Contents" FontSize="17" FontRole="SectionTitle" id="games-auto-372" />
@@ -418,11 +418,12 @@
                   <Button id="games-assets-refresh-destination" Content="Refresh" AccessibleName="Refresh the project contents" Padding="11 5" MinHeight="30" />
                 </Container>
               </Container>
+              <Container Row="1" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" ClipToBounds="True" id="games-contents-body">
               <Container Type="Grid" ColumnSizes="{Binding Games.AssetColumns}" RowSizes="Auto" CellGap="10" id="games-auto-377">
                 <!-- Navigation column: folders and the project-wide filter. -->
                 <Container Column="0" Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" VerticalAlignment="Top" id="games-auto-378">
                   <Text Text="Folders" FontWeight="650" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-379" />
-                  <Input id="games-contents-folders" Type="List" AccessibleName="Project folders; choose a folder to show its contents" HorizontalAlignment="Stretch" MinHeight="150" />
+                  <Input id="games-contents-folders" Type="List" AccessibleName="Project folders; choose a folder to show its contents" HorizontalAlignment="Stretch" MinHeight="150" FontSize="12" FontWeight="500" />
                   <Input id="games-file-kind" Type="Select" AccessibleName="Filter project files by kind" HorizontalAlignment="Stretch" />
                   <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Search this project" />
                 </Container>
@@ -459,6 +460,7 @@
                   <Button id="games-open-node-script" Content="Open node script" />
                   <Button id="games-view-scene" Content="View scene source" />
                 </Container>
+              </Container>
               </Container>
             </Container>
 

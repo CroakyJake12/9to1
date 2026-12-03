@@ -551,6 +551,16 @@ public sealed class GamesWorkspaceSprintTests
         Assert.True(Control<Button>(page, "asset-add").IsEffectivelyEnabled);
         Assert.True(Control<Button>(page, "asset-import").IsEffectivelyEnabled);
 
+        // The dialog is contextual: it opens and closes on request and is not a
+        // permanently mounted form.
+        await page.ActAsync("contents-add"); mount.Refresh();
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.True(Control<Button>(page, "new-folder").IsEffectivelyVisible);
+        await page.ActAsync("contents-create-close"); mount.Refresh();
+        Assert.False(page.IsContentsCreateOpen);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(),
+            control => control.Name == "games-contents-create-dialog" && control.IsEffectivelyVisible);
+
         // Drive the drawer to a folder and search; both destinations must resolve
         // to that same project-scoped browser state.
         Control<TextBox>(page, "asset-search").Text = "player";
