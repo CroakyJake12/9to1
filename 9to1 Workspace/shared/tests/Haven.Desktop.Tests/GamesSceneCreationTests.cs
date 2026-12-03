@@ -511,6 +511,66 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal("Level runtime ready", reopened.Get<TextBlock>("level-runtime-state").Text);
     }
 
+    [AvaloniaFact]
+    public async Task Contents_add_creates_a_real_interface_material_and_script_and_opens_each_editor()
+    {
+        using var rig = EmptySceneCreationRig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "assets"));
+        await using var host = new Mounted(rig);
+        await OpenEmptySceneProjectAsync(host, rig);
+        await host.Act("contents");
+
+        var folders = host.Get<SelectingItemsControl>("contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "assets");
+        host.Refresh();
+        await host.Act("contents-add");
+        Assert.StartsWith("assets/", host.Get<TextBox>("new-path").Text, StringComparison.Ordinal);
+
+        // New interface starts the real scene creator with a Control root in the
+        // current folder, and the created file is a real project scene.
+        await ClickAuthoringControlAsync(host, "new-interface-from-contents");
+        Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
+        Assert.Equal("assets/new_interface.tscn", host.Get<TextBox>("scene-create-path").Text);
+        Assert.Equal("UI · Control", host.Get<SelectingItemsControl>("scene-create-type").SelectedItem?.ToString());
+        await ClickAuthoringControlAsync(host, "create-scene");
+        Assert.Equal(GamesSceneViewKind.Hud, host.Viewport.ViewKind);
+        Assert.Equal("assets/new_interface.tscn", host.Get<TextBlock>("scene-heading").Text);
+        var interfacePath = Path.Combine(rig.Project, "assets", "new_interface.tscn");
+        Assert.Equal("Control", Assert.Single(GodotSceneDocument.Parse(
+            rig.Project, "assets/new_interface.tscn", File.ReadAllText(interfacePath)).Nodes).Type);
+        Assert.False(host.Page.HasDirtySource);
+
+        // New material creates a real StandardMaterial3D resource and opens its
+        // own source for editing. A bare name gains the .tres extension.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_material";
+        await ClickAuthoringControlAsync(host, "new-material");
+        await host.Act("development");
+        Assert.Equal("assets/test_material.tres", host.Get<TextBlock>("file-heading").Text);
+        Assert.Contains("[gd_resource type=\"StandardMaterial3D\"", host.Get<TextBox>("source").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_material.tres")));
+
+        // New script creates a real GDScript source and opens it in Code.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_script.gd";
+        await ClickAuthoringControlAsync(host, "new-script");
+        await host.Act("development");
+        Assert.Equal("assets/test_script.gd", host.Get<TextBlock>("file-heading").Text);
+        Assert.Equal("extends Node\n", host.Get<TextBox>("source").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_script.gd")));
+
+        // Repeating a creation path refuses the overwrite and keeps the real file.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_script.gd";
+        await ClickAuthoringControlAsync(host, "new-script");
+        Assert.Contains("already exists", host.Get<TextBlock>("status").Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "assets", "test_script.gd")));
+        Assert.False(host.Page.HasDirtySource);
+    }
+
     private static Rig EmptySceneCreationRig()
     {
         var rig = new Rig();
