@@ -24,6 +24,7 @@ using Haven.Desktop.Views.Pages.Home;
 using Haven.Desktop.Views.Shell;
 using Haven.Core;
 using Haven.SharedHeader;
+using HavenOS.Apps.Browse;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using HavenOS.Home.Discover;
@@ -512,6 +513,20 @@ public sealed partial class App
             shell.RefreshPanelPlacement();
             FocusModelPickerControl(root, settingsOpen ? "model-settings-back" : "compact-model-picker-edit");
             return true;
+        }
+
+        /// <summary>Opens Home's real Models/Discover destination in the originating tab through the
+        /// shared Browse navigation owner. The picker closes only after the navigation was actually
+        /// queued, so a refusal leaves the current picker intact rather than stranding the user.</summary>
+        private bool OpenModelHubDiscover()
+        {
+            if (!IsCurrent || _workspace is not { } workspace || _chrome?.State.SelectedTabId is not { } tabId)
+                return false;
+            var queued = workspace.QueueNavigation(
+                new BrowseNavigationIntent(tabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: false),
+                Task.CompletedTask);
+            if (queued) HideSharedPanel();
+            return queued;
         }
 
         private void FocusModelPickerControl(Control root, string buttonName)
@@ -1497,6 +1512,13 @@ public sealed partial class App
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     _host.ShowModelPickerView(command == "ShowModelSettings");
+                    return;
+                }
+                if (command == "GetMoreModels")
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_host.OpenModelHubDiscover())
+                        _host.PublishSharedRefusal("ModelHubUnavailable", "Home's Models page is not available.");
                     return;
                 }
                 if (command == "StopModelPreparationWait")

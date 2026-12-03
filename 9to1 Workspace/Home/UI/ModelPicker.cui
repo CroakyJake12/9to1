@@ -2,6 +2,7 @@
   <Actions>
     <Action name="Refresh" command="Refresh" parameter="{Binding RefreshSelection}" />
     <Action name="RefreshCatalogue" command="RefreshCatalogue" />
+    <Action name="GetMoreModels" command="GetMoreModels" />
     <Action name="RetryModelPreparation" command="RetryModelPreparation" />
     <Action name="StopModelPreparationWait" command="StopModelPreparationWait" />
     <Action name="CompactMainRole" command="SelectCompactRole" parameter="chat" />
@@ -80,6 +81,9 @@
                       Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Input id="compact-model-search" Type="Text" Value="{Binding CompactModelQuery, Mode=TwoWay}"
                        PlaceholderText="Search models" AccessibleName="Search models" />
+                <Button id="compact-model-get-more" Action="GetMoreModels" Content="Get more models"
+                        HorizontalAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="30" Padding="2 0"
+                        AccessibleDescription="Open Model Hub Discover to download or create more models." />
                 <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
                   <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
                           AccentRole="{Binding model.CompactAccent}" IsEnabled="{Binding model.CanChoose, fallback=false}"

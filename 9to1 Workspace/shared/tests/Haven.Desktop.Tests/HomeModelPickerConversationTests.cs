@@ -344,6 +344,39 @@ public sealed class HomeModelPickerConversationTests
         finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task Authored_compact_picker_dispatches_get_more_models_to_the_host()
+    {
+        var token = Token;
+        var controller = new HomeModelPickerCuiController(
+            new HomeModelPickerRouteEditor(new Routes()), HomeModelPickerCuiSurface.LoadDefault());
+        using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        using var loader = new CuiControlLoader(registry);
+        var dispatch = new RecordingDispatcher();
+        loader.SetThemePreferenceContext(theme);
+        loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
+        loader.SetActionDispatcher(dispatch);
+        var result = loader.TryLoad(controller.Surface.Document);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+        var root = Assert.IsAssignableFrom<Control>(result.Root);
+        var window = new Window { Width = 400, Height = 900, Content = new ScrollViewer { Content = root } };
+        try
+        {
+            loader.WireBindings(root);
+            controller.Surface.ToggleCompactSection("model");
+            window.Show(); await PumpAsync(window);
+            var button = ButtonAt(root, "compact-model-get-more");
+            Assert.Equal("Get more models", button.Content);
+            Assert.True(button.IsEffectivelyVisible);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Contains("GetMoreModels", dispatch.Commands);
+        }
+        finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
+    }
+
     private static HomeModelPickerCuiController NewController(Routes routes, ConversationSource source) =>
         new(new HomeModelPickerRouteEditor(routes), new(new CuiRichParser().Parse("<Cui><Page/></Cui>")), conversationSource: source);
     private static T Value<T>(ICuiBindingContext bindings, string path)
@@ -379,6 +412,16 @@ public sealed class HomeModelPickerConversationTests
             Assert.True((await controller.ExecuteAsync(request, cancellationToken)).Succeeded);
         }
     }
+    private sealed class RecordingDispatcher : ICuiActionDispatcher
+    {
+        internal List<string> Commands { get; } = [];
+        public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command);
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class ConversationSource : IHomeModelPickerConversationSource
     {
         internal HomeModelPickerSpecialist Alpha { get; } = new(Guid.NewGuid(), "Alpha specialist", "First canonical test definition", "alpha-v1");
