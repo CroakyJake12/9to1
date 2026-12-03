@@ -51,7 +51,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         IHomeModelProfileRepository? modelProfiles = null,
         IHomeModelContextPolicyRepository? contextPolicies = null,
         IHomeModelProviderSetupRepository? providerSetups = null,
-        Func<string, bool>? localArtifactValidator = null)
+        Func<string, bool>? localArtifactValidator = null,
+        IHomeModelMeshPreferenceRepository? meshPreferences = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
@@ -60,6 +61,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _contextPolicies = contextPolicies;
         _providerSetups = providerSetups;
         _localArtifactValidator = localArtifactValidator;
+        _meshPreferences = meshPreferences;
         _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);

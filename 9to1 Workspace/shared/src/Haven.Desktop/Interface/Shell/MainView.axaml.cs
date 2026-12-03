@@ -955,7 +955,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 modelProfiles: homeState is null ? null : new HomeModelProfileRepository(homeState),
                 contextPolicies: homeState is null ? null : new HomeModelContextPolicyRepository(homeState),
                 providerSetups: homeState is null ? null : new HomeModelProviderSetupRepository(homeState),
-                localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path));
+                localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path),
+                meshPreferences: homeState is null ? null : new HomeModelMeshPreferenceRepository(homeState));
             _homeDiscoverPage.ManageProvidersRequested += (_, _) => StartOriginalShellEvent(original =>
             {
                 AcquireOriginalShellSynchronous(original, () => { OpenApplicationSettings(); return true; });

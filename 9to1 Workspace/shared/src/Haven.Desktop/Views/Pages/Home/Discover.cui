@@ -15,6 +15,9 @@
     <Action name="ValidateLocalArtifact" command="models.new-profile-validate" />
     <Action name="SaveProviderSetup" command="models.new-profile-save" />
     <Action name="CancelProviderSetup" command="models.new-profile-cancel" />
+    <Action name="ToggleProfileMeshSettings" command="models.profile-mesh-settings" />
+    <Action name="ToggleProfileMeshWeights" command="models.profile-mesh-weights" />
+    <Action name="ToggleProfileMeshEndpoint" command="models.profile-mesh-endpoint" />
     <Action name="ToggleProfileShowInPicker" command="models.profile-show-in-picker" />
     <Action name="ToggleProfileRoleSettings" command="models.profile-role-settings" />
     <Action name="SaveModelProfile" command="models.profile-save" />
@@ -299,9 +302,21 @@
             <Text id="profile-heading-advanced-permission-options" Text="Advanced Permission Options" FontSize="17" FontWeight="750" />
             <Text id="profile-note-advanced-permission-options" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Container id="profile-section-mesh" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-mesh" Text="Mesh" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-mesh" Text="Mesh sync and remote endpoint controls are not exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-mesh" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-mesh-settings" Action="ToggleProfileMeshSettings" AccessibleName="Toggle Mesh settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Mesh" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.meshChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Container id="profile-mesh-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.meshOpen, fallback=false}">
+              <Text id="profile-mesh-unavailable" Text="{Binding profile.meshUnavailableReason}" IsVisible="{Binding profile.meshUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Button id="profile-mesh-weights" Content="Sync weights and profile across your Mesh" Action="ToggleProfileMeshWeights" Selected="{Binding profile.meshSyncWeights, fallback=false}" IsEnabled="{Binding profile.meshAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Button id="profile-mesh-endpoint" Content="Use as remote endpoint for other devices on the Mesh" Action="ToggleProfileMeshEndpoint" Selected="{Binding profile.meshRemoteEndpoint, fallback=false}" IsEnabled="{Binding profile.meshAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text id="profile-mesh-explanation" Text="{Binding profile.meshExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-mesh-status" Text="{Binding profile.meshStatus}" IsVisible="{Binding profile.hasMeshStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Text Text="Actual device discovery, weight transfer, endpoint readiness and permission checks remain with the Mesh runtime owner." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
           </Container>
         </Container>
         <Container id="discover-saved-models" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.savedVisible, fallback=false}">

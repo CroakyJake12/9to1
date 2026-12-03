@@ -16,6 +16,7 @@ public sealed partial class HomeDiscoverPage
 {
     private readonly IHomeModelProfileRepository? _modelProfiles;
     private readonly IHomeModelContextPolicyRepository? _contextPolicies;
+    private readonly IHomeModelMeshPreferenceRepository? _meshPreferences;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -33,6 +34,11 @@ public sealed partial class HomeDiscoverPage
     private string _profileDetailsOrigin = "details";
     private string? _profileStatus;
     private string? _profileContextStatus;
+    private HomeModelMeshPreferenceRecord? _profileMesh;
+    private bool _profileMeshSyncWeights;
+    private bool _profileMeshRemoteEndpoint;
+    private bool _profileMeshOpen;
+    private string? _profileMeshStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -61,6 +67,9 @@ public sealed partial class HomeDiscoverPage
         "models.profile-context-edit" => IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
             !_profileBusy && _profileContext is not null && !_profileContextEditing,
         "models.profile-context-cancel" => IsProfileView && ProfileModelCurrent && !_profileBusy && _profileContextEditing,
+        "models.profile-mesh-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-mesh-weights" or "models.profile-mesh-endpoint" => IsProfileView &&
+            ProfileModelCurrent && _meshPreferences is not null && !_profileBusy,
         _ => null,
     };
 
@@ -111,6 +120,10 @@ public sealed partial class HomeDiscoverPage
                     _profileShowInPicker = true;
                     _profileStatus = null;
                     _profileContextStatus = null;
+                    _profileMesh = null;
+                    _profileMeshSyncWeights = false;
+                    _profileMeshRemoteEndpoint = false;
+                    _profileMeshStatus = null;
                     ShowView("profile");
                     await ReadModelProfileAsync(++_profileEpoch, cancellation);
                     break;
@@ -152,6 +165,18 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-context-cancel":
                     CancelProfileContextEdit();
                     break;
+                case "models.profile-mesh-settings":
+                    _profileMeshOpen = !_profileMeshOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-mesh-weights":
+                    _profileMeshSyncWeights = !_profileMeshSyncWeights;
+                    await SaveProfileMeshAsync(cancellation);
+                    break;
+                case "models.profile-mesh-endpoint":
+                    _profileMeshRemoteEndpoint = !_profileMeshRemoteEndpoint;
+                    await SaveProfileMeshAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -179,6 +204,16 @@ public sealed partial class HomeDiscoverPage
             _profileRecord = await AwaitDiscoverSourceAsync(_modelProfiles!.GetAsync(profileKey, token));
             if (epoch != _profileEpoch || !_active) return;
             ApplyProfileDraft(model);
+            if (_meshPreferences is not null)
+            {
+                var meshKey = HomeModelMeshPreferenceRepository.ProfileKey(profileId, modelKey);
+                try { _profileMesh = await AwaitDiscoverSourceAsync(_meshPreferences.GetAsync(meshKey, token)); }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException) { _profileMesh = null; _profileMeshStatus = "The saved Mesh preferences are invalid and were left unchanged."; }
+                catch (InvalidOperationException) { _profileMesh = null; _profileMeshStatus = "Mesh preference state is unavailable right now."; }
+                if (epoch != _profileEpoch || !_active) return;
+            }
+            ApplyProfileMesh();
             if (model.ContextLimit is > 0)
             {
                 var contextKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
@@ -229,6 +264,13 @@ public sealed partial class HomeDiscoverPage
         _profileShowInPicker = _profileRecord?.ShowInPicker ?? true;
         _profileContextEditing = false;
         _profileStatus = null;
+    }
+
+    private void ApplyProfileMesh()
+    {
+        _profileMeshSyncWeights = _profileMesh?.SyncWeightsAndProfile ?? false;
+        _profileMeshRemoteEndpoint = _profileMesh?.RemoteEndpoint ?? false;
+        _profileMeshOpen = false;
     }
 
     private void ApplyProfileContext(HomeDiscoverModel model)
@@ -302,6 +344,47 @@ public sealed partial class HomeDiscoverPage
         _profileContextStatus = null;
         if (_profileModel is { } model) ApplyProfileContext(model);
         RefreshModelProfile();
+    }
+
+    private async Task SaveProfileMeshAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _meshPreferences is null || _profileBusy) return;
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileMeshStatus = "Sign in to a local profile before changing Mesh preferences."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var key = HomeModelMeshPreferenceRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileMesh?.Revision ?? 0;
+            var record = new HomeModelMeshPreferenceRecord(key, profileId, modelKey,
+                _profileMeshSyncWeights, _profileMeshRemoteEndpoint, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(_meshPreferences.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileMeshStatus = "The Mesh preferences changed elsewhere. Reopen the profile editor and try again.";
+                // Restore the durable choice rather than leaving a toggle that was never saved.
+                ApplyProfileMesh();
+                return;
+            }
+            _profileMesh = saved;
+            ApplyProfileMesh();
+            _profileMeshOpen = true;
+            _profileMeshStatus = "Mesh preferences saved. " + HomeModelMeshPreferenceEditor
+                .Validate(saved.SyncWeightsAndProfile, saved.RemoteEndpoint, false).Explanation;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException) { _profileMeshStatus = "The saved Mesh preferences are invalid and were left unchanged."; }
+        catch (InvalidOperationException) { _profileMeshStatus = "Mesh preference state is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
     }
 
     private async Task SaveModelProfileAsync(CancellationToken token)
@@ -480,5 +563,19 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextCanEdit", IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
             !_profileBusy && _profileContext is not null && !_profileContextEditing);
         _bindings.Set("profile.contextCanCancel", IsProfileView && ProfileModelCurrent && !_profileBusy && _profileContextEditing);
+        var meshExplanation = HomeModelMeshPreferenceEditor.Validate(
+            _profileMeshSyncWeights, _profileMeshRemoteEndpoint, false).Explanation;
+        _bindings.Set("profile.meshOpen", _profileMeshOpen);
+        _bindings.Set("profile.meshChevron", _profileMeshOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.meshSyncWeights", _profileMeshSyncWeights);
+        _bindings.Set("profile.meshRemoteEndpoint", _profileMeshRemoteEndpoint);
+        _bindings.Set("profile.meshExplanation", meshExplanation);
+        _bindings.Set("profile.meshStatus", _profileMeshStatus ?? string.Empty);
+        _bindings.Set("profile.hasMeshStatus", !string.IsNullOrWhiteSpace(_profileMeshStatus));
+        _bindings.Set("profile.meshAvailable", _meshPreferences is not null);
+        _bindings.Set("profile.meshUnavailableVisible", _meshPreferences is null);
+        _bindings.Set("profile.meshUnavailableReason", _meshPreferences is null
+            ? "Mesh preferences are unavailable in this view."
+            : "");
     }
 }
