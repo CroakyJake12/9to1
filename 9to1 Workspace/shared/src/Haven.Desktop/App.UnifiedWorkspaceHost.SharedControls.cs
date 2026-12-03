@@ -1672,6 +1672,14 @@ public sealed partial class App
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.SaveFirstTimeContextPolicy), cancellationToken));
                         return;
+                    case "BeginContextPolicyEdit":
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.BeginContextPolicyEdit), cancellationToken));
+                        return;
+                    case "CancelContextPolicyEdit":
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.CancelContextPolicyEdit), cancellationToken));
+                        return;
                     case "SaveRoute":
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(HomeModelPickerAction.SaveRoute), cancellationToken));
                         return;

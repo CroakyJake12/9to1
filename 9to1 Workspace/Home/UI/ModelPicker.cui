@@ -110,7 +110,7 @@
             </If>
             <If condition="{Binding HasFirstTimeContextSetup}">
               <Container id="compact-model-context-setup" Type="Vertical Stack" Padding="10 8" CellGap="6">
-                <Text Text="Set up context" FontSize="14" FontWeight="750" />
+                <Text id="compact-model-context-heading" Text="{Binding FirstTimeContextHeading, fallback=Set up context}" FontSize="14" FontWeight="750" />
                 <Text Text="{Binding FirstTimeContextName}" FontWeight="650" TextWrapping="Wrap" />
                 <Text Text="{Binding FirstTimeContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="{Binding FirstTimeContextChoiceMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -139,8 +139,13 @@
                 <If condition="{Binding HasFirstTimeContextExplanation}">
                   <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </If>
-                <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="Save context policy"
-                        IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="{Binding FirstTimeContextSaveLabel, fallback=Save context policy}"
+                          IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
+                  <Button id="compact-model-context-cancel" Action="CancelContextPolicyEdit" Content="Cancel"
+                          IsVisible="{Binding CanCancelFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38"
+                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
+                </Container>
               </Container>
             </If>
             <Container id="compact-model-picker-effort" Type="Vertical Stack" CellGap="4" Padding="10 17 10 14">
@@ -191,6 +196,9 @@
                   <Text id="compact-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text id="compact-model-context-policy" IsVisible="{Binding HasCompactContextPolicy, fallback=false}" Text="{Binding CompactContextPolicy}" TextWrapping="Wrap" />
                   <Text id="compact-model-context-policy-status" IsVisible="{Binding HasContextPolicyStatus, fallback=false}" Text="{Binding ContextPolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Button id="compact-model-context-edit" Action="BeginContextPolicyEdit" Content="Edit context policy"
+                          IsVisible="{Binding HasSavedContextPolicyEdit, fallback=false}" HorizontalAlignment="Left" MinHeight="32" Padding="10 6"
+                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
                 </Container>
               </If>
               <Button id="compact-model-participant" Action="ToggleCompactParticipant" AccessibleName="{Binding CompactParticipantDisclosureName}" HorizontalContentAlignment="Stretch"

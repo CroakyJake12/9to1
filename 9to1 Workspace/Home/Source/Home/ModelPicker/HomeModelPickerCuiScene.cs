@@ -38,6 +38,8 @@ public enum HomeModelPickerAction
     SetFirstTimeContextTokens,
     StepFirstTimeContextTokens,
     SaveFirstTimeContextPolicy,
+    BeginContextPolicyEdit,
+    CancelContextPolicyEdit,
 }
 
 public sealed record HomeModelPickerActionRequest(
@@ -90,6 +92,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private string? _compactStatus;
     private HomeModelPickerFirstTimeContext? _firstTimeContext;
     private HomeModelContextPolicyRecord? _savedContextPolicy;
+    private bool _editingContextPolicy;
     private string? _contextPolicyStatus;
 
     internal const string MainRole = "chat";
@@ -218,11 +221,16 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             // real durable policy is absent for the selected model; a saved policy is read back and
             // shown without repeating setup.
             case "HasFirstTimeContextSetup": value = _firstTimeContext is not null; return true;
+            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : "Set up context"; return true;
             case "FirstTimeContextName": value = _firstTimeContext?.DisplayName ?? ""; return true;
             case "FirstTimeContextCapacity": value = FirstTimeContextCapacityLabel; return true;
             case "FirstTimeContextChoiceMessage":
-                value = "Choose how much conversation context this model should use.";
+                value = _editingContextPolicy
+                    ? "Changing the policy applies to the next request; retained conversation is unchanged."
+                    : "Choose how much conversation context this model should use.";
                 return true;
+            case "FirstTimeContextSaveLabel": value = _editingContextPolicy ? "Save context changes" : "Save context policy"; return true;
+            case "CanCancelFirstTimeContextPolicy": value = _editingContextPolicy; return true;
             case "CanChooseFirstTimeContextPolicy": value = CanChooseFirstTimeContextPolicy; return true;
             case "IsFirstTimeContextAuto":
                 value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Auto }; return true;
@@ -242,7 +250,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "HasFirstTimeContextExplanation": value = !string.IsNullOrWhiteSpace(FirstTimeContextExplanation); return true;
             case "FirstTimeContextExplanation": value = FirstTimeContextExplanation; return true;
             case "CanSaveFirstTimeContextPolicy": value = CanSaveFirstTimeContextPolicy; return true;
-            case "HasCompactContextPolicy": value = _savedContextPolicy is not null; return true;
+            case "HasCompactContextPolicy": value = _savedContextPolicy is not null && !_editingContextPolicy; return true;
+            case "HasSavedContextPolicyEdit": value = _savedContextPolicy is not null && _firstTimeContext is null; return true;
             case "CompactContextPolicy":
                 value = _savedContextPolicy is { } saved
                     ? $"Context policy: {saved.EffectiveTokens:N0} tokens ({saved.Mode switch
@@ -477,6 +486,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     public void ApplyFirstTimeContext(string stableKey, string displayName, long modelCapacity,
         HomeModelContextPolicyRecord? existing)
     {
+        _editingContextPolicy = false;
         // A saved policy is only confirmed when the current model capacity can still admit it.
         // A reduced/unknown capacity exposes a correction setup with its real revision so a save
         // replaces the stale record through the same CAS owner instead of pretending it is usable.
@@ -572,8 +582,41 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     public void ApplySavedContextPolicy(HomeModelContextPolicyRecord? record)
     {
         _savedContextPolicy = record;
+        _editingContextPolicy = false;
         if (record is not null) _firstTimeContext = null;
         NotifyChanged();
+    }
+
+    /// <summary>Opens the SAME Auto/Set Manually editor for an already saved policy so context can
+    /// be changed later without repeating setup. The editor is seeded with the saved mode and
+    /// effective allocation and retains the saved revision for its compare-and-swap save. A model
+    /// without a confirmed saved policy exposes no edit action.</summary>
+    public bool BeginContextPolicyEdit()
+    {
+        if (_savedContextPolicy is not { } saved || _firstTimeContext is not null) return false;
+        var requested = saved.Mode == HomeModelContextPolicyMode.Manual
+            ? saved.EffectiveTokens
+            : HomeModelContextPolicy.InitialManualTokens(saved.ModelCapacity);
+        _firstTimeContext = new(saved.StableKey,
+            CompactCatalogueModel?.DisplayName ?? SelectedRuntimeModel?.DisplayName ?? "",
+            saved.ModelCapacity, saved.Mode, requested, saved.EffectiveTokens, null,
+            HasChoice: true, saved.Revision);
+        _editingContextPolicy = true;
+        _contextPolicyStatus = null;
+        NotifyChanged();
+        return true;
+    }
+
+    /// <summary>Cancels a saved-policy edit and restores the confirmed reading. The durable record
+    /// is never touched until the explicit save succeeds.</summary>
+    public bool CancelContextPolicyEdit()
+    {
+        if (!_editingContextPolicy) return false;
+        _editingContextPolicy = false;
+        _firstTimeContext = null;
+        _contextPolicyStatus = null;
+        NotifyChanged();
+        return true;
     }
 
     internal void ClearFirstTimeContext(string? status)
@@ -805,7 +848,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (action.Action is HomeModelPickerAction.SelectFirstTimeContextPolicy
                 or HomeModelPickerAction.SetFirstTimeContextTokens
                 or HomeModelPickerAction.StepFirstTimeContextTokens
-                or HomeModelPickerAction.SaveFirstTimeContextPolicy)
+                or HomeModelPickerAction.SaveFirstTimeContextPolicy
+                or HomeModelPickerAction.BeginContextPolicyEdit
+                or HomeModelPickerAction.CancelContextPolicyEdit)
             {
                 result = await ExecuteFirstTimeContextAsync(action, cancellationToken).ConfigureAwait(false);
             }
@@ -932,6 +977,14 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                     : Failure<object>("ContextTokensUnavailable", "No supported common context level exists in that direction.");
             case HomeModelPickerAction.SaveFirstTimeContextPolicy:
                 return await SaveFirstTimeContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+            case HomeModelPickerAction.BeginContextPolicyEdit:
+                return CanPublish() && Surface.BeginContextPolicyEdit()
+                    ? new(true, "ContextPolicyEditStarted", "Saved context policy is ready to edit.")
+                    : Failure<object>("ContextPolicyEditUnavailable", "No confirmed saved context policy is available to edit.");
+            case HomeModelPickerAction.CancelContextPolicyEdit:
+                return CanPublish() && Surface.CancelContextPolicyEdit()
+                    ? new(true, "ContextPolicyEditCancelled", "The saved context policy was left unchanged.")
+                    : Failure<object>("ContextPolicyEditNotOpen", "No saved context-policy edit is open.");
             default:
                 return Failure<object>("UnsupportedAction", "This context-policy action is not supported.");
         }
