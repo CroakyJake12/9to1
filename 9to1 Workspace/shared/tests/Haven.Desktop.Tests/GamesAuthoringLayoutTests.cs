@@ -70,6 +70,71 @@ public sealed partial class GamesNativeAuthoringTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(720, 720)]
+    [InlineData(849, 720)]
+    public async Task A_short_narrow_window_keeps_the_viewport_larger_than_the_panels(int width, int height)
+    {
+        using var rig = new Rig();
+        var disk = File.ReadAllBytes(rig.Scene);
+        await using var host = new Mounted(rig, width, height: height);
+        await host.Open(rig); await host.Select("Player");
+        Assert.Equal(width, host.Page.Bounds.Width);
+        Assert.Equal(height, host.Page.Bounds.Height);
+
+        var hierarchyList = host.Get<ListBox>("authoring-nodes");
+        var viewport = host.Viewport;
+        var inspector = host.Get<TextBlock>("entity-name");
+        Assert.True(hierarchyList.IsEffectivelyVisible);
+        Assert.True(viewport.IsEffectivelyVisible);
+        Assert.True(inspector.IsEffectivelyVisible);
+
+        // The three panes still share one stacked editor surface.
+        var pane = viewport.GetVisualAncestors().OfType<Control>().First(ancestor =>
+            hierarchyList.GetVisualAncestors().Contains(ancestor) && inspector.GetVisualAncestors().Contains(ancestor));
+        Control Cell(Control child, string name) => child.GetVisualAncestors().OfType<Control>()
+            .First(ancestor => ancestor.Name == "games-" + name);
+        var viewportCell = Cell(viewport, "auto-185");
+        var hierarchyPane = Cell(hierarchyList, "auto-166");
+        var inspectorPane = Cell(inspector, "auto-216");
+        Rect BoundsInPane(Control control)
+        {
+            var origin = control.TranslatePoint(default(Point), pane)
+                ?? throw new InvalidOperationException("All authoring panes must remain in the same native CUI layout.");
+            return new Rect(origin, control.Bounds.Size);
+        }
+
+        var view = BoundsInPane(viewportCell);
+        var tree = BoundsInPane(hierarchyPane);
+        var details = BoundsInPane(inspectorPane);
+        Assert.True(view.Bottom <= tree.Top + .5, $"The viewport overlaps the hierarchy: {view} / {tree}.");
+        Assert.True(tree.Bottom <= details.Top + .5, $"The hierarchy overlaps the inspector: {tree} / {details}.");
+
+        // The stacked rows must never consume the whole editor: the inspector ends
+        // at the editor edge and the viewport keeps the largest, truly usable area.
+        Assert.True(details.Bottom <= pane.Bounds.Height + .5,
+            $"The stacked panes overflow the {pane.Bounds.Height:0} px editor: {details}.");
+        Assert.True(BoundsInPane(hierarchyList).Bottom <= tree.Bottom + .5,
+            "The hierarchy list is clipped by its own pane instead of scrolling inside it.");
+        Assert.True(view.Height > 100, $"The viewport collapsed to {view.Height:0} px.");
+        Assert.True(view.Height > tree.Height, $"The viewport {view.Height:0} px does not lead the hierarchy {tree.Height:0} px.");
+        Assert.True(view.Height > details.Height, $"The viewport {view.Height:0} px does not lead the inspector {details.Height:0} px.");
+        Assert.True(view.Height >= pane.Bounds.Height * .35,
+            $"The viewport {view.Height:0} px is not a working share of the {pane.Bounds.Height:0} px editor.");
+
+        // Hiding a pane must hand its row back to the viewport rather than leaving an
+        // empty band under it, and the remaining inspector still ends at the edge.
+        await host.Act("toggle-outliner");
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Control>(),
+            control => control.Name == "games-authoring-nodes");
+        var collapsed = BoundsInPane(viewportCell);
+        Assert.True(collapsed.Height > view.Height + 40,
+            $"The viewport only grew from {view.Height:0} px to {collapsed.Height:0} px when the hierarchy closed.");
+        Assert.True(BoundsInPane(inspectorPane).Bottom <= pane.Bounds.Height + .5,
+            "The inspector overflowed the editor once the hierarchy closed.");
+        Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
+    }
+
     [AvaloniaFact]
     public async Task Maximising_the_viewport_hides_the_panels_then_restores_them()
     {

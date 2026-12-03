@@ -1182,11 +1182,23 @@ internal sealed partial class GamesWorkspacePage
     {
         // Narrow windows stack the same three panes instead of dropping them, so the
         // hierarchy and inspector stay reachable while their own scroll regions persist.
+        // The stacked rows share the editor height proportionally: fixed 210/232 rows
+        // consumed the whole editor on a 720-DIP window and collapsed the viewport to
+        // zero. The viewport keeps the largest share at every height, and the panes
+        // shrink with their own scrolling instead of being clipped by an overflowing
+        // row set.
         _bindings.Set("Games.WideLayout", !narrow);
         if (narrow)
         {
+            // A collapsed pane must hand its row back to the viewport; a static
+            // three-row split would otherwise leave an empty band under the viewport.
+            var stacked = _maximisedViewport ? "1fr 0 0"
+                : _showOutliner && _showDetails ? "42fr 34fr 24fr"
+                : _showOutliner ? "70fr 30fr 0"
+                : _showDetails ? "70fr 0 30fr"
+                : "1fr 0 0";
             _bindings.Set("Games.SceneColumns", "1fr");
-            _bindings.Set("Games.SceneRows", _maximisedViewport ? "1fr 0 0" : "1fr 210 232");
+            _bindings.Set("Games.SceneRows", stacked);
             _bindings.Set("Games.HierarchyRow", 1); _bindings.Set("Games.HierarchyColumn", 0);
             _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 0);
             _bindings.Set("Games.InspectorRow", 2); _bindings.Set("Games.InspectorColumn", 0);

@@ -185,7 +185,10 @@
                       </Button>
                     </Container>
                     <Input id="games-hierarchy-search" Row="1" Type="Text" AccessibleName="Search scene objects" PlaceholderText="Search objects" FontSize="11" MinHeight="28" />
-                    <Input id="games-authoring-nodes" Row="2" Type="List" AccessibleName="Scene and HUD elements" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="80" />
+                    <!-- The list scrolls itself; its short minimum lets a stacked narrow
+                         pane shrink instead of being clipped, while wide layouts give it
+                         the remaining row. -->
+                    <Input id="games-authoring-nodes" Row="2" Type="List" AccessibleName="Scene and HUD elements" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="32" />
                   </Container>
                   <Container id="games-hierarchy-resize" Row="{Binding Games.HierarchyRow}" Column="1" Width="4" MinWidth="4" IsVisible="{Binding Games.WideLayout}" AccessibleName="Resize the scene hierarchy" />
                   <!-- Viewport -->

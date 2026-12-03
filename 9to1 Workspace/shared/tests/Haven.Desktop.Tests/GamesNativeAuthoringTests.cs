@@ -76,11 +76,11 @@ public sealed partial class GamesNativeAuthoringTests
         private bool _disposed;
         private Exception? _primaryFailure;
         public Mounted(Rig rig, int width = 1180, Func<CancellationToken, Task>? authorize = null,
-            CancellationToken? testCancellation = null)
+            CancellationToken? testCancellation = null, int height = 900)
         {
             TestCancellation = testCancellation ?? rig.TestCancellation;
             Page = new(rig.Paths, "native-authoring", authorize ?? (_ => Task.CompletedTask), TestCancellation);
-            _window = new Window { Content = Page, Width = width, Height = 900 };
+            _window = new Window { Content = Page, Width = width, Height = height };
             _window.Show(); Refresh();
         }
         public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
