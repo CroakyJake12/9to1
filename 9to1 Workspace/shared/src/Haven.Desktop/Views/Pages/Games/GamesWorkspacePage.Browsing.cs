@@ -64,6 +64,11 @@ internal sealed partial class GamesWorkspacePage
     // Search, kind, folder, sort, selection and generated visibility are never
     // duplicated between the destination and the compact drawer.
     private ScopedFileBrowser? _contentsBrowser;
+    // The Contents destination offers a real list and grid over the same browser
+    // state, plus one details surface. The selection is shared, so switching views
+    // never loses the user's place.
+    private Bitmap? _contentsPreviewBitmap;
+    private string? _contentsPreviewPath;
     private static readonly KindChoice[] ContentsKindChoices =
     [
         new("All files", null), new("Scripts", "script"), new("Scenes", "scene"),
@@ -112,26 +117,39 @@ internal sealed partial class GamesWorkspacePage
         }
         Select("files").SelectionChanged += (_, _) =>
             SetContentsSelection((Select("files").SelectedItem as FileChoice)?.File.RelativePath);
+        Select("contents-list").SelectionChanged += (_, _) =>
+        {
+            if (_presentingContentsBrowser) return;
+            SetContentsSelection((Select("contents-list").SelectedItem as FileChoice)?.File.RelativePath);
+        };
+        AttachContentsContextMenu(Select("files"));
+        AttachContentsContextMenu(Select("contents-list"));
         // A real file-manager drop imports into the shown folder through the same
         // non-overwriting writer and conflict review as the native multi-file picker.
-        foreach (var key in new[] { "files", "asset-tiles" })
+        foreach (var key in new[] { "files", "contents-list", "asset-tiles" })
         {
             var target = Select(key);
             DragDrop.SetAllowDrop(target, true);
             target.AddHandler(DragDrop.DragOverEvent, OnContentsDragOver);
             target.AddHandler(DragDrop.DropEvent, OnContentsDrop);
         }
+        foreach (var key in new[] { "files", "contents-list" })
+        {
+            var target = Select(key);
+            target.DoubleTapped += async (_, _) => await ActAsync("open-file");
+            target.KeyDown += async (_, e) =>
+            { if (e.Key == Key.Enter) { e.Handled = true; await ActAsync("open-file"); } };
+        }
         Select("asset-tiles").SelectionChanged += (_, _) =>
             SetContentsSelection((Select("asset-tiles").SelectedItem as AssetTile)?.RelativePath);
-        Select("files").DoubleTapped += async (_, _) => await ActAsync("open-file");
-        Select("files").KeyDown += async (_, e) =>
-        { if (e.Key == Key.Enter) { e.Handled = true; await ActAsync("open-file"); } };
         Input("source").PropertyChanged += (_, e) =>
         { if (e.Property == TextBox.CaretIndexProperty) PresentPosition(); };
         KeyDown += async (_, e) =>
         {
             var editingText = e.Source is TextBox;
             var control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+            if (control && e.Key == Key.C && !editingText)
+            { e.Handled = true; await CopySelectedContentsPathAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); return; }
             if (control && e.Key == Key.S)
             { e.Handled = true; await ActAsync(IsSceneSource ? "save-scene" : "save"); return; }
             if (control && e.Key == Key.Z && !editingText)
@@ -166,6 +184,8 @@ internal sealed partial class GamesWorkspacePage
         Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        if (_controls["contents-icon"] is Image contentsIcon)
+            contentsIcon.Source = ResolveGamesAtlasIcon("icon:puzzle", contentsIcon);
         PresentBrowsing();
         PresentContentsBrowser();
     }
@@ -224,6 +244,10 @@ internal sealed partial class GamesWorkspacePage
             if ((tiles.SelectedItem as AssetTile)?.RelativePath != relative)
                 tiles.SelectedItem = tiles.Items.Cast<AssetTile>()
                     .FirstOrDefault(tile => tile.RelativePath == relative);
+            var list = Select("contents-list");
+            if ((list.SelectedItem as FileChoice)?.File.RelativePath != relative)
+                list.SelectedItem = list.Items.Cast<FileChoice>()
+                    .FirstOrDefault(choice => choice.File.RelativePath == relative);
         }
         finally { _presentingContentsBrowser = false; }
     }
@@ -232,6 +256,114 @@ internal sealed partial class GamesWorkspacePage
     {
         PresentFiles();
         PresentAssetTiles();
+    }
+
+    private Image ContentsDetailPreview() => (Image)_controls["contents-detail-preview"];
+    private Image ContentsDetailIcon() => (Image)_controls["contents-detail-icon"];
+
+    /// <summary>Switches the shared browser between its real list and thumbnail
+    /// grid without resetting folder, search, filter or selection.</summary>
+    private void SetContentsView(FileBrowserViewMode mode)
+    {
+        _contentsBrowser?.SetViewMode(mode);
+        PresentContentsBrowser();
+    }
+
+    private async Task CopySelectedContentsPathAsync(bool absolute)
+    {
+        var relative = _contentsBrowser?.SelectedPath;
+        if (relative is null) { Label("status", "Select a project file before copying its path."); return; }
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+        var text = absolute ? _contentsBrowser!.Scope.FullPath(relative) : "res://" + relative;
+        await clipboard.SetTextAsync(text);
+        Label("status", "Copied " + text + " to the clipboard.");
+    }
+
+    /// <summary>Populates the details surface from the selected project item. Image
+    /// bytes are read through the owning project operation and disposed on change;
+    /// unsupported formats keep an honest text-only detail.</summary>
+    private void PresentContentsDetails()
+    {
+        var browser = _contentsBrowser;
+        var selected = browser?.SelectedPath;
+        var file = selected is null ? null : ContentsFiles().FirstOrDefault(item =>
+            string.Equals(item.RelativePath, selected, StringComparison.Ordinal));
+        var folder = file is null && selected is not null && browser?.Folders().Any(row =>
+            string.Equals(row.Path, selected, StringComparison.Ordinal)) == true;
+        _bindings.Set("Games.HasContentsSelection", file is not null || folder);
+        if (selected is null || (file is null && !folder))
+        {
+            _contentsPreviewPath = null;
+            _contentsPreviewBitmap?.Dispose(); _contentsPreviewBitmap = null;
+            ContentsDetailPreview().Source = null;
+            _bindings.Set("Games.HasContentsPreview", false);
+            Label("contents-detail-name", ""); Label("contents-detail-kind", "");
+            Label("contents-detail-path", ""); Label("contents-detail-meta", "");
+            return;
+        }
+        var item = browser!.Item(selected);
+        var isFolder = folder || item?.IsFolder == true;
+        var name = isFolder ? Path.GetFileName(selected) : Path.GetFileName(selected);
+        Label("contents-detail-name", name.Length == 0 ? browser.Scope.ScopeLabel : name);
+        Label("contents-detail-kind", isFolder ? "Folder" : ContentsKindLabel(file!));
+        Label("contents-detail-path", "res://" + selected);
+        var meta = isFolder
+            ? "Project folder"
+            : $"{file!.Bytes:N0} bytes · {(file.CanEdit ? "Editable source" : "Binary asset")}";
+        if (file is not null && IsGeneratedProjectFile(file)) meta += " · Generated engine file";
+        if (item?.IsMainLevel == true) meta += " · Main level";
+        Label("contents-detail-meta", meta);
+        ContentsDetailIcon().Source = file is null
+            ? ResolveGamesAtlasIcon("icon:folder", ContentsDetailIcon())
+            : ResolveGamesAtlasIcon("icon:" + AssetIcon(file), ContentsDetailIcon());
+        var previewable = file is not null && !isFolder && Path.GetExtension(file.RelativePath).ToLowerInvariant()
+            is ".png" or ".jpg" or ".jpeg" or ".webp";
+        _bindings.Set("Games.HasContentsPreview", previewable);
+        if (!previewable)
+        {
+            _contentsPreviewPath = null;
+            _contentsPreviewBitmap?.Dispose(); _contentsPreviewBitmap = null;
+            ContentsDetailPreview().Source = null;
+            return;
+        }
+        if (string.Equals(_contentsPreviewPath, selected, StringComparison.Ordinal) && _contentsPreviewBitmap is not null)
+        {
+            ContentsDetailPreview().Source = _contentsPreviewBitmap;
+            return;
+        }
+        _contentsPreviewPath = selected;
+        _ = LoadContentsPreviewAsync(selected!, _lifetime.Token);
+    }
+
+    private async Task LoadContentsPreviewAsync(string relative, CancellationToken token)
+    {
+        Bitmap? bitmap = null;
+        try
+        {
+            var operations = _workspace as IGodotProjectFileOperations;
+            if (operations is null) return;
+            var project = _project;
+            if (project is null) return;
+            var preview = await operations.ReadAssetPreviewAsync(project.Root, relative, token);
+            token.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(preview.Bytes, writable: false);
+            bitmap = Bitmap.DecodeToWidth(stream, Math.Min(360, preview.Width));
+            if (_disposed || _retiring || _contentsPreviewPath != relative)
+            { bitmap.Dispose(); return; }
+            _contentsPreviewBitmap?.Dispose();
+            _contentsPreviewBitmap = bitmap; bitmap = null;
+            if (Select("contents-detail-preview") is not null) ContentsDetailPreview().Source = _contentsPreviewBitmap;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+            or InvalidOperationException or NotSupportedException or UnauthorizedAccessException)
+        {
+            bitmap?.Dispose();
+            if (_disposed || _retiring) return;
+            _bindings.Set("Games.HasContentsPreview", false);
+            ContentsDetailPreview().Source = null;
+            Label("contents-detail-meta", "Preview unavailable: " + error.Message);
+        }
+        finally { bitmap?.Dispose(); }
     }
 
     private GodotProjectFile[] ContentsFiles()
@@ -253,9 +385,14 @@ internal sealed partial class GamesWorkspacePage
         ArgumentNullException.ThrowIfNull(project);
         if (_contentsBrowser is null
             || !string.Equals(_contentsBrowser.Scope.RootPath, project.Root, StringComparison.Ordinal))
+        {
             _contentsBrowser = new ScopedFileBrowser(new FileBrowserScope(
                 "games", "Games", "games", "games-accent", project.Name, project.Root,
                 FileBrowserPresentation.Full));
+            // Contents opens as the thumbnail grid; the list remains one click away
+            // and both share the identical browser state.
+            _contentsBrowser.SetViewMode(FileBrowserViewMode.Grid);
+        }
         var main = project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
         _contentsBrowser.SetItems(project.Files.Select(file => new FileBrowserItem(
             file.RelativePath,
@@ -414,6 +551,16 @@ internal sealed partial class GamesWorkspacePage
             case "asset-add":
             {
                 ShowContentsCreate();
+                break;
+            }
+            case "contents-view-list":
+            {
+                SetContentsView(FileBrowserViewMode.List);
+                break;
+            }
+            case "contents-view-grid":
+            {
+                SetContentsView(FileBrowserViewMode.Grid);
                 break;
             }
             case "contents-create-close":
@@ -889,6 +1036,10 @@ internal sealed partial class GamesWorkspacePage
         Input("output").Text = "";
         Input("new-path").Text = "";
         _contentsBrowser = null;
+        _contentsPreviewPath = null;
+        _contentsPreviewBitmap?.Dispose(); _contentsPreviewBitmap = null;
+        _bindings.Set("Games.HasContentsSelection", false);
+        _bindings.Set("Games.HasContentsPreview", false);
         _sceneLevels.Clear();
         _showContentsCreate = false;
         _presentingContentsBrowser = true;

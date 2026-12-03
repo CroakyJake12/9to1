@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CakeOS.Cui;
@@ -12,6 +13,7 @@ using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games;
+using HavenOS.Files.Browsing;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -74,15 +76,19 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-folder".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-folder contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
         Mount("files", CreateFileTileList());
+        Mount("contents-list", CreateContentsList());
+        Mount("contents-icon", new Image { Width = 18, Height = 18 });
+        Mount("contents-detail-icon", new Image { Width = 20, Height = 20 });
+        Mount("contents-detail-preview", new Image { Stretch = Stretch.Uniform, MaxHeight = 180 });
         Mount("contents-folders", new ListBox());
         Mount("asset-tiles", CreateAssetTileList());
         foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
-            "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play").Split(' '))
+            "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play contents-view-list contents-view-grid").Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -217,6 +223,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "contents-add": case "contents-import": case "contents-up":
                 case "contents-create-close": case "contents-import-files": case "asset-add": case "asset-import":
                 case "contents-generated": case "asset-generated":
+                case "contents-view-list": case "contents-view-grid":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects": SetWorkspaceView("projects"); break;
@@ -644,13 +651,19 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         try
         {
             Select("files").ItemsSource = files;
+            Select("contents-list").ItemsSource = files;
             var selectedPath = _contentsBrowser?.SelectedPath;
             var selected = files.FirstOrDefault(choice => choice.File.RelativePath == selectedPath)
                 ?? files.FirstOrDefault();
             Select("files").SelectedItem = selected;
+            Select("contents-list").SelectedItem = selected;
             if (selected is not null) _contentsBrowser?.Select(selected.File.RelativePath);
         }
         finally { _presentingContentsBrowser = false; }
+        var listView = _contentsBrowser?.ViewMode != FileBrowserViewMode.Grid;
+        _bindings.Set("Games.ContentsListView", listView);
+        _bindings.Set("Games.ContentsGridView", !listView);
+        PresentContentsDetails();
         var scope = _contentsFolder is null ? "in this project" : _contentsFolder.Length == 0 ? "in the project root" : "in " + _contentsFolder;
         Label("file-count", $"{files.Length} matching files {scope}" + (_project?.Truncated == true ? " · listing capped at the supported file limit" : ""));
         PresentContentsPath();

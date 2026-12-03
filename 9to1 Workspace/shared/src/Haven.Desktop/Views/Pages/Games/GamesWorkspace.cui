@@ -407,7 +407,10 @@
             <Container Type="Grid" RowSizes="Auto 1fr" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.ContentsView}" ClipToBounds="True" id="games-auto-369">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-370">
                 <Container Type="Vertical Stack" CellGap="2" id="games-auto-371">
-                  <Text Text="Contents" FontSize="17" FontRole="SectionTitle" id="games-auto-372" />
+                  <Container Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" id="games-contents-heading">
+                    <Image id="games-contents-icon" Width="18" Height="18" AccessibleName="Games project contents" />
+                    <Text Text="Contents" FontSize="17" FontRole="SectionTitle" id="games-auto-372" />
+                  </Container>
                   <Container Type="Horizontal Stack" CellGap="6" id="games-auto-474">
                     <Button id="games-contents-up" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Go up one folder" AccessibleName="Show the parent folder">
                       <Image Source="icon:chevron-left" Width="13" Height="13" id="games-auto-475" />
@@ -417,6 +420,14 @@
                   <Text Text="Project files, levels, scripts, textures, audio and other content. Imports keep the original file." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-373" />
                 </Container>
                 <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-376">
+                  <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-contents-view-switch">
+                    <Button id="games-contents-view-list" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="List view" AccessibleName="Show project contents as a list" Selected="{Binding Games.ContentsListView}">
+                      <Image Source="icon:numbered-list" Width="14" Height="14" id="games-contents-view-list-icon" />
+                    </Button>
+                    <Button id="games-contents-view-grid" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Grid view" AccessibleName="Show project contents as a thumbnail grid" Selected="{Binding Games.ContentsGridView}">
+                      <Image Source="icon:layout" Width="14" Height="14" id="games-contents-view-grid-icon" />
+                    </Button>
+                  </Container>
                   <Button id="games-contents-generated" Content="Generated" AccessibleName="Show or hide generated engine files" Tooltip="Show or hide generated engine files" Selected="{Binding Games.Generated}" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-create-level" Content="Create level" AccessibleName="Create a new level in this game project" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-add" Content="+ Add" AccessibleName="Add content to the current folder" FontWeight="650" Padding="11 5" MinHeight="30" />
@@ -437,11 +448,23 @@
                 <!-- Main column: the real thumbnail grid, then the selected-file detail. -->
                 <Container Column="1" Type="Vertical Stack" CellGap="10" id="games-auto-600">
                   <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-601">
-                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="320" />
+                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="320" IsVisible="{Binding Games.ContentsGridView}" />
+                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="320" IsVisible="{Binding Games.ContentsListView}" />
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-602">
                       <Button id="games-open-file" Content="Open selected file" FontWeight="650" Padding="11 5" MinHeight="30" HorizontalAlignment="Left" />
                       <Text id="games-file-count" Column="1" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     </Container>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="7" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasContentsSelection}" id="games-contents-details">
+                    <Text Text="Details" FontWeight="650" FontSize="12" />
+                    <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="6" id="games-contents-detail-heading">
+                      <Image id="games-contents-detail-icon" Width="20" Height="20" VerticalAlignment="Top" />
+                      <Text id="games-contents-detail-name" Column="1" FontWeight="650" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Container>
+                    <Image id="games-contents-detail-preview" AccessibleName="Selected project file preview" MaxHeight="180" IsVisible="{Binding Games.HasContentsPreview}" />
+                    <Text id="games-contents-detail-kind" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text id="games-contents-detail-path" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text id="games-contents-detail-meta" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Container Type="Vertical Stack" CellGap="7" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-385">
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.HasAsset}" id="games-auto-386">

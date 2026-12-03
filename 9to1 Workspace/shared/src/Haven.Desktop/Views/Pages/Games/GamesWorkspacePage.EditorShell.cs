@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -127,6 +128,47 @@ internal sealed partial class GamesWorkspacePage
         };
     }
 
+    private ListBox CreateContentsList() => new()
+    {
+        Name = "games-contents-list",
+        ItemTemplate = new FuncDataTemplate<FileChoice>((choice, _) =>
+        {
+            var file = choice?.File;
+            var icon = new Image
+            {
+                Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+                Source = file is null ? null : ResolveGamesAtlasIcon("icon:" + AssetIcon(file), _controls["contents-list"])
+            };
+            var name = new TextBlock
+            {
+                Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 11.5,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            };
+            var kind = new TextBlock
+            {
+                Text = file is null ? "" : ContentsKindLabel(file), FontSize = 10, Opacity = .68,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var size = new TextBlock
+            {
+                Text = file is null ? "" : FormatContentsSize(file.Bytes), FontSize = 10, Opacity = .68,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            };
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,110,80"), Margin = new Thickness(4, 3) };
+            Grid.SetColumn(icon, 0); Grid.SetColumn(name, 1); Grid.SetColumn(kind, 2); Grid.SetColumn(size, 3);
+            grid.Children.Add(icon); grid.Children.Add(name); grid.Children.Add(kind); grid.Children.Add(size);
+            ToolTip.SetTip(grid, file?.RelativePath ?? "");
+            return grid;
+        })
+    };
+
+    private static string FormatContentsSize(long bytes) => bytes switch
+    {
+        < 1024 => bytes.ToString(CultureInfo.InvariantCulture) + " B",
+        < 1024 * 1024 => (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB",
+        _ => (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB"
+    };
+
     private ListBox CreateFileTileList()
     {
         ListBox? list = null;
@@ -159,41 +201,53 @@ internal sealed partial class GamesWorkspacePage
                 return border;
             })
         };
-        AttachContentsContextMenu(list);
         return list;
     }
 
     /// <summary>The shared browser foundation supplies contextual command identity;
-    /// Games binds only commands it can actually perform. No placeholder item is shown.</summary>
-    private void AttachContentsContextMenu(ListBox list)
+    /// Games binds only commands it can actually perform. No placeholder item is shown.
+    /// The same menu serves the list, grid and drawer so an action never disappears
+    /// when the presentation changes.</summary>
+    private void AttachContentsContextMenu(SelectingItemsControl list)
     {
         var menu = new ContextMenu();
         var open = new MenuItem { Header = "Open" };
         open.Click += async (_, _) => await ActAsync("open-file");
         var copy = new MenuItem { Header = "Copy project path" };
-        copy.Click += async (_, _) =>
-        {
-            var file = (Select("files").SelectedItem as FileChoice)?.File;
-            if (file is null || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-            await clipboard.SetTextAsync("res://" + file.RelativePath);
-            Label("status", "Copied res://" + file.RelativePath + " to the clipboard.");
-        };
+        copy.Click += async (_, _) => await CopySelectedContentsPathAsync(absolute: false);
+        var copyAbsolute = new MenuItem { Header = "Copy absolute path" };
+        copyAbsolute.Click += async (_, _) => await CopySelectedContentsPathAsync(absolute: true);
         var reveal = new MenuItem { Header = "Show in folder" };
         reveal.Click += (_, _) =>
         {
-            if (Select("files").SelectedItem is not FileChoice choice) return;
-            var folder = AssetFolder(choice.File.RelativePath);
+            var relative = _contentsBrowser?.SelectedPath;
+            if (relative is null) return;
+            var folder = AssetFolder(relative);
             SetContentsFolder(folder == "/" ? "" : folder);
-            SetContentsSelection(choice.File.RelativePath);
+            SetContentsSelection(relative);
         };
-        menu.ItemsSource = new[] { open, copy, reveal };
+        var newFolder = new MenuItem { Header = "New folder…" };
+        newFolder.Click += async (_, _) => await ActAsync("contents-add");
+        var mainLevel = new MenuItem { Header = "Set as main level" };
+        mainLevel.Click += async (_, _) =>
+        {
+            var relative = _contentsBrowser?.SelectedPath;
+            if (relative is null) return;
+            await ActAsync("open-file");
+            if (_contentsBrowser?.SelectedPath == relative) await ActAsync("set-main-level");
+        };
+        menu.ItemsSource = new Control[] { open, mainLevel, new Separator(), copy, copyAbsolute, reveal, new Separator(), newFolder };
         menu.Opening += (_, _) =>
         {
-            var file = (Select("files").SelectedItem as FileChoice)?.File;
-            if (file is null) { menu.Close(); return; }
-            var commands = _contentsBrowser?.CommandsFor(file.RelativePath) ?? [];
+            var relative = _contentsBrowser?.SelectedPath;
+            if (relative is null) { menu.Close(); return; }
+            var commands = _contentsBrowser?.CommandsFor(relative) ?? [];
             open.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.Open && command.Enabled);
             copy.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
+            copyAbsolute.IsEnabled = copy.IsEnabled;
+            mainLevel.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel && command.Enabled);
+            mainLevel.IsVisible = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel);
+            reveal.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
         };
         list.ContextMenu = menu;
     }
