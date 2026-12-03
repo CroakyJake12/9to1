@@ -69,6 +69,9 @@ internal sealed partial class GamesWorkspacePage
     ];
     private string _contentsQuery = "";
     private int _contentsKindIndex;
+    // Engine-generated metadata stays listed in the project snapshot so aliases and
+    // identities remain stable, but it is not game content and is hidden by default.
+    private bool _showGeneratedFiles;
     private string? _contentsSelection;
     private bool _presentingContentsBrowser;
     private bool _showContentsCreate;
@@ -238,8 +241,22 @@ internal sealed partial class GamesWorkspacePage
         if (_project is null) return [];
         var query = _contentsQuery;
         return _project.Files.Where(file => MatchesContentsKind(file)
+            && (_showGeneratedFiles || !IsGeneratedProjectFile(file))
             && (query.Length == 0 || file.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase))
             && MatchesContentsFolder(file.RelativePath)).ToArray();
+    }
+
+    /// <summary>Engine-generated metadata (resource UIDs, import stubs and save
+    /// journals) is not game content. It stays available behind the explicit
+    /// Generated reveal so file aliases remain truthful.</summary>
+    internal static bool IsGeneratedProjectFile(GodotProjectFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        var name = Path.GetFileName(file.RelativePath);
+        if (name is ".gdignore" or ".DS_Store") return true;
+        if (name.StartsWith(".9to1-save-", StringComparison.Ordinal)) return true;
+        var extension = Path.GetExtension(file.RelativePath).ToLowerInvariant();
+        return extension is ".uid" or ".import" or ".tmp" or ".bak";
     }
 
     private void ShowContentsCreate()
@@ -316,6 +333,16 @@ internal sealed partial class GamesWorkspacePage
             case "contents-create-close":
             {
                 CloseContentsCreate();
+                break;
+            }
+            case "contents-generated":
+            case "asset-generated":
+            {
+                _showGeneratedFiles = !_showGeneratedFiles;
+                PresentContentsBrowser();
+                Label("status", _showGeneratedFiles
+                    ? "Showing generated engine files. They are engine metadata, not game content."
+                    : "Hiding generated engine files. Project content is unchanged.");
                 break;
             }
             case "contents-up":

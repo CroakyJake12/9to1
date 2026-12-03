@@ -331,6 +331,9 @@
                       <Input id="games-asset-kind" Column="2" Type="Select" AccessibleName="Filter contents by kind" FontSize="11" MinHeight="26" Width="130" />
                       <Input id="games-asset-folders" Column="3" Type="Select" AccessibleName="Project folder" FontSize="11" MinHeight="26" Width="150" />
                       <Container Column="4" Type="Horizontal Stack" CellGap="2" id="games-auto-303">
+                        <Button id="games-asset-generated" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Show or hide generated engine files" AccessibleName="Show or hide generated engine files" Selected="{Binding Games.Generated}">
+                          <Image Source="icon:cpu" Width="14" Height="14" id="games-auto-304" />
+                        </Button>
                         <Button id="games-asset-add" Content="+ Add" FontSize="11" FontWeight="650" Padding="9 4" MinHeight="26" Tooltip="Add content to the current folder" AccessibleName="Add content to the current game folder" />
                         <Button id="games-asset-import" Content="Import" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="26" Tooltip="Import files into the current folder" AccessibleName="Import files into the current game folder" />
                         <Button id="games-asset-refresh" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Refresh contents" AccessibleName="Refresh the project contents list">
@@ -412,6 +415,7 @@
                   <Text Text="Project files, levels, scripts, textures, audio and other content. Imports keep the original file." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-373" />
                 </Container>
                 <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-376">
+                  <Button id="games-contents-generated" Content="Generated" AccessibleName="Show or hide generated engine files" Tooltip="Show or hide generated engine files" Selected="{Binding Games.Generated}" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-create-level" Content="Create level" AccessibleName="Create a new level in this game project" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-add" Content="+ Add" AccessibleName="Add content to the current folder" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-import" Content="Import" AccessibleName="Import files into the current folder" FontWeight="650" Padding="11 5" MinHeight="30" />

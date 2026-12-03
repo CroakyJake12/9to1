@@ -23,23 +23,28 @@ internal sealed partial class GamesWorkspacePage
 
     private static string AssetIcon(GodotProjectFile file) => file.Kind switch
     {
-        GodotFileKind.Scene => "layers",
+        GodotFileKind.Scene => Path.GetExtension(file.RelativePath).ToLowerInvariant()
+            is ".glb" or ".gltf" or ".obj" or ".fbx" or ".dae" ? "shape" : "layers",
         GodotFileKind.Script => "code",
-        GodotFileKind.Asset => Path.GetExtension(file.RelativePath).ToLowerInvariant() is ".wav" or ".ogg" or ".mp3" ? "volume" : "image",
+        GodotFileKind.Asset => AssetExtensionIcon(file.RelativePath),
         GodotFileKind.Resource => "file",
         GodotFileKind.Project => "settings",
         _ => "file"
     };
 
-    private static string AssetKindLabel(GodotProjectFile file) => file.Kind switch
+    private static string AssetExtensionIcon(string relative) => Path.GetExtension(relative).ToLowerInvariant() switch
     {
-        GodotFileKind.Scene => "Scene",
-        GodotFileKind.Script => "Script",
-        GodotFileKind.Asset => Path.GetExtension(file.RelativePath).ToLowerInvariant() is ".wav" or ".ogg" or ".mp3" ? "Audio" : "Image",
-        GodotFileKind.Resource => "Resource",
-        GodotFileKind.Project => "Project",
-        _ => "File"
+        ".png" or ".jpg" or ".jpeg" or ".webp" or ".svg" or ".bmp" or ".tga" or ".exr" or ".hdr" or ".ktx" => "image",
+        ".wav" or ".ogg" or ".mp3" or ".flac" => "volume",
+        ".ttf" or ".otf" or ".woff" or ".woff2" or ".fnt" => "text",
+        ".uid" or ".import" => "cpu",
+        ".glb" or ".gltf" or ".obj" or ".fbx" or ".dae" or ".blend" or ".stl" => "shape",
+        ".ogv" or ".mp4" or ".webm" or ".avi" or ".mkv" => "play",
+        ".json" or ".csv" or ".cfg" or ".ini" => "table",
+        _ => "file"
     };
+
+    private static string AssetKindLabel(GodotProjectFile file) => FileKindLabel(file);
 
     private static string AssetFolder(string relative)
     {
@@ -64,10 +69,13 @@ internal sealed partial class GamesWorkspacePage
             GodotFileKind.Resource => "Resource",
             GodotFileKind.Asset => extension switch
             {
-                ".png" or ".jpg" or ".jpeg" or ".webp" or ".svg" or ".bmp" => "Image",
+                ".png" or ".jpg" or ".jpeg" or ".webp" or ".svg" or ".bmp" or ".tga" or ".exr" or ".hdr" or ".ktx" => "Image",
                 ".wav" or ".ogg" or ".mp3" or ".flac" => "Audio",
-                ".glb" or ".gltf" or ".obj" or ".fbx" => "Model",
-                ".ttf" or ".otf" => "Font",
+                ".glb" or ".gltf" or ".obj" or ".fbx" or ".dae" or ".blend" or ".stl" => "Model",
+                ".ogv" or ".mp4" or ".webm" or ".avi" or ".mkv" => "Video",
+                ".ttf" or ".otf" or ".woff" or ".woff2" or ".fnt" => "Font",
+                ".uid" or ".import" => "Generated",
+                ".json" or ".csv" or ".cfg" or ".ini" => "Data",
                 _ => "File"
             },
             GodotFileKind.Project => "Project",

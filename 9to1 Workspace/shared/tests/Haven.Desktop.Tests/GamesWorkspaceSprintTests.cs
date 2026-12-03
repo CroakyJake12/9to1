@@ -584,4 +584,35 @@ public sealed class GamesWorkspaceSprintTests
         var tile = Control<SelectingItemsControl>(page, "asset-tiles").Items.Cast<object>().Single();
         Assert.EndsWith("readme.txt", tile.ToString(), StringComparison.Ordinal);
     }
+
+    [AvaloniaFact]
+    public async Task Generated_engine_metadata_is_hidden_from_contents_until_explicitly_revealed()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        File.WriteAllText(Path.Combine(rig.Project, "main.gd.uid"), "uid://disposable");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        static bool Listed(GamesWorkspacePage page, string key) => Control<SelectingItemsControl>(page, key)
+            .Items.Cast<object>().Any(item => item.ToString()!.Contains("main.gd.uid", StringComparison.Ordinal));
+        // The resource-UID file is engine metadata, not game content: it is listed
+        // honestly behind an explicit reveal rather than shown as an editable asset.
+        Assert.False(Listed(page, "files"));
+        Assert.True(Control<Button>(page, "contents-generated").IsEffectivelyVisible);
+        await page.ActAsync("contents-generated"); mount.Refresh();
+        Assert.True(Listed(page, "files"));
+        Assert.Contains("Showing generated engine files", Control<TextBlock>(page, "status").Text);
+
+        // The docked drawer reads the same project-scoped reveal, not a second filter.
+        await page.ActAsync("3d"); mount.Refresh();
+        Assert.True(Listed(page, "asset-tiles"));
+        await page.ActAsync("asset-generated"); mount.Refresh();
+        Assert.False(Listed(page, "asset-tiles"));
+        Assert.Contains("Hiding generated engine files", Control<TextBlock>(page, "status").Text);
+        await page.ActAsync("contents"); mount.Refresh();
+        Assert.False(Listed(page, "files"));
+    }
 }

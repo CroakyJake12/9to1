@@ -87,7 +87,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -215,6 +215,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "new-script": case "new-folder": case "import-asset":
                 case "contents-add": case "contents-import": case "contents-up":
                 case "contents-create-close": case "contents-import-files": case "asset-add": case "asset-import":
+                case "contents-generated": case "asset-generated":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects": SetWorkspaceView("projects"); break;
@@ -726,6 +727,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsView", destination == "assets");
         _bindings.Set("Games.SettingsView", destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
+        _bindings.Set("Games.Generated", _showGeneratedFiles);
         _bindings.Set("Games.SourcePane", _activeView == "development");
         // The engine status row belongs to an open project. A refusal while choosing a
         // project (no folder picked, no native picker, no open project) is reported
@@ -739,7 +741,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import".Split(' '))
+        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
