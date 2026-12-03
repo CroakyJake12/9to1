@@ -223,6 +223,8 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
         switch (path)
         {
             case "Identity": value = Identity; return true;
+            case "ProviderId": value = _entry.ProviderId; return true;
+            case "ModelId": value = _entry.ModelId; return true;
             case "DisplayName": value = _entry.DisplayName; return true;
             case "ProviderName": value = _entry.ProviderName; return true;
             case "CompactSource": value = _entry.IsLocal == true ? "This device" : _entry.ProviderName; return true;

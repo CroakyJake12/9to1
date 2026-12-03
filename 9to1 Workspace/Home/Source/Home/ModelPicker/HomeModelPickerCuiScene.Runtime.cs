@@ -63,6 +63,21 @@ public sealed partial class HomeModelPickerCuiSurface
         selected.ProviderId == entry.ProviderId && selected.ModelId == entry.ModelId &&
         selected.ArtifactRevision == entry.ArtifactRevision;
 
+    /// <summary>The V7 compact selection list shows only newly downloaded local models and model
+    /// profiles the user has actually saved. A general remote catalogue entry is not picker-visible.
+    /// A saved profile is identified by an exact provider/model (and pinned revision) candidate in
+    /// the real current route snapshot; unknown locality alone never makes an entry visible.</summary>
+    internal bool IsPickerVisible(HomeModelPickerCatalogueEntry entry) =>
+        entry.IsLocal == true || IsSavedPickerProfile(entry);
+
+    private bool IsSavedPickerProfile(HomeModelPickerCatalogueEntry entry) =>
+        State.Snapshot?.Routes.Any(route => route.Candidates.Any(candidate =>
+            StringComparer.Ordinal.Equals(candidate.ProviderId, entry.ProviderId)
+            && StringComparer.Ordinal.Equals(candidate.ModelId, entry.ModelId)
+            && (string.IsNullOrWhiteSpace(entry.ArtifactRevision)
+                || string.IsNullOrWhiteSpace(candidate.ArtifactRevision)
+                || StringComparer.Ordinal.Equals(candidate.ArtifactRevision, entry.ArtifactRevision)))) == true;
+
     private HomeModelPickerRuntimeSnapshot? CurrentRuntime => _runtimeState is { } runtime &&
         CompactIdentity is { } selected && runtime.ProviderId == selected.ProviderId &&
         runtime.ModelId == selected.ModelId ? runtime : null;
@@ -76,7 +91,8 @@ public sealed partial class HomeModelPickerCuiSurface
 
     private HomeModelPickerCatalogueRow[] CompactCatalogueRows()
     {
-        var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole) && MatchesModelQuery(entry))
+        var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole)
+                && MatchesModelQuery(entry) && IsPickerVisible(entry))
             .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole, IsSelected(entry),
                 canChoose: CanEditCompactRoute && !_preparationWaiting)).ToList();
         if (CompactCatalogueModel is null && SelectedRuntimeModel is { } saved && MatchesModelQuery(saved))

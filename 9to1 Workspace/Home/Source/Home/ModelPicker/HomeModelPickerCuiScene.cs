@@ -685,8 +685,10 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Failure<object>("RouteUnavailable", "Open the corresponding route before choosing a model.");
 
         var entry = FindCatalogueEntry(action);
-        if (entry is null || !HomeModelPickerCuiSurface.MatchesCompactCapability(entry, Surface.CompactRole))
-            return Failure<object>("CatalogueEntryUnavailable", "Choose a current catalogue model for this role.");
+        if (entry is null || !HomeModelPickerCuiSurface.MatchesCompactCapability(entry, Surface.CompactRole)
+            || !Surface.IsPickerVisible(entry))
+            return Failure<object>("CatalogueEntryUnavailable",
+                "Choose a downloaded model or a saved picker-visible profile for this role.");
         // The compact picker chooses one exact model. Persist through the same
         // guarded route owner; advanced route editing retains its explicit Save.
         Surface.SetPreparationWaiting(true, "Saving model selection…");

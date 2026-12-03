@@ -320,6 +320,37 @@ public sealed partial class HomeModelPickerCuiControllerTests
     }
 
     [Fact]
+    public async Task Compact_catalogue_shows_only_downloaded_and_saved_picker_visible_profiles()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "saved", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([
+                Model("local", "Text"),
+                Model("remote", false, "Text"),
+                Model("saved", false, "Text"),
+            ], 0, 3, false, 1),
+        };
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider),
+            new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>")));
+        await controller.OpenAsync("User", "chat");
+
+        var rows = Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue");
+        Assert.Equal(new[] { "local", "saved" }, rows.Select(row => Value<string>(row, "ModelId")));
+        Assert.True(Value<bool>(Assert.Single(rows, row => Value<string>(row, "ModelId") == "saved"), "CanChoose"));
+        Assert.True(Value<bool>(Assert.Single(rows, row => Value<string>(row, "ModelId") == "local"), "CanChoose"));
+
+        var refused = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "remote"));
+        Assert.False(refused.Succeeded);
+        Assert.Equal("CatalogueEntryUnavailable", refused.Code);
+
+        var saved = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "saved"));
+        Assert.True(saved.Succeeded);
+    }
+
+    [Fact]
     public async Task Failed_compact_model_commit_stays_pending_and_keeps_the_saved_route()
     {
         var route = Route("chat.active", new HomeModelRouteCandidate("p", "current", null, true, 0));
@@ -525,7 +556,10 @@ public sealed partial class HomeModelPickerCuiControllerTests
     }
 
     private static HomeModelPickerCatalogueEntry Model(string id, params string[] capabilities) =>
-        new("p", id, null, "Friendly " + id, "Provider", true,
+        Model(id, true, capabilities);
+
+    private static HomeModelPickerCatalogueEntry Model(string id, bool isLocal, params string[] capabilities) =>
+        new("p", id, null, "Friendly " + id, "Provider", isLocal,
             capabilities.ToHashSet(StringComparer.Ordinal), 4096, null, null, null);
 
     private static HomeModelRouteContract Route(string id, params HomeModelRouteCandidate[] candidates) =>
