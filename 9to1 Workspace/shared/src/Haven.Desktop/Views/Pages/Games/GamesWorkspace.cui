@@ -488,7 +488,7 @@
             </Container>
 
             <!-- SOURCE DOCUMENT -->
-            <Container Type="Vertical Stack" CellGap="8" Padding="10 6" IsVisible="{Binding Games.SourcePane}" VerticalScrolling="False" ClipToBounds="True" id="games-auto-446">
+            <Container Type="Vertical Stack" CellGap="8" Padding="10 6" IsVisible="{Binding Games.SourcePane}" VerticalScrolling="False" ClipToBounds="True" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" id="games-auto-446">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-447">
                 <Container Type="Wrap" CellGap="6" VerticalAlignment="Center" id="games-auto-448">
                   <Button id="games-editor" Content="Back to scene" FontSize="12" FontWeight="650" Padding="11 5" MinHeight="28" />
