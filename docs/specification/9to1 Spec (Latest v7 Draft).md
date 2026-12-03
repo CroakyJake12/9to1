@@ -291,3 +291,59 @@ s4.C.b.ii.1 - Haven and browser context. Haven’s contextual agent entry will o
 s8.C.g.ii.1 - Shared composer. The Contextual Agent entry uses the shared Agent composer and controls from s4.C.b.ii. On desktop, its collapsed entry sits in the app's designated bottom agent bar; expanding the conversation opens it beside the content or above the retained bottom composer according to the app layout. The header identifies the current agent and task, with Open in Spaces and Close on the right. Document and selection pills sit above or inline with the draft. The same Attach, formatting, permission and action-stack controls are reused. Opening the agent will not submit text or start inference without a request. This is a configured instance of the unified 9to1 composer in s4.B.a.i.3.a, showing only the applicable options.
 
 s10.B.e.i.3 - Shared capabilities. What this device shares will list individual scopes such as selected folders, explicitly shared conversations and local inference. Choose folders and Review chats open the appropriate authorised pickers. Each capability has its own control and explanation. Enabling discovery or pairing will not share all local data, and a model-capability listing will not imply the model is currently loaded or available. Model-profile Mesh weights/profile synchronisation and remote inference endpoint sharing are independent opt-in capabilities under s13.C.21, subject to authorised namespace and effective device grants.
+
+## 2026-12-03 — Owner-approved Work legacy retention decisions
+
+s8.C.k.v - Cross-app acceptance journeys. Verification will copy formatted text, an equation, a table and editable ink between compatible Work apps and reopen both originals and destinations. It will place two regions of one Data source in Boards and Flow, edit the source through its owner and confirm the intended Live/Pinned outcomes. It will test a revoked source, cancelled paste conversion, simultaneous edit, interrupted save and ambiguous write acknowledgement. It will follow a cited AI-search result to its exact anchor and confirm that a restricted source never appears. Passing these journeys remains a release requirement after this specification is written.
+
+s8.C.k.vi - V7 owner-approved legacy feature dispositions. The following decisions are normative requirements, superseding the unresolved R1–R18 decision prompts in the historical review register and conflicting earlier Atlas scope. Preserve applicable functionality using canonical shared owners, validate actual runtime journeys and migrate recoverably; historical source evidence is not proof of working implementation.
+
+s8.C.k.vi.1 - R1 — Retire the standalone Flow Binders workflow as previously agreed. Preserve existing authored folders, stacks, tabs, links and nonlinear structure in recoverable form; offer a reviewed conversion into supported Flow structures where possible. Never delete original content on failed or lossy conversion. Mark old Atlas Binder routes superseded.
+
+s8.C.k.vi.2 - R2 — Retain Variants in Write and Canvas using Present's shared branch, ancestry, comparison and selective semantic merge contracts, adapted to text and spatial objects. Preserve history and identities.
+
+s8.C.k.vi.3 - R3 — Retain Custom Forms with the shared node editor and real validated graph runtime; preserve graph/start identities, branching, publication and response records. No simulated execution.
+
+s8.C.k.vi.4 - R4 — Retain conversational/interview Forms using the shared agent and composer infrastructure, with structured answers, rubric results, consent, scoped permissions, publication and response lifecycle.
+
+s8.C.k.vi.5 - R5 — Retain specialised live games including teams, authoritative buzzer order, lives, knockout elimination and game-show scoring, integrated into the existing host and participant session runtime with reconnect and authoritative receipts.
+
+s8.C.k.vi.6 - R6 — Retain GenUI, code and 3D Present objects where supported, with explicit insertion, safe sandboxed runtime, state, permissions and playback/export limitations; preserve unsupported payloads readably.
+
+s8.C.k.vi.7 - R7 — Retain Flow report assistance using the unified contextual AI bar and scoped conversation. Any inline report-assistant entry routes to that same scoped conversation rather than duplicating its state or memory.
+
+s8.C.k.vi.8 - R8 — Retain Canvas Insert Vertical Space and corresponding supported space removal, affected-object preview, page-boundary validation and one undoable operation.
+
+s8.C.k.vi.9 - R9 — Retain Wipe and Morph transitions, Spring easing and compatible object-cue presets through the existing shared Actions runtime; migrate stored cues with loss review, not a second animation runtime.
+
+s8.C.k.vi.10 - R10 — Retain named Canvas Frame objects with editable spatial identity, frame authoring and recoverable migration of stored frames.
+
+s8.C.k.vi.11 - R11 — Retain named Canvas Laser Pointer and Laser Lasso tools; pointer trails are ephemeral, selection is real and ordinary lasso remains available.
+
+s8.C.k.vi.12 - R12 — Retain the optional Boards page-tab strip as a layout preference, separate from Tabber blocks and Haven tabs; retain page identity and ordinary page navigation.
+
+s8.C.k.vi.13 - R13 — Retain AI-generated section-icon suggestions as a shared icon-generation workflow, with validated previews, explicit Apply and visible failures; preserve existing artwork.
+
+s8.C.k.vi.14 - R14 — Retain style-set import/export, including compatible .styles.json exchange, through the shared component/style library; preserve unmapped styles and their identities.
+
+s8.C.k.vi.15 - R15 — Retain equation macro aliases, input expansion, named equation library and supported LaTeX, MathML, SVG and text export through the shared equation editor and reusable components; preserve original macros/source.
+
+s8.C.k.vi.16 - R16 — Retain direct document dictation as a shared action with clear microphone permission, recording/Stop state, captured insertion target and undoable final transcript insertion, distinct from agent voice.
+
+s8.C.k.vi.17 - R17 — Retain Decks hints, image occlusion masks, source anchors and actual reveal behaviour, with editable mask authoring and preservation of old answer/source data.
+
+s8.C.k.vi.18 - R18 — Retain review history, original rating semantics, intervals, ease, lapses, schedules and actual learner attribution. Keep unassigned legacy records labelled; preserve four-rating history without automatically collapsing it into three. Support compatible legacy scheduler behaviour through the canonical Decks owner, without replacing the approved current three-rating default or misrepresenting old evidence.
+
+This chapter incorporates the owner's decisions in this conversation: Boards database blocks become direct Data-linked blocks; Scoped Chat becomes the persistent Board Expert; compatible content remains structured and editable across applications; live links are provided where natural; templates, reusable components, history, collaboration, import/export, document themes, conventional search and AI search are included. The ecosystem-wide reversible Focus mode is retained under s2.C.c.viii, not a separate Work-specific editor or rendering engine. The historical review register is resolved by the normative V7 dispositions in s8.C.k.vi. Those entries are not evidence that an earlier assistant suggestion was approved.
+
+s8.C.b.i.10 - Focus and reader states. Work retains ordinary app View or reader state, panel collapse and fullscreen presentation. The shared reversible Focus mode in s2.C.c.viii may temporarily minimise surrounding chrome without creating a separate Work-specific editor, altering authored content or changing saved layout. Preserve essential controls and restore the prior arrangement on exit.
+
+s8.B.e.i.1 - Continuous composition. Flow will compose owned content and authorised source sections into one continuous reading document. A Flow has its own title, destination, composition history and sharing scope. Its native paragraphs, headings, tables and other supported objects use Work's shared engine. Referenced Data, Write, Canvas, image and media content retain their original owners. Two sections of one original are two placements of that original. The detailed clauses here cover continuous Flow authoring and reading; the standalone Binder workflow is retired per s8.C.k.vi.1, with recoverable preservation and reviewed conversion of existing content.
+
+s8.B.g.xiii.1 - Host setup. Host live session appears in the published-version menu and opens a dialog with Published version, Session title, Individual participants, Round timing, Result reveal and Join access. Basic hosted sessions retain individual responses; specialised teams, buzzers, lives and knockout rules are retained as optional hosted game modes under s8.C.k.vi.5. Create lobby records one LiveSessionID tied to an immutable form version and opens the host workspace. It does not start timers, reveal answers or publish a new form.
+
+One shared rendering/editing engine, editable clipboard, natural live references, templates, reusable components, history, human and agent collaboration, import/export, document themes, conventional search and AI search are included. The shared ecosystem Focus mode is retained; no duplicate Work-specific Focus implementation is required. Normal View, Flow reading and presentation playback remain their own application workflows. Decks is the visible product name; legacy Cards route and file identities require compatibility handling, not continued user-facing Cards branding.
+
+Flow - Update link-flow and link-flow-block-edit with visible Flow branding and the active continuous-document scope. Add new/open, insertion boundary, source/section picker, Live/Pinned selection, formatting-policy preview, source manifest, changed/missing/denied source, reader mode, source-access sharing review and export preview. The existing Binder Atlas routes are superseded by the explicit retirement and recovery decision in s8.C.k.vi.1.
+
+This is a non-normative decision register for the current s8 Work specification. The owner's explicit choices take precedence over older specifications and code. Coverage in either the active specification or the current Atlas retains a requirement unless the owner has explicitly replaced or excluded it; R1 and R7 therefore require source alignment, not automatic removal. Other entries distinguish current authoring controls, executable legacy paths, dormant code, stored schema and older or donor-only obligations. An item's mention in this register does not retain it as a product requirement. The owner can evaluate which uncovered outcomes to add, replace or retire. No repository code or saved user artifacts were deleted by this pass. V7 owner decisions now resolve all R1–R18 entries through the normative requirements in s8.C.k.vi. The following historical entries remain evidence, not open product decisions.
