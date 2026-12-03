@@ -48,6 +48,40 @@ public sealed class GamesLevelRuntimeTests
     }
 
     [Fact]
+    public void Marking_a_scene_as_a_level_keeps_its_lighting_choice_and_other_bytes()
+    {
+        const string source = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n\n"
+            + "[node name=\"Child\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(3, 4)\n";
+        var root = Path.GetFullPath(Path.GetTempPath());
+        var document = GodotSceneDocument.Parse(root, "levels/world.tscn", source);
+        var marked = document.MarkAsLevel(source);
+        Assert.Contains("metadata/_9to1_level = true", marked);
+        Assert.DoesNotContain("_9to1_lighting_style", marked);
+        Assert.Contains("[node name=\"Child\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(3, 4)", marked);
+        var parsed = GodotSceneDocument.Parse(root, "levels/world.tscn", marked);
+        Assert.True(GodotLevelStyle.IsLevel(parsed));
+        Assert.Equal(GodotLevelLightingStyle.InWorld, GodotLevelStyle.Read(parsed));
+        // Marking a level twice changes no bytes.
+        Assert.Equal(marked, parsed.MarkAsLevel(marked));
+    }
+
+    [Fact]
+    public void Marking_a_legacy_level_carries_its_lighting_choice_to_the_valid_key()
+    {
+        const string source = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n"
+            + "metadata/9to1_lighting_style = \"lit\"\n";
+        var root = Path.GetFullPath(Path.GetTempPath());
+        var document = GodotSceneDocument.Parse(root, "levels/legacy.tscn", source);
+        var marked = document.MarkAsLevel(source);
+        Assert.Contains("metadata/_9to1_level = true", marked);
+        Assert.Contains("metadata/_9to1_lighting_style = \"lit\"", marked);
+        Assert.DoesNotContain("metadata/9to1_", marked);
+        var parsed = GodotSceneDocument.Parse(root, "levels/legacy.tscn", marked);
+        Assert.True(GodotLevelStyle.IsLevel(parsed));
+        Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(parsed));
+    }
+
+    [Fact]
     public void Level_metadata_identifiers_are_valid_for_godot()
     {
         // Godot rejects a metadata identifier unless it starts with a letter or

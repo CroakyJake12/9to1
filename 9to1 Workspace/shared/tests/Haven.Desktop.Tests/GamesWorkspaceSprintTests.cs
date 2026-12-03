@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Haven.Application;
+using Haven.Application.Games;
 using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
@@ -77,6 +78,8 @@ public sealed class GamesWorkspaceSprintTests
         var list = Control<SelectingItemsControl>(page, "files");
         list.SelectedItem = list.Items.Cast<object>().Single(x => x.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
     }
+    private static string[] Lines(string text) => text.Replace("\r\n", "\n").Split('\n')
+        .Select(line => line.TrimEnd()).Where(line => line.Length > 0).ToArray();
     private static async Task Settle(GamesWorkspacePage page)
     {
         if (page.HasDirtySource) { await page.ActAsync("reload"); await page.ActAsync("reload"); }
@@ -507,7 +510,7 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
-    public async Task Setting_the_main_level_updates_only_the_startup_scene_in_project_godot()
+    public async Task Setting_the_main_level_marks_the_scene_and_updates_the_startup_scene()
     {
         var token = TestContext.Current.CancellationToken;
         using var rig = new Rig();
@@ -518,7 +521,9 @@ public sealed class GamesWorkspaceSprintTests
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
         await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
-        Assert.Equal("Level", Control<TextBlock>(page, "level-badge").Text);
+        // An imported engine scene starts as a reusable scene, not an asserted level.
+        Assert.Equal("Scene", Control<TextBlock>(page, "level-badge").Text);
+        var before = File.ReadAllText(Path.Combine(rig.Project, "main.tscn"));
         await page.ActAsync("set-main-level"); mount.Refresh();
         Assert.Contains("as the main level", Control<TextBlock>(page, "status").Text);
         var config = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
@@ -526,8 +531,22 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("config/name=\"Disposable Games workflow\"", config);
         Assert.Contains("renderer/rendering_method=\"gl_compatibility\"", config);
         Assert.Single(config.Split('\n'), line => line.StartsWith("run/main_scene=", StringComparison.Ordinal));
+        // The saved scene is classified as a level and keeps its root, script and
+        // every unrelated line; project.godot and the scene agree afterwards.
+        var marked = File.ReadAllText(Path.Combine(rig.Project, "main.tscn"));
+        var document = GodotSceneDocument.Parse(rig.Project, "main.tscn", marked);
+        Assert.True(GodotLevelStyle.IsLevel(document));
+        Assert.Equal(GodotLevelLightingStyle.InWorld, GodotLevelStyle.Read(document));
+        Assert.Equal("Main", Assert.Single(document.Nodes).Name);
+        Assert.Equal("Node", Assert.Single(document.Nodes).Type);
+        Assert.Contains("script = ExtResource(\"1_main\")", marked);
+        Assert.Equal(Lines(before), Lines(marked).Where(line => !line.StartsWith("metadata/", StringComparison.Ordinal)).ToArray());
         Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
         Assert.False(Control<Button>(page, "set-main-level").IsEffectivelyEnabled);
+        // Contents names the startup scene as the main level in its grid.
+        await page.ActAsync("contents"); mount.Refresh();
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Text == "Main level" && text.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]

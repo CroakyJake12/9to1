@@ -1004,7 +1004,10 @@ internal sealed partial class GamesWorkspacePage
         // with the open project-relative scene path rather than the raw setting.
         var mainScene = _project?.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
         var isMainLevel = scenePath is not null && string.Equals(mainScene, scenePath, StringComparison.Ordinal);
-        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : "Level");
+        // Distinguish the level the game starts from other levels and from reusable
+        // engine scenes, using the saved project setting and the scene's own marker.
+        var isLevel = _sceneDocument is not null && GodotLevelStyle.IsLevel(_sceneDocument);
+        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : isLevel ? "Level" : "Scene");
         _bindings.Set("Games.Level", scenePath is not null);
         var levelStyle = _sceneDocument is null ? GodotLevelLightingStyle.InWorld : GodotLevelStyle.Read(_sceneDocument);
         var levelStyleLabel = GodotLevelStyle.Label(levelStyle);
@@ -1080,6 +1083,23 @@ internal sealed partial class GamesWorkspacePage
         DemandSaved();
         if (!scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Only a text scene can be the main level.");
+        // Classify the scene as a level first. The project.godot startup setting is
+        // only written after that succeeds, so a refused scene write cannot leave a
+        // main-level setting pointing at a scene that was never marked.
+        var source = _source;
+        if (source is not null && string.Equals(source.RelativePath, scene, StringComparison.Ordinal))
+        {
+            var current = Input("source").Text ?? "";
+            var document = GodotSceneDocument.Parse(project.Root, scene, current);
+            var marked = document.MarkAsLevel(current);
+            if (!string.Equals(marked, current, StringComparison.Ordinal))
+            {
+                var markedSource = await _workspace.SaveAsync(project.Root, source, marked, token);
+                _source = markedSource;
+                AssignSource();
+                PresentSourceContext(markedSource.RelativePath, markedSource.Text);
+            }
+        }
         var config = await _workspace.ReadAsync(project.Root, "project.godot", token);
         var lines = config.Text.Replace("\r\n", "\n").Split('\n').ToList();
         var setting = "run/main_scene=\"res://" + scene + "\"";

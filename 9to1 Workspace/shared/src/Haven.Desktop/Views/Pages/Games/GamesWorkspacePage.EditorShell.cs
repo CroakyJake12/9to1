@@ -46,6 +46,17 @@ internal sealed partial class GamesWorkspacePage
 
     private static string AssetKindLabel(GodotProjectFile file) => FileKindLabel(file);
 
+    /// <summary>The scene the engine actually starts is the main level. Contents
+    /// names it truthfully in both the destination and the docked drawer, which
+    /// otherwise list it as an ordinary scene.</summary>
+    private string ContentsKindLabel(GodotProjectFile file)
+    {
+        var main = _project?.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
+        return file.Kind == GodotFileKind.Scene && main is not null
+            && string.Equals(main, file.RelativePath, StringComparison.Ordinal)
+            ? "Main level" : FileKindLabel(file);
+    }
+
     private static string AssetFolder(string relative)
     {
         var slash = relative.LastIndexOf('/');
@@ -106,7 +117,7 @@ internal sealed partial class GamesWorkspacePage
                 };
                 var kind = new TextBlock
                 {
-                    Text = file is null ? "" : FileKindLabel(file), FontSize = 9, Opacity = .68,
+                    Text = file is null ? "" : ContentsKindLabel(file), FontSize = 9, Opacity = .68,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
                 var stack = new StackPanel { Spacing = 2, Children = { image, name, kind } };
@@ -223,10 +234,11 @@ internal sealed partial class GamesWorkspacePage
         if (tiles is null || !_controls.ContainsKey("asset-tiles")) return;
         var iconTarget = _controls["asset-tiles"];
         var lookup = _assetTiles.ToDictionary(tile => tile.RelativePath, StringComparer.OrdinalIgnoreCase);
-        var shown = ContentsFiles().Select(file => lookup.TryGetValue(file.RelativePath, out var tile)
+        var shown = ContentsFiles().Select(file => (lookup.TryGetValue(file.RelativePath, out var tile)
                 ? tile
                 : new AssetTile(file.RelativePath, Path.GetFileName(file.RelativePath), AssetKindLabel(file),
                     AssetFolder(file.RelativePath), ResolveGamesAtlasIcon("icon:" + AssetIcon(file), iconTarget), file.RelativePath))
+            with { Kind = ContentsKindLabel(file) })
             .ToArray();
         _presentingContentsBrowser = true;
         try

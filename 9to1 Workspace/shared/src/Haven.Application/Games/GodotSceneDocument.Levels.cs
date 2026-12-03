@@ -25,6 +25,25 @@ public sealed partial class GodotSceneDocument
         return RemoveLegacyLevelProperties(updated, root.Identity);
     }
 
+    /// <summary>
+    /// Marks the declared root as a 9to1 level without changing its lighting style.
+    /// Setting a scene as the main level is an explicit classification, so the saved
+    /// scene and project.godot agree afterwards. Only root metadata is touched; an
+    /// earlier Games lighting choice is carried onto the valid key so the
+    /// classification cannot silently reset it to In World.
+    /// </summary>
+    public string MarkAsLevel(string currentSourceText)
+    {
+        var root = Nodes.FirstOrDefault(node => node.Parent is null)
+            ?? throw new InvalidDataException("A level needs one declared root node before it can be marked as a level.");
+        List<(string Name, string Value)> writes = [(GodotLevelStyle.LevelProperty, "true")];
+        if (root.Property(GodotLevelStyle.LegacyLightingProperty) is { Kind: GodotSceneValueKind.String })
+            writes.Add((GodotLevelStyle.LightingProperty,
+                Quoted(GodotLevelStyle.Value(GodotLevelStyle.Read(this)))));
+        var updated = SetKnownProperties(currentSourceText, root.Identity, writes.ToArray());
+        return RemoveLegacyLevelProperties(updated, root.Identity);
+    }
+
     private string RemoveLegacyLevelProperties(string current, GodotSceneNodeIdentity identity)
     {
         var repaired = Parse(ProjectRoot, SceneRelativePath, current);
