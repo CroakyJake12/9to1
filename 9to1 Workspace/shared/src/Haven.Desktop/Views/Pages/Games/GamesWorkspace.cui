@@ -167,7 +167,7 @@
               <Container Row="1" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
                 <Container Row="0" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" ClipToBounds="True" id="games-auto-164">
                   <!-- Hierarchy -->
-                  <Container Type="Grid" RowSizes="Auto Auto 1fr" CellGap="5" Padding="8 8 8 6" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="True" id="games-auto-166">
+                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="8 8 8 6" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="True" id="games-auto-166">
                     <Container Row="0" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="3" id="games-auto-167">
                       <Container Type="Vertical Stack" CellGap="1" VerticalAlignment="Center" id="games-auto-168">
                         <Text id="games-hierarchy-title" Text="Hierarchy" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
@@ -185,10 +185,17 @@
                       </Button>
                     </Container>
                     <Input id="games-hierarchy-search" Row="1" Type="Text" AccessibleName="Search scene objects" PlaceholderText="Search objects" FontSize="11" MinHeight="28" />
-                    <!-- The list scrolls itself; its short minimum lets a stacked narrow
-                         pane shrink instead of being clipped, while wide layouts give it
-                         the remaining row. -->
                     <Input id="games-authoring-nodes" Row="2" Type="List" AccessibleName="Scene and HUD elements" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="32" />
+                    <Container Row="3" Type="Wrap" CellGap="4" IsVisible="{Binding Games.Hud}" id="games-auto-329">
+                      <Text Text="UI components · drag onto the canvas" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-328" />
+                      <Button id="games-palette-control" Content="Control" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-label" Content="Label" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-button" Content="Button" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-image" Content="Image" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-rectangle" Content="Rectangle" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-panel" Content="Panel" FontSize="10" Padding="6 2" MinHeight="24" />
+                      <Button id="games-palette-text" Content="Text input" FontSize="10" Padding="6 2" MinHeight="24" />
+                    </Container>
                   </Container>
                   <Container id="games-hierarchy-resize" Row="{Binding Games.HierarchyRow}" Column="1" Width="4" MinWidth="4" IsVisible="{Binding Games.WideLayout}" AccessibleName="Resize the scene hierarchy" />
                   <!-- Viewport -->
@@ -362,18 +369,6 @@
                     </Container>
                     <Input id="games-component-type" Type="Select" AccessibleName="Registered node type" HorizontalAlignment="Stretch" MinHeight="30" />
                     <Input id="games-component-name" Type="Text" AccessibleName="New child component name" PlaceholderText="Object name" MinHeight="30" />
-                    <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding Games.Hud}" id="games-auto-327">
-                      <Text Text="UI components · drag onto the canvas" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-328" />
-                      <Container Type="Wrap" CellGap="4" id="games-auto-329">
-                        <Button id="games-palette-control" Content="Control" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-label" Content="Label" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-button" Content="Button" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-image" Content="Image" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-rectangle" Content="Rectangle" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-panel" Content="Panel" FontSize="11" Padding="8 3" MinHeight="26" />
-                        <Button id="games-palette-text" Content="Text input" FontSize="11" Padding="8 3" MinHeight="26" />
-                      </Container>
-                    </Container>
                     <Container Type="Wrap" CellGap="8" id="games-auto-339">
                       <Button id="games-add-component" Content="Add object" AccentRole="Primary" FontSize="12" FontWeight="650" Padding="12 5" MinHeight="30" />
                       <Button id="games-component-add-ui" Content="Add text" IsVisible="{Binding Games.Hud}" FontSize="12" Padding="12 5" MinHeight="30" AccessibleName="Add a UI text object" />
@@ -526,7 +521,7 @@
                         <Button id="games-graph-add-print" Content="Print text" FontSize="11" Padding="8 3" MinHeight="26" />
                       </Container>
                       <Container Type="Grid" ColumnSizes="{Binding Games.GraphColumns}" RowSizes="{Binding Games.GraphRows}" Height="{Binding Games.GraphHeight}" CellGap="10" id="games-auto-476">
-                        <Container id="games-graph-canvas" Type="Overlay" AccessibleName="Gameplay graph canvas" MinHeight="300" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiWorkspaceBrush}" />
+                        <Container id="games-graph-canvas" Type="Overlay" AccessibleName="Gameplay graph canvas" Height="480" MinHeight="360" HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="{Resource CuiWorkspaceBrush}" />
                         <Container Type="Vertical Stack" Column="{Binding Games.GraphInspectorColumn}" Row="{Binding Games.GraphInspectorRow}" CellGap="6" VerticalScrolling="True" id="games-auto-478">
                           <Text Text="Selection" FontWeight="650" FontSize="11" id="games-auto-479" />
                           <Input id="games-graph-nodes" Type="Select" AccessibleName="Select Gameplay graph node" HorizontalAlignment="Stretch" />

@@ -486,7 +486,7 @@ public sealed partial class GamesNativeAuthoringTests
         {
             await host.Open(rig);
             host.Get<SelectingItemsControl>("level-lighting").SelectedItem = "Lit";
-            await ClickAuthoringControlAsync(host, "apply-level-lighting");
+            await host.Act("apply-level-lighting");
             Assert.True(host.Page.HasDirtySource, host.Get<TextBlock>("status").Text + " / selected="
                 + host.Get<SelectingItemsControl>("level-lighting").SelectedItem);
             Assert.Equal(baseline, File.ReadAllBytes(rig.Scene));
