@@ -4,6 +4,21 @@ The original 18 November handoff identified this register as HANDOFF-007. Record
 **Conforming** · **Adaptation** (keep behaviour, change presentation/placement) · **Conflict** (cite the specific requirement being violated) · **Additional compatible feature** (preserve) · **Incomplete** (specified, not implemented).
 Evidence levels: `code` (source inspected) · `test` (focused check passes) · `native` (running dev copy observed) · `not observed`.
 
+## Games Contents on the shared Files browser foundation · 3 December 2026
+
+**Adaptation / incomplete wrapper reuse** — V7 s6.B.a.i.1.a and s5.B.f.i.1–5.
+`HavenOS.Files.Browsing.ScopedFileBrowser` now supplies the reusable,
+storage-agnostic navigation, search, sort, folder, selection, breadcrumb and
+contextual-command contracts in the Files CUI project. Games Manage Game /
+Contents, the Scene drawer and the scene asset picker bind that one model
+instead of duplicating query/kind/folder/selection state. The wrapper supplies
+its own app identity, authorised project root, kind presentation, creation
+actions and generated-file visibility; every mutation still runs through Games'
+owning project operations. Scope normalisation refuses absolute, escaping and
+duplicate identities. Evidence: `code` and 8 foundation tests plus the 34-case
+Games Contents cohort; no native visual comparison of this slice yet, and the
+actual Files browser surface/Details/preview contracts are not yet embedded.
+
 The owner-provided 26 November v5 Specification and Atlas govern the current native migration; their exact identities are recorded in the [migration assessment](../native-migration-20261126.md). The [22 November source register](../../specification/owner-references/2026-11-22-atlas-v4/README.md) and earlier entries retain their original dated scope.
 
 ## GPU connections and Volta Forever · 28 November 2026

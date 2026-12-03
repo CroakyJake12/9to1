@@ -94,6 +94,7 @@
     <Compile Include="HomeDulchePresentationTests.cs" />
     <Compile Include="TrainWorkspaceTests.cs" />
     <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs" />
+    <Compile Include="ScopedFileBrowserTests.cs" />
     <Compile Include="GamesNativeGameplayGraphProbe.cs;GamesGodotQualificationTests.cs" />
     <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs" />
     <Compile Include="GamesFooterLayoutTests.cs" />

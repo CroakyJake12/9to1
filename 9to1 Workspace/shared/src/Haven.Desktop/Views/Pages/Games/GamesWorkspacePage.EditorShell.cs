@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using HavenOS.Files.Browsing;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -17,7 +18,6 @@ namespace Haven.Desktop.Views.Pages.Games;
 internal sealed partial class GamesWorkspacePage
 {
     private string? _livePendingKey;
-    private string? _contentsFolder;
     // A scene's own root marker decides whether Contents names an ordinary
     // non-startup scene as a level. The cache is keyed by the project file
     // identity (path and byte length) so a routine refresh lists the real saved
@@ -159,16 +159,53 @@ internal sealed partial class GamesWorkspacePage
                 return border;
             })
         };
+        AttachContentsContextMenu(list);
         return list;
     }
 
-    private string ContentsFolder() => _contentsFolder ?? "";
+    /// <summary>The shared browser foundation supplies contextual command identity;
+    /// Games binds only commands it can actually perform. No placeholder item is shown.</summary>
+    private void AttachContentsContextMenu(ListBox list)
+    {
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = "Open" };
+        open.Click += async (_, _) => await ActAsync("open-file");
+        var copy = new MenuItem { Header = "Copy project path" };
+        copy.Click += async (_, _) =>
+        {
+            var file = (Select("files").SelectedItem as FileChoice)?.File;
+            if (file is null || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+            await clipboard.SetTextAsync("res://" + file.RelativePath);
+            Label("status", "Copied res://" + file.RelativePath + " to the clipboard.");
+        };
+        var reveal = new MenuItem { Header = "Show in folder" };
+        reveal.Click += (_, _) =>
+        {
+            if (Select("files").SelectedItem is not FileChoice choice) return;
+            var folder = AssetFolder(choice.File.RelativePath);
+            SetContentsFolder(folder == "/" ? "" : folder);
+            SetContentsSelection(choice.File.RelativePath);
+        };
+        menu.ItemsSource = new[] { open, copy, reveal };
+        menu.Opening += (_, _) =>
+        {
+            var file = (Select("files").SelectedItem as FileChoice)?.File;
+            if (file is null) { menu.Close(); return; }
+            var commands = _contentsBrowser?.CommandsFor(file.RelativePath) ?? [];
+            open.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.Open && command.Enabled);
+            copy.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
+        };
+        list.ContextMenu = menu;
+    }
+
+    private string ContentsFolder() => _contentsBrowser?.Folder ?? "";
 
     private void PresentContentsFolders()
     {
-        var choices = new List<FolderChoice> { new(null, "All contents"), new("", "Project root") };
-        foreach (var folder in _project?.Directories ?? [])
-            choices.Add(new(folder, folder.Replace("/", " / ", StringComparison.Ordinal)));
+        if (_project is not null) SyncContentsBrowser(_project);
+        var choices = new List<FolderChoice> { new(null, "All contents") };
+        foreach (var folder in _contentsBrowser?.Folders() ?? [])
+            choices.Add(new(folder.Path, folder.IsRoot ? "Project root" : folder.Path.Replace("/", " / ", StringComparison.Ordinal)));
         _presentingContentsBrowser = true;
         try
         {
@@ -187,10 +224,17 @@ internal sealed partial class GamesWorkspacePage
     private void PresentContentsPath()
     {
         var project = _project;
-        var label = project is null ? "Contents" : project.Name;
-        if (_contentsFolder is { Length: > 0 } folder)
-            label += " / " + folder.Replace("/", " / ", StringComparison.Ordinal);
-        else if (_contentsFolder is not null) label += " / Project";
+        string label;
+        if (project is null) label = "Contents";
+        else if (_contentsFolder is null) label = project.Name + " · all contents";
+        else if (_contentsFolder.Length == 0) label = project.Name + " / Project root";
+        else
+        {
+            var breadcrumbs = _contentsBrowser?.Breadcrumbs();
+            label = breadcrumbs is { Count: > 1 }
+                ? string.Join(" / ", breadcrumbs.Select(crumb => crumb.Label))
+                : project.Name + " / " + _contentsFolder.Replace("/", " / ", StringComparison.Ordinal);
+        }
         Label("contents-path", label);
         Label("contents-create-folder", _contentsFolder is { Length: > 0 } target
             ? "Creating inside " + target + "."
@@ -299,8 +343,8 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             tiles.ItemsSource = shown;
-            tiles.SelectedItem = shown.FirstOrDefault(tile => tile.RelativePath == _contentsSelection);
-            if (tiles.SelectedItem is AssetTile selected) _contentsSelection = selected.RelativePath;
+            var selectedPath = _contentsBrowser?.SelectedPath;
+            tiles.SelectedItem = shown.FirstOrDefault(tile => tile.RelativePath == selectedPath);
         }
         finally { _presentingContentsBrowser = false; }
         Enabled("asset-drawer-close", _initialized && !_busy && !_retiring);

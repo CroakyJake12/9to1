@@ -431,6 +431,7 @@
                   <Text Text="Folders" FontWeight="650" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-379" />
                   <Input id="games-contents-folders" Type="List" AccessibleName="Project folders; choose a folder to show its contents" HorizontalAlignment="Stretch" MinHeight="150" FontSize="12" FontWeight="500" />
                   <Input id="games-file-kind" Type="Select" AccessibleName="Filter project files by kind" HorizontalAlignment="Stretch" />
+                  <Input id="games-file-sort" Type="Select" AccessibleName="Sort project contents" HorizontalAlignment="Stretch" />
                   <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Search this project" />
                 </Container>
                 <!-- Main column: the real thumbnail grid, then the selected-file detail. -->
@@ -621,13 +622,16 @@
               <Text id="games-contents-create-folder" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
               <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.gd" MinHeight="30" />
               <Container Type="Wrap" CellGap="6" id="games-auto-412">
-                <Button id="games-new-folder" Content="Create folder" FontWeight="650" Padding="11 5" MinHeight="30" />
-                <Button id="games-new-script" Content="New source" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-folder" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-scene-from-contents" Content="New scene…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
+                <Button id="games-new-interface-from-contents" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
+                <Button id="games-new-script" Content="New script" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-material" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
                 <Button id="games-graph-new" Content="New visual script" Padding="11 5" MinHeight="30" />
                 <Button id="games-import-asset" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
                 <Button id="games-contents-import-files" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
               </Container>
-              <Text Text="Type a name or path, or end a folder path with /. Visual scripts end in .9to1graph.json. Existing files are kept; imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
+              <Text Text="New scene and interface create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>
           </Container>
 

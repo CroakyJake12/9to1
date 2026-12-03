@@ -1039,7 +1039,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("projection-orthographic", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && !_sceneViewport.Orthographic);
         PresentScenePicker();
         var assets = _project?.Files.Where(x => x.Kind is GodotFileKind.Asset or GodotFileKind.Resource or GodotFileKind.Script
-            && (_showGeneratedFiles || !IsGeneratedProjectFile(x))).Select(x => new FileChoice(x)).ToArray() ?? [];
+            && (_contentsBrowser?.ShowGenerated == true || !IsGeneratedProjectFile(x))).Select(x => new FileChoice(x)).ToArray() ?? [];
         var selectedAsset = (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath;
         Select("scene-assets").ItemsSource = assets;
         Select("scene-assets").SelectedItem = assets.FirstOrDefault(x => x.File.RelativePath == selectedAsset) ?? assets.FirstOrDefault();
