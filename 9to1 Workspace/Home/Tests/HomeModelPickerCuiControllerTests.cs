@@ -646,7 +646,8 @@ public sealed partial class HomeModelPickerCuiControllerTests
             };
             var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
-                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)),
+                actor: TestActor, modelProfileRepository: new HomeModelProfileRepository(new FileHomeCoreStateStore(path)));
             await controller.OpenAsync("User", "chat");
 
             Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
@@ -676,6 +677,15 @@ public sealed partial class HomeModelPickerCuiControllerTests
             Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(surface, "CompactContextPolicy"));
             Assert.Equal("Context policy saved to this model profile.", Value<string>(surface, "ContextPolicyStatus"));
 
+            // V7 s13.C: the first selection creates a default profile after setup.
+            var modelKey = new ModelIdentity("p", "model").StableKey;
+            var defaultProfile = await new HomeModelProfileRepository(new FileHomeCoreStateStore(path))
+                .GetAsync(HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey));
+            Assert.NotNull(defaultProfile);
+            Assert.Equal("Friendly model", defaultProfile!.DisplayName);
+            Assert.True(defaultProfile.ShowInPicker);
+            Assert.Equal(1, defaultProfile.Revision);
+
             // Reopening the picker with the durable store must not repeat first-time setup for the
             // configured profile; it shows the confirmed policy reading instead.
             var reopenedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
@@ -686,6 +696,46 @@ public sealed partial class HomeModelPickerCuiControllerTests
             Assert.False(Value<bool>(reopenedSurface, "HasFirstTimeContextSetup"));
             Assert.True(Value<bool>(reopenedSurface, "HasCompactContextPolicy"));
             Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(reopenedSurface, "CompactContextPolicy"));
+            Assert.Single(await new HomeModelProfileRepository(new FileHomeCoreStateStore(path))
+                .ListAsync(TestActor.ProfileId!));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task First_time_setup_never_overwrites_an_existing_saved_profile()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var profiles = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var modelKey = new ModelIdentity("p", "model").StableKey;
+            var profileKey = HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey);
+            Assert.NotNull(await profiles.SaveAsync(new(profileKey, TestActor.ProfileId!, modelKey,
+                "Curated profile", "Kept", "review", ShowInPicker: true, Revision: 1), 0));
+
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)),
+                actor: TestActor, modelProfileRepository: profiles);
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+
+            var retained = await profiles.GetAsync(profileKey);
+            Assert.NotNull(retained);
+            Assert.Equal("Curated profile", retained!.DisplayName);
+            Assert.True(retained.ShowInPicker);
+            Assert.Equal(1, retained.Revision);
+            Assert.Single(Value<HomeModelPickerCatalogueRow[]>(surface, "CompactCatalogue"));
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }

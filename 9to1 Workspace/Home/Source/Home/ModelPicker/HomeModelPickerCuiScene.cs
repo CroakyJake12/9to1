@@ -1036,6 +1036,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Failure<object>("ContextPolicyUnavailable", "This host cannot save a model context policy.");
         if (Surface.FirstTimeContextSetup is not { } setup)
             return Failure<object>("ContextPolicyNotOffered", "No unconfigured model is awaiting context setup.");
+        var model = Surface.FirstTimeContextModel;
         var decision = Surface.EvaluateFirstTimeContextPolicy();
         if (decision is null)
             return Failure<object>("ContextPolicyChoiceRequired", "Choose Auto or Set Manually before saving.");
@@ -1066,7 +1067,41 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
 
         Surface.ApplySavedContextPolicy(saved);
         Surface.SetContextPolicyStatus("Context policy saved to this model profile.");
+        // V7 s13.C: the first selection of a newly downloaded model creates a default
+        // profile after setup. The context policy is the setup step; an existing profile is
+        // never overwritten. Failure to create the profile does not undo the saved policy.
+        if (model is not null &&
+            (await EnsureDefaultModelProfileAsync(model, cancellationToken).ConfigureAwait(false)) is
+                HomeDefaultProfileOutcome.Created)
+            await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
         return new(true, "ContextPolicySaved", "Context policy saved to this model profile.");
+    }
+
+    private enum HomeDefaultProfileOutcome { Created, AlreadyConfigured, Unavailable }
+
+    /// <summary>Creates the default model profile after first-time setup. A saved profile is
+    /// retained untouched; a missing profile repository or store fault reports unavailable rather
+    /// than claiming a profile exists.</summary>
+    private async Task<HomeDefaultProfileOutcome> EnsureDefaultModelProfileAsync(
+        HomeModelPickerCatalogueEntry model, CancellationToken cancellationToken)
+    {
+        if (_modelProfileRepository is null || _actor?.ProfileId is not { Length: > 0 } profileId
+            || string.IsNullOrWhiteSpace(model.ProviderId) || string.IsNullOrWhiteSpace(model.ModelId))
+            return HomeDefaultProfileOutcome.Unavailable;
+        var modelKey = new ModelIdentity(model.ProviderId, model.ModelId).StableKey;
+        var stableKey = HomeModelProfileRepository.ProfileKey(profileId, modelKey);
+        try
+        {
+            if (await _modelProfileRepository.GetAsync(stableKey, cancellationToken).ConfigureAwait(false) is not null)
+                return HomeDefaultProfileOutcome.AlreadyConfigured;
+            var displayName = string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName;
+            var saved = await _modelProfileRepository.SaveAsync(new(stableKey, profileId, modelKey,
+                displayName, string.Empty, string.Empty, ShowInPicker: true, Revision: 1),
+                expectedRevision: 0, cancellationToken).ConfigureAwait(false);
+            return saved is null ? HomeDefaultProfileOutcome.Unavailable : HomeDefaultProfileOutcome.Created;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return HomeDefaultProfileOutcome.Unavailable; }
     }
 
     private async Task<HomeCoreOperationResult<object>> SelectCompactRoleAsync(string? role, CancellationToken cancellationToken)
