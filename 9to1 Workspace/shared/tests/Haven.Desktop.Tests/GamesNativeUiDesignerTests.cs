@@ -137,10 +137,8 @@ public sealed partial class GamesNativeAuthoringTests
                     "[node name=\"Label\" type=\"Label\" parent=\"HUD\"]", StringComparison.Ordinal) == true)
                     placedDraftObserved = true;
             };
-            // The palette lives in the contextual add dialog. Open it before holding
-            // authorization so the held gate belongs to the placement gesture, not to
-            // the dialog action the fixture is waiting on.
-            await host.Act("hierarchy-add");
+            // The palette is part of the scene hierarchy, available whenever UI
+            // authoring is shown; opening the add-object dialog would cover it.
             hold = true;
             BeginUiPointerDrag(host, host.Get<Button>("palette-label"));
             var target = UiCanvasTarget(host, new(320, 180));
@@ -208,7 +206,6 @@ public sealed partial class GamesNativeAuthoringTests
         var source = await OpenUiDesignerAsync(host, rig);
         var original = source.Text!;
         var window = UiWindow(host);
-        await host.Act("hierarchy-add");
         var button = host.Get<Button>("palette-label");
         BeginUiPointerDrag(host, button);
         var target = UiCanvasTarget(host, new(320, 180));
@@ -242,7 +239,6 @@ public sealed partial class GamesNativeAuthoringTests
         var source = await OpenUiDesignerAsync(host, rig);
         var original = source.Text!;
         var window = UiWindow(host);
-        await host.Act("hierarchy-add");
         var button = host.Get<Button>("palette-control");
         BeginUiPointerDrag(host, button);
         // Both parents cover the same canvas, so bounds validation alone cannot explain rejection.
@@ -323,7 +319,6 @@ public sealed partial class GamesNativeAuthoringTests
             var source = await OpenUiDesignerAsync(host, rig);
             var original = source.Text!;
             var baseline = GodotSceneDocument.Parse(rig.Project, "level.tscn", original);
-            await host.Act("hierarchy-add");
             phase = "palette press";
             var palette = host.Get<Button>("palette-" + paletteKey);
             var window = UiWindow(host);

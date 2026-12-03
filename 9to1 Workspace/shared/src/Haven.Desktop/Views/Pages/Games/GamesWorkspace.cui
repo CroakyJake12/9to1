@@ -309,6 +309,10 @@
                         <Button id="games-setup-level-runtime" Column="1" Content="Set up runtime" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Install the level runtime that applies lighting and provides Level.Load" AccessibleName="Install the level runtime in this project" />
                       </Container>
                       <Input id="games-level-lighting" Type="Select" AccessibleName="Level lighting style" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding Games.SceneMarkable}" id="games-auto-599">
+                        <Text Text="Reusable engine scene" FontSize="10.5" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" id="games-level-class" />
+                        <Button id="games-mark-level" Column="1" Content="Mark as level" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Classify this engine scene as a playable 9to1 level; its contents and references stay unchanged" AccessibleName="Mark this engine scene as a playable 9to1 level" />
+                      </Container>
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4" id="games-auto-598">
                         <Text id="games-level-runtime-state" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                         <Button id="games-apply-level-lighting" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" Tooltip="Save the chosen lighting style on this level and make sure play honours it" AccessibleName="Apply the level lighting style" />
@@ -359,7 +363,7 @@
                 </Container>
 
                 <!-- Contextual add dialog; never a permanent form. -->
-                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDialog}" Background="Transparent" IsHitTestVisible="True" id="games-auto-317">
+                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDialog}" Background="Transparent" IsHitTestVisible="False" id="games-auto-317">
                   <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="300" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 26 0 0" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-auto-318">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-319">
                       <Text Text="Add scene object" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-auto-320" />
@@ -378,7 +382,7 @@
                 </Container>
 
                 <!-- Scene creation; appears only when requested or when the project has no scene. -->
-                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" IsHitTestVisible="True" id="games-auto-348">
+                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" IsHitTestVisible="False" id="games-auto-348">
                   <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-auto-349">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-350">
                       <Text Text="Create level" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
@@ -606,7 +610,7 @@
           </Container>
 
           <!-- Contextual Contents creation dialog; never a permanent form. -->
-          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ContentsCreate}" Background="Transparent" IsHitTestVisible="True" id="games-contents-create-layer">
+          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ContentsCreate}" Background="Transparent" IsHitTestVisible="False" id="games-contents-create-layer">
             <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-contents-create-dialog">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-contents-create-heading">
                 <Text Text="Add to Contents" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-contents-create-title" />
@@ -647,10 +651,10 @@
         </Container>
 
         <!-- ONE STATUS BAR -->
-        <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="8" Padding="16 4 16 5" IsVisible="{Binding Games.EngineStatus}" Background="{Resource CuiWorkspaceBrush}" id="games-auto-591">
-          <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center" id="games-auto-592">
-            <Text id="games-status" AccessibleName="Games operation status" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" VerticalAlignment="Center" />
-            <Text id="games-graph-attachment-status" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="420" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
+        <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="8" Padding="16 4 16 5" IsVisible="{Binding Games.EngineStatus}" Background="{Resource CuiWorkspaceBrush}" ClipToBounds="True" id="games-auto-591">
+          <Container Type="Grid" ColumnSizes="* Auto" CellGap="12" VerticalAlignment="Center" ClipToBounds="True" id="games-auto-592">
+            <Text id="games-status" AccessibleName="Games operation status" HorizontalAlignment="Stretch" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" VerticalAlignment="Center" />
+            <Text id="games-graph-attachment-status" Column="1" MaxWidth="360" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="{Binding Games.Scene}" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
           </Container>
           <Text id="games-scene-support-status" Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" MaxWidth="360" VerticalAlignment="Center" IsVisible="False" />
           <Button id="games-run-engine" Column="2" Content="Run" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" Tooltip="Run the saved scene with the embedded engine" AccessibleName="Run the saved scene" />

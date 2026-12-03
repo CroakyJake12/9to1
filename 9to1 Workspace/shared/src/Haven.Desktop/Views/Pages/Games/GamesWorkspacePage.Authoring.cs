@@ -100,11 +100,11 @@ internal sealed partial class GamesWorkspacePage
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
      "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
-     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime"];
+     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level"];
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state level-badge hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
         foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
         foreach (var key in "authoring-nodes scene-assets".Split(' ')) Mount(key, new ListBox());
@@ -334,6 +334,7 @@ internal sealed partial class GamesWorkspacePage
         switch (action)
         {
             case "set-main-level": await SetMainLevelAsync(token); break;
+            case "mark-level": MarkLevelDraft(); break;
             case "apply-level-lighting": await ApplyLevelLightingAsync(token); break;
             case "setup-level-runtime": await SetUpLevelRuntimeAsync(token); break;
             case "history-undo": UndoScene(); break;
@@ -1008,6 +1009,12 @@ internal sealed partial class GamesWorkspacePage
         // engine scenes, using the saved project setting and the scene's own marker.
         var isLevel = _sceneDocument is not null && GodotLevelStyle.IsLevel(_sceneDocument);
         Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : isLevel ? "Level" : "Scene");
+        // An imported engine scene can be classified as a level explicitly. Selection
+        // alone must not convert it, so the action appears only while it is still an
+        // ordinary scene and never during preview.
+        var sceneMarkable = scenePath is not null && IsSceneSource && !IsPreview && !isLevel;
+        _bindings.Set("Games.SceneMarkable", sceneMarkable);
+        Label("level-class", sceneMarkable ? "Reusable engine scene" : "");
         _bindings.Set("Games.Level", scenePath is not null);
         var levelStyle = _sceneDocument is null ? GodotLevelLightingStyle.InWorld : GodotLevelStyle.Read(_sceneDocument);
         var levelStyleLabel = GodotLevelStyle.Label(levelStyle);
@@ -1049,6 +1056,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("history-undo", ready && IsSceneSource && _undo.Count > 0 && !IsPreview);
         Enabled("history-redo", ready && IsSceneSource && _redo.Count > 0 && !IsPreview);
         Enabled("set-main-level", ready && IsSceneSource && !HasDirtySource && !IsPreview && !isMainLevel);
+        Enabled("mark-level", ready && sceneMarkable && !_busy);
         Enabled("level-lighting", ready && IsSceneSource && !IsPreview);
         Enabled("apply-level-lighting", ready && IsSceneSource && !IsPreview);
         Enabled("setup-level-runtime", ready && _project is not null);
@@ -1123,6 +1131,30 @@ internal sealed partial class GamesWorkspacePage
         RememberSceneLevel(_project, scene, _source?.Text ?? "");
         Label("status", "Set " + scene + " as the main level. The game engine now starts this scene; other project settings were preserved.");
         PresentFiles(); PresentContentsFolders(); PresentAuthoring(); PresentBrowsing();
+    }
+
+    /// <summary>Classifies an imported engine scene as a playable 9to1 level as an
+    /// explicit, reversible draft edit. Only the scene root metadata changes; the
+    /// scene's nodes, resources, references and engine format stay byte-equivalent,
+    /// and the owner still chooses when to save the scene.</summary>
+    private void MarkLevelDraft()
+    {
+        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before classifying this scene as a level.");
+        if (!IsSceneSource || _sceneDocument is not { IsEditable: true })
+            throw new InvalidOperationException("Open the scene's source before classifying it as a level.");
+        var document = GodotSceneDocument.Parse(Project().Root, _sceneDocument.SceneRelativePath, Input("source").Text ?? "");
+        if (GodotLevelStyle.IsLevel(document))
+        { Label("status", "The open scene is already a level."); return; }
+        var previous = Input("source").Text ?? "";
+        var marked = document.MarkAsLevel(previous);
+        if (string.Equals(marked, previous, StringComparison.Ordinal))
+        { Label("status", "The open scene is already a level."); return; }
+        PushUndo(previous, "mark-level");
+        Input("source").Text = marked;
+        UpdateAuthoringDocument();
+        PresentAuthoring(); PresentSource();
+        Label("status", "Classified " + _sceneDocument.SceneRelativePath
+            + " as a level in the scene draft. Its contents and references are unchanged; save scene to publish it.");
     }
 
     /// <summary>Persists a level's lighting style on the scene root and makes sure the

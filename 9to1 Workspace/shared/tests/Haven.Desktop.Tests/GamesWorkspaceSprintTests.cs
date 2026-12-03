@@ -588,6 +588,66 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Mark_as_level_classifies_an_imported_scene_without_setting_the_startup_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var engine = File.ReadAllBytes(Path.Combine(rig.Project, "project.godot"));
+        var path = Path.Combine(rig.Project, "main.tscn");
+        var before = File.ReadAllText(path);
+        using (var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
+        {
+            using var mount = new Mount(page);
+            await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+            await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+            await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+            // An imported engine scene is a reusable scene until the owner
+            // classifies it explicitly; the action is discoverable right there.
+            Assert.Equal("Scene", Control<TextBlock>(page, "level-badge").Text);
+            Assert.True(Control<Button>(page, "mark-level").IsEffectivelyVisible);
+            Assert.True(Control<Button>(page, "mark-level").IsEffectivelyEnabled, "mark-level enabled="
+                + Control<Button>(page, "mark-level").IsEnabled + " status=" + Control<TextBlock>(page, "status").Text
+                + " active=" + page.HasActiveWork + " dirty=" + page.HasDirtySource);
+
+            await page.ActAsync("mark-level"); mount.Refresh();
+            Assert.True(page.HasDirtySource);
+            Assert.Equal(before, File.ReadAllText(path));
+            Assert.Equal("Level", Control<TextBlock>(page, "level-badge").Text);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "games-mark-level");
+
+            // The classification is one reversible draft edit like any other.
+            await page.ActAsync("history-undo"); mount.Refresh();
+            Assert.False(page.HasDirtySource);
+            Assert.Equal("Scene", Control<TextBlock>(page, "level-badge").Text);
+            Assert.True(Control<Button>(page, "mark-level").IsEffectivelyVisible);
+            await page.ActAsync("history-redo"); mount.Refresh();
+
+            await page.ActAsync("save-scene"); mount.Refresh();
+            Assert.False(page.HasDirtySource);
+        }
+        var marked = File.ReadAllText(path);
+        var document = GodotSceneDocument.Parse(rig.Project, "main.tscn", marked);
+        Assert.True(GodotLevelStyle.IsLevel(document));
+        // Only the root metadata is added; the scene's own nodes, resources,
+        // references and every unrelated line stay byte-equivalent.
+        Assert.Contains("metadata/_9to1_level = true", marked);
+        Assert.Equal(Lines(before), Lines(marked).Where(line => !line.StartsWith("metadata/", StringComparison.Ordinal)).ToArray());
+        // Classifying a level never makes it the startup scene or rewrites project.godot.
+        Assert.Equal(engine, File.ReadAllBytes(Path.Combine(rig.Project, "project.godot")));
+
+        using var reopened = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var remount = new Mount(reopened);
+        await reopened.InitializeAsync(token); await reopened.OpenProjectAsync(rig.Project, token);
+        await reopened.ActAsync("contents"); remount.Refresh(); ChooseFile(reopened, "main.tscn");
+        await reopened.ActAsync("open-file"); await reopened.ActAsync("3d"); remount.Refresh();
+        Assert.Equal("Level", Control<TextBlock>(reopened, "level-badge").Text);
+        Assert.DoesNotContain(reopened.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "games-mark-level");
+    }
+
+    [AvaloniaFact]
     public async Task Scene_drawer_and_contents_destination_are_one_project_browser_with_visible_add_and_import()
     {
         var token = TestContext.Current.CancellationToken;
