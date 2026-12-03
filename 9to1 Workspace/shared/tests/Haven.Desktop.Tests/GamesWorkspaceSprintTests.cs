@@ -550,6 +550,44 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contents_reads_scene_root_markers_so_other_levels_are_named_levels()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        // A level created in Games carries its own root marker. An imported
+        // engine scene without the marker is a reusable scene, not a level.
+        File.WriteAllText(Path.Combine(rig.Project, "forest.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Forest\" type=\"Node3D\"]\n"
+            + "metadata/_9to1_level = true\nmetadata/_9to1_lighting_style = \"lit\"\n");
+        File.WriteAllText(Path.Combine(rig.Project, "prop.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Prop\" type=\"Node2D\"]\n");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        static string[] TileKinds(GamesWorkspacePage page, string kind) =>
+            Control<SelectingItemsControl>(page, "files").GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible && text.Text == kind)
+                .Select(text => text.Text!).ToArray();
+        // Before a startup scene is chosen, the marked level is still a level.
+        Assert.Equal(2, TileKinds(page, "Scene").Length);
+        Assert.Single(TileKinds(page, "Level"));
+        Assert.Empty(TileKinds(page, "Main level"));
+
+        ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+        await page.ActAsync("set-main-level");
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The startup scene is the main level, the marked scene stays a level,
+        // and the ordinary engine scene stays a scene.
+        Assert.Single(TileKinds(page, "Main level"));
+        Assert.Single(TileKinds(page, "Level"));
+        Assert.Single(TileKinds(page, "Scene"));
+    }
+
+    [AvaloniaFact]
     public async Task Scene_drawer_and_contents_destination_are_one_project_browser_with_visible_add_and_import()
     {
         var token = TestContext.Current.CancellationToken;

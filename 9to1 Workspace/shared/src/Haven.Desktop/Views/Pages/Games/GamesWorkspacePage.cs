@@ -298,6 +298,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         PersistDraftNow();
                         var revision = _sourceRevision;
                         _source = await _workspace.SaveAsync(_project.Root, _source, Input("source").Text ?? "", token);
+                        RememberSceneLevel(_project, _source.RelativePath, Input("source").Text ?? "");
                         Label("status", "Source saved to the existing project.");
                         if (_sourceRevision == revision)
                         {

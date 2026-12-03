@@ -18,6 +18,13 @@ internal sealed partial class GamesWorkspacePage
 {
     private string? _livePendingKey;
     private string? _contentsFolder;
+    // A scene's own root marker decides whether Contents names an ordinary
+    // non-startup scene as a level. The cache is keyed by the project file
+    // identity (path and byte length) so a routine refresh lists the real saved
+    // classification without re-reading every scene, and a saved or created
+    // scene is re-read when its bytes change.
+    private sealed record SceneLevelState(long Bytes, bool IsLevel);
+    private readonly Dictionary<string, SceneLevelState> _sceneLevels = new(StringComparer.OrdinalIgnoreCase);
     private bool _restoringLayout;
     private readonly DispatcherTimer _layoutSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
 
@@ -47,14 +54,40 @@ internal sealed partial class GamesWorkspacePage
     private static string AssetKindLabel(GodotProjectFile file) => FileKindLabel(file);
 
     /// <summary>The scene the engine actually starts is the main level. Contents
-    /// names it truthfully in both the destination and the docked drawer, which
-    /// otherwise list it as an ordinary scene.</summary>
+    /// names it truthfully in both the destination and the docked drawer. Other
+    /// scenes that carry the saved level marker are levels too; an imported
+    /// engine scene without the marker remains a reusable scene. Only the tile
+    /// label changes; the real file, its references and its engine format are
+    /// untouched.</summary>
     private string ContentsKindLabel(GodotProjectFile file)
     {
         var main = _project?.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
-        return file.Kind == GodotFileKind.Scene && main is not null
-            && string.Equals(main, file.RelativePath, StringComparison.Ordinal)
-            ? "Main level" : FileKindLabel(file);
+        if (file.Kind == GodotFileKind.Scene
+            && Path.GetExtension(file.RelativePath).Equals(".tscn", StringComparison.OrdinalIgnoreCase))
+        {
+            if (main is not null && string.Equals(main, file.RelativePath, StringComparison.Ordinal))
+                return "Main level";
+            if (_sceneLevels.TryGetValue(file.RelativePath, out var known) && known.IsLevel) return "Level";
+        }
+        return FileKindLabel(file);
+    }
+
+    /// <summary>Records the level marker read from a scene the page has just
+    /// saved or created, so Contents names it immediately rather than waiting
+    /// for a later reindex.</summary>
+    private void RememberSceneLevel(GodotProjectSnapshot? project, string relative, string text)
+    {
+        var file = project?.Files.FirstOrDefault(x =>
+            string.Equals(x.RelativePath, relative, StringComparison.OrdinalIgnoreCase));
+        if (file is null || file.Kind != GodotFileKind.Scene
+            || !Path.GetExtension(relative).Equals(".tscn", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            var document = GodotSceneDocument.Parse(project!.Root, relative, text);
+            _sceneLevels[relative] = new(file.Bytes, GodotLevelStyle.IsLevel(document));
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException)
+        { _sceneLevels[relative] = new(file.Bytes, false); }
     }
 
     private static string AssetFolder(string relative)
@@ -196,6 +229,9 @@ internal sealed partial class GamesWorkspacePage
         var iconTarget = _controls["asset-tiles"];
         var operations = _workspace as IGodotProjectFileOperations;
         var thumbnailBudget = 36;
+        // Reading every scene on every refresh would make a large project slow.
+        // Re-read only scenes whose identity changed, within a bounded budget.
+        var sceneBudget = 64;
         var files = project.Files.Take(400).ToArray();
         var tiles = new List<AssetTile>(files.Length);
         foreach (var file in files)
@@ -204,6 +240,25 @@ internal sealed partial class GamesWorkspacePage
             if (!ReferenceEquals(_project, project)) return;
             IImage? preview = null;
             var extension = Path.GetExtension(file.RelativePath).ToLowerInvariant();
+            if (extension == ".tscn" && sceneBudget > 0
+                && (!_sceneLevels.TryGetValue(file.RelativePath, out var known) || known.Bytes != file.Bytes))
+            {
+                sceneBudget--;
+                try
+                {
+                    var source = await _workspace.ReadAsync(project.Root, file.RelativePath, token);
+                    token.ThrowIfCancellationRequested();
+                    if (!ReferenceEquals(_project, project)) return;
+                    var document = GodotSceneDocument.Parse(project.Root, file.RelativePath, source.Text);
+                    _sceneLevels[file.RelativePath] = new(file.Bytes, GodotLevelStyle.IsLevel(document));
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+                    or NotSupportedException or InvalidOperationException or UnauthorizedAccessException or KeyNotFoundException)
+                {
+                    // An unreadable scene stays an ordinary scene label; do not
+                    // cache the failure, so a later refresh can read it again.
+                }
+            }
             if (extension is ".png" or ".jpg" or ".jpeg" or ".webp" && operations is not null && thumbnailBudget > 0)
             {
                 thumbnailBudget--;

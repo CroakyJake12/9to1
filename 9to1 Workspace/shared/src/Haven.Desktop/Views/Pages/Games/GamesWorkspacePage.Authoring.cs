@@ -1120,6 +1120,7 @@ internal sealed partial class GamesWorkspacePage
         var saved = await _workspace.SaveAsync(project.Root, config, updated, token);
         var refreshed = await _workspace.OpenAsync(project.Root, token);
         _project = refreshed;
+        RememberSceneLevel(_project, scene, _source?.Text ?? "");
         Label("status", "Set " + scene + " as the main level. The game engine now starts this scene; other project settings were preserved.");
         PresentFiles(); PresentContentsFolders(); PresentAuthoring(); PresentBrowsing();
     }

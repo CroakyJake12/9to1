@@ -745,6 +745,7 @@ internal sealed partial class GamesWorkspacePage
         Input("output").Text = "";
         Input("new-path").Text = "";
         _contentsFolder = null;
+        _sceneLevels.Clear();
         _contentsQuery = ""; _contentsKindIndex = 0; _contentsSelection = null; _showContentsCreate = false;
         _presentingContentsBrowser = true;
         try

@@ -113,6 +113,7 @@ internal sealed partial class GamesWorkspacePage
                     && file.Kind == GodotFileKind.Scene && file.CanEdit))
                 throw new InvalidDataException("The refreshed project could not admit the created scene into its editable file listing.");
             _project = refreshed; PresentFiles();
+            RememberSceneLevel(_project, relative, text);
             await OpenSourceAsync(relative, token, expectedCreatedSource: created);
             var admitted = _source;
             if (admitted is null || admitted.RelativePath != relative || admitted.Sha256 != created.Sha256)
