@@ -73,6 +73,7 @@ internal sealed partial class GamesWorkspacePage
     private bool _enginePreview;
     private CancellationTokenSource? _ownedRunCancellation;
     private string? _inspectorIdentity;
+    private string? _levelLightingIdentity;
     private string? _scenePickerSourceKey;
     private GamesHudEditBaseline? _hudBaseline;
     private readonly Dictionary<string, string> _componentTypesByView = new(StringComparer.Ordinal);
@@ -1016,8 +1017,15 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.Level", scenePath is not null);
         var levelStyle = _sceneDocument is null ? GodotLevelLightingStyle.InWorld : GodotLevelStyle.Read(_sceneDocument);
         var levelStyleLabel = GodotLevelStyle.Label(levelStyle);
-        if (!Equals(Select("level-lighting").SelectedItem, levelStyleLabel))
+        // Sync the choice only when the open scene or its saved source changes. A
+        // routine refresh must not undo the style the owner has just chosen.
+        var levelLightingIdentity = _sceneDocument is null ? null
+            : _sceneDocument.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath + "\0" + _sceneDocument.SourceSha256;
+        if (levelLightingIdentity != _levelLightingIdentity)
+        {
+            _levelLightingIdentity = levelLightingIdentity;
             Select("level-lighting").SelectedItem = levelStyleLabel;
+        }
         var levelRuntimeReady = _project?.Files.Any(file =>
             string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) == true;
         Label("level-runtime-state", levelRuntimeReady ? "Level runtime ready" : "Runtime not set up");
