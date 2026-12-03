@@ -114,8 +114,8 @@ internal sealed partial class GamesWorkspacePage
             {
                 Minimum = -1_000_000_000, Maximum = 1_000_000_000, Increment = .1m,
                 FormatString = "0.###", ShowButtonSpinner = false,
-                // A mounted control keeps its own compact metrics; the CUI placeholder's
-                // authored width is not a template the replacement inherits.
+                // The authored CUI field applies its own compact metrics after mounting;
+                // keep the replacement consistent so binding does not fight that layout.
                 Width = 64, MinWidth = 64, MaxWidth = 64,
                 Height = 26, MinHeight = 26, MaxHeight = 26,
                 FontSize = 12, Padding = new Avalonia.Thickness(6, 0)

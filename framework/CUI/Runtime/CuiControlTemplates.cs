@@ -744,7 +744,28 @@ public static class CuiControlTemplates
         input.Bind(AutomationProperties.NameProperty, owner.GetObservable(AutomationProperties.NameProperty));
         input.Bind(AutomationProperties.HelpTextProperty, owner.GetObservable(AutomationProperties.HelpTextProperty));
         Bind(input,TextBox.IsReadOnlyProperty,owner,"IsReadOnly"); Bind(input,TextBox.PlaceholderTextProperty,owner,"PlaceholderText");
-        var spinner=Name(new ButtonSpinner { Content=input },"PART_Spinner",scope); Bind(spinner,ButtonSpinner.AllowSpinProperty,owner,"AllowSpin");
+        var spinner=Name(new ButtonSpinner { Content=input },"PART_Spinner",scope);
+        Bind(spinner,ButtonSpinner.AllowSpinProperty,owner,"AllowSpin");
+        // The inner spinner must mirror the numeric field's own ShowButtonSpinner, or
+        // the owner's "no steppers" setting reserves an arrow column over the value.
+        Bind(spinner,ButtonSpinner.ShowButtonSpinnerProperty,owner,"ShowButtonSpinner");
+        // The value input is a generic TextBox part, so its own CUI theme padding and
+        // type size would otherwise win over the numeric field's compact authored
+        // metrics. Project the field's metrics through the CUI store: an ordinary
+        // Avalonia binding here loses to the part's theme values and left the value
+        // in a 10 px box with a vertical scroll bar taking its width.
+        void SyncValueMetrics()
+        {
+            CuiPropertyPresentation.Set(input, "Padding", owner.Padding,
+                CuiPropertyLevel.Instance, "CUI numeric value metrics", 1);
+            CuiPropertyPresentation.Set(input, "FontSize", owner.FontSize,
+                CuiPropertyLevel.Instance, "CUI numeric value metrics", 1);
+        }
+        SyncValueMetrics();
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property.Name is "Padding" or "FontSize") SyncValueMetrics();
+        };
         var row = new Grid { ColumnDefinitions = new("*,Auto"), Children = { spinner } };
         var invalid = ValidationMarker(owner, scope); invalid.Margin = new Thickness(8, 0, 8, 0);
         Grid.SetColumn(invalid, 1); row.Children.Add(invalid);
@@ -754,6 +775,11 @@ public static class CuiControlTemplates
     {
         var root=new Grid { ColumnDefinitions=new("*,Auto") }; root.Children.Add(Presenter(owner,scope));
         var buttons=new StackPanel(); Grid.SetColumn(buttons,1);
+        // ShowButtonSpinner is a real contract, not decoration: a dense numeric field
+        // that turns the spinner off keeps its full width for the value text instead
+        // of reserving an arrow column. Hiding the buttons also keeps their layout
+        // and automation from taking space a hidden control should not own.
+        buttons.Bind(Visual.IsVisibleProperty, new Binding("ShowButtonSpinner") { Source = owner });
         Control SpinArrow(bool up)
         {
             var arrow = new Avalonia.Controls.Shapes.Path
