@@ -16,8 +16,12 @@ a lighting style migrates those lines to the valid keys.
 `in_world` keeps the engine's normal lighting. `lit` is 9to1's intentional flat
 style: the level runtime renders visual nodes unshaded, so world lights and
 light-dependent shadows do not change their appearance. Textures, alpha, cameras,
-physics and asset identity are left in place. Existing engine projects have no
-metadata until an owner explicitly applies a style, so their lighting is unchanged.
+physics and asset identity are left in place. On a mesh whose own
+`material_override` is a `BaseMaterial3D`, the runtime copies that override and
+marks the copy unshaded, because a geometry override otherwise wins over the
+per-surface materials. A custom shader override is left unchanged and reported
+rather than claimed as flat. Existing engine projects have no metadata until an
+owner explicitly applies a style, so their lighting is unchanged.
 
 ## Installing
 

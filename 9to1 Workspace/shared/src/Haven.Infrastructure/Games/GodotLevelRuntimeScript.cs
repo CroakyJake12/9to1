@@ -158,6 +158,20 @@ func _apply_unshaded_canvas(item: CanvasItem) -> void:
 		_warn_once("Lit left a custom canvas material unchanged on " + str(item.get_path()) + ".")
 
 func _apply_unshaded_mesh(mesh: MeshInstance3D) -> void:
+	# GeometryInstance3D.material_override wins over every per-surface material,
+	# so copy it unshaded instead of setting surface overrides that would be
+	# ignored and would leave a Lit mesh lit by the world.
+	if mesh.material_override != null:
+		if mesh.material_override is BaseMaterial3D:
+			var override_material := mesh.material_override.duplicate() as BaseMaterial3D
+			if override_material == null:
+				_warn_once("A 3D material override could not be copied for " + str(mesh.get_path()) + ".")
+				return
+			override_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mesh.material_override = override_material
+		else:
+			_warn_once("Lit left a custom 3D material override unchanged on " + str(mesh.get_path()) + ".")
+		return
 	for index in range(mesh.get_surface_override_material_count()):
 		var active := mesh.get_active_material(index)
 		if active == null:
@@ -201,6 +215,32 @@ func _warn_once(reason: String) -> void:
 	_warnings[reason] = true
 	push_warning("Level lighting: " + reason)
 """;
+
+    // The exact handling added for a mesh's own BaseMaterial3D override. Derive
+    // the prior generated runtime from the current text so a project that Games
+    // already configured upgrades in place instead of being refused as if the
+    // runtime were owner-authored.
+    private const string MaterialOverrideHandling = """
+	# GeometryInstance3D.material_override wins over every per-surface material,
+	# so copy it unshaded instead of setting surface overrides that would be
+	# ignored and would leave a Lit mesh lit by the world.
+	if mesh.material_override != null:
+		if mesh.material_override is BaseMaterial3D:
+			var override_material := mesh.material_override.duplicate() as BaseMaterial3D
+			if override_material == null:
+				_warn_once("A 3D material override could not be copied for " + str(mesh.get_path()) + ".")
+				return
+			override_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mesh.material_override = override_material
+		else:
+			_warn_once("Lit left a custom 3D material override unchanged on " + str(mesh.get_path()) + ".")
+		return
+""";
+
+    /// <summary>The exact script written by the immediately preceding Games
+    /// build, before a mesh's own material override was handled. Only this
+    /// byte-identical generation may be upgraded; owner edits still refuse.</summary>
+    public static string PreviousText { get; } = Text.Replace(MaterialOverrideHandling, "");
 
     /// <summary>Adds the `Level` autoload to project.godot while preserving every
     /// other section byte-for-byte where possible. An existing `Level` autoload with

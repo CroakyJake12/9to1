@@ -310,11 +310,13 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         else
         {
             var existing = await ReadAsync(project, GodotLevelRuntimeScript.RelativePath, token).ConfigureAwait(false);
-            if (string.Equals(existing.Text, GodotLevelRuntimeScript.LegacyText, StringComparison.Ordinal))
+            if (string.Equals(existing.Text, GodotLevelRuntimeScript.LegacyText, StringComparison.Ordinal)
+                || string.Equals(existing.Text, GodotLevelRuntimeScript.PreviousText, StringComparison.Ordinal))
             {
-                // This is exactly the runtime our earlier build wrote, not an
+                // This is exactly a runtime an earlier Games build wrote, not an
                 // owner-authored script. Upgrade only that byte-identical copy
-                // so the corrected metadata identifiers reach existing levels.
+                // so existing projects receive the corrected identifiers and the
+                // mesh-override handling without overwriting owner edits.
                 token.ThrowIfCancellationRequested();
                 await SaveAsync(project, existing, GodotLevelRuntimeScript.Text, token).ConfigureAwait(false);
                 scriptUpdated = true;
