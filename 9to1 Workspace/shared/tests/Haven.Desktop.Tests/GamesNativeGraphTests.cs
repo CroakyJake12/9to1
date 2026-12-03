@@ -200,6 +200,7 @@ public sealed class GamesNativeGraphTests
         {
             await host.Open(rig);
             await host.Act("assets");
+            await host.Act("contents-add");
             host.Get<TextBox>("new-path").Text = GraphPath;
             await host.Click("graph-new");
             Assert.Equal(GraphPath, host.Get<TextBlock>("file-heading").Text);

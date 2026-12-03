@@ -225,6 +225,10 @@ public sealed class GamesAssetPickerAdmissionTests
             Assert.Equal(Script, Get<TextBox>("source").Text);
             await Page.ActAsync("assets");
             Refresh();
+            // Add and Import live in the contextual Contents dialog; open it once
+            // so the real mounted path field is part of the exercised UI.
+            await Page.ActAsync("contents-add");
+            Refresh();
         }
 
         internal async Task ShowAsync(string destination) { await Page.ActAsync(destination); Refresh(); }

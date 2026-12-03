@@ -94,6 +94,7 @@ public sealed class GamesWorkspaceSprintTests
             {
                 await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
                 await page.ActAsync("assets"); mount.Refresh();
+                await page.ActAsync("contents-add"); mount.Refresh();
                 Control<TextBox>(page, "new-path").Text = "scripts";
                 await page.ActAsync("new-folder");
                 Assert.True(Directory.Exists(Path.Combine(rig.Project, "scripts")));
@@ -456,6 +457,7 @@ public sealed class GamesWorkspaceSprintTests
         using var mount = new Mount(page);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh();
+        await page.ActAsync("contents-add"); mount.Refresh();
 
         // Opening a project lands on Contents: the project-scoped browser, not the Scene editor.
         Assert.True(Control<Button>(page, "contents").IsEffectivelyVisible);
@@ -526,5 +528,50 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Single(config.Split('\n'), line => line.StartsWith("run/main_scene=", StringComparison.Ordinal));
         Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
         Assert.False(Control<Button>(page, "set-main-level").IsEffectivelyEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task Scene_drawer_and_contents_destination_are_one_project_browser_with_visible_add_and_import()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "art"));
+        File.WriteAllText(Path.Combine(rig.Project, "art", "player.gd"), "extends Node\n");
+        File.WriteAllText(Path.Combine(rig.Project, "art", "readme.txt"), "art notes");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        // Owner blocker: adding content is discoverable from the docked Contents
+        // browser while a project is open, not buried in another destination.
+        Assert.True(Control<Button>(page, "asset-add").IsEffectivelyVisible);
+        Assert.True(Control<Button>(page, "asset-import").IsEffectivelyVisible);
+        Assert.True(Control<Button>(page, "asset-add").IsEffectivelyEnabled);
+        Assert.True(Control<Button>(page, "asset-import").IsEffectivelyEnabled);
+
+        // Drive the drawer to a folder and search; both destinations must resolve
+        // to that same project-scoped browser state.
+        Control<TextBox>(page, "asset-search").Text = "player";
+        var drawerFolders = Control<SelectingItemsControl>(page, "asset-folders");
+        drawerFolders.SelectedItem = drawerFolders.Items.Cast<object>().Single(item => item.ToString() == "art");
+        mount.Refresh();
+        Assert.Single(Control<SelectingItemsControl>(page, "asset-tiles").Items.Cast<object>());
+
+        await page.ActAsync("contents"); mount.Refresh();
+        Assert.Equal("player", Control<TextBox>(page, "file-search").Text);
+        Assert.Equal("art", Control<SelectingItemsControl>(page, "contents-folders").SelectedItem!.ToString());
+        Assert.Single(Control<SelectingItemsControl>(page, "files").Items.Cast<object>());
+
+        // A change in the full-page destination is the same state when the drawer
+        // is shown again; it is not a second independent filter or folder.
+        Control<TextBox>(page, "file-search").Text = "readme";
+        mount.Refresh();
+        await page.ActAsync("3d"); mount.Refresh();
+        Assert.Equal("readme", Control<TextBox>(page, "asset-search").Text);
+        Assert.Equal("art", Control<SelectingItemsControl>(page, "asset-folders").SelectedItem!.ToString());
+        var tile = Control<SelectingItemsControl>(page, "asset-tiles").Items.Cast<object>().Single();
+        Assert.EndsWith("readme.txt", tile.ToString(), StringComparison.Ordinal);
     }
 }

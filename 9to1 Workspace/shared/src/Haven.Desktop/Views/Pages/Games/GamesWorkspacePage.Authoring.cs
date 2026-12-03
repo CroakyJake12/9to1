@@ -157,15 +157,6 @@ internal sealed partial class GamesWorkspacePage
         Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
         Select("level-lighting").SelectedIndex = 0;
         Input("hierarchy-search").TextChanged += (_, _) => { if (!_presentingAuthoring) PresentAuthoringSelection(); };
-        Select("asset-kind").ItemsSource = new KindChoice[]
-        {
-            new("All assets", null), new("Scenes and models", GodotFileKind.Scene), new("Scripts", GodotFileKind.Script),
-            new("Images and audio", GodotFileKind.Asset), new("Resources", GodotFileKind.Resource)
-        };
-        Select("asset-kind").SelectedIndex = 0;
-        Select("asset-kind").SelectionChanged += (_, _) => PresentAssetTiles();
-        Select("asset-folders").SelectionChanged += (_, _) => PresentAssetTiles();
-        Input("asset-search").TextChanged += (_, _) => PresentAssetTiles();
         var tiles = Select("asset-tiles");
         tiles.DoubleTapped += async (_, _) => await OpenSelectedAssetAsync();
         tiles.KeyDown += async (_, e) =>
@@ -1062,6 +1053,8 @@ internal sealed partial class GamesWorkspacePage
         Enabled("asset-drawer-toggle", ready);
         Enabled("asset-drawer-close", ready);
         Enabled("asset-refresh", ready);
+        Enabled("asset-add", ready && _project is not null && !HasDirtySource);
+        Enabled("asset-import", ready && _project is not null && !HasDirtySource);
         Enabled("asset-search", ready);
         Enabled("asset-kind", ready);
         Enabled("asset-folders", ready);

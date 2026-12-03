@@ -114,14 +114,21 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentContentsFolders()
     {
-        var folders = Select("contents-folders");
-        if (folders is null || !_controls.ContainsKey("contents-folders")) return;
         var choices = new List<FolderChoice> { new(null, "All contents"), new("", "Project root") };
         foreach (var folder in _project?.Directories ?? [])
-            choices.Add(new(folder, folder));
-        var selected = _contentsFolder;
-        folders.ItemsSource = choices;
-        folders.SelectedItem = choices.FirstOrDefault(choice => choice.Path == selected) ?? choices[0];
+            choices.Add(new(folder, folder.Replace("/", " / ", StringComparison.Ordinal)));
+        _presentingContentsBrowser = true;
+        try
+        {
+            foreach (var key in new[] { "contents-folders", "asset-folders" })
+            {
+                var select = Select(key);
+                if (select is null || !_controls.ContainsKey(key)) continue;
+                select.ItemsSource = choices;
+                select.SelectedItem = choices.FirstOrDefault(choice => choice.Path == _contentsFolder) ?? choices[0];
+            }
+        }
+        finally { _presentingContentsBrowser = false; }
         PresentContentsPath();
     }
 
@@ -133,6 +140,9 @@ internal sealed partial class GamesWorkspacePage
             label += " / " + folder.Replace("/", " / ", StringComparison.Ordinal);
         else if (_contentsFolder is not null) label += " / Project";
         Label("contents-path", label);
+        Label("contents-create-folder", _contentsFolder is { Length: > 0 } target
+            ? "Creating inside " + target + "."
+            : "Creating at the project root.");
     }
 
     private ListBox CreateAssetTileList() => new()
@@ -167,7 +177,7 @@ internal sealed partial class GamesWorkspacePage
         var iconTarget = _controls["asset-tiles"];
         var operations = _workspace as IGodotProjectFileOperations;
         var thumbnailBudget = 36;
-        var files = project.Files.Where(file => file.Kind != GodotFileKind.Project).Take(400).ToArray();
+        var files = project.Files.Take(400).ToArray();
         var tiles = new List<AssetTile>(files.Length);
         foreach (var file in files)
         {
@@ -196,12 +206,6 @@ internal sealed partial class GamesWorkspacePage
         }
         if (!ReferenceEquals(_project, project)) return;
         _assetTiles.Clear(); _assetTiles.AddRange(tiles);
-        var folders = new[] { "All folders" }.Concat(_assetTiles.Select(tile => tile.Folder)
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)).ToArray();
-        var previousFolder = Select("asset-folders").SelectedItem as string ?? "All folders";
-        Select("asset-folders").ItemsSource = folders;
-        Select("asset-folders").SelectedItem = folders.FirstOrDefault(folder =>
-            string.Equals(folder, previousFolder, StringComparison.OrdinalIgnoreCase)) ?? folders[0];
         PresentAssetTiles();
     }
 
@@ -209,17 +213,21 @@ internal sealed partial class GamesWorkspacePage
     {
         var tiles = Select("asset-tiles");
         if (tiles is null || !_controls.ContainsKey("asset-tiles")) return;
-        var query = Input("asset-search").Text?.Trim() ?? "";
-        var folder = Select("asset-folders").SelectedItem as string ?? "All folders";
-        var kind = (Select("asset-kind").SelectedItem as KindChoice)?.Kind;
-        var selected = (tiles.SelectedItem as AssetTile)?.RelativePath;
-        var shown = _assetTiles.Where(tile =>
-                (query.Length == 0 || tile.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase))
-                && (folder == "All folders" || string.Equals(tile.Folder, folder, StringComparison.OrdinalIgnoreCase))
-                && (kind is null || tile.Kind == kind.Value.ToString() || kind == GodotFileKind.Asset && tile.Kind is "Image" or "Audio"))
+        var iconTarget = _controls["asset-tiles"];
+        var lookup = _assetTiles.ToDictionary(tile => tile.RelativePath, StringComparer.OrdinalIgnoreCase);
+        var shown = ContentsFiles().Select(file => lookup.TryGetValue(file.RelativePath, out var tile)
+                ? tile
+                : new AssetTile(file.RelativePath, Path.GetFileName(file.RelativePath), AssetKindLabel(file),
+                    AssetFolder(file.RelativePath), ResolveGamesAtlasIcon("icon:" + AssetIcon(file), iconTarget), file.RelativePath))
             .ToArray();
-        tiles.ItemsSource = shown;
-        tiles.SelectedItem = shown.FirstOrDefault(tile => tile.RelativePath == selected);
+        _presentingContentsBrowser = true;
+        try
+        {
+            tiles.ItemsSource = shown;
+            tiles.SelectedItem = shown.FirstOrDefault(tile => tile.RelativePath == _contentsSelection);
+            if (tiles.SelectedItem is AssetTile selected) _contentsSelection = selected.RelativePath;
+        }
+        finally { _presentingContentsBrowser = false; }
         Enabled("asset-drawer-close", _initialized && !_busy && !_retiring);
     }
 

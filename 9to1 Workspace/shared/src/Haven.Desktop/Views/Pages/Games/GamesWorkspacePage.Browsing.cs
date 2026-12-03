@@ -59,24 +59,41 @@ internal sealed partial class GamesWorkspacePage
     private string? _sceneRelative;
     private long _runGeneration;
     private bool _receivingRunOutput;
+    // One project-scoped Contents model backs the docked drawer and the full-page
+    // destination. Search, kind, folder and selection are never duplicated.
+    private static readonly KindChoice[] ContentsKindChoices =
+    [
+        new("All files", null), new("Scripts", GodotFileKind.Script), new("Scenes", GodotFileKind.Scene),
+        new("Visual scripts", null, Graphs: true), new("Resources", GodotFileKind.Resource),
+        new("Media", GodotFileKind.Asset), new("Project", GodotFileKind.Project)
+    ];
+    private string _contentsQuery = "";
+    private int _contentsKindIndex;
+    private string? _contentsSelection;
+    private bool _presentingContentsBrowser;
+    private bool _showContentsCreate;
 
     private void InitializeBrowsing()
     {
-        Select("file-kind").ItemsSource = new KindChoice[]
+        foreach (var key in new[] { "file-kind", "asset-kind" })
         {
-            new("All files", null), new("Scripts", GodotFileKind.Script), new("Scenes", GodotFileKind.Scene),
-            new("Visual scripts", null, Graphs: true),
-            new("Resources", GodotFileKind.Resource), new("Media", GodotFileKind.Asset), new("Project", GodotFileKind.Project)
-        };
-        Select("file-kind").SelectedIndex = 0;
-        Select("file-kind").SelectionChanged += (_, _) => PresentFiles();
-        Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
-        Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
-        Select("contents-folders").SelectionChanged += (_, _) =>
+            var kind = Select(key);
+            kind.ItemsSource = ContentsKindChoices;
+            kind.SelectedIndex = 0;
+            kind.SelectionChanged += (_, _) => SetContentsKind(kind.SelectedIndex);
+        }
+        foreach (var key in new[] { "file-search", "asset-search" })
+            Input(key).TextChanged += (_, _) => SetContentsQuery(Input(key).Text ?? "");
+        foreach (var key in new[] { "contents-folders", "asset-folders" })
         {
-            _contentsFolder = (Select("contents-folders").SelectedItem as FolderChoice)?.Path;
-            PresentFiles();
-        };
+            var folder = Select(key);
+            folder.SelectionChanged += (_, _) =>
+            { if (folder.SelectedItem is FolderChoice choice) SetContentsFolder(choice.Path); };
+        }
+        Select("files").SelectionChanged += (_, _) =>
+            SetContentsSelection((Select("files").SelectedItem as FileChoice)?.File.RelativePath);
+        Select("asset-tiles").SelectionChanged += (_, _) =>
+            SetContentsSelection((Select("asset-tiles").SelectedItem as AssetTile)?.RelativePath);
         Select("files").DoubleTapped += async (_, _) => await ActAsync("open-file");
         Select("files").KeyDown += async (_, e) =>
         { if (e.Key == Key.Enter) { e.Handled = true; await ActAsync("open-file"); } };
@@ -99,7 +116,8 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             if (e.Key == Key.Escape)
             {
-                if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
+                if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
+                else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { _showSceneCreation = false; ShowSceneDestination(); Present(); e.Handled = true; }
                 else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
                 else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
@@ -115,14 +133,133 @@ internal sealed partial class GamesWorkspacePage
                 { e.Handled = true; await ActAsync(tool); }
             }
         };
+        Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
+        Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
         PresentBrowsing();
+        PresentContentsBrowser();
     }
 
-    private bool MatchesKind(GodotProjectFile file) =>
-        Select("file-kind").SelectedItem is KindChoice { Graphs: true } ? IsGraphPath(file.RelativePath)
-            : Select("file-kind").SelectedItem is not KindChoice { Kind: { } kind } || file.Kind == kind;
+    private void SetContentsQuery(string query)
+    {
+        if (string.Equals(_contentsQuery, query, StringComparison.Ordinal)) return;
+        _contentsQuery = query;
+        if (!string.Equals(Input("file-search").Text ?? "", query, StringComparison.Ordinal))
+            Input("file-search").Text = query;
+        if (!string.Equals(Input("asset-search").Text ?? "", query, StringComparison.Ordinal))
+            Input("asset-search").Text = query;
+        PresentContentsBrowser();
+    }
+
+    private void SetContentsKind(int index)
+    {
+        if (_presentingContentsBrowser || index < 0) return;
+        index = Math.Clamp(index, 0, ContentsKindChoices.Length - 1);
+        if (index == _contentsKindIndex && Select("file-kind").SelectedIndex == index
+            && Select("asset-kind").SelectedIndex == index) return;
+        _contentsKindIndex = index;
+        _presentingContentsBrowser = true;
+        try
+        {
+            if (Select("file-kind").SelectedIndex != index) Select("file-kind").SelectedIndex = index;
+            if (Select("asset-kind").SelectedIndex != index) Select("asset-kind").SelectedIndex = index;
+        }
+        finally { _presentingContentsBrowser = false; }
+        PresentContentsBrowser();
+    }
+
+    private void SetContentsFolder(string? folder)
+    {
+        if (_presentingContentsBrowser) return;
+        if (string.Equals(_contentsFolder, folder, StringComparison.Ordinal)) return;
+        _contentsFolder = folder;
+        _presentingContentsBrowser = true;
+        try
+        {
+            foreach (var key in new[] { "contents-folders", "asset-folders" })
+            {
+                var select = Select(key);
+                if ((select.SelectedItem as FolderChoice)?.Path != folder)
+                    select.SelectedItem = select.Items.Cast<FolderChoice>()
+                        .FirstOrDefault(choice => choice.Path == folder) ?? select.Items.Cast<FolderChoice>().FirstOrDefault();
+            }
+        }
+        finally { _presentingContentsBrowser = false; }
+        PresentContentsBrowser();
+    }
+
+    private void SetContentsSelection(string? relative)
+    {
+        if (relative is null) return;
+        if (string.Equals(_contentsSelection, relative, StringComparison.Ordinal)) return;
+        _contentsSelection = relative;
+        if (_presentingContentsBrowser) return;
+        _presentingContentsBrowser = true;
+        try
+        {
+            var files = Select("files");
+            if ((files.SelectedItem as FileChoice)?.File.RelativePath != relative)
+                files.SelectedItem = files.Items.Cast<FileChoice>()
+                    .FirstOrDefault(choice => choice.File.RelativePath == relative);
+            var tiles = Select("asset-tiles");
+            if ((tiles.SelectedItem as AssetTile)?.RelativePath != relative)
+                tiles.SelectedItem = tiles.Items.Cast<AssetTile>()
+                    .FirstOrDefault(tile => tile.RelativePath == relative);
+        }
+        finally { _presentingContentsBrowser = false; }
+    }
+
+    private void PresentContentsBrowser()
+    {
+        PresentFiles();
+        PresentAssetTiles();
+    }
+
+    private bool MatchesContentsKind(GodotProjectFile file)
+    {
+        if (_contentsKindIndex < 0 || _contentsKindIndex >= ContentsKindChoices.Length) return true;
+        var choice = ContentsKindChoices[_contentsKindIndex];
+        return choice.Graphs ? IsGraphPath(file.RelativePath)
+            : choice.Kind is not { } kind || file.Kind == kind;
+    }
+
+    private bool MatchesContentsFolder(string relative)
+    {
+        if (_contentsFolder is null) return true;
+        var folder = AssetFolder(relative);
+        if (folder == "/") folder = "";
+        return string.Equals(folder, _contentsFolder, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private GodotProjectFile[] ContentsFiles()
+    {
+        if (_project is null) return [];
+        var query = _contentsQuery;
+        return _project.Files.Where(file => MatchesContentsKind(file)
+            && (query.Length == 0 || file.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+            && MatchesContentsFolder(file.RelativePath)).ToArray();
+    }
+
+    private void ShowContentsCreate()
+    {
+        _showContentsCreate = true;
+        Input("new-path").Text = _contentsFolder is { Length: > 0 } folder ? folder + "/" : "";
+        Present();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!_showContentsCreate) return;
+            Input("new-path").Focus();
+            Input("new-path").CaretIndex = Input("new-path").Text!.Length;
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+        Label("status", "Add a folder or a real source file in Contents. Imported files keep their originals and are never overwritten.");
+    }
+
+    private void CloseContentsCreate()
+    {
+        _showContentsCreate = false;
+        Present();
+    }
 
     private async Task ActBrowsingAsync(string action, CancellationToken token)
     {
@@ -152,7 +289,7 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateDirectoryAsync(Project().Root, relative, token);
                 await RefreshFilesAsync(token);
                 _contentsFolder = relative;
-                PresentFiles(); PresentContentsFolders();
+                PresentContentsFolders(); PresentContentsBrowser();
                 Input("new-path").Text = relative + "/";
                 Label("status", "Created folder " + relative + ". Import a file here or create a source file.");
                 break;
@@ -163,28 +300,32 @@ internal sealed partial class GamesWorkspacePage
                 break;
             }
             case "contents-import":
+            case "contents-import-files":
+            case "asset-import":
             {
                 await ImportFilesFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
                 break;
             }
             case "contents-add":
+            case "asset-add":
             {
-                var folder = ContentsFolder();
-                Input("new-path").Text = folder.Length == 0 ? "" : folder + "/";
-                Input("new-path").Focus(); Input("new-path").CaretIndex = Input("new-path").Text!.Length;
-                Label("status", "Type a folder name or file name in Add, then choose New folder, New source or New visual script. Existing files are never replaced.");
+                ShowContentsCreate();
+                break;
+            }
+            case "contents-create-close":
+            {
+                CloseContentsCreate();
                 break;
             }
             case "contents-up":
             {
                 if (_contentsFolder is null) { Label("status", "Showing all project contents."); break; }
-                if (_contentsFolder.Length == 0) _contentsFolder = null;
+                if (_contentsFolder.Length == 0) SetContentsFolder(null);
                 else
                 {
                     var slash = _contentsFolder.LastIndexOf('/');
-                    _contentsFolder = slash < 0 ? "" : _contentsFolder[..slash];
+                    SetContentsFolder(slash < 0 ? "" : _contentsFolder[..slash]);
                 }
-                PresentFiles(); PresentContentsFolders();
                 break;
             }
             case "open-diagnostic":
@@ -576,6 +717,14 @@ internal sealed partial class GamesWorkspacePage
         Input("output").Text = "";
         Input("new-path").Text = "";
         _contentsFolder = null;
-        PresentBrowsing(); PresentContentsFolders(); PresentFiles();
+        _contentsQuery = ""; _contentsKindIndex = 0; _contentsSelection = null; _showContentsCreate = false;
+        _presentingContentsBrowser = true;
+        try
+        {
+            Input("file-search").Text = ""; Input("asset-search").Text = "";
+            Select("file-kind").SelectedIndex = 0; Select("asset-kind").SelectedIndex = 0;
+        }
+        finally { _presentingContentsBrowser = false; }
+        PresentBrowsing(); PresentContentsFolders(); PresentContentsBrowser();
     }
 }

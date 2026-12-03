@@ -325,12 +325,14 @@
                 <Container Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="1fr" CellGap="0" IsVisible="{Binding Games.AssetDrawer}" ClipToBounds="True" id="games-auto-295">
                   <Container id="games-asset-drawer-resize" Row="0" Height="4" MinHeight="4" AccessibleName="Resize the contents browser" />
                   <Container Row="1" Type="Vertical Stack" CellGap="5" Padding="10 5 10 8" Background="{Resource CuiPanelBrush}" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297">
-                    <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto" CellGap="6" id="games-auto-298">
+                    <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto Auto" CellGap="6" id="games-auto-298">
                       <Text Text="Contents" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-299" />
                       <Input id="games-asset-search" Column="1" Type="Text" AccessibleName="Search project contents" PlaceholderText="Search contents" FontSize="11" MinHeight="26" />
                       <Input id="games-asset-kind" Column="2" Type="Select" AccessibleName="Filter contents by kind" FontSize="11" MinHeight="26" Width="130" />
                       <Input id="games-asset-folders" Column="3" Type="Select" AccessibleName="Project folder" FontSize="11" MinHeight="26" Width="150" />
                       <Container Column="4" Type="Horizontal Stack" CellGap="2" id="games-auto-303">
+                        <Button id="games-asset-add" Content="+ Add" FontSize="11" FontWeight="650" Padding="9 4" MinHeight="26" Tooltip="Add content to the current folder" AccessibleName="Add content to the current game folder" />
+                        <Button id="games-asset-import" Content="Import" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="26" Tooltip="Import files into the current folder" AccessibleName="Import files into the current game folder" />
                         <Button id="games-asset-refresh" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Refresh contents" AccessibleName="Refresh the project contents list">
                           <Image Source="icon:refresh" Width="14" Height="14" id="games-auto-305" />
                         </Button>
@@ -457,17 +459,6 @@
                   <Button id="games-open-node-script" Content="Open node script" />
                   <Button id="games-view-scene" Content="View scene source" />
                 </Container>
-              </Container>
-              <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-409">
-                <Text Text="Add to this folder" FontWeight="650" FontSize="12" id="games-auto-410" />
-                <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="scripts/new_script.gd" />
-                <Container Type="Wrap" CellGap="6" id="games-auto-412">
-                  <Button id="games-new-script" Content="New source" />
-                  <Button id="games-graph-new" Content="New visual script" />
-                  <Button id="games-new-folder" Content="New folder" />
-                  <Button id="games-import-asset" Content="Import…" AccessibleName="Import files from the file manager" />
-                </Container>
-                <Text Text="Type a name or path, or end a folder path with /. Visual scripts end in .9to1graph.json. Existing files are kept; imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
               </Container>
             </Container>
 
@@ -607,6 +598,28 @@
                   </Container>
                 </Container>
               </Container>
+            </Container>
+          </Container>
+
+          <!-- Contextual Contents creation dialog; never a permanent form. -->
+          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ContentsCreate}" Background="Transparent" IsHitTestVisible="True" id="games-contents-create-layer">
+            <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-contents-create-dialog">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-contents-create-heading">
+                <Text Text="Add to Contents" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-contents-create-title" />
+                <Button id="games-contents-create-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add contents dialog">
+                  <Image Source="icon:close" Width="14" Height="14" id="games-contents-create-close-icon" />
+                </Button>
+              </Container>
+              <Text id="games-contents-create-folder" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
+              <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.gd" MinHeight="30" />
+              <Container Type="Wrap" CellGap="6" id="games-auto-412">
+                <Button id="games-new-folder" Content="Create folder" FontWeight="650" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-script" Content="New source" Padding="11 5" MinHeight="30" />
+                <Button id="games-graph-new" Content="New visual script" Padding="11 5" MinHeight="30" />
+                <Button id="games-import-asset" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
+                <Button id="games-contents-import-files" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
+              </Container>
+              <Text Text="Type a name or path, or end a folder path with /. Visual scripts end in .9to1graph.json. Existing files are kept; imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>
           </Container>
 

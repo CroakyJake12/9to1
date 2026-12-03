@@ -74,7 +74,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-folder".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders".Split(' ')) Mount(key, new ComboBox());
@@ -87,7 +87,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -122,7 +122,6 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (!_draftTimer.IsEnabled) _draftTimer.Start();
             PresentSource();
         };
-        Input("file-search").TextChanged += (_, _) => PresentFiles();
         Input("project-search").TextChanged += (_, _) => PresentProjects();
         Select("recent").SelectionChanged += (_, _) =>
         { PresentProjectCard(); };
@@ -215,6 +214,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "clear-search": Input("project-search").Text = ""; break;
                 case "new-script": case "new-folder": case "import-asset":
                 case "contents-add": case "contents-import": case "contents-up":
+                case "contents-create-close": case "contents-import-files": case "asset-add": case "asset-import":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects": SetWorkspaceView("projects"); break;
@@ -536,8 +536,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     ? "Recovered an unsaved draft. Review and save it explicitly."
                     : "Recovered an unsaved draft, but the disk source changed. Saving will refuse the conflict; copy your draft before resolving it.");
             }
-            Select("files").SelectedItem = (Select("files").ItemsSource as IEnumerable<FileChoice>)?
-                .FirstOrDefault(x => x.File.RelativePath == relative);
+            _contentsSelection = relative;
+            PresentContentsBrowser();
             PresentSourceContext(relative, Input("source").Text ?? "");
             _selectionPreferenceChanged = true;
             _preferences = _preferences with { SelectedRoot = project.Root, SelectedFile = relative };
@@ -635,16 +635,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     }
     private void PresentFiles()
     {
-        var selected = (Select("files").SelectedItem as FileChoice)?.File.RelativePath;
-        var query = Input("file-search").Text?.Trim() ?? "";
-        var inFolder = _contentsFolder;
-        var files = _project?.Files.Where(x => MatchesKind(x)
-                && x.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && (inFolder is null || string.Equals(AssetFolder(x.RelativePath) == "/" ? "" : AssetFolder(x.RelativePath), inFolder, StringComparison.OrdinalIgnoreCase)))
-            .Select(x => new FileChoice(x)).ToArray() ?? [];
-        Select("files").ItemsSource = files;
-        Select("files").SelectedItem = files.FirstOrDefault(x => x.File.RelativePath == selected) ?? files.FirstOrDefault();
-        var scope = inFolder is null ? "in this project" : inFolder.Length == 0 ? "in the project root" : "in " + inFolder;
+        var files = ContentsFiles().Select(file => new FileChoice(file)).ToArray();
+        _presentingContentsBrowser = true;
+        try
+        {
+            Select("files").ItemsSource = files;
+            var selected = files.FirstOrDefault(choice => choice.File.RelativePath == _contentsSelection);
+            Select("files").SelectedItem = selected ?? files.FirstOrDefault();
+            _contentsSelection = (Select("files").SelectedItem as FileChoice)?.File.RelativePath;
+        }
+        finally { _presentingContentsBrowser = false; }
+        var scope = _contentsFolder is null ? "in this project" : _contentsFolder.Length == 0 ? "in the project root" : "in " + _contentsFolder;
         Label("file-count", $"{files.Length} matching files {scope}" + (_project?.Truncated == true ? " · listing capped at the supported file limit" : ""));
         PresentContentsPath();
     }
@@ -724,6 +725,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.Scene", destination == "scene");
         _bindings.Set("Games.ContentsView", destination == "assets");
         _bindings.Set("Games.SettingsView", destination == "settings");
+        _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         _bindings.Set("Games.SourcePane", _activeView == "development");
         // The engine status row belongs to an open project. A refusal while choosing a
         // project (no folder picked, no native picker, no open project) is reported
@@ -737,7 +739,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up".Split(' '))
+        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
