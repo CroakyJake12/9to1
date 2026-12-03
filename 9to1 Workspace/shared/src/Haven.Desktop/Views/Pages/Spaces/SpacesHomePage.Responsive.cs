@@ -15,7 +15,7 @@ public sealed partial class SpacesHomePage
     {
         get
         {
-            var railWidth = _sidebarViewportWidth < 760 ? 48 : 60;
+            var railWidth = 60;
             var sidebarWidth = WorkspaceOwnsContextualNavigation || _controller.State.SidebarCollapsed
                 ? 0 : _sidebarViewportWidth < 1000 ? 210 : 232;
             return $"{railWidth} {sidebarWidth} 1fr";

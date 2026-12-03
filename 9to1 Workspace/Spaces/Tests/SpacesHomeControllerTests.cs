@@ -169,7 +169,11 @@ public sealed class SpacesHomeControllerTests
         await controller.LoadAsync();
         controller.OpenManage();
         if (overflow) controller.ToggleSpaceOverflow();
-        else controller.ToggleSpaceSwitcher();
+        else
+        {
+            controller.SetSelectorPresentation(SpacesSelectorPresentation.Dropdown);
+            controller.ToggleSpaceSwitcher();
+        }
         Assert.False(await controller.SelectSpaceAsync(Guid.NewGuid()));
         Assert.True(controller.State.IsManaging);
         Assert.Equal(overflow, controller.State.SpaceOverflowOpen);
@@ -830,6 +834,44 @@ public sealed class SpacesHomeControllerTests
             Actions.Add(action);
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task Exclusive_selector_presentation_never_shows_both_and_preserves_the_selection()
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var controller = new SpacesHomeController(registry);
+        await controller.LoadAsync();
+        var selected = controller.State.Selection!.Id;
+        var bindings = new SpacesHomeCuiBindings(() => controller.State, (_, _, _) => ValueTask.CompletedTask);
+        bindings.Refresh();
+        Assert.Equal(SpacesSelectorPresentation.Sidebar, controller.State.SelectorPresentation);
+        controller.ToggleSpaceSwitcher();
+        Assert.False(controller.State.SpaceSwitcherOpen);
+        controller.ToggleSpaceOverflow();
+        Assert.True(controller.State.SpaceOverflowOpen);
+        Assert.True(bindings.TryGetValue("spaces.sidebarSelector", out var sidebarRail));
+        Assert.Equal(true, sidebarRail);
+        Assert.True(bindings.TryGetValue("spaces.dropdownSelector", out var dropdownTitle));
+        Assert.Equal(false, dropdownTitle);
+
+        controller.SetSelectorPresentation(SpacesSelectorPresentation.Dropdown);
+        bindings.Refresh();
+        Assert.Equal(SpacesSelectorPresentation.Dropdown, controller.State.SelectorPresentation);
+        Assert.False(controller.State.SpaceOverflowOpen);
+        Assert.False(controller.State.SpaceSwitcherOpen);
+        Assert.False(controller.State.SidebarCollapsed);
+        controller.ToggleSpaceOverflow();
+        Assert.False(controller.State.SpaceOverflowOpen);
+        controller.ToggleSpaceSwitcher();
+        Assert.True(controller.State.SpaceSwitcherOpen);
+        Assert.True(bindings.TryGetValue("spaces.layoutColumns", out var dropdownColumns));
+        Assert.Equal("0 232 1fr", dropdownColumns);
+
+        controller.SetSelectorPresentation(SpacesSelectorPresentation.Sidebar);
+        Assert.False(controller.State.SpaceSwitcherOpen);
+        Assert.Equal(SpacesSelectorPresentation.Sidebar, controller.State.SelectorPresentation);
+        Assert.Equal(selected, controller.State.Selection!.Id);
     }
 
     private sealed class QueuedAdmissionHost : ISpacesActionHost, ISpacesActionAdmissionHost

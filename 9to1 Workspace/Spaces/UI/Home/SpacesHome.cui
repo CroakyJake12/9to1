@@ -50,6 +50,7 @@
     <Action name="ToggleSidebar" command="spaces.toggle-sidebar" />
     <Action name="ToggleSwitcher" command="spaces.toggle-space-switcher" />
     <Action name="ToggleOverflow" command="spaces.toggle-space-overflow" />
+    <Action name="ToggleSelectorPresentation" command="spaces.toggle-selector-presentation" />
     <Action name="CloseSwitcher" command="spaces.close-space-switcher" />
     <Action name="CloseOverflow" command="spaces.close-space-overflow" />
     <Action name="MoveSelected" command="spaces.move" parameter="{Binding selection.id}" />
@@ -64,7 +65,13 @@
       <Container id="spaces-body" Type="Overlay" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiWorkspaceBrush}">
         <Container id="spaces-layout" Type="Grid" RowSizes="66 1fr" ColumnSizes="{Binding spaces.layoutColumns}" CellGap="0" Background="{Resource CuiChromeMaterial}">
           <Container id="space-app-header" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiChromeMaterial}" AccessibleName="Current Space">
-            <Button id="space-switcher" action="ToggleSwitcher" accessible-name="Switch Space" Tooltip="Switch to another Space" Height="66" MinHeight="44" Padding="7 0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
+            <!-- V7 exclusive Space selector: Sidebar mode shows only the Space identity header;
+                 Dropdown mode shows the title selector with its chevron. -->
+            <Container id="space-heading" Type="Grid" ColumnSizes="25 1fr" CellGap="13" VerticalAlignment="Center" Padding="7 0" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
+              <Image id="space-heading-icon-static" Source="{Binding selection.iconSource}" Width="25" Height="25" VerticalAlignment="Center" />
+              <Text Column="1" id="space-heading-name-static" Text="{Binding selection.name}" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Container>
+            <Button id="space-switcher" action="ToggleSwitcher" accessible-name="Switch Space" Tooltip="Switch to another Space" IsVisible="{Binding spaces.dropdownSelector, fallback=false}" Height="66" MinHeight="44" Padding="7 0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
               <Container Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
                 <Image id="space-heading-icon" Source="{Binding selection.iconSource}" Width="25" Height="25" VerticalAlignment="Center" />
                 <Text Column="1" id="space-heading-name" Text="{Binding selection.name}" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -72,7 +79,7 @@
               </Container>
             </Button>
           </Container>
-          <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiChromeMaterial}">
+          <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
             <Container id="spaces-primary-rail" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" CellGap="{Binding spaces.railGap}">
               <Repeat id="first-party-spaces" Source="{Binding spaces.primaryRail}" As="space" Key="{Binding space.id}">
                 <Container id="first-party-space" Type="Vertical Stack">
@@ -275,7 +282,7 @@
           -->
           <Container id="space-app-content" Row="0" RowSpan="2" accessible-name="Space workspace" Type="Overlay" Column="2" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12" />
           <Container id="space-details" Row="0" RowSpan="2" accessible-name="Selected Space" Column="2" Type="Vertical Stack" Padding="32 28 32 30" Background="{Resource CuiWorkspaceBrush}" CornerRadius="30" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
-            <Text id="spaces-heading" text="Your Spaces" font-size="24" font-weight="750" IsVisible="{Binding spaces.isManaging}" foreground="{Resource CuiTextBrush}" />
+            <Text id="spaces-heading" text="Manage Spaces" font-size="24" font-weight="750" IsVisible="{Binding spaces.isManaging}" foreground="{Resource CuiTextBrush}" />
             <!-- While the manager is open over a mounted Space workspace, an explicit Return restores
                  the SAME mounted workspace/chat instance; it never detaches or changes the chat. -->
             <If Condition="{Binding spaces.isManaging}">
@@ -442,6 +449,10 @@
                     </Container>
                   </Button>
                 </Repeat>
+                <!-- Dropdown mode omits the rail, so Browse/Manage Spaces remains reachable here. -->
+                <Container Type="Vertical Stack" Height="1" Margin="6 4" Background="{Resource CuiLineBrush}" />
+                <Button id="space-switcher-manage" action="ManageSelected" content="Browse Spaces" accessible-name="Browse Spaces" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14" />
+                <Button id="space-switcher-selector-mode" action="ToggleSelectorPresentation" content="{Binding spaces.selectorModeLabel}" accessible-name="{Binding spaces.selectorModeLabel}" Tooltip="{Binding spaces.selectorModeDescription}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14" />
               </Container>
           </Container>
           </If>
@@ -449,6 +460,7 @@
           <Container id="spaces-overflow-float" Type="Floating" Target="space-overflow" Placement="RightOf" Action="CloseOverflow">
               <Container id="space-overflow-actions" role="menu" accessible-name="Space quick actions" Type="Vertical Stack" Width="260" MaxHeight="340" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" CellGap="4" Padding="8" Background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
                 <Button id="space-sidebar-collapse" action="ToggleSidebar" content="Collapse sidebar" accessible-name="Collapse this sidebar" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
+                <Button id="space-selector-mode" action="ToggleSelectorPresentation" content="{Binding spaces.selectorModeLabel}" accessible-name="{Binding spaces.selectorModeLabel}" Tooltip="{Binding spaces.selectorModeDescription}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Button id="space-overflow-manage" action="ManageSelected" content="Manage Space" accessible-name="Manage selected Space" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Button id="space-overflow-rename" action="RenameSelected" content="Rename Space" accessible-name="Rename selected Space" Interactive="{Binding selection.canEdit}" Padding="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="6" />
                 <Button id="space-overflow-archive" action="ArchiveSelected" content="Archive Space" accessible-name="Archive selected Space" Interactive="{Binding selection.canEdit}" Padding="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="6" />

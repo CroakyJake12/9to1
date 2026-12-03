@@ -42,6 +42,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     private readonly SpacesHomeCuiBindings _bindings;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
+    private readonly SpacesSelectorPreferences? _selectorPreferences;
     private readonly CuiSceneHost _host;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly object _gate = new();
@@ -112,12 +113,14 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         Func<SpacesHomeSelection, CancellationToken, Task<IReadOnlyList<SpacesHomeSidebarRow>>>? sidebarItemsProvider = null,
         Func<Guid, string, CancellationToken, Task<IReadOnlyList<SpacesHomeConversationRow>>>? conversationSearchProvider = null,
         Func<IReadOnlyList<SpacesHomeConversationRow>, Action<bool>, CancellationToken, Task>? publishConversationRows = null,
-        CuiThemePreferenceContext? interfaceTheme = null)
+        CuiThemePreferenceContext? interfaceTheme = null,
+        SpacesSelectorPreferences? selectorPreferences = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         if (navigationHost is null) throw new ArgumentNullException(nameof(navigationHost));
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _interfaceTheme = interfaceTheme;
+        _selectorPreferences = selectorPreferences;
         _conversationsProvider = conversationsProvider;
         _conversationSearchProvider = conversationSearchProvider;
         _publishConversationRows = publishConversationRows;
@@ -220,11 +223,92 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         original.DemandPublication();
         var init = InvokeOriginalSource(() => _controller.LoadAsync(token));
         await original.AwaitAsync(init).ConfigureAwait(false);
+        await original.AwaitAsync(LoadSelectorPreferenceAsync(token)).ConfigureAwait(false);
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
             original.DemandPublication();
             _bindings.Refresh();
         }).GetTask()).ConfigureAwait(false);
+    }
+
+    /// <summary>Applies the saved V7 exclusive selector presentation. A missing store defaults to the
+    /// Sidebar presentation; a read failure is reported in the status line and never invent a saved
+    /// choice.</summary>
+    private async Task LoadSelectorPreferenceAsync(CancellationToken token)
+    {
+        if (_selectorPreferences is null) return;
+        try
+        {
+            var snapshot = await _selectorPreferences.ReadAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _controller.SetSelectorPresentation(snapshot.Preference.Presentation);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _controller.SetSelectorPresentation(SpacesSelectorPresentation.Sidebar,
+                "The saved Space selector preference could not be read; the rail is shown.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _controller.SetSelectorPresentation(SpacesSelectorPresentation.Sidebar,
+                "The Space selector preference is unavailable for this profile; the rail is shown.");
+        }
+        catch (InvalidOperationException)
+        {
+            _controller.SetSelectorPresentation(SpacesSelectorPresentation.Sidebar,
+                "The Space selector preference could not be loaded; the rail is shown.");
+        }
+    }
+
+    /// <summary>Toggles the exclusive Space selector presentation and persists it through the
+    /// profile-scoped settings owner. A refused save keeps the saved presentation and reports why, so
+    /// the rendered selector never silently disagrees with the retained choice.</summary>
+    private async Task ToggleSelectorPresentationAsync(CancellationToken token)
+    {
+        var next = _controller.State.SelectorPresentation == SpacesSelectorPresentation.Sidebar
+            ? SpacesSelectorPresentation.Dropdown
+            : SpacesSelectorPresentation.Sidebar;
+        if (_selectorPreferences is null || !_selectorPreferences.CanEdit)
+        {
+            _controller.SetSelectorPresentation(next,
+                "The Space selector changed for this session; this host cannot save the preference.");
+            return;
+        }
+        try
+        {
+            var snapshot = await _selectorPreferences.ReadAsync(token).ConfigureAwait(false);
+            var saved = await _selectorPreferences.SaveAsync(snapshot,
+                snapshot.Preference with { Presentation = next }, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _controller.SetSelectorPresentation(saved.Saved
+                ? next
+                : saved.Current.Preference.Presentation,
+                saved.Saved
+                    ? next == SpacesSelectorPresentation.Sidebar ? "Space rail shown." : "Space selector shown."
+                    : "The saved Space selector changed on another device; its saved presentation is shown.");
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _controller.SetSelectorPresentation(_controller.State.SelectorPresentation,
+                "The saved Space selector preference is invalid; the current presentation is retained.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _controller.SetSelectorPresentation(_controller.State.SelectorPresentation,
+                "The authenticated profile changed; the current Space selector presentation is retained.");
+        }
+        catch (InvalidOperationException)
+        {
+            _controller.SetSelectorPresentation(_controller.State.SelectorPresentation,
+                "The Space selector preference could not be saved; the current presentation is retained.");
+        }
+        catch (NotSupportedException)
+        {
+            _controller.SetSelectorPresentation(_controller.State.SelectorPresentation,
+                "This host cannot persist the Space selector preference; the current presentation is retained.");
+        }
     }
 
     private void OnControllerStateChanged(SpacesHomeViewState state)
@@ -330,9 +414,11 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                     : (compact ? 120 : _sidebarViewportWidth < 1000 ? 220 : 300);
                 value = path switch
                 {
-                    "spaces.railPadding" => compact ? "3 12" : "7 15",
+                    // The 60 DIP rail keeps a 44 DIP touch target inside its scroll viewport;
+                    // only vertical padding remains so the rail itself is not clipped.
+                    "spaces.railPadding" => compact ? "0 12" : "0 15",
                     "spaces.railGap" => compact ? 10 : 13,
-                    "spaces.railButtonSize" => compact ? 36 : 43,
+                    "spaces.railButtonSize" => 44,
                     "spaces.railCornerRadius" => compact ? 11 : 14,
                     "spaces.navRowHeight" => compact ? 44 : 40,
                     _ => catalogueWidth
@@ -591,6 +677,9 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 break;
             case "spaces.toggle-space-switcher":
                 InvokeOriginalSource(_controller.ToggleSpaceSwitcher);
+                break;
+            case "spaces.toggle-selector-presentation":
+                await original.AwaitAsync(InvokeOriginalSource(() => ToggleSelectorPresentationAsync(token))).ConfigureAwait(false);
                 break;
             case "spaces.toggle-space-overflow":
                 InvokeOriginalSource(_controller.ToggleSpaceOverflow);

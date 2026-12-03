@@ -265,6 +265,8 @@
     <Compile Include="AppStartupTransitionCloseReplannerTests.cs" />
     <Compile Include="SpacesBrowseAppContentSessionRetirementTests.cs" />
     <Compile Include="SpacesHomePageTests.cs" />
+    <Compile Include="SpacesSelectorPreferencesTests.cs" />
+    <Compile Include="SpacesSelectorPersistenceTests.cs" />
     <Compile Include="StudyWorkspaceProjectionTests.cs" />
     <Compile Include="StudyWorkspaceTopicEditingTests.cs" />
     <Compile Include="../Haven.Infrastructure.Tests/StudyTopicRepositoryTests.cs" Link="StudyTopicRepositoryTests.cs" />

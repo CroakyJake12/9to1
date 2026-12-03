@@ -152,7 +152,7 @@ public sealed class SpacesHomeNativeRenderingTests
 
                 var manageButton = FindButton(root, "manage-spaces");
                 Assert.True(manageButton.Bounds.Width >= 44 && manageButton.Bounds.Height >= 24,
-                    "Manage Spaces rail button must remain a usable touch target.");
+                    $"Manage Spaces rail button must remain a usable touch target. Actual: {manageButton.Bounds.Width}x{manageButton.Bounds.Height}; visible={manageButton.IsEffectivelyVisible}; rail={rail.Bounds.Width}");
             }
             finally
             {
