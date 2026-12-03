@@ -55,8 +55,8 @@ public static class HomeModelContextPolicy
             case HomeModelContextPolicyMode.Auto:
                 var auto = capacity >= GenerousTargetTokens ? GenerousTargetTokens : effective;
                 var explanation = capacity >= GenerousTargetTokens
-                    ? $"Auto selected {auto:N0} tokens; this model supports the generous {GenerousTargetTokens:N0}-token target."
-                    : $"Auto selected the largest validated allocation this model supports: {auto:N0} tokens.";
+                    ? $"Auto selected {auto:N0} tokens; the model reports capacity for the generous {GenerousTargetTokens:N0}-token target. Device and runtime admission remain separate."
+                    : $"Auto selected the largest allocation this model reports: {auto:N0} tokens. Device and runtime admission remain separate.";
                 return new(true, "AutoSelected", explanation, request.Mode, request.RequestedTokens, auto, capacity);
 
             case HomeModelContextPolicyMode.Manual:

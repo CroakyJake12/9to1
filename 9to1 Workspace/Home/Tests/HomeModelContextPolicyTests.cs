@@ -22,7 +22,7 @@ public sealed class HomeModelContextPolicyTests
     }
 
     [Fact]
-    public void Auto_discloses_the_largest_validated_allocation_when_the_target_is_unsupported()
+    public void Auto_discloses_the_largest_allocation_the_model_reports_when_the_target_exceeds_capacity()
     {
         var decision = HomeModelContextPolicy.Evaluate(
             new(HomeModelContextPolicyMode.Auto), 32_768);
