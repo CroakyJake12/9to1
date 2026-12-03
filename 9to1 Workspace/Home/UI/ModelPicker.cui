@@ -102,21 +102,33 @@
             <Container id="compact-model-picker-effort" Type="Vertical Stack" CellGap="4" Padding="10 17 10 14">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
                 <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
-                <Text id="compact-model-picker-reasoning" Column="1" Text="{Binding CompactReasoning}" FontSize="13" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" />
+                <Text id="compact-model-picker-reasoning" Column="1" Text="{Binding CompactRequestedReasoning}" FontSize="13" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" TextAlignment="Right" />
               </Container>
-              <If condition="{Binding HasCompactReasoningChoices}">
-                <Input id="compact-model-reasoning-slider" Type="Slider" Minimum="0"
-                       Maximum="{Binding CompactReasoningMaximum}" Value="{Binding CompactReasoningOrdinal, Mode=TwoWay}"
-                       TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                       AccessibleName="Reasoning effort" AccessibleDescription="Select an advertised reasoning level."
-                       IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
-                <Container Type="Wrap" CellGap="4">
-                  <Repeat Source="{Binding CompactReasoningChoices}" As="choice" Key="{Binding choice.Identity}" Panel="Wrap">
-                    <Button Action="SelectReasoningLevel" Content="{Binding choice.Label}"
-                            AccessibleName="{Binding choice.Id}" IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}"
-                            Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="2 0" FontSize="14" FontWeight="650" />
-                  </Repeat>
+              <If condition="{Binding HasCompactReasoningSlider}">
+                <Input id="compact-model-reasoning-slider" Type="Slider" Minimum="0" Maximum="100"
+                       TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
+                       Value="{Binding CompactRequestedReasoningPercentage, Mode=TwoWay}"
+                       AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
+                       IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                  <Text id="compact-model-reasoning-quick" Text="Quick" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="compact-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
+              </If>
+              <If condition="{Binding IsCompactReasoningFixed}">
+                <Text id="compact-model-reasoning-fixed" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </If>
+              <If condition="{Binding HasCompactReasoningUnavailable}">
+                <Text id="compact-model-reasoning-unavailable" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </If>
+              <If condition="{Binding HasCompactEffectiveReasoning}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="20">
+                  <Text Text="Effective reasoning" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Text id="compact-model-reasoning-effective" Column="1" Text="{Binding CompactEffectiveReasoning}" FontSize="12" FontWeight="650" TextAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </Container>
+              </If>
+              <If condition="{Binding HasCompactReasoningSlider}">
+                <Text id="compact-model-reasoning-mapping" Text="{Binding CompactReasoningExplanation}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </If>
             </Container>
             <Container id="compact-model-picker-disclosures" Type="Vertical Stack" CellGap="4" Padding="0 4 0 0">
@@ -324,7 +336,7 @@
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="18">
                       <Text Text="Effective reasoning" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text Column="1" Text="{Binding CompactReasoning}" FontSize="12" FontWeight="650" TextWrapping="Wrap" TextAlignment="Right" />
+                      <Text Column="1" Text="{Binding CompactEffectiveReasoning}" FontSize="12" FontWeight="650" TextWrapping="Wrap" TextAlignment="Right" />
                     </Container>
                   </Container>
                 </Container>
@@ -332,25 +344,30 @@
                   <Container id="settings-model-reasoning" Type="Vertical Stack" CellGap="4">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
                       <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
-                      <Text id="settings-model-reasoning-value" Column="1" Text="{Binding CompactReasoning}" FontSize="13" FontWeight="750"
+                      <Text id="settings-model-reasoning-value" Column="1" Text="{Binding CompactRequestedReasoning}" FontSize="13" FontWeight="750"
                             Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Right" />
                     </Container>
-                    <If condition="{Binding HasCompactReasoningChoices}">
-                      <Input id="settings-model-reasoning-slider" Type="Slider" Minimum="0"
-                             Maximum="{Binding CompactReasoningMaximum}" Value="{Binding CompactReasoningOrdinal, Mode=TwoWay}"
-                             TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                             AccessibleName="Reasoning effort" AccessibleDescription="Select an advertised reasoning level."
-                             IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
-                      <Container Type="Wrap" CellGap="4">
-                        <Repeat Source="{Binding CompactReasoningChoices}" As="choice" Key="{Binding choice.Identity}" Panel="Wrap">
-                          <Button Action="SelectReasoningLevel" Content="{Binding choice.Label}"
-                                  AccessibleName="{Binding choice.Id}" IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}"
-                                  Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="2 0" FontSize="14" FontWeight="650" />
-                        </Repeat>
+                    <If condition="{Binding HasCompactReasoningSlider}">
+                      <Input id="settings-model-reasoning-slider" Type="Slider" Minimum="0" Maximum="100"
+                             TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
+                             Value="{Binding CompactRequestedReasoningPercentage, Mode=TwoWay}"
+                             AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
+                             IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
+                      <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                        <Text id="settings-model-reasoning-quick" Text="Quick" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="settings-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
                       </Container>
                     </If>
-                    <Text Text="Requested effort maps to the model's supported levels when the route connects." FontSize="11" FontWeight="550"
-                          Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <If condition="{Binding IsCompactReasoningFixed}">
+                      <Text id="settings-model-reasoning-fixed" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </If>
+                    <If condition="{Binding HasCompactReasoningUnavailable}">
+                      <Text id="settings-model-reasoning-unavailable" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </If>
+                    <If condition="{Binding HasCompactReasoningSlider}">
+                      <Text Text="{Binding CompactReasoningExplanation}" FontSize="11" FontWeight="550"
+                            Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </If>
                   </Container>
                   <Button id="settings-model-context" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
                           Background="{Resource CuiTransparentBrush}" Padding="10" MinHeight="46" CornerRadius="12" BorderWidth="0">

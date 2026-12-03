@@ -1,3 +1,4 @@
+using Haven.Core;
 using HavenOS.Home.Core;
 
 namespace HavenOS.Home;
@@ -21,6 +22,27 @@ public sealed partial class HomeModelPickerCuiSurface
         if (choices[ordinal].IsSelected) return true;
         return choices[ordinal].TryGetValue("Selection", out var row) &&
             (selection = row as HomeModelPickerReasoningLevelSelection) is not null;
+    }
+
+    /// <summary>Applies a V7 0–100 step-10 requested percentage onto the effective model's actual
+    /// advertised levels. The requested position is retained per role even when it maps to a different
+    /// supported level, and a no-op selection still records the request. Returns false when no
+    /// interactive slider is available; otherwise a null selection means the mapped level is already
+    /// the current effective selection and no commit is required.</summary>
+    public bool TryGetRequestedReasoningSelection(double value, out HomeModelPickerReasoningLevelSelection? selection)
+    {
+        selection = null;
+        if (!HasCompactReasoningSlider || !CanSetCompactRequestedReasoning) return false;
+        if (!ReasoningRequestMapping.TrySnapRequestedPercentage(value, out var requested)) return false;
+        var mapping = ReasoningRequestMapping.Map(requested, EffectiveAdvertisedReasoningIds);
+        if (!mapping.HasEffectiveLevel || mapping.EffectiveLevelId is not { } levelId) return false;
+        if (EffectiveProviderId is not { } providerId || EffectiveModelId is not { } modelId) return false;
+
+        _requestedReasoningPercentages[CompactRole] = requested;
+        NotifyChanged();
+        if (string.Equals(levelId, EffectiveSelectedReasoningId, StringComparison.Ordinal)) return true;
+        selection = new HomeModelPickerReasoningLevelSelection(providerId, modelId, EffectiveArtifactRevision, levelId);
+        return true;
     }
 
     public bool SetModelQuery(string? query)

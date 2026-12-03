@@ -4,6 +4,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using Dulche.Runtime;
 using Haven.Application;
+using Haven.Core;
 using Haven.Application.Haven;
 using HavenOS.Home.Core;
 
@@ -64,6 +65,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private HomeModelRouteContract? _mainRoute;
     private HomeModelRouteContract? _voiceRoute;
     private readonly HashSet<(string Role, string Section)> _compactSections = new();
+    private readonly Dictionary<string, int> _requestedReasoningPercentages = new(StringComparer.Ordinal);
     private string? _compactStatus;
 
     internal const string MainRole = "chat";
@@ -136,9 +138,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     ? new HomeModelPickerCatalogueRow(entry).TryGetValue("HardwareFit", out var fit) ? fit : "Not reported"
                     : "Not checked";
                 return true;
-            case "CanCommitReasoningLevel":
-                value = !_preparationWaiting && State is { IsBusy: false, HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
-                return true;
+            case "CanCommitReasoningLevel": value = CanCommitCompactReasoningLevel; return true;
             case "CompactMainAccent": value = CompactRole == MainRole ? "Secondary" : "None"; return true;
             case "CompactVoiceAccent": value = CompactRole == VoiceRole ? "Secondary" : "None"; return true;
             case "CompactVisionAccent": value = CompactRole == VisionRole ? "Secondary" : "None"; return true;
@@ -170,6 +170,18 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                 return true;
             case "CompactReasoningChoices": value = CompactReasoningChoices; return true;
             case "HasCompactReasoningChoices": value = CompactReasoningChoices.Count > 0; return true;
+            // V7 requested/effective reasoning mapping. The requested value is the 0–100 step-10
+            // Quick-to-Deep scale; the effective value is the model's actual supported level.
+            case "CompactRequestedReasoning": value = CompactRequestedReasoningLabel; return true;
+            case "CompactRequestedReasoningPercentage": value = CompactRequestedReasoningPercentageValue; return true;
+            case "HasCompactReasoningControl": value = HasCompactReasoningControl; return true;
+            case "HasCompactReasoningSlider": value = HasCompactReasoningSlider; return true;
+            case "IsCompactReasoningFixed": value = IsCompactReasoningFixed; return true;
+            case "HasCompactReasoningUnavailable": value = HasCompactReasoningUnavailable; return true;
+            case "CompactEffectiveReasoning": value = CompactEffectiveReasoningLabel; return true;
+            case "HasCompactEffectiveReasoning": value = HasCompactEffectiveReasoning; return true;
+            case "CompactReasoningExplanation": value = CompactReasoningExplanation; return true;
+            case "CanSetCompactRequestedReasoning": value = CanSetCompactRequestedReasoning; return true;
             case "CompactContextCapacity":
                 value = CompactCatalogueModel?.ContextWindow is { } capacity && capacity > 0 ? $"{capacity:N0} tokens" : "Capacity unknown";
                 return true;
@@ -247,6 +259,70 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     private string SettingsModelStateValue =>
         CompactModelStateValue is { Length: > 0 } state ? state : "Not configured";
+
+    private bool HasEffectiveReasoningModel =>
+        !string.IsNullOrWhiteSpace(EffectiveProviderId) && !string.IsNullOrWhiteSpace(EffectiveModelId);
+
+    /// <summary>The per-role V7 requested percentage. Each role keeps its own position, so choosing a
+    /// model in another role never moves the requested value of this one.</summary>
+    private int? RequestedReasoningPercentage =>
+        _requestedReasoningPercentages.TryGetValue(CompactRole, out var value) ? value : null;
+
+    /// <summary>The requested percentage mapped onto this model's actual advertised levels. Null when
+    /// no request exists yet; an unavailable/fixed model is still reported through the state bindings.</summary>
+    private ReasoningRequestMapping? RequestedReasoningMapping =>
+        HasEffectiveReasoningModel && RequestedReasoningPercentage is { } requested &&
+        EffectiveAdvertisedReasoningIds.Count > 0
+            ? ReasoningRequestMapping.Map(requested, EffectiveAdvertisedReasoningIds)
+            : null;
+
+    private string CompactRequestedReasoningLabel =>
+        !HasEffectiveReasoningModel || EffectiveAdvertisedReasoningIds.Count == 0 ? "Unavailable"
+        : EffectiveAdvertisedReasoningIds.Count == 1 ? "Fixed"
+        : RequestedReasoningPercentage is { } requested ? $"{requested}%"
+        : "Provider default";
+
+    private double CompactRequestedReasoningPercentageValue => RequestedReasoningPercentage ?? 50;
+
+    private bool HasCompactReasoningControl =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count > 0;
+
+    private bool HasCompactReasoningSlider =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count > 1;
+
+    private bool IsCompactReasoningFixed =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 1;
+
+    private bool HasCompactReasoningUnavailable =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 0;
+
+    private string CompactEffectiveReasoningLabel => RequestedReasoningMapping switch
+    {
+        { State: ReasoningRequestState.Mapped } mapping => $"{mapping.EffectivePercentage}%",
+        { State: ReasoningRequestState.Fixed } => "Fixed",
+        { State: ReasoningRequestState.Off } => "Off",
+        { State: ReasoningRequestState.Unavailable } => "Unavailable",
+        _ when !HasEffectiveReasoningModel => "Not confirmed",
+        _ when EffectiveAdvertisedReasoningIds.Count == 1 => "Fixed",
+        _ when EffectiveAdvertisedReasoningIds.Count == 0 => "Unavailable",
+        _ => "Provider default"
+    };
+
+    private bool HasCompactEffectiveReasoning => HasEffectiveReasoningModel;
+
+    private string CompactReasoningExplanation => RequestedReasoningMapping?.Explanation
+        ?? (!HasEffectiveReasoningModel ? "No current model route is selected."
+            : EffectiveAdvertisedReasoningIds.Count == 0
+                ? "This model does not advertise reasoning levels."
+                : EffectiveAdvertisedReasoningIds.Count == 1
+                    ? "This model has one supported reasoning level, so the request is fixed."
+                    : "Move the slider to request a reasoning level for this model.");
+
+    private bool CanCommitCompactReasoningLevel => !_preparationWaiting &&
+        State is { IsBusy: false, HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
+
+    private bool CanSetCompactRequestedReasoning =>
+        HasCompactReasoningSlider && CanCommitCompactReasoningLevel;
 
     private IReadOnlyList<HomeModelPickerReasoningChoice> CompactReasoningChoices =>
         IsCompactModelResolved && MatchesRole(Category) && !CompactRouteIsDraft &&
@@ -351,6 +427,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         EffectiveModelId = modelId;
         EffectiveArtifactRevision = artifactRevision;
         EffectiveSelectedReasoningId = selectedReasoningId;
+        // A first genuine selected level establishes the requested position for this role. Once the
+        // user has moved the requested slider, it is retained verbatim across model changes and only
+        // revalidated against the new model's actual advertised levels.
+        if (advertisedReasoningIds is { Count: > 1 } advertised && !string.IsNullOrWhiteSpace(selectedReasoningId)
+            && !_requestedReasoningPercentages.ContainsKey(CompactRole)
+            && HomeModelPickerReasoningLabels.TryTierPercentage(advertised, selectedReasoningId, out var tier))
+            _requestedReasoningPercentages[CompactRole] = tier;
         RebuildProjection();
     }
 

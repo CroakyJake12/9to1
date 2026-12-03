@@ -289,6 +289,98 @@ public sealed class HomeModelPickerCuiProjectionTests
     }
 
     [Fact]
+    public void Requested_percentage_maps_to_a_granular_effective_level_with_quick_and_deep_ends()
+    {
+        var surface = Surface();
+        var route = Route("chat.active", new HomeModelRouteCandidate("provider", "model", null, true, 0));
+        surface.ApplyState(State([route], null));
+        surface.ApplyEffectiveReasoning(["low", "medium", "high"], "provider", "model", null, "medium");
+
+        Assert.Equal("70%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal(70d, Value<double>(surface, "CompactRequestedReasoningPercentage"), 3);
+        Assert.True(Value<bool>(surface, "HasCompactReasoningControl"));
+        Assert.True(Value<bool>(surface, "HasCompactReasoningSlider"));
+        Assert.False(Value<bool>(surface, "IsCompactReasoningFixed"));
+        Assert.False(Value<bool>(surface, "HasCompactReasoningUnavailable"));
+        Assert.Equal("70%", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.True(Value<bool>(surface, "CanSetCompactRequestedReasoning"));
+
+        Assert.True(surface.TryGetRequestedReasoningSelection(50, out var selection));
+        Assert.NotNull(selection);
+        Assert.Equal("provider", selection.ProviderId);
+        Assert.Equal("model", selection.ModelId);
+        Assert.Equal("low", selection.ReasoningLevelId);
+        Assert.Equal("50%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal("35%", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.Contains("50%", Value<string>(surface, "CompactReasoningExplanation"), StringComparison.Ordinal);
+        Assert.Contains("35%", Value<string>(surface, "CompactReasoningExplanation"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Requested_value_is_retained_across_model_changes_and_kept_per_role()
+    {
+        var surface = Surface();
+        var route = Route("chat.active", new HomeModelRouteCandidate("provider", "model", null, true, 0));
+        surface.ApplyState(State([route], null));
+        surface.ApplyEffectiveReasoning(["a", "b", "c"], "provider", "model", null, "b");
+        Assert.True(surface.TryGetRequestedReasoningSelection(30, out var selection));
+        Assert.Equal("a", selection!.ReasoningLevelId);
+
+        // A different model with five levels retains the requested 30% and revalidates its mapping.
+        surface.ApplyEffectiveReasoning(["a", "b", "c", "d", "e"], "provider", "other-model", null, "b");
+        Assert.Equal("30%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal("20%", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.Equal(30d, Value<double>(surface, "CompactRequestedReasoningPercentage"), 3);
+
+        // Each role keeps its own requested position.
+        surface.SetCompactRole(HomeModelPickerCuiSurface.VoiceRole);
+        surface.ApplyEffectiveReasoning(["fast", "deep"], "provider", "voice-model", null, "fast");
+        Assert.Equal("50%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.True(surface.TryGetRequestedReasoningSelection(90, out var voiceSelection));
+        Assert.Equal("deep", voiceSelection!.ReasoningLevelId);
+        Assert.Equal("90%", Value<string>(surface, "CompactRequestedReasoning"));
+
+        surface.SetCompactRole(HomeModelPickerCuiSurface.MainRole);
+        Assert.Equal("30%", Value<string>(surface, "CompactRequestedReasoning"));
+    }
+
+    [Fact]
+    public void Fixed_and_unavailable_models_explain_themselves_without_a_requested_slider()
+    {
+        var surface = Surface();
+        var route = Route("chat.active", new HomeModelRouteCandidate("provider", "model", null, true, 0));
+        surface.ApplyState(State([route], null));
+
+        surface.ApplyEffectiveReasoning(["only"], "provider", "model", null, "only");
+        Assert.Equal("Fixed", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.True(Value<bool>(surface, "IsCompactReasoningFixed"));
+        Assert.False(Value<bool>(surface, "HasCompactReasoningSlider"));
+        Assert.Equal("Fixed", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.False(surface.TryGetRequestedReasoningSelection(50, out _));
+
+        surface.ApplyEffectiveReasoning([], "provider", "model", null, null);
+        Assert.Equal("Unavailable", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.True(Value<bool>(surface, "HasCompactReasoningUnavailable"));
+        Assert.Equal("Unavailable", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.Contains("does not advertise", Value<string>(surface, "CompactReasoningExplanation"), StringComparison.Ordinal);
+        Assert.False(surface.TryGetRequestedReasoningSelection(50, out _));
+    }
+
+    [Fact]
+    public void Requested_slider_is_refused_while_the_route_has_unsaved_changes()
+    {
+        var surface = Surface();
+        var route = Route("chat.active", new HomeModelRouteCandidate("provider", "model", null, true, 0));
+        surface.ApplyState(State([route], null));
+        surface.ApplyEffectiveReasoning(["low", "medium", "high"], "provider", "model", null, "medium");
+        surface.ApplyState(State([route], route)); // unsaved draft
+
+        Assert.False(Value<bool>(surface, "CanSetCompactRequestedReasoning"));
+        Assert.False(surface.TryGetRequestedReasoningSelection(50, out _));
+        Assert.Equal("70%", Value<string>(surface, "CompactRequestedReasoning"));
+    }
+
+    [Fact]
     public void HasPendingApproval_is_strict_boolean_across_empty_loaded_and_pending_states()
     {
         // Canonical CUI <If> conditions require a strict bool. The authored panel binds

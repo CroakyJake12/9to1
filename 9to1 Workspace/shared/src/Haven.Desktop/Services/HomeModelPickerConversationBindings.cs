@@ -28,6 +28,12 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
             if (selection is not null) selectReasoning(selection);
             return true;
         }
+        if (path == "CompactRequestedReasoningPercentage" && selectReasoning is not null && value is double requested &&
+            surface.TryGetRequestedReasoningSelection(requested, out var requestedSelection))
+        {
+            if (requestedSelection is not null) selectReasoning(requestedSelection);
+            return true;
+        }
         return path switch
         {
             "CompactSpecialistQuery" => surface.SetSpecialistQuery(value?.ToString()),

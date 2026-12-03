@@ -111,6 +111,27 @@ public sealed class HomeModelPickerConversationTests
         Assert.False(bindings.TrySetValue("CompactSpecialistQuery", "foreign late input"));
     }
 
+    [Fact]
+    public void Requested_reasoning_slider_binding_commits_the_nearest_mapped_supported_level()
+    {
+        var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+        surface.ApplyEffectiveReasoning(["low", "medium", "high"], "provider", "model", null, "medium");
+        HomeModelPickerReasoningLevelSelection? committed = null;
+        var bindings = new HomeModelPickerConversationBindings(surface, () => true, selection => committed = selection);
+
+        var current = Value<double>(bindings, "CompactRequestedReasoningPercentage");
+        Assert.Equal(70d, current, 3);
+        Assert.Equal("70%", Value<string>(bindings, "CompactRequestedReasoning"));
+        Assert.True(bindings.TrySetValue("CompactRequestedReasoningPercentage", 50d));
+
+        Assert.NotNull(committed);
+        Assert.Equal("provider", committed.ProviderId);
+        Assert.Equal("model", committed.ModelId);
+        Assert.Equal("low", committed.ReasoningLevelId);
+        Assert.Equal("50%", Value<string>(bindings, "CompactRequestedReasoning"));
+        Assert.Equal("35%", Value<string>(bindings, "CompactEffectiveReasoning"));
+    }
+
     [AvaloniaFact]
     public void Picker_progress_and_discrete_slider_lower_through_the_registered_native_contract()
     {
@@ -282,6 +303,43 @@ public sealed class HomeModelPickerConversationTests
                 Assert.True(origin.Value.X + control.Bounds.Width <= width + 1,
                     $"{control.Name} overflows {width}px: x={origin.Value.X}, width={control.Bounds.Width}");
             }
+        }
+        finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Authored_compact_picker_renders_the_requested_quick_deep_slider_and_effective_row()
+    {
+        var token = Token;
+        var controller = new HomeModelPickerCuiController(
+            new HomeModelPickerRouteEditor(new Routes()), HomeModelPickerCuiSurface.LoadDefault());
+        using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
+        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        using var loader = new CuiControlLoader(registry);
+        loader.SetThemePreferenceContext(theme);
+        loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
+        loader.SetActionDispatcher(new PickerDispatcher(controller));
+        var result = loader.TryLoad(controller.Surface.Document);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+        var root = Assert.IsAssignableFrom<Control>(result.Root);
+        var window = new Window { Width = 400, Height = 900, Content = new ScrollViewer { Content = root } };
+        try
+        {
+            loader.WireBindings(root);
+            controller.Surface.ApplyEffectiveReasoning(["low", "medium", "high"], "provider", "model", null, "medium");
+            window.Show(); await PumpAsync(window);
+
+            var slider = Find<Slider>(root, "compact-model-reasoning-slider");
+            Assert.True(slider.IsEffectivelyVisible);
+            Assert.Equal(0d, slider.Minimum);
+            Assert.Equal(100d, slider.Maximum);
+            Assert.Equal(10d, slider.TickFrequency);
+            Assert.Equal(70d, slider.Value, 3);
+            Assert.Equal("Quick", Find<TextBlock>(root, "compact-model-reasoning-quick").Text);
+            Assert.Equal("Deep", Find<TextBlock>(root, "compact-model-reasoning-deep").Text);
+            Assert.Equal("70%", Find<TextBlock>(root, "compact-model-picker-reasoning").Text);
+            Assert.Equal("70%", Find<TextBlock>(root, "compact-model-reasoning-effective").Text);
         }
         finally { loader.Dispose(); await loader.WhenActionsIdleAsync(); window.Content = null; window.Close(); }
     }
