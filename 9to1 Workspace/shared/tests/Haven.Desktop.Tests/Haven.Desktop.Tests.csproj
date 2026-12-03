@@ -96,6 +96,7 @@
     <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs" />
     <Compile Include="GamesNativeGameplayGraphProbe.cs;GamesGodotQualificationTests.cs" />
     <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs" />
+    <Compile Include="GamesFooterLayoutTests.cs" />
     <Compile Include="GamesAssetPickerAdmissionTests.cs" />
     <Compile Include="GamesGraphAttachmentTests.cs" />
     <Compile Include="GamesNativeGameplayAttachmentProbe.cs" />
