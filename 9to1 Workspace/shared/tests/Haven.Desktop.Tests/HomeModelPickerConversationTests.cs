@@ -406,6 +406,7 @@ public sealed class HomeModelPickerConversationTests
             var routes = new Routes();
             var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(routes),
                 HomeModelPickerCuiSurface.LoadDefault(),
+                actor: new Haven.Application.AuthenticatedResourceActor("actor", "profile", null, null, "auth-1"),
                 contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
             var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
             NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);

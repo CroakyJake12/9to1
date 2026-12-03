@@ -926,10 +926,12 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private async Task RefreshContextPolicyAsync(CancellationToken cancellationToken)
     {
         if (_contextPolicyRepository is null || !CanPublish()) return;
+        if (_actor is not { ProfileId: { Length: > 0 } profileId }) return;
         if (Surface.FirstTimeContextModel is not { } model
             || string.IsNullOrWhiteSpace(model.ProviderId) || string.IsNullOrWhiteSpace(model.ModelId))
             return;
-        var stableKey = new ModelIdentity(model.ProviderId, model.ModelId).StableKey;
+        var stableKey = HomeModelContextPolicyRepository.ProfileKey(profileId,
+            new ModelIdentity(model.ProviderId, model.ModelId).StableKey);
         var capacity = model.ContextWindow is > 0 ? (long)model.ContextWindow.Value : 0;
         try
         {

@@ -599,7 +599,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
             };
             var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
-                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
             await controller.OpenAsync("User", "chat");
 
             Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
@@ -633,7 +633,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
             // configured profile; it shows the confirmed policy reading instead.
             var reopenedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var reopened = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reopenedSurface,
-                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
             await reopened.OpenAsync("User", "chat");
 
             Assert.False(Value<bool>(reopenedSurface, "HasFirstTimeContextSetup"));
@@ -656,7 +656,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
         {
             var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
-                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
             await controller.OpenAsync("User", "chat");
             Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
                 Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
@@ -704,7 +704,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
             var store = new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path));
             var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
-                contextPolicyRepository: store);
+                contextPolicyRepository: store, actor: TestActor);
             await controller.OpenAsync("User", "chat");
             Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
                 Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
@@ -719,7 +719,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
             provider.Catalogue = new([ContextModel("model", 16_000, "Text")], 0, 1, false, 1);
             var reducedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
             var reduced = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reducedSurface,
-                contextPolicyRepository: store);
+                contextPolicyRepository: store, actor: TestActor);
             await reduced.OpenAsync("User", "chat");
 
             Assert.True(Value<bool>(reducedSurface, "HasFirstTimeContextSetup"));
@@ -731,7 +731,8 @@ public sealed partial class HomeModelPickerCuiControllerTests
                 ContextPolicy: "auto"))).Succeeded);
             Assert.True((await reduced.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
             Assert.Equal("Context policy: 16,000 tokens (Auto).", Value<string>(reducedSurface, "CompactContextPolicy"));
-            var stored = await store.GetAsync(new ModelIdentity("p", "model").StableKey);
+            var stored = await store.GetAsync(HomeModelContextPolicyRepository.ProfileKey("profile",
+                new ModelIdentity("p", "model").StableKey));
             Assert.NotNull(stored);
             Assert.Equal(16_000, stored!.EffectiveTokens);
             Assert.Equal(2, stored.Revision);
@@ -759,6 +760,9 @@ public sealed partial class HomeModelPickerCuiControllerTests
         public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Picker actions must not start inference.");
     }
+
+    private static readonly AuthenticatedResourceActor TestActor =
+        new("actor", "profile", null, null, "auth-1");
 
     private static HomeModelPickerCatalogueEntry Model(string id, params string[] capabilities) =>
         Model(id, true, capabilities);

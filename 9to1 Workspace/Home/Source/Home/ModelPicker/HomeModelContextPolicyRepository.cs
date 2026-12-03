@@ -31,6 +31,11 @@ public sealed class HomeModelContextPolicyRepository(IHomeCoreStateStore store) 
 {
     private const string RecordType = "home.model-context-policy";
 
+    /// <summary>A profile-owned policy key: the authenticated profile and the exact model stable
+    /// identity are length-prefixed so two profiles or IDs containing separators cannot collide.</summary>
+    public static string ProfileKey(string profileId, string modelStableKey) =>
+        $"{profileId.Length}:{profileId}{modelStableKey.Length}:{modelStableKey}";
+
     public async Task<HomeModelContextPolicyRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(stableKey)) return null;
