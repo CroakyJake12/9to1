@@ -33,6 +33,11 @@
     <Action name="SetReasoningLevel" command="SetReasoningLevel" parameter="{Binding candidate.SetReasoningLevelSelection}" />
     <Action name="SelectReasoningLevel" command="SelectReasoningLevel" parameter="{Binding choice.Selection}" />
     <Action name="ClearReasoningLevel" command="ClearReasoningLevel" parameter="{Binding candidate.ClearReasoningLevelSelection}" />
+    <Action name="SelectFirstTimeContextAuto" command="SelectFirstTimeContextPolicy" parameter="auto" />
+    <Action name="SelectFirstTimeContextManual" command="SelectFirstTimeContextPolicy" parameter="manual" />
+    <Action name="StepFirstTimeContextUp" command="StepFirstTimeContextTokens" parameter="1" />
+    <Action name="StepFirstTimeContextDown" command="StepFirstTimeContextTokens" parameter="-1" />
+    <Action name="SaveFirstTimeContextPolicy" command="SaveFirstTimeContextPolicy" />
     <Action name="SaveRoute" command="SaveRoute" />
     <Action name="DiscardRoute" command="DiscardRoute" />
     <Action name="PreviewText" command="PreviewResolution" parameter="text" />
@@ -103,6 +108,41 @@
                         Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
               </Container>
             </If>
+            <If condition="{Binding HasFirstTimeContextSetup}">
+              <Container id="compact-model-context-setup" Type="Vertical Stack" Padding="10 8" CellGap="6">
+                <Text Text="Set up context" FontSize="14" FontWeight="750" />
+                <Text Text="{Binding FirstTimeContextName}" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="{Binding FirstTimeContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding FirstTimeContextChoiceMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                  <Button id="compact-model-context-auto" Action="SelectFirstTimeContextAuto" Content="Auto"
+                          AccentRole="{Binding FirstTimeContextAutoAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
+                          HorizontalAlignment="Stretch" MinHeight="40" />
+                  <Button id="compact-model-context-manual" Column="1" Action="SelectFirstTimeContextManual" Content="Set Manually"
+                          AccentRole="{Binding FirstTimeContextManualAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
+                          HorizontalAlignment="Stretch" MinHeight="40" />
+                </Container>
+                <If condition="{Binding IsFirstTimeContextManual}">
+                  <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="6">
+                    <Input id="compact-model-context-tokens" Type="Number" Width="120"
+                           Value="{Binding FirstTimeContextTokens, Mode=TwoWay, type=int}"
+                           IsEnabled="{Binding CanEditFirstTimeContextTokens, fallback=false}"
+                           AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
+                    <Button Column="2" Action="StepFirstTimeContextDown" Content="−" IsEnabled="{Binding CanStepFirstTimeContextDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="40" />
+                    <Button Column="3" Action="StepFirstTimeContextUp" Content="+" IsEnabled="{Binding CanStepFirstTimeContextUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="40" />
+                  </Container>
+                </If>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Effective context" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  <Text id="compact-model-context-effective" Column="1" Text="{Binding FirstTimeContextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
+                </Container>
+                <If condition="{Binding HasFirstTimeContextExplanation}">
+                  <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
+                <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="Save context policy"
+                        IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
+              </Container>
+            </If>
             <Container id="compact-model-picker-effort" Type="Vertical Stack" CellGap="4" Padding="10 17 10 14">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
                 <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
@@ -149,6 +189,8 @@
                   <Text Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text id="compact-model-configured-context" Text="{Binding CompactConversationContext}" TextWrapping="Wrap" />
                   <Text id="compact-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text id="compact-model-context-policy" IsVisible="{Binding HasCompactContextPolicy, fallback=false}" Text="{Binding CompactContextPolicy}" TextWrapping="Wrap" />
+                  <Text id="compact-model-context-policy-status" IsVisible="{Binding HasContextPolicyStatus, fallback=false}" Text="{Binding ContextPolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
               </If>
               <Button id="compact-model-participant" Action="ToggleCompactParticipant" AccessibleName="{Binding CompactParticipantDisclosureName}" HorizontalContentAlignment="Stretch"

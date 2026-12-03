@@ -96,6 +96,12 @@ public sealed partial class HomeModelPickerCuiSurface
         runtime.ModelId == selected.ModelId ? runtime : null;
 
     internal HomeModelPickerCatalogueEntry? SelectedCatalogueModel => CompactCatalogueModel;
+
+    /// <summary>The exact catalogue model whose first-time context policy is being configured or
+    /// read. Null when no real picker-visible model is selected; the setup is then never exposed.</summary>
+    internal HomeModelPickerCatalogueEntry? FirstTimeContextModel => CompactCatalogueModel;
+
+    internal HomeModelPickerFirstTimeContext? FirstTimeContextSetup => _firstTimeContext;
     // The saved identity remains visible and can be observed even while the current
     // provider catalogue cannot admit it. It is never treated as a selectable entry.
     internal HomeModelPickerCatalogueEntry? SelectedRuntimeModel => CompactCatalogueModel ??

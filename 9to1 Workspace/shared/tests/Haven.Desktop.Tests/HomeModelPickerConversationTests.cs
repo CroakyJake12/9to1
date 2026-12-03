@@ -395,6 +395,56 @@ public sealed class HomeModelPickerConversationTests
             CuiAccessibilitySettings.Default, CuiAppearance.Dark);
         public event EventHandler? Changed { add { } remove { } }
     }
+    [AvaloniaFact]
+    public async Task Authored_first_time_context_card_saves_auto_policy_and_is_not_shown_again()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"desktop-context-policy-{Guid.NewGuid():N}.json");
+        var token = Token;
+        try
+        {
+            using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
+            var routes = new Routes();
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(routes),
+                HomeModelPickerCuiSurface.LoadDefault(),
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+            var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+            NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+            using var loader = new CuiControlLoader(registry);
+            loader.SetThemePreferenceContext(theme);
+            loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
+            loader.SetActionDispatcher(new PickerDispatcher(controller));
+            var result = loader.TryLoad(controller.Surface.Document);
+            Assert.DoesNotContain(result.Diagnostics, item => item.Severity == CuiDiagnosticSeverity.Error);
+            var root = Assert.IsAssignableFrom<Control>(result.Root);
+            var window = new Window { Width = 400, Height = 900, Content = new ScrollViewer { Content = root } };
+            try
+            {
+                loader.WireBindings(root);
+                await controller.OpenAsync("User", "chat", token);
+                window.Show(); await PumpAsync(window);
+
+                var auto = ButtonAt(root, "compact-model-context-auto");
+                Assert.True(auto.IsVisible);
+                Assert.Equal("Not chosen", Find<TextBlock>(root, "compact-model-context-effective").Text);
+
+                auto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+                Assert.Contains("128,000", Find<TextBlock>(root, "compact-model-context-effective").Text, StringComparison.Ordinal);
+
+                ButtonAt(root, "compact-model-context-save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+
+                Assert.False(Value<bool>(controller.Surface, "HasFirstTimeContextSetup"));
+                ButtonAt(root, "compact-model-context").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+                Assert.Contains("Context policy: 128,000 tokens (Auto).",
+                    Find<TextBlock>(root, "compact-model-context-policy").Text, StringComparison.Ordinal);
+            }
+            finally { window.Close(); }
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
     private sealed class PickerDispatcher(HomeModelPickerCuiController controller) : ICuiActionDispatcher
     {
         public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -407,6 +457,11 @@ public sealed class HomeModelPickerConversationTests
                 "SelectCompactRole" => new(HomeModelPickerAction.SelectCompactRole, Category: (string?)parameter),
                 "ChooseCompactSpecialist" => new(HomeModelPickerAction.ChooseCompactSpecialist,
                     SpecialistSelection: Assert.IsType<HomeModelPickerSpecialistSelection>(parameter)),
+                "SelectFirstTimeContextPolicy" => new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                    ContextPolicy: (string?)parameter),
+                "StepFirstTimeContextTokens" => new(HomeModelPickerAction.StepFirstTimeContextTokens,
+                    StepDirection: int.Parse((string?)parameter ?? "", System.Globalization.CultureInfo.InvariantCulture)),
+                "SaveFirstTimeContextPolicy" => new(HomeModelPickerAction.SaveFirstTimeContextPolicy),
                 _ => throw new InvalidOperationException("Unexpected picker test action: " + command)
             };
             Assert.True((await controller.ExecuteAsync(request, cancellationToken)).Succeeded);

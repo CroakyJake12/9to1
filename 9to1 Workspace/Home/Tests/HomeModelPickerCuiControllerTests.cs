@@ -586,6 +586,110 @@ public sealed partial class HomeModelPickerCuiControllerTests
         }
     }
 
+    [Fact]
+    public async Task First_time_context_setup_saves_auto_policy_and_never_repeats_for_a_configured_profile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+            var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+            {
+                Catalogue = new([ContextModel("model", 262_144, "Text")], 0, 1, false, 1),
+            };
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+            await controller.OpenAsync("User", "chat");
+
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "HasCompactContextPolicy"));
+
+            var chosen = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"));
+
+            Assert.True(chosen.Succeeded);
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "IsFirstTimeContextManual"));
+            Assert.False(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+            Assert.Equal("Not chosen", Value<string>(surface, "FirstTimeContextEffective"));
+
+            var auto = await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"));
+
+            Assert.True(auto.Succeeded);
+            Assert.Equal("128,000 tokens", Value<string>(surface, "FirstTimeContextEffective"));
+            Assert.True(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+
+            var saved = await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy));
+
+            Assert.True(saved.Succeeded);
+            Assert.False(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.True(Value<bool>(surface, "HasCompactContextPolicy"));
+            Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(surface, "CompactContextPolicy"));
+            Assert.Equal("Context policy saved to this model profile.", Value<string>(surface, "ContextPolicyStatus"));
+
+            // Reopening the picker with the durable store must not repeat first-time setup for the
+            // configured profile; it shows the confirmed policy reading instead.
+            var reopenedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var reopened = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reopenedSurface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+            await reopened.OpenAsync("User", "chat");
+
+            Assert.False(Value<bool>(reopenedSurface, "HasFirstTimeContextSetup"));
+            Assert.True(Value<bool>(reopenedSurface, "HasCompactContextPolicy"));
+            Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(reopenedSurface, "CompactContextPolicy"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task First_time_manual_context_rejects_an_unsupported_allocation_and_steps_common_levels()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "manual"))).Succeeded);
+            Assert.Equal(32_000, Value<int>(surface, "FirstTimeContextTokens"));
+            Assert.True(Value<bool>(surface, "CanStepFirstTimeContextDown"));
+            Assert.False(Value<bool>(surface, "CanStepFirstTimeContextUp"));
+
+            var tooLarge = await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 65_536));
+
+            Assert.False(tooLarge.Succeeded);
+            Assert.Equal("ContextTokensUnsupported", tooLarge.Code);
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+            Assert.Contains("32,768", Value<string>(surface, "FirstTimeContextExplanation"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 12_345))).Succeeded);
+            Assert.Equal("12,345 tokens", Value<string>(surface, "FirstTimeContextEffective"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.StepFirstTimeContextTokens,
+                StepDirection: 1))).Succeeded);
+            Assert.Equal(16_000, Value<int>(surface, "FirstTimeContextTokens"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+            Assert.Equal("Context policy: 16,000 tokens (Set manually).", Value<string>(surface, "CompactContextPolicy"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
     private sealed class ReasoningCatalogueProvider : IModelProvider
     {
         public string Id => "p";
@@ -613,6 +717,10 @@ public sealed partial class HomeModelPickerCuiControllerTests
     private static HomeModelPickerCatalogueEntry Model(string id, bool isLocal, params string[] capabilities) =>
         new("p", id, null, "Friendly " + id, "Provider", isLocal,
             capabilities.ToHashSet(StringComparer.Ordinal), 4096, null, null, null);
+
+    private static HomeModelPickerCatalogueEntry ContextModel(string id, int capacity, params string[] capabilities) =>
+        new("p", id, null, "Friendly " + id, "Provider", true,
+            capabilities.ToHashSet(StringComparer.Ordinal), capacity, null, null, null);
 
     private static HomeModelRouteContract Route(string id, params HomeModelRouteCandidate[] candidates) =>
         new(id, 4, "User", "chat", null, null, candidates, JsonSerializer.SerializeToElement(new { }));

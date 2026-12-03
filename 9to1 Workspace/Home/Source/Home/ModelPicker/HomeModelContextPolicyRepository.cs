@@ -1,0 +1,73 @@
+using System.Text.Json;
+using HavenOS.Home.Core;
+
+namespace HavenOS.Home;
+
+/// <summary>Durable default-model-profile context policy for one exact provider/model artifact.
+/// The record is stored through Home's canonical <see cref="IHomeCoreStateStore"/> under the same
+/// profile/device-local authority as the personal model routes, so the first-time setup is not
+/// repeated after restart and an existing profile keeps its confirmed allocation.</summary>
+public sealed record HomeModelContextPolicyRecord(
+    string StableKey,
+    HomeModelContextPolicyMode Mode,
+    int EffectiveTokens,
+    long ModelCapacity,
+    long Revision);
+
+public interface IHomeModelContextPolicyRepository
+{
+    Task<HomeModelContextPolicyRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default);
+
+    /// <summary>Saves the policy only when <paramref name="expectedRevision"/> still matches the
+    /// stored record (zero for a first save). Returns null on a stale revision/refusal so the caller
+    /// can surface a conflict instead of overwriting a concurrent profile change.</summary>
+    Task<HomeModelContextPolicyRecord?> SaveAsync(HomeModelContextPolicyRecord record, long expectedRevision,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Home's durable CAS context-policy store. It reuses the canonical record store rather
+/// than a second profile database; every record names its exact stable model key and revision.</summary>
+public sealed class HomeModelContextPolicyRepository(IHomeCoreStateStore store) : IHomeModelContextPolicyRepository
+{
+    private const string RecordType = "home.model-context-policy";
+
+    public async Task<HomeModelContextPolicyRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(stableKey)) return null;
+        var read = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!read.IsSuccess)
+            throw new InvalidOperationException(read.Failure?.Message ?? "Home context-policy state unavailable.");
+        var envelope = read.State!.Records.SingleOrDefault(record => record.RecordId == RecordId(stableKey));
+        return envelope is null ? null : Decode(envelope);
+    }
+
+    public async Task<HomeModelContextPolicyRecord?> SaveAsync(HomeModelContextPolicyRecord record,
+        long expectedRevision, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (string.IsNullOrWhiteSpace(record.StableKey) || record.Revision != expectedRevision + 1
+            || record.EffectiveTokens <= 0 || record.EffectiveTokens > record.ModelCapacity
+            || record.ModelCapacity <= 0)
+            return null;
+        var envelope = new HomeCoreStateRecord(RecordId(record.StableKey), RecordType, 1, HomeDataScope.DeviceLocal,
+            HomeRecordAuthority.LocalCanonical, record.Revision, JsonSerializer.SerializeToElement(record));
+        var write = await store.WriteAsync(envelope, expectedRevision, cancellationToken).ConfigureAwait(false);
+        return write.IsSuccess ? Decode(write.State!.Records.Single(item => item.RecordId == envelope.RecordId)) : null;
+    }
+
+    private static HomeModelContextPolicyRecord Decode(HomeCoreStateRecord envelope)
+    {
+        if (envelope.SchemaVersion != 1 || envelope.RecordType != RecordType)
+            throw new InvalidDataException("Unsupported Home context-policy schema; state preserved.");
+        var record = envelope.Payload.Deserialize<HomeModelContextPolicyRecord>()
+            ?? throw new InvalidDataException("Home context-policy payload is invalid.");
+        if (string.IsNullOrWhiteSpace(record.StableKey) || envelope.RecordId != RecordId(record.StableKey)
+            || envelope.Revision != record.Revision || record.ModelCapacity <= 0 || record.EffectiveTokens <= 0
+            || record.EffectiveTokens > record.ModelCapacity
+            || !Enum.IsDefined(record.Mode))
+            throw new InvalidDataException("Home context-policy identity, revision or allocation is invalid.");
+        return record;
+    }
+
+    private static string RecordId(string stableKey) => "home.model-context-policy:" + stableKey;
+}

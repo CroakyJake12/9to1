@@ -34,6 +34,17 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
             if (requestedSelection is not null) selectReasoning(requestedSelection);
             return true;
         }
+        if (path == "FirstTimeContextTokens")
+        {
+            if (value is int intValue) return surface.SetFirstTimeContextTokens(intValue);
+            if (value is double doubleValue && doubleValue == Math.Floor(doubleValue)
+                && doubleValue is >= int.MinValue and <= int.MaxValue)
+                return surface.SetFirstTimeContextTokens((int)doubleValue);
+            if (int.TryParse(value?.ToString(), out var parsed)) return surface.SetFirstTimeContextTokens(parsed);
+            // A blank/non-numeric entry must remain visibly invalid rather than silently keeping a
+            // stale supported allocation. Zero is the explicit "not a positive value" carrier.
+            return surface.SetFirstTimeContextTokens(0);
+        }
         return path switch
         {
             "CompactSpecialistQuery" => surface.SetSpecialistQuery(value?.ToString()),
