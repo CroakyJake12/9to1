@@ -953,7 +953,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             _homeDiscoverPage = new HomeDiscoverPage(new HavenOS.Home.Discover.HomeDiscoverCatalog(sources), _huggingFaceModels, _discoverProfiles,
                 dulche: null,
                 modelProfiles: homeState is null ? null : new HomeModelProfileRepository(homeState),
-                contextPolicies: homeState is null ? null : new HomeModelContextPolicyRepository(homeState));
+                contextPolicies: homeState is null ? null : new HomeModelContextPolicyRepository(homeState),
+                providerSetups: homeState is null ? null : new HomeModelProviderSetupRepository(homeState),
+                localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path));
             _homeDiscoverPage.ManageProvidersRequested += (_, _) => StartOriginalShellEvent(original =>
             {
                 AcquireOriginalShellSynchronous(original, () => { OpenApplicationSettings(); return true; });

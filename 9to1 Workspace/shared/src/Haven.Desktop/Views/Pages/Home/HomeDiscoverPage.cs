@@ -49,13 +49,17 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         CuiThemePreferenceContext? theme = null, Func<CancellationToken, Task<bool>>? openModelPicker = null,
         Func<HomeDiscoverIdentity, CancellationToken, Task<HomeDiscoverModelUseResult>>? useModel = null,
         IHomeModelProfileRepository? modelProfiles = null,
-        IHomeModelContextPolicyRepository? contextPolicies = null)
+        IHomeModelContextPolicyRepository? contextPolicies = null,
+        IHomeModelProviderSetupRepository? providerSetups = null,
+        Func<string, bool>? localArtifactValidator = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
         _useModel = useModel;
         _modelProfiles = modelProfiles;
         _contextPolicies = contextPolicies;
+        _providerSetups = providerSetups;
+        _localArtifactValidator = localArtifactValidator;
         _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);

@@ -133,6 +133,7 @@
     <Compile Include="HomeModelBookmarkTests.cs" />
     <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs;NewChatModelPresentationTests.cs" />
     <Compile Include="HomeModelProfileEditorTests.cs" />
+    <Compile Include="HomeModelProviderSetupEditorTests.cs" />
     <Compile Include="ModelPickerFailureSinkTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />

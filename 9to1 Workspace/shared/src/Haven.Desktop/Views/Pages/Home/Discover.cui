@@ -6,6 +6,15 @@
     <Action name="RemoveSavedModel" command="models.remove-saved" parameter="{Binding saved.target}" />
     <Action name="EditModelProfile" command="models.profile" />
     <Action name="CloseModelProfile" command="models.profile-close" />
+    <Action name="NewBlankProfile" command="models.new-profile" />
+    <Action name="ProviderSetupLocal" command="models.new-profile-provider" parameter="LocalGgufZip" />
+    <Action name="ProviderSetupRemote" command="models.new-profile-provider" parameter="RemoteServerApiKey" />
+    <Action name="ProviderSetupCloud" command="models.new-profile-provider" parameter="NineToOneCloud" />
+    <Action name="ProviderSetupCli" command="models.new-profile-provider" parameter="CliProvider" />
+    <Action name="ProviderSetupUnsure" command="models.new-profile-provider" parameter="Unsure" />
+    <Action name="ValidateLocalArtifact" command="models.new-profile-validate" />
+    <Action name="SaveProviderSetup" command="models.new-profile-save" />
+    <Action name="CancelProviderSetup" command="models.new-profile-cancel" />
     <Action name="ToggleProfileShowInPicker" command="models.profile-show-in-picker" />
     <Action name="ToggleProfileRoleSettings" command="models.profile-role-settings" />
     <Action name="SaveModelProfile" command="models.profile-save" />
@@ -42,6 +51,8 @@
             <Button id="discover-tab" Content="Discover" Action="models.discover" Selected="{Binding models.discover}" MinHeight="38" Padding="14 9"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
             <Button id="discover-my-models" Content="My models" Action="models.mine" Selected="{Binding models.mine}" MinHeight="38" Padding="14 9"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+            <Button id="discover-new-profile" Content="New profile" Action="NewBlankProfile" MinHeight="38" Padding="14 9"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
             <Button id="discover-manage" Content="Providers &amp; routing" AccessibleName="Open shared model and provider settings" MinHeight="38" Padding="14 9"
                     Background="{Resource CuiTransparentBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
@@ -128,7 +139,7 @@
           <Text Text="Adjust the filters, refresh your providers, or find a model to install. Unreported installation and capability checks stay unverified." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="discover-provider-details" Type="Vertical Stack" CellGap="15" IsVisible="{Binding models.details, fallback=false}">
-          <Container Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+          <Container id="discover-details-summary" Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text Text="{Binding model.name}" FontSize="28" FontRole="PageTitle" TextWrapping="Wrap" />
             <Text Text="{Binding model.capabilities}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="8">
@@ -136,12 +147,65 @@
               <Button id="discover-edit-profile" Content="Model profile" Action="EditModelProfile" AccessibleDescription="Edit this model's profile, Show in picker choice and context policy in Model Hub" HorizontalAlignment="Left" />
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+          <Container id="discover-details-before-use" Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text Text="Before you use it" FontSize="19" FontRole="SectionTitle" />
             <Text Text="{Binding model.metadata}" FontSize="13" TextWrapping="Wrap" />
             <Text Text="Resource fit" FontSize="14" FontWeight="700" Margin="0 7 0 0" />
             <Text Text="{Binding model.fit}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Context capacity, the configured runtime limit, current conversation usage and provider allowance are separate values." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+        </Container>
+        <Container id="discover-new-profile-view" Type="Vertical Stack" CellGap="14" IsVisible="{Binding setup.visible, fallback=false}" AccessibleName="New model profile">
+          <Container id="setup-top-actions" Type="Wrap" CellGap="10">
+            <Button id="setup-cancel-top" Content="Back to models" Action="CancelProviderSetup" MinHeight="32" Padding="10 7" Chromeless="True" />
+            <Text id="setup-hub-label" Text="Model Hub" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          </Container>
+          <Container id="setup-heading" Type="Vertical Stack" CellGap="6">
+            <Text Text="New model profile" FontSize="30" FontRole="PageTitle" />
+            <Text Text="Choose how this blank profile will reach its model. Each choice opens its own setup; an incomplete setup stays editable in Model Hub and is not a usable picker profile." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="setup-card" Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Text Text="Select Provider" FontSize="21" FontRole="SectionTitle" />
+            <Text Text="Choose one:" FontSize="13" FontWeight="650" />
+            <Container id="setup-provider-choices" Type="Wrap" CellGap="8">
+              <Button id="setup-provider-local" Content="Local GGUF/Zip" Action="ProviderSetupLocal" Selected="{Binding setup.localSelected}" MinHeight="34" Padding="12 7" />
+              <Button id="setup-provider-remote" Content="Remote Server/API Key" Action="ProviderSetupRemote" Selected="{Binding setup.remoteSelected}" MinHeight="34" Padding="12 7" />
+              <Button id="setup-provider-cloud" Content="9to1 Cloud (Subscription Required)" Action="ProviderSetupCloud" Selected="{Binding setup.cloudSelected}" MinHeight="34" Padding="12 7" />
+              <Button id="setup-provider-cli" Content="CLI Provider" Action="ProviderSetupCli" Selected="{Binding setup.cliSelected}" MinHeight="34" Padding="12 7" />
+              <Button id="setup-provider-unsure" Content="Unsure" Action="ProviderSetupUnsure" Selected="{Binding setup.unsureSelected}" MinHeight="34" Padding="12 7" />
+            </Container>
+            <Text id="setup-title" Text="{Binding setup.title}" FontSize="16" FontWeight="750" Margin="0 6 0 0" />
+            <Text id="setup-explanation" Text="{Binding setup.explanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="setup-guidance" Type="Vertical Stack" CellGap="8" IsVisible="{Binding setup.guidanceVisible, fallback=false}" Padding="14" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanel2Brush}">
+              <Text Text="Guidance chat" FontSize="15" FontWeight="700" />
+              <Text id="setup-guidance-question" Text="{Binding setup.guidanceQuestion}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="setup-credential-notice" Text="{Binding setup.credentialNotice}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="This setup only routes you to the right provider configuration; report credentials only in that provider's dedicated secure fields." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container id="setup-name-field" Type="Vertical Stack" CellGap="6" IsVisible="{Binding setup.nameVisible, fallback=false}">
+              <Text Text="Profile name" FontSize="13" FontWeight="650" />
+              <Input id="setup-name" Type="Text" Text="{Binding setup.name}" PlaceholderText="Profile name" AccessibleName="Profile name" />
+            </Container>
+            <Container id="setup-artifact-card" Type="Vertical Stack" CellGap="8" IsVisible="{Binding setup.artifactVisible, fallback=false}">
+              <Text Text="Local artifact" FontSize="13" FontWeight="650" />
+              <Input id="setup-artifact" Type="Text" Text="{Binding setup.artifact}" PlaceholderText="Path to a GGUF or Zip file on this device" AccessibleName="Local GGUF or Zip artifact path" />
+              <Container id="setup-artifact-actions" Type="Wrap" CellGap="8">
+                <Button id="setup-validate-artifact" Content="Validate artifact" Action="ValidateLocalArtifact" IsEnabled="{Binding setup.canValidateArtifact, fallback=false}" Tooltip="{Binding setup.validateReason}" AccessibleDescription="{Binding setup.validateReason}" MinHeight="34" Padding="12 7" />
+                <Text id="setup-artifact-validated" Text="Artifact validated on this device" IsVisible="{Binding setup.artifactValidated, fallback=false}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Container>
+            <Container id="setup-remote-card" Type="Vertical Stack" CellGap="6" IsVisible="{Binding setup.remoteVisible, fallback=false}">
+              <Text Text="Server endpoint" FontSize="13" FontWeight="650" />
+              <Input id="setup-endpoint" Type="Text" Text="{Binding setup.endpoint}" PlaceholderText="https://server.example/v1" AccessibleName="Remote server endpoint" />
+              <Text id="setup-remote-credential-reason" Text="{Binding setup.remoteCredentialReason}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Text id="setup-cloud-reason" Text="{Binding setup.cloudReason}" IsVisible="{Binding setup.cloudVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="setup-cli-reason" Text="{Binding setup.cliReason}" IsVisible="{Binding setup.cliVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="setup-status" Text="{Binding setup.status}" IsVisible="{Binding setup.hasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+            <Container id="setup-actions" Type="Wrap" CellGap="8">
+              <Button id="setup-save" Content="Save setup" Action="SaveProviderSetup" IsEnabled="{Binding setup.saveEnabled, fallback=false}" Tooltip="{Binding setup.saveReason}" AccessibleDescription="{Binding setup.saveReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+              <Button id="setup-cancel" Content="Cancel" Action="CancelProviderSetup" MinHeight="34" Padding="12 7" />
+            </Container>
           </Container>
         </Container>
         <Container id="discover-model-profile" Type="Vertical Stack" CellGap="14" IsVisible="{Binding models.profileVisible, fallback=false}" AccessibleName="Model profile editor">

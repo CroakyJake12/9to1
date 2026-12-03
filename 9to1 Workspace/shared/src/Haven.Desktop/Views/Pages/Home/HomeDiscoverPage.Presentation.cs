@@ -43,6 +43,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         "mine" => "My models", "local-details" => "Model details", "details" => "Model details",
         "profile" => "Model profile", "catalogue" => "Find and install models",
+        "new-profile" => "New model profile",
         "compare" => "Compare models", _ => "Discover"
     };
     internal event EventHandler? PageTitleChanged;
@@ -73,7 +74,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _presentationChanged?.Invoke(this, args);
 
     public bool TryGetValue(string path, out object? value) => _bindings.TryGetValue(path, out value);
-    public bool TrySetValue(string path, object? value) => TrySetModelProfileValue(path, value);
+    public bool TrySetValue(string path, object? value) =>
+        TrySetModelProfileValue(path, value) || TrySetProviderSetupValue(path, value);
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
@@ -113,7 +115,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
         "models.picker" => !_disposed && !_work.IsRetiring && _active && _openModelPicker is not null,
-        _ => ModelProfileActionAvailable(command) ?? ModelPreferenceActionAvailable(command)
+        _ => ModelProfileActionAvailable(command) ?? ModelProviderSetupActionAvailable(command)
+            ?? ModelPreferenceActionAvailable(command),
     };
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -122,6 +125,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
         if (command is "models.save" or "models.remove-saved" or "models.saved-details" or "models.use")
             return DispatchModelPreferenceAsync(command, parameter, cancellationToken);
+        if (command.StartsWith("models.new-profile", StringComparison.Ordinal))
+            return DispatchProviderSetupAsync(command, parameter, cancellationToken);
         if (command.StartsWith("models.profile", StringComparison.Ordinal))
             return DispatchModelProfileAsync(command, parameter, cancellationToken);
         return new(RunDiscoverAsync(async token =>
@@ -308,14 +313,15 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.cardsVisible", _view == "discover" || _view == "mine" && _visibleModels.Length > 0);
         _bindings.Set("models.empty", _view == "discover" && _visibleModels.Length == 0 || _view == "mine" && _dulche is null && _visibleModels.Length == 0);
         _bindings.Set("models.title", _view == "discover" ? "Models" : PageTitle);
-        _bindings.Set("models.headingVisible", _view is not ("details" or "local-details" or "profile"));
-        _bindings.Set("models.navigationVisible", _view is not ("details" or "local-details" or "profile"));
+        _bindings.Set("models.headingVisible", _view is not ("details" or "local-details" or "profile" or "new-profile"));
+        _bindings.Set("models.navigationVisible", _view is not ("details" or "local-details" or "profile" or "new-profile"));
         _bindings.Set("models.subtitle", _view switch
         {
             "mine" => "Your configured and installed models.",
             "details" => "Capabilities and requirements reported by the provider.",
             "local-details" => "Inspect the selected model, then choose an action.",
             "profile" => "The selected model's profile settings, saved for this local profile.",
+            "new-profile" => "Choose how this blank profile will reach its model. An incomplete setup stays editable here and is not a picker profile.",
             "catalogue" => "Search sources, inspect files and manage transfers.",
             "compare" => "Compare reported metadata for the models you selected.",
             _ => "Find and manage models."
@@ -334,6 +340,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.providerHeading", _view == "mine" ? _dulche is null ? "Installed models" : "Other installed models" : "Model catalogue");
         RefreshModelPreferences();
         RefreshModelProfile();
+        RefreshProviderSetup();
     }
 
     private void OnDiscoverSizeChanged(object? sender, SizeChangedEventArgs args) { if (args.WidthChanged) ApplyDiscoverWidth(); }
