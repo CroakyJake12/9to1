@@ -276,8 +276,11 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             ? ReasoningRequestMapping.Map(requested, EffectiveAdvertisedReasoningIds)
             : null;
 
+    private bool IsCompactVoiceNotConfigured => CompactRole == VoiceRole && !HasEffectiveReasoningModel;
+
     private string CompactRequestedReasoningLabel =>
-        !HasEffectiveReasoningModel || EffectiveAdvertisedReasoningIds.Count == 0 ? "Unavailable"
+        IsCompactVoiceNotConfigured ? "Not configured"
+        : !HasEffectiveReasoningModel || EffectiveAdvertisedReasoningIds.Count == 0 ? "Unavailable"
         : EffectiveAdvertisedReasoningIds.Count == 1 ? "Fixed"
         : RequestedReasoningPercentage is { } requested ? $"{requested}%"
         : "Provider default";
@@ -294,23 +297,26 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 1;
 
     private bool HasCompactReasoningUnavailable =>
-        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 0;
+        IsCompactVoiceNotConfigured || (HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 0);
 
-    private string CompactEffectiveReasoningLabel => RequestedReasoningMapping switch
-    {
-        { State: ReasoningRequestState.Mapped } mapping => $"{mapping.EffectivePercentage}%",
-        { State: ReasoningRequestState.Fixed } => "Fixed",
-        { State: ReasoningRequestState.Off } => "Off",
-        { State: ReasoningRequestState.Unavailable } => "Unavailable",
-        _ when !HasEffectiveReasoningModel => "Not confirmed",
-        _ when EffectiveAdvertisedReasoningIds.Count == 1 => "Fixed",
-        _ when EffectiveAdvertisedReasoningIds.Count == 0 => "Unavailable",
-        _ => "Provider default"
-    };
+    private string CompactEffectiveReasoningLabel => IsCompactVoiceNotConfigured ? "Not configured"
+        : RequestedReasoningMapping switch
+        {
+            { State: ReasoningRequestState.Mapped } mapping => $"{mapping.EffectivePercentage}%",
+            { State: ReasoningRequestState.Fixed } => "Fixed",
+            { State: ReasoningRequestState.Off } => "Off",
+            { State: ReasoningRequestState.Unavailable } => "Unavailable",
+            _ when !HasEffectiveReasoningModel => "Not confirmed",
+            _ when EffectiveAdvertisedReasoningIds.Count == 1 => "Fixed",
+            _ when EffectiveAdvertisedReasoningIds.Count == 0 => "Unavailable",
+            _ => "Provider default"
+        };
 
     private bool HasCompactEffectiveReasoning => HasEffectiveReasoningModel;
 
-    private string CompactReasoningExplanation => RequestedReasoningMapping?.Explanation
+    private string CompactReasoningExplanation => IsCompactVoiceNotConfigured
+        ? "Not configured. Choose a voice model to set reasoning."
+        : RequestedReasoningMapping?.Explanation
         ?? (!HasEffectiveReasoningModel ? "No current model route is selected."
             : EffectiveAdvertisedReasoningIds.Count == 0
                 ? "This model does not advertise reasoning levels."

@@ -367,6 +367,26 @@ public sealed class HomeModelPickerCuiProjectionTests
     }
 
     [Fact]
+    public void Unconfigured_voice_reads_not_configured_with_guidance_and_a_disabled_control()
+    {
+        var surface = Surface();
+        surface.SetCompactRole(HomeModelPickerCuiSurface.VoiceRole);
+        surface.ApplyEffectiveReasoning([], null, null, null, null);
+
+        Assert.Equal("Not configured", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal("Not configured", Value<string>(surface, "CompactEffectiveReasoning"));
+        Assert.True(Value<bool>(surface, "HasCompactReasoningUnavailable"));
+        Assert.False(Value<bool>(surface, "HasCompactReasoningSlider"));
+        Assert.False(Value<bool>(surface, "CanSetCompactRequestedReasoning"));
+        Assert.Contains("Choose a voice model", Value<string>(surface, "CompactReasoningExplanation"), StringComparison.Ordinal);
+
+        surface.SetCompactRole(HomeModelPickerCuiSurface.MainRole);
+        surface.ApplyEffectiveReasoning([], null, null, null, null);
+        Assert.Equal("Unavailable", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Contains("No current model route", Value<string>(surface, "CompactReasoningExplanation"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Requested_slider_is_refused_while_the_route_has_unsaved_changes()
     {
         var surface = Surface();
