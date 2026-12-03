@@ -19,7 +19,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
     private sealed class StubProvider(HomeModelPickerSnapshot snapshot) : IHomeModelPickerOriginalActorFeatureProvider
     {
         public HomeModelPickerSnapshot Snapshot { get; private set; } = snapshot;
-        public HomeModelCataloguePage Catalogue { get; init; } = new([], 0, 20, false, 1);
+        public HomeModelCataloguePage Catalogue { get; set; } = new([], 0, 20, false, 1);
         public HomeModelRouteEdit? LastEdit { get; private set; }
         public HomeModelPickerSnapshot? VoiceSnapshot { get; init; }
         public List<string> RequestedCategories { get; } = [];
@@ -686,6 +686,55 @@ public sealed partial class HomeModelPickerCuiControllerTests
 
             Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
             Assert.Equal("Context policy: 16,000 tokens (Set manually).", Value<string>(surface, "CompactContextPolicy"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Reduced_model_capacity_reopens_context_setup_and_replaces_the_stale_policy()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+            var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+            {
+                Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+            };
+            var store = new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path));
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: store);
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "manual"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 32_000))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+
+            // Reopening after the model's reported capacity shrank must not confirm the stale
+            // allocation; the setup returns with a correction and its real revision.
+            provider.Catalogue = new([ContextModel("model", 16_000, "Text")], 0, 1, false, 1);
+            var reducedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var reduced = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reducedSurface,
+                contextPolicyRepository: store);
+            await reduced.OpenAsync("User", "chat");
+
+            Assert.True(Value<bool>(reducedSurface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(reducedSurface, "HasCompactContextPolicy"));
+            Assert.Contains("exceeds", Value<string>(reducedSurface, "FirstTimeContextExplanation"));
+            Assert.True(Value<bool>(reducedSurface, "CanChooseFirstTimeContextPolicy"));
+
+            Assert.True((await reduced.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"))).Succeeded);
+            Assert.True((await reduced.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+            Assert.Equal("Context policy: 16,000 tokens (Auto).", Value<string>(reducedSurface, "CompactContextPolicy"));
+            var stored = await store.GetAsync(new ModelIdentity("p", "model").StableKey);
+            Assert.NotNull(stored);
+            Assert.Equal(16_000, stored!.EffectiveTokens);
+            Assert.Equal(2, stored.Revision);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }

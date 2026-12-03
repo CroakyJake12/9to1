@@ -71,7 +71,8 @@ public sealed record HomeModelPickerFirstTimeContext(
     int? RequestedTokens,
     int? EffectiveTokens,
     string? Explanation,
-    bool HasChoice);
+    bool HasChoice,
+    long? ExpectedRevision = null);
 
 /// <summary>Owns the authored Home model-picker CUI document and the typed action queue for its host.</summary>
 public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INotifyPropertyChanged
@@ -476,10 +477,28 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     public void ApplyFirstTimeContext(string stableKey, string displayName, long modelCapacity,
         HomeModelContextPolicyRecord? existing)
     {
-        if (existing is not null)
+        // A saved policy is only confirmed when the current model capacity can still admit it.
+        // A reduced/unknown capacity exposes a correction setup with its real revision so a save
+        // replaces the stale record through the same CAS owner instead of pretending it is usable.
+        if (existing is not null && modelCapacity > 0 && existing.EffectiveTokens <= modelCapacity)
         {
             _savedContextPolicy = existing;
             _firstTimeContext = null;
+            _contextPolicyStatus = null;
+            NotifyChanged();
+            return;
+        }
+        if (existing is not null)
+        {
+            _savedContextPolicy = null;
+            var requested = existing.Mode == HomeModelContextPolicyMode.Manual
+                ? existing.EffectiveTokens
+                : HomeModelContextPolicy.InitialManualTokens(modelCapacity);
+            _firstTimeContext = new(stableKey, displayName, modelCapacity, existing.Mode, requested, null,
+                modelCapacity <= 0
+                    ? "The selected model reports no usable context capacity, so the saved policy cannot be confirmed."
+                    : $"The saved {existing.EffectiveTokens:N0}-token policy exceeds this model's reported {modelCapacity:N0}-token capacity; choose a supported allocation.",
+                HasChoice: true, ExpectedRevision: existing.Revision);
             _contextPolicyStatus = null;
             NotifyChanged();
             return;
@@ -950,11 +969,12 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Failure<object>(decision.Code, decision.Explanation);
 
         var record = new HomeModelContextPolicyRecord(setup.StableKey, decision.Mode,
-            effective, setup.ModelCapacity, 1);
+            effective, setup.ModelCapacity, (setup.ExpectedRevision ?? 0) + 1);
         HomeModelContextPolicyRecord? saved;
         try
         {
-            saved = await _contextPolicyRepository.SaveAsync(record, expectedRevision: 0, cancellationToken).ConfigureAwait(false);
+            saved = await _contextPolicyRepository.SaveAsync(record, expectedRevision: setup.ExpectedRevision ?? 0,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)
