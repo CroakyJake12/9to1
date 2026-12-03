@@ -652,7 +652,7 @@
 
         <!-- ONE STATUS BAR -->
         <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="8" Padding="16 4 16 5" IsVisible="{Binding Games.EngineStatus}" Background="{Resource CuiWorkspaceBrush}" ClipToBounds="True" id="games-auto-591">
-          <Container Type="Grid" ColumnSizes="* Auto" CellGap="12" VerticalAlignment="Center" ClipToBounds="True" id="games-auto-592">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" VerticalAlignment="Center" ClipToBounds="True" id="games-auto-592">
             <Text id="games-status" AccessibleName="Games operation status" HorizontalAlignment="Stretch" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" VerticalAlignment="Center" />
             <Text id="games-graph-attachment-status" Column="1" MaxWidth="360" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="{Binding Games.Scene}" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
           </Container>
