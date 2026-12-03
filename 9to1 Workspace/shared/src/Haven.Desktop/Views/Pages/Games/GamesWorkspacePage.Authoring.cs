@@ -1091,6 +1091,11 @@ internal sealed partial class GamesWorkspacePage
         DemandSaved();
         if (!scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Only a text scene can be the main level.");
+        // Install the trusted level runtime before marking or writing the startup
+        // setting. Level.Load is the game-facing transition contract, and a
+        // conflicting Level autoload must refuse the whole operation before any
+        // scene or project.godot change is published.
+        await EnsureLevelRuntimeAsync(project.Root, token);
         // Classify the scene as a level first. The project.godot startup setting is
         // only written after that succeeds, so a refused scene write cannot leave a
         // main-level setting pointing at a scene that was never marked.

@@ -530,6 +530,8 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("run/main_scene=\"res://main.tscn\"", config);
         Assert.Contains("config/name=\"Disposable Games workflow\"", config);
         Assert.Contains("renderer/rendering_method=\"gl_compatibility\"", config);
+        Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"", config);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
         Assert.Single(config.Split('\n'), line => line.StartsWith("run/main_scene=", StringComparison.Ordinal));
         // The saved scene is classified as a level and keeps its root, script and
         // every unrelated line; project.godot and the scene agree afterwards.
@@ -547,6 +549,33 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents"); mount.Refresh();
         Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
             text => text.Text == "Main level" && text.IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task Main_level_setup_refuses_a_conflicting_Level_autoload_before_publishing_any_change()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        const string conflicting = "config_version=5\n\n[application]\n\nconfig/name=\"Disposable Games workflow\"\n\n"
+            + "[autoload]\n\nLevel=\"*res://existing/level.gd\"\n";
+        var configPath = Path.Combine(rig.Project, "project.godot");
+        var scenePath = Path.Combine(rig.Project, "main.tscn");
+        File.WriteAllText(configPath, conflicting);
+        var scene = File.ReadAllBytes(scenePath);
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        await page.ActAsync("set-main-level"); mount.Refresh();
+
+        Assert.Contains("already uses the Level autoload", Control<TextBlock>(page, "status").Text);
+        Assert.Equal(conflicting, File.ReadAllText(configPath));
+        Assert.Equal(scene, File.ReadAllBytes(scenePath));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
+        Assert.DoesNotContain("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"",
+            File.ReadAllText(configPath));
     }
 
     [AvaloniaFact]
