@@ -132,6 +132,7 @@
     <Compile Include="HomeDashboardAttentionTests.cs;HomeNativeApprovalWindowOwnerTests.cs" />
     <Compile Include="HomeModelBookmarkTests.cs" />
     <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs;NewChatModelPresentationTests.cs" />
+    <Compile Include="ModelPickerFailureSinkTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />
     <Compile Include="ChatAddMenuNativePopupTests.cs;ChatThemeAdaptationTests.cs;GoPageResponsiveTests.cs" />

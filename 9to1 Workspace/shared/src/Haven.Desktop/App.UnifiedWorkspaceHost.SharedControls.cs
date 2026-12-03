@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -1235,7 +1236,10 @@ public sealed partial class App
                         runtimeSource: new HomeDulcheModelPickerRuntime(_services.GetRequiredService<DulcheLocalClient>(),
                             async token => await ReobserveActorAsync(actor, token) == ActorAdmissionStatus.Current &&
                                 IsPanelCurrent(generation, actor.ProfileId), ModelProjectionToken),
-                        contextPolicyRepository: new HomeModelContextPolicyRepository(_home.StateStore));
+                        contextPolicyRepository: new HomeModelContextPolicyRepository(_home.StateStore),
+                        failureSink: _services.GetService<HavenNotificationService>() is { } notifications
+                            ? new ModelPickerFailureSink(notifications, () => _chrome?.State.SelectedTabId)
+                            : null);
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);
@@ -1931,6 +1935,45 @@ public sealed partial class App
                     _ => null
                 };
                 return value is not null;
+            }
+        }
+
+        /// <summary>V7 unified error presentation. A consequential model-picker failure is published
+        /// through the SAME shared notification owner that feeds the notification centre, so recovery
+        /// is reachable after the panel moves or closes. The shared service applies its own redaction,
+        /// per-source rate limit and retained upsert; the deterministic identity makes repeated
+        /// identical failures update one record instead of piling up.</summary>
+        internal sealed class ModelPickerFailureSink(HavenNotificationService service, Func<Guid?> currentTab)
+            : IHomeModelPickerFailureSink
+        {
+            public async Task PublishAsync(HomeModelPickerFailureNotification failure,
+                CancellationToken cancellationToken = default)
+            {
+                ArgumentNullException.ThrowIfNull(failure);
+                cancellationToken.ThrowIfCancellationRequested();
+                var tab = currentTab();
+                var target = new HavenNavigationTarget(TabId: tab);
+                var actions = tab is null
+                    ? Array.Empty<HavenNotificationAction>()
+                    : [new HavenNotificationAction("navigation.open-model-picker", "Open model picker", target)];
+                var now = DateTimeOffset.UtcNow;
+                await service.PublishAsync(new Haven.Core.HavenNotification(
+                    RetainedIdentity(failure.CoalescingKey),
+                    Haven.Core.HavenNotificationKind.Failure,
+                    failure.Recoverable ? Haven.Core.HavenNotificationPriority.Warning : Haven.Core.HavenNotificationPriority.AttentionRequired,
+                    HomeModelPickerFailureBridge.SourceId, "Model picker", failure.Title, failure.Message,
+                    IsLive: false, IsRead: false, IsDismissed: false, RequiresAttention: !failure.Recoverable,
+                    failure.CoalescingKey, target, actions, now, now), cancellationToken).ConfigureAwait(false);
+            }
+
+            /// <summary>A deterministic retained identity from the stable coalescing key, so the
+            /// repository upserts one notification per identical failure. A process-randomised string
+            /// hash is deliberately not used because it would defeat dedup after a restart.</summary>
+            private static Guid RetainedIdentity(string coalescingKey)
+            {
+                Span<byte> hash = stackalloc byte[32];
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(coalescingKey), hash);
+                return new Guid(hash[..16]);
             }
         }
     }

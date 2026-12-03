@@ -727,7 +727,8 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     HomeModelSelectionSource? source = null, AuthenticatedResourceActor? actor = null,
     IHomeModelPickerConversationSource? conversationSource = null,
     IHomeModelPickerRuntimeSource? runtimeSource = null,
-    IHomeModelContextPolicyRepository? contextPolicyRepository = null)
+    IHomeModelContextPolicyRepository? contextPolicyRepository = null,
+    IHomeModelPickerFailureSink? failureSink = null)
 {
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
@@ -736,6 +737,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private readonly SemaphoreSlim _actionGate = new(1, 1);
     private long _generation;
     private readonly IHomeModelContextPolicyRepository? _contextPolicyRepository = contextPolicyRepository;
+    private readonly IHomeModelPickerFailureSink? _failureSink = failureSink;
 
     public HomeModelPickerCuiSurface Surface { get; } = surface ?? HomeModelPickerCuiSurface.LoadDefault();
 
@@ -890,7 +892,22 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                  HomeModelPickerAction.CommitReasoningLevel or HomeModelPickerAction.Refresh or HomeModelPickerAction.RefreshCatalogue))
                 await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
         }
+        if (!result.Succeeded)
+            await PublishFailureAsync(action, result, cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>Publishes a consequential picker failure through the shared Home notification owner.
+    /// Delivery is best effort: a missing owner, a refused publication or a cancelled delivery never
+    /// changes the owning result, and routine validation refusals are filtered by the bridge.</summary>
+    private async Task PublishFailureAsync(HomeModelPickerActionRequest request,
+        HomeCoreOperationResult<object> result, CancellationToken cancellationToken)
+    {
+        if (_failureSink is null || !CanPublish()) return;
+        if (HomeModelPickerFailureBridge.TryCreate(request, result, Surface.Scope, Surface.Category) is not { } failure) return;
+        try { await _failureSink.PublishAsync(failure, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch { /* A notification delivery must never fail or replace the owning operation. */ }
     }
 
     private async Task<HomeCoreOperationResult<object>> ExecuteFirstTimeContextAsync(
