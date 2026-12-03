@@ -45,6 +45,19 @@ public sealed partial class HomeModelPickerCuiSurface
         return true;
     }
 
+    /// <summary>The retained requested percentage's exact supported level for a newly chosen model,
+    /// or null when there is no request, the mapping is unavailable/fixed, or the mapped level is
+    /// already the effective selection. The controller uses this only to revalidate a model change.</summary>
+    internal HomeModelPickerReasoningLevelSelection? RetainedRequestedAlignment()
+    {
+        if (!HasCompactReasoningSlider ||
+            RequestedReasoningMapping is not { HasEffectiveLevel: true, EffectiveLevelId: { } levelId })
+            return null;
+        if (string.Equals(levelId, EffectiveSelectedReasoningId, StringComparison.Ordinal)) return null;
+        if (EffectiveProviderId is not { } providerId || EffectiveModelId is not { } modelId) return null;
+        return new HomeModelPickerReasoningLevelSelection(providerId, modelId, EffectiveArtifactRevision, levelId);
+    }
+
     public bool SetModelQuery(string? query)
     {
         var next = query ?? "";

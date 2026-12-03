@@ -642,6 +642,20 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                 Surface.SetCompactStatus(result.Code == "ObservationStopped" ? result.Message
                     : result.Succeeded || action.Action == HomeModelPickerAction.RefreshCatalogue ? null : result.Message);
             await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+            // A model change revalidates the retained requested percentage against the new
+            // model's actual levels. When that maps to a different supported level, persist the
+            // mapped level through the same guarded reasoning commit so the effective row and the
+            // requested value cannot silently disagree. A refusal stays a separate visible status.
+            if (result.Succeeded && action.Action == HomeModelPickerAction.ChooseCompactModel && CanPublish()
+                && Surface.RetainedRequestedAlignment() is { } alignment)
+            {
+                var aligned = await CommitReasoningLevelAsync(new HomeModelPickerActionRequest(
+                    HomeModelPickerAction.CommitReasoningLevel, ProviderId: alignment.ProviderId, ModelId: alignment.ModelId,
+                    ArtifactRevision: alignment.ArtifactRevision, ReasoningLevelId: alignment.ReasoningLevelId),
+                    cancellationToken).ConfigureAwait(false);
+                if (CanPublish()) await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+                if (CanPublish() && !aligned.Succeeded) Surface.SetCompactStatus(aligned.Message);
+            }
             if (result.Succeeded && _conversationSource is not null && CanPublish() && action.Action is
                 (HomeModelPickerAction.ChooseCompactModel or HomeModelPickerAction.SaveRoute or
                  HomeModelPickerAction.CommitReasoningLevel or HomeModelPickerAction.Refresh or HomeModelPickerAction.RefreshCatalogue))

@@ -519,10 +519,62 @@ public sealed partial class HomeModelPickerCuiControllerTests
         Assert.False(Value<bool>(surface, "RouteRefreshRequired"));
         Assert.True((await controller.ExecuteAsync(select)).Succeeded);
         Assert.False(surface.State.HasUnsavedChanges);
-        Assert.Equal(5, provider.LastEdit.ExpectedRevision);
-        Assert.Equal(6, provider.Snapshot.Revision);
+        // Choosing the model revalidates the retained requested 70%, so the model save is followed
+        // by the guarded reasoning alignment at the next route revision.
+        Assert.Equal(6, provider.LastEdit.ExpectedRevision);
+        Assert.Equal(7, provider.Snapshot.Revision);
         Assert.Equal("next", provider.LastEdit.Route.Candidates[0].ModelId);
+        Assert.Equal("medium", provider.LastEdit.Route.Candidates[0].ReasoningLevelId);
         Assert.Equal("medium", provider.LastEdit.Route.Candidates[1].ReasoningLevelId);
+
+        ConfiguredModelRoute ReadCanonicalRoute()
+        {
+            var current = provider.Snapshot.Routes.Single();
+            return new(routeId, current.Version, ModelRouteScope.User, actor.ProfileId, ModelCapabilityCategory.Chat,
+                current.Candidates.Select(candidate => new ModelRouteCandidate(
+                    new ModelIdentity(candidate.ProviderId, candidate.ModelId, candidate.ArtifactRevision),
+                    candidate.Enabled, candidate.Order, candidate.ReasoningLevelId)).ToArray(), new ProviderPolicy());
+        }
+    }
+
+    [Fact]
+    public async Task Changing_model_reapplies_the_retained_requested_reasoning_level()
+    {
+        var actor = new AuthenticatedResourceActor("actor", "profile", null, null, "auth-1");
+        var routeId = HomeModelPickerFeatureProvider.RouteId(actor.ProfileId, ModelCapabilityCategory.Chat);
+        var route = Route(routeId, new HomeModelRouteCandidate("p", "current", null, true, 0)) with { ScopeId = actor.ProfileId };
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([Model("current", "Text"), Model("next", "Text")], 0, 2, false, 1),
+        };
+        var source = new HomeModelSelectionSource(new ModelProviderRegistry([new ReasoningCatalogueProvider()]),
+            new InMemoryModelRouteRepository(),
+            (category, _) => Task.FromResult(category == ModelCapabilityCategory.Chat ? ReadCanonicalRoute() : null),
+            _ => Task.FromResult<AuthenticatedResourceActor?>(actor),
+            (_, _, _) => Task.FromResult<IReadOnlyList<string>?>(["low", "medium", "high"]),
+            routeProvider: provider);
+        var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface, source, actor);
+        Assert.True((await controller.OpenAsync("User", "chat")).Succeeded);
+
+        Assert.True(surface.TryGetRequestedReasoningSelection(90, out var requested));
+        Assert.Equal("high", requested!.ReasoningLevelId);
+        var save = await controller.ExecuteAsync(new(HomeModelPickerAction.CommitReasoningLevel,
+            ProviderId: "p", ModelId: "current", ReasoningLevelId: requested.ReasoningLevelId));
+        Assert.True(save.Succeeded);
+        Assert.Equal("high", provider.Snapshot.Routes.Single().Candidates.Single().ReasoningLevelId);
+
+        var chosen = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "next"));
+
+        Assert.True(chosen.Succeeded);
+        Assert.Equal(6, provider.LastEdit!.ExpectedRevision);
+        Assert.Equal(7, provider.Snapshot.Revision);
+        Assert.Equal("next", provider.LastEdit.Route.Candidates[0].ModelId);
+        Assert.Equal("high", provider.LastEdit.Route.Candidates[0].ReasoningLevelId);
+        Assert.Equal("high", surface.EffectiveSelectedReasoningId);
+        Assert.Equal("90%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal("100%", Value<string>(surface, "CompactEffectiveReasoning"));
 
         ConfiguredModelRoute ReadCanonicalRoute()
         {
