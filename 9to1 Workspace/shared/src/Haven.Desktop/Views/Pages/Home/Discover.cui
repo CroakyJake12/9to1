@@ -4,6 +4,18 @@
     <Action name="CompareModel" command="models.compare-selection" parameter="{Binding model.target}" />
     <Action name="InspectSavedModel" command="models.saved-details" parameter="{Binding saved.target}" />
     <Action name="RemoveSavedModel" command="models.remove-saved" parameter="{Binding saved.target}" />
+    <Action name="EditModelProfile" command="models.profile" />
+    <Action name="CloseModelProfile" command="models.profile-close" />
+    <Action name="ToggleProfileShowInPicker" command="models.profile-show-in-picker" />
+    <Action name="ToggleProfileRoleSettings" command="models.profile-role-settings" />
+    <Action name="SaveModelProfile" command="models.profile-save" />
+    <Action name="ProfileContextAuto" command="models.profile-context-auto" />
+    <Action name="ProfileContextManual" command="models.profile-context-manual" />
+    <Action name="StepProfileContextUp" command="models.profile-context-step" parameter="1" />
+    <Action name="StepProfileContextDown" command="models.profile-context-step" parameter="-1" />
+    <Action name="SaveProfileContext" command="models.profile-context-save" />
+    <Action name="EditProfileContext" command="models.profile-context-edit" />
+    <Action name="CancelProfileContext" command="models.profile-context-cancel" />
     <Action name="FilterAllModels" command="models.filter" parameter="all" />
     <Action name="FilterChatModels" command="models.filter" parameter="chat" />
     <Action name="FilterCodeModels" command="models.filter" parameter="code" />
@@ -119,7 +131,10 @@
           <Container Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text Text="{Binding model.name}" FontSize="28" FontRole="PageTitle" TextWrapping="Wrap" />
             <Text Text="{Binding model.capabilities}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Button id="discover-use-model" Content="Use model" Action="models.use" IsEnabled="{Binding model.canUse, fallback=false}" AccessibleDescription="{Binding model.useReason}" Tooltip="{Binding model.useReason}" AccentRole="Primary" HorizontalAlignment="Left" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="discover-use-model" Content="Use model" Action="models.use" IsEnabled="{Binding model.canUse, fallback=false}" AccessibleDescription="{Binding model.useReason}" Tooltip="{Binding model.useReason}" AccentRole="Primary" HorizontalAlignment="Left" />
+              <Button id="discover-edit-profile" Content="Model profile" Action="EditModelProfile" AccessibleDescription="Edit this model's profile, Show in picker choice and context policy in Model Hub" HorizontalAlignment="Left" />
+            </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text Text="Before you use it" FontSize="19" FontRole="SectionTitle" />
@@ -127,6 +142,102 @@
             <Text Text="Resource fit" FontSize="14" FontWeight="700" Margin="0 7 0 0" />
             <Text Text="{Binding model.fit}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Context capacity, the configured runtime limit, current conversation usage and provider allowance are separate values." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+        </Container>
+        <Container id="discover-model-profile" Type="Vertical Stack" CellGap="14" IsVisible="{Binding models.profileVisible, fallback=false}" AccessibleName="Model profile editor">
+          <Container Type="Wrap" CellGap="10">
+            <Button id="profile-close" Content="Back to model" Action="CloseModelProfile" MinHeight="32" Padding="10 7" Chromeless="True" />
+            <Text Text="Model Hub" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          </Container>
+          <Container Type="Vertical Stack" CellGap="6">
+            <Text Text="Model profile" FontSize="30" FontRole="PageTitle" />
+            <Text id="profile-model" Text="{Binding profile.model}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Text id="profile-status" Text="{Binding profile.status}" IsVisible="{Binding profile.hasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+          <Container Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Text Text="Model Details" FontSize="21" FontRole="SectionTitle" />
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Name" FontSize="13" FontWeight="650" />
+              <Input id="profile-name" Type="Text" Text="{Binding profile.name}" PlaceholderText="Profile name" AccessibleName="Profile name" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Description" FontSize="13" FontWeight="650" />
+              <Input id="profile-description" Type="Text" Text="{Binding profile.description}" PlaceholderText="Describe this profile for the model picker" AccessibleName="Profile description" />
+            </Container>
+            <Button id="profile-show-in-picker" Content="{Binding profile.showInPickerLabel}" Action="ToggleProfileShowInPicker" Selected="{Binding profile.showInPicker}" HorizontalAlignment="Left" MinHeight="34" Padding="12 7" />
+            <Text Text="{Binding profile.validation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Button id="profile-save" Content="Save model profile" Action="SaveModelProfile" IsEnabled="{Binding profile.canSave, fallback=false}" Tooltip="{Binding profile.saveReason}" AccessibleDescription="{Binding profile.saveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+          </Container>
+          <Container Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Text Text="Context policy" FontSize="18" FontWeight="750" />
+            <Text Text="{Binding profile.contextCapacity}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
+            <Text Text="{Binding profile.contextUnavailableReason}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextUnavailable, fallback=false}" />
+            <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6" IsVisible="{Binding profile.contextVisible, fallback=false}">
+              <Button id="profile-context-auto" Action="ProfileContextAuto" Content="Auto" AccentRole="{Binding profile.contextAutoAccent}" IsEnabled="{Binding profile.contextVisible, fallback=false}" MinHeight="34" />
+              <Button id="profile-context-manual" Column="1" Action="ProfileContextManual" Content="Set Manually" AccentRole="{Binding profile.contextManualAccent}" IsEnabled="{Binding profile.contextVisible, fallback=false}" MinHeight="34" />
+            </Container>
+            <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}" AccessibleName="Context allocation">
+              <Input id="profile-context-tokens" Type="Number" Width="130" Text="{Binding profile.contextTokens}" IsEnabled="{Binding profile.contextCanEditTokens, fallback=false}" AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
+              <Button id="profile-context-step-down" Action="StepProfileContextDown" Content="−" IsEnabled="{Binding profile.contextCanStepDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="34" />
+              <Button id="profile-context-step-up" Action="StepProfileContextUp" Content="+" IsEnabled="{Binding profile.contextCanStepUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="34" />
+            </Container>
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}">
+              <Text Text="Effective context" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Text id="profile-context-effective" Column="1" Text="{Binding profile.contextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
+            </Container>
+            <Text id="profile-context-explanation" Text="{Binding profile.contextExplanation}" FontSize="11" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
+            <Text id="profile-context-policy" Text="{Binding profile.confirmedContext}" IsVisible="{Binding profile.hasConfirmedContext, fallback=false}" FontSize="12" TextWrapping="Wrap" />
+            <Text id="profile-context-status" Text="{Binding profile.contextStatus}" IsVisible="{Binding profile.contextHasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+            <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}">
+              <Button id="profile-context-save" Action="SaveProfileContext" Content="{Binding profile.contextSaveLabel}" IsEnabled="{Binding profile.canSaveContext, fallback=false}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+              <Button id="profile-context-edit" Action="EditProfileContext" Content="Edit context policy" IsVisible="{Binding profile.canEditContext, fallback=false}" MinHeight="34" Padding="12 7" />
+              <Button id="profile-context-cancel" Action="CancelProfileContext" Content="Cancel" IsVisible="{Binding profile.contextCanCancel, fallback=false}" MinHeight="34" Padding="12 7" />
+            </Container>
+          </Container>
+          <Container id="profile-section-basic-role-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-role-settings" Action="ToggleProfileRoleSettings" AccessibleName="Toggle Basic Role Settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Basic Role Settings" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.roleSettingsChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.roleSettingsOpen, fallback=false}">
+              <Text Text="Role" FontSize="13" FontWeight="650" />
+              <Input id="profile-role-description" Type="Text" Text="{Binding profile.roleDescription}" PlaceholderText="Describe the inference role, for example visual review or codebase audit" AccessibleName="Role description" />
+              <Text Text="The role is saved as instructions for this profile. It does not change the model's weights, capabilities or permissions, and assigning it through a specialist remains a separate capability." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Container>
+          <Container id="profile-section-response-preferences" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-response-preferences" Text="Response Preferences" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-response-preferences" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-model-profile" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-model-profile" Text="Model Profile" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-model-profile" Text="Model and user nicknames are configured in the model picker; no separate profile value is stored here yet." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-advanced-role-settings" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-advanced-role-settings" Text="Advanced Role Settings" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-advanced-role-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-inference-settings" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-inference-settings" Text="Inference Settings" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-inference-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-advanced-response-settings" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-advanced-response-settings" Text="Advanced Response Settings" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-advanced-response-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-advanced-inference-settings" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-advanced-inference-settings" Text="Advanced Inference Settings" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-advanced-inference-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-advanced-permission-options" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-advanced-permission-options" Text="Advanced Permission Options" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-advanced-permission-options" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="profile-section-mesh" Type="Vertical Stack" CellGap="4">
+            <Text id="profile-heading-mesh" Text="Mesh" FontSize="17" FontWeight="750" />
+            <Text id="profile-note-mesh" Text="Mesh sync and remote endpoint controls are not exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
         <Container id="discover-saved-models" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.savedVisible, fallback=false}">

@@ -1,0 +1,484 @@
+using Avalonia.Threading;
+using Dulche.Runtime;
+using Haven.Application;
+using Haven.Desktop.Services;
+using HavenOS.Home;
+using HavenOS.Home.Discover;
+
+namespace Haven.Desktop.Views.Pages.Home;
+
+/// <summary>
+/// V7 V7 Model Hub profile editor (s13.C.3–C.4 and s13.C.14), hosted in Home's Models
+/// destination. It edits the real profile-owned record and the saved context policy; it never
+/// invents a provider-native level, a loaded model or an applied runtime allocation.
+/// </summary>
+public sealed partial class HomeDiscoverPage
+{
+    private readonly IHomeModelProfileRepository? _modelProfiles;
+    private readonly IHomeModelContextPolicyRepository? _contextPolicies;
+    private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
+
+    private HomeDiscoverModel? _profileModel;
+    private HomeModelProfileRecord? _profileRecord;
+    private HomeModelContextPolicyRecord? _profileContext;
+    private HomeModelContextPolicyMode? _profileContextMode;
+    private int? _profileContextTokens;
+    private string _profileName = string.Empty;
+    private string _profileDescription = string.Empty;
+    private string _profileRoleDescription = string.Empty;
+    private bool _profileShowInPicker = true;
+    private bool _profileRoleSettingsOpen;
+    private bool _profileContextEditing;
+    private bool _profileBusy;
+    private string _profileDetailsOrigin = "details";
+    private string? _profileStatus;
+    private string? _profileContextStatus;
+    private long _profileEpoch;
+
+    private bool IsProfileView => _view == "profile";
+    private bool HasProfileRepositories => _modelProfiles is not null && _contextPolicies is not null && _currentProfile is not null;
+
+    private bool ProfileModelCurrent => !_disposed && !_work.IsRetiring && _active &&
+        _profileModel is { } model && _catalogueModels.Any(current => ReferenceEquals(current, model));
+
+    private bool ProfileSaveAvailable => IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
+        !_profileBusy && !_profileContextEditing;
+
+    private bool? ModelProfileActionAvailable(string command) => command switch
+    {
+        "models.profile" => !_disposed && !_work.IsRetiring && _active && !_profileBusy &&
+            (_view is "details" or "local-details") && _inspectedModel is not null,
+        "models.profile-close" => IsProfileView && !_profileBusy,
+        "models.profile-role-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-show-in-picker" => ProfileSaveAvailable,
+        "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded,
+        "models.profile-context-auto" or "models.profile-context-manual" => ProfileContextChoiceAvailable,
+        "models.profile-context-tokens" => ProfileContextTokensAvailable,
+        "models.profile-context-step" => ProfileContextTokensAvailable && _profileModel?.ContextLimit is { } stepCapacity &&
+            (HomeModelContextPolicy.CanStep(ProfileContextTokensValue, stepCapacity, 1) ||
+             HomeModelContextPolicy.CanStep(ProfileContextTokensValue, stepCapacity, -1)),
+        "models.profile-context-save" => ProfileContextSaveAvailable,
+        "models.profile-context-edit" => IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
+            !_profileBusy && _profileContext is not null && !_profileContextEditing,
+        "models.profile-context-cancel" => IsProfileView && ProfileModelCurrent && !_profileBusy && _profileContextEditing,
+        _ => null,
+    };
+
+    private bool ProfileContextChoiceAvailable => IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
+        !_profileBusy && _profileModel?.ContextLimit is > 0;
+
+    private bool ProfileContextTokensAvailable => ProfileContextChoiceAvailable &&
+        _profileContextMode == HomeModelContextPolicyMode.Manual;
+
+    private bool ProfileContextSaveAvailable => ProfileContextChoiceAvailable && !_profileBusy &&
+        EvaluateProfileContext() is { Succeeded: true };
+
+    private int ProfileContextTokensValue => _profileContextTokens ??
+        HomeModelContextPolicy.InitialManualTokens(_profileModel?.ContextLimit) ?? 0;
+
+    private HomeModelContextPolicyDecision? EvaluateProfileContext()
+    {
+        if (_profileModel?.ContextLimit is not > 0 || _profileContextMode is not { } mode) return null;
+        return HomeModelContextPolicy.Evaluate(new(mode,
+            mode == HomeModelContextPolicyMode.Manual ? ProfileContextTokensValue : null),
+            _profileModel.ContextLimit);
+    }
+
+    private HomeModelProfileValidation EvaluateProfile() =>
+        HomeModelProfileEditor.Validate(_profileName, _profileDescription, _profileRoleDescription);
+
+    private ValueTask DispatchModelProfileAsync(string command, object? parameter, CancellationToken token) =>
+        new(RunDiscoverAsync(async cancellation =>
+        {
+            if (_disposed || !_active || _work.IsRetiring) return;
+            switch (command)
+            {
+                case "models.profile":
+                    var model = parameter as HomeDiscoverModel ?? _inspectedModel;
+                    if (model is null || !_catalogueModels.Any(current => ReferenceEquals(current, model)) ||
+                        !ReferenceEquals(model, _inspectedModel))
+                    { SetDiscoverValue(_status, "Text", "This model entry changed. Inspect its current details again."); return; }
+                    _profileDetailsOrigin = _view;
+                    _profileModel = model;
+                    _profileRecord = null;
+                    _profileContext = null;
+                    _profileContextMode = null;
+                    _profileContextTokens = null;
+                    _profileContextEditing = false;
+                    _profileName = model.DisplayName ?? model.Name;
+                    _profileDescription = string.Empty;
+                    _profileRoleDescription = string.Empty;
+                    _profileShowInPicker = true;
+                    _profileStatus = null;
+                    _profileContextStatus = null;
+                    ShowView("profile");
+                    await ReadModelProfileAsync(++_profileEpoch, cancellation);
+                    break;
+                case "models.profile-close":
+                    _profileEpoch++;
+                    _profileContextEditing = false;
+                    _profileBusy = false;
+                    ShowView(_profileDetailsOrigin);
+                    break;
+                case "models.profile-role-settings":
+                    _profileRoleSettingsOpen = !_profileRoleSettingsOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-show-in-picker":
+                    _profileShowInPicker = !_profileShowInPicker;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-save":
+                    await SaveModelProfileAsync(cancellation);
+                    break;
+                case "models.profile-context-auto":
+                    SelectProfileContextMode(HomeModelContextPolicyMode.Auto);
+                    break;
+                case "models.profile-context-manual":
+                    SelectProfileContextMode(HomeModelContextPolicyMode.Manual);
+                    break;
+                case "models.profile-context-tokens":
+                    if (parameter is int tokens) SetProfileContextTokens(tokens);
+                    break;
+                case "models.profile-context-step":
+                    if (parameter is int direction) StepProfileContext(direction);
+                    break;
+                case "models.profile-context-save":
+                    await SaveProfileContextAsync(cancellation);
+                    break;
+                case "models.profile-context-edit":
+                    BeginProfileContextEdit();
+                    break;
+                case "models.profile-context-cancel":
+                    CancelProfileContextEdit();
+                    break;
+            }
+        }, token));
+
+    private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
+    {
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var model = _profileModel;
+            if (model is null || !HasProfileRepositories)
+            {
+                _profileStatus = "Model profiles are unavailable in this view.";
+                return;
+            }
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (epoch != _profileEpoch || !_active) return;
+            if (actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profileStatus = "Sign in to a local profile before editing a model profile.";
+                return;
+            }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var profileKey = HomeModelProfileRepository.ProfileKey(profileId, modelKey);
+            _profileRecord = await AwaitDiscoverSourceAsync(_modelProfiles!.GetAsync(profileKey, token));
+            if (epoch != _profileEpoch || !_active) return;
+            ApplyProfileDraft(model);
+            if (model.ContextLimit is > 0)
+            {
+                var contextKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
+                try
+                {
+                    _profileContext = await AwaitDiscoverSourceAsync(
+                        _contextPolicies!.GetAsync(contextKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileContext = null;
+                    _profileContextStatus = "The saved context policy could not be read and was left unchanged. Set it again.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileContext = null;
+                    _profileContextStatus = "The saved context policy is unavailable right now. Retry when Home state is reachable.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
+                ApplyProfileContext(model);
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            if (epoch == _profileEpoch) _profileStatus = "The saved model profile is invalid and was left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            if (epoch == _profileEpoch) _profileStatus = "Model-profile state is unavailable right now.";
+        }
+        finally
+        {
+            if (epoch == _profileEpoch)
+            {
+                _profileBusy = false;
+                RefreshModelProfile();
+            }
+        }
+    }
+
+    private void ApplyProfileDraft(HomeDiscoverModel model)
+    {
+        _profileName = _profileRecord?.DisplayName ?? model.DisplayName ?? model.Name;
+        _profileDescription = _profileRecord?.Description ?? string.Empty;
+        _profileRoleDescription = _profileRecord?.RoleDescription ?? string.Empty;
+        _profileShowInPicker = _profileRecord?.ShowInPicker ?? true;
+        _profileContextEditing = false;
+        _profileStatus = null;
+    }
+
+    private void ApplyProfileContext(HomeDiscoverModel model)
+    {
+        var capacity = model.ContextLimit;
+        if (_profileContext is { } saved && capacity is > 0 && saved.EffectiveTokens <= capacity)
+        {
+            _profileContextMode = saved.Mode;
+            _profileContextTokens = saved.Mode == HomeModelContextPolicyMode.Manual ? saved.EffectiveTokens : null;
+            _profileContextEditing = false;
+            _profileContextStatus = null;
+            return;
+        }
+        // A policy that no longer fits the model's reported capacity is not confirmed here.
+        // It is exposed as a correction choice with its real allocation and explanation.
+        _profileContextMode = _profileContext?.Mode ?? HomeModelContextPolicyMode.Auto;
+        _profileContextTokens = _profileContext is { Mode: HomeModelContextPolicyMode.Manual } stale
+            ? stale.EffectiveTokens
+            : HomeModelContextPolicy.InitialManualTokens(capacity);
+        _profileContextEditing = false;
+        _profileContextStatus = _profileContext is null ? null
+            : capacity is > 0
+                ? $"The saved {_profileContext.EffectiveTokens:N0}-token policy exceeds this model's reported {capacity.Value:N0}-token capacity; choose a supported allocation."
+                : "The selected model reports no usable context capacity, so the saved policy cannot be confirmed.";
+    }
+
+    private void SelectProfileContextMode(HomeModelContextPolicyMode mode)
+    {
+        if (_profileModel?.ContextLimit is not > 0) return;
+        _profileContextMode = mode;
+        if (mode == HomeModelContextPolicyMode.Manual)
+            _profileContextTokens = HomeModelContextPolicy.InitialManualTokens(_profileModel.ContextLimit)
+                ?? _profileContextTokens;
+        _profileContextStatus = null;
+        RefreshModelProfile();
+    }
+
+    private void SetProfileContextTokens(int? tokens)
+    {
+        if (_profileContextMode != HomeModelContextPolicyMode.Manual) return;
+        // Preserve the typed value even when it is unsupported so the explanation stays attached
+        // to the same input rather than silently replacing the user's entry.
+        _profileContextTokens = tokens;
+        _profileContextStatus = null;
+        RefreshModelProfile();
+    }
+
+    private void StepProfileContext(int direction)
+    {
+        if (_profileModel?.ContextLimit is not > 0 || _profileContextMode != HomeModelContextPolicyMode.Manual) return;
+        if (!HomeModelContextPolicy.TryStep(ProfileContextTokensValue, _profileModel.ContextLimit, direction, out var next)) return;
+        _profileContextTokens = next;
+        RefreshModelProfile();
+    }
+
+    private void BeginProfileContextEdit()
+    {
+        if (_profileContext is null) return;
+        _profileContextMode = _profileContext.Mode;
+        _profileContextTokens = _profileContext.Mode == HomeModelContextPolicyMode.Manual
+            ? _profileContext.EffectiveTokens
+            : HomeModelContextPolicy.InitialManualTokens(_profileContext.ModelCapacity);
+        _profileContextEditing = true;
+        _profileContextStatus = null;
+        RefreshModelProfile();
+    }
+
+    private void CancelProfileContextEdit()
+    {
+        _profileContextEditing = false;
+        _profileContextStatus = null;
+        if (_profileModel is { } model) ApplyProfileContext(model);
+        RefreshModelProfile();
+    }
+
+    private async Task SaveModelProfileAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || !HasProfileRepositories || _profileBusy) return;
+        var validation = EvaluateProfile();
+        if (!validation.Succeeded) { _profileStatus = validation.Explanation; RefreshModelProfile(); return; }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileStatus = "Sign in to a local profile before saving a model profile."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var stableKey = HomeModelProfileRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileRecord?.Revision ?? 0;
+            var record = new HomeModelProfileRecord(stableKey, profileId, modelKey,
+                validation.DisplayName!, validation.Description ?? string.Empty,
+                validation.RoleDescription ?? string.Empty, _profileShowInPicker, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _modelProfiles!.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileStatus = "The model profile changed elsewhere. Reopen the profile editor and try again.";
+                return;
+            }
+            _profileRecord = saved;
+            ApplyProfileDraft(model);
+            _profileStatus = "Model profile saved for this local profile.";
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException) { _profileStatus = "The model profile is invalid and was left unchanged."; }
+        catch (InvalidOperationException) { _profileStatus = "Model-profile state is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private async Task SaveProfileContextAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || !HasProfileRepositories || _profileBusy) return;
+        var decision = EvaluateProfileContext();
+        if (decision is not { Succeeded: true, EffectiveTokens: { } effective })
+        { _profileContextStatus = decision?.Explanation ?? "Choose Auto or Set Manually."; RefreshModelProfile(); return; }
+        if (model.ContextLimit is not > 0) return;
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileContextStatus = "Sign in to a local profile before saving a context policy."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var stableKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileContext?.Revision ?? 0;
+            var record = new HomeModelContextPolicyRecord(stableKey, decision.Mode,
+                effective, model.ContextLimit.Value, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _contextPolicies!.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileContextStatus = "The saved context policy changed elsewhere. Reopen the profile editor and try again.";
+                return;
+            }
+            _profileContext = saved;
+            _profileContextEditing = false;
+            _profileContextStatus = "Context policy saved to this model profile.";
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException) { _profileContextStatus = "The saved context policy is invalid and was left unchanged."; }
+        catch (InvalidOperationException) { _profileContextStatus = "The context-policy store is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private bool TrySetModelProfileValue(string path, object? value)
+    {
+        if (!IsProfileView || _profileBusy || !ProfileModelCurrent) return false;
+        switch (path)
+        {
+            case "profile.name": _profileName = value?.ToString() ?? string.Empty; break;
+            case "profile.description": _profileDescription = value?.ToString() ?? string.Empty; break;
+            case "profile.roleDescription": _profileRoleDescription = value?.ToString() ?? string.Empty; break;
+            case "profile.contextTokens":
+                var tokens = value switch
+                {
+                    int number => number,
+                    long number => (int)Math.Clamp(number, 0, int.MaxValue),
+                    decimal number => (int)Math.Clamp(number, 0, int.MaxValue),
+                    string text when int.TryParse(text, out var parsed) => parsed,
+                    _ => 0,
+                };
+                SetProfileContextTokens(tokens);
+                return true;
+            default: return false;
+        }
+        RefreshModelProfile();
+        return true;
+    }
+
+    private void RefreshModelProfile()
+    {
+        var visible = IsProfileView;
+        var model = _profileModel;
+        var capacity = model?.ContextLimit;
+        var validation = EvaluateProfile();
+        var context = EvaluateProfileContext();
+        var confirmed = _profileContext is { } saved && capacity is > 0 &&
+            saved.EffectiveTokens <= capacity && !_profileContextEditing;
+        _bindings.Set("models.profileVisible", visible);
+        _bindings.Set("profile.name", _profileName);
+        _bindings.Set("profile.model", model is null ? string.Empty
+            : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}");
+        _bindings.Set("profile.description", _profileDescription);
+        _bindings.Set("profile.roleDescription", _profileRoleDescription);
+        _bindings.Set("profile.roleSettingsOpen", _profileRoleSettingsOpen);
+        _bindings.Set("profile.roleSettingsChevron", _profileRoleSettingsOpen ? "⌃" : "⌄");
+        _bindings.Set("profile.showInPicker", _profileShowInPicker);
+        _bindings.Set("profile.showInPickerLabel", _profileShowInPicker ? "Shown in the model picker" : "Not shown in the model picker");
+        _bindings.Set("profile.status", _profileStatus ?? (HasProfileRepositories
+            ? _profileRecord is null ? "This model has no saved profile yet. Saving creates its default profile." : ""
+            : "Model profiles are unavailable in this view."));
+        _bindings.Set("profile.hasStatus", !string.IsNullOrWhiteSpace(_profileStatus) || !HasProfileRepositories);
+        _bindings.Set("profile.canSave", ProfileSaveAvailable && validation.Succeeded);
+        _bindings.Set("profile.saveReason", !HasProfileRepositories ? "Model profiles are unavailable in this view."
+            : _profileBusy ? "Wait for the current profile action."
+            : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+            : _profileContextEditing ? "Save or cancel the context policy first."
+            : validation.Explanation);
+        _bindings.Set("profile.validation", validation.Succeeded
+            ? "The role description is saved as profile instructions. It does not change the model's weights, capabilities or permissions."
+            : validation.Explanation);
+        _bindings.Set("profile.contextVisible", capacity is > 0 && HasProfileRepositories);
+        _bindings.Set("profile.contextUnavailable", capacity is not > 0 || !HasProfileRepositories);
+        _bindings.Set("profile.contextUnavailableReason", !HasProfileRepositories
+            ? "Model profiles and context policies are unavailable in this view."
+            : model is null
+                ? "Choose a current model to edit its context policy."
+                : "The selected model reports no usable context capacity, so a policy cannot be saved.");
+        _bindings.Set("profile.contextAuto", _profileContextMode == HomeModelContextPolicyMode.Auto);
+        _bindings.Set("profile.contextManual", _profileContextMode == HomeModelContextPolicyMode.Manual);
+        _bindings.Set("profile.contextAutoAccent", _profileContextMode == HomeModelContextPolicyMode.Auto ? "Secondary" : "None");
+        _bindings.Set("profile.contextManualAccent", _profileContextMode == HomeModelContextPolicyMode.Manual ? "Secondary" : "None");
+        _bindings.Set("profile.contextCapacity", capacity is > 0 ? $"Reported capacity: {capacity.Value:N0} tokens" : "Capacity unknown");
+        _bindings.Set("profile.contextTokens", ProfileContextTokensValue);
+        _bindings.Set("profile.contextCanEditTokens", ProfileContextTokensAvailable);
+        _bindings.Set("profile.contextCanStepUp", ProfileContextTokensAvailable && capacity is > 0 &&
+            HomeModelContextPolicy.CanStep(ProfileContextTokensValue, capacity, 1));
+        _bindings.Set("profile.contextCanStepDown", ProfileContextTokensAvailable && capacity is > 0 &&
+            HomeModelContextPolicy.CanStep(ProfileContextTokensValue, capacity, -1));
+        _bindings.Set("profile.contextEffective", confirmed
+            ? $"{_profileContext!.EffectiveTokens:N0} tokens"
+            : context is { Succeeded: true, EffectiveTokens: { } effective } ? $"{effective:N0} tokens" : "Not chosen");
+        _bindings.Set("profile.contextExplanation", confirmed
+            ? $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} allocation. Device and runtime admission remain separate."
+            : context?.Explanation ?? _profileContextStatus ?? "Choose Auto or Set Manually to set this model's context policy.");
+        _bindings.Set("profile.contextHasStatus", !string.IsNullOrWhiteSpace(_profileContextStatus));
+        _bindings.Set("profile.contextStatus", _profileContextStatus ?? "");
+        _bindings.Set("profile.hasConfirmedContext", confirmed);
+        _bindings.Set("profile.confirmedContext", confirmed
+            ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} · {_profileContext.EffectiveTokens:N0} tokens"
+            : "");
+        _bindings.Set("profile.canSaveContext", ProfileContextSaveAvailable && !_profileBusy);
+        _bindings.Set("profile.contextSaveLabel", _profileContext is null ? "Save context policy" : "Save context changes");
+        _bindings.Set("profile.contextEditing", _profileContextEditing);
+        _bindings.Set("profile.contextCanEdit", IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
+            !_profileBusy && _profileContext is not null && !_profileContextEditing);
+        _bindings.Set("profile.contextCanCancel", IsProfileView && ProfileModelCurrent && !_profileBusy && _profileContextEditing);
+    }
+}

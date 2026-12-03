@@ -1,0 +1,151 @@
+using HavenOS.Home;
+using HavenOS.Home.Core;
+using Xunit;
+
+namespace HavenOS.Home.Tests;
+
+/// <summary>V7 Model Hub profile editor: the authored section order, honest validation and
+/// profile-owned durable persistence with compare-and-swap.</summary>
+public sealed class HomeModelProfileTests
+{
+    [Fact]
+    public void Section_order_matches_the_authored_profile_editor_and_Model_Details_is_expanded_first()
+    {
+        Assert.Equal(
+        [
+            HomeModelProfileSection.ModelDetails,
+            HomeModelProfileSection.ResponsePreferences,
+            HomeModelProfileSection.ModelProfile,
+            HomeModelProfileSection.BasicRoleSettings,
+            HomeModelProfileSection.AdvancedRoleSettings,
+            HomeModelProfileSection.InferenceSettings,
+            HomeModelProfileSection.AdvancedResponseSettings,
+            HomeModelProfileSection.AdvancedInferenceSettings,
+            HomeModelProfileSection.AdvancedPermissionOptions,
+            HomeModelProfileSection.Mesh,
+        ], HomeModelProfileEditor.SectionOrder);
+        Assert.True(HomeModelProfileEditor.IsExpandedByDefault(HomeModelProfileSection.ModelDetails));
+        Assert.False(HomeModelProfileEditor.IsExpandedByDefault(HomeModelProfileSection.BasicRoleSettings));
+        Assert.Equal("Model Details", HomeModelProfileEditor.Label(HomeModelProfileSection.ModelDetails));
+        Assert.Equal("Advanced Permission Options", HomeModelProfileEditor.Label(HomeModelProfileSection.AdvancedPermissionOptions));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_profile_requires_a_non_blank_name(string? name)
+    {
+        var validation = HomeModelProfileEditor.Validate(name, "description", "review screenshots");
+
+        Assert.False(validation.Succeeded);
+        Assert.Equal("ProfileNameRequired", validation.Code);
+        Assert.Null(validation.DisplayName);
+    }
+
+    [Fact]
+    public void Profile_validation_trims_values_and_states_the_role_boundary()
+    {
+        var validation = HomeModelProfileEditor.Validate("  Review model  ", "  Reviews designs  ", "  visual review  ");
+
+        Assert.True(validation.Succeeded);
+        Assert.Equal("Review model", validation.DisplayName);
+        Assert.Equal("Reviews designs", validation.Description);
+        Assert.Equal("visual review", validation.RoleDescription);
+        Assert.Contains("weights", validation.Explanation, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("permissions", validation.Explanation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Oversized_profile_fields_are_refused_with_the_real_counts()
+    {
+        var name = HomeModelProfileEditor.Validate(new string('n', HomeModelProfileEditor.MaximumDisplayNameLength + 1), "", "");
+        var description = HomeModelProfileEditor.Validate("Profile", new string('d', HomeModelProfileEditor.MaximumDescriptionLength + 1), "");
+        var role = HomeModelProfileEditor.Validate("Profile", "", new string('r', HomeModelProfileEditor.MaximumRoleDescriptionLength + 1));
+
+        Assert.Equal("ProfileNameTooLong", name.Code);
+        Assert.Equal("ProfileDescriptionTooLong", description.Code);
+        Assert.Equal("ProfileRoleTooLong", role.Code);
+        Assert.Contains("121", name.Explanation);
+        Assert.Contains("2,001", description.Explanation);
+        Assert.Contains("4,001", role.Explanation);
+    }
+
+    [Fact]
+    public async Task Profile_is_durable_across_store_instances_and_a_stale_revision_cannot_overwrite_it()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");
+        try
+        {
+            var modelKey = "provider:model:current";
+            var stableKey = HomeModelProfileRepository.ProfileKey("profile-a", modelKey);
+            var first = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var saved = await first.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "Design review", "Reviews designs", "visual review", ShowInPicker: true, Revision: 1), expectedRevision: 0);
+            Assert.NotNull(saved);
+            Assert.True(saved!.ShowInPicker);
+
+            var reopened = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var read = await reopened.GetAsync(stableKey);
+            Assert.NotNull(read);
+            Assert.Equal("Design review", read!.DisplayName);
+            Assert.Equal("visual review", read.RoleDescription);
+            Assert.Equal(1, read.Revision);
+
+            var stale = await reopened.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "Changed elsewhere", "", "", ShowInPicker: false, Revision: 2), expectedRevision: 0);
+            Assert.Null(stale);
+            var unchanged = await reopened.GetAsync(stableKey);
+            Assert.Equal("Design review", unchanged!.DisplayName);
+            Assert.True(unchanged.ShowInPicker);
+
+            var updated = await reopened.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "Design review", "Reviews designs", "visual review", ShowInPicker: false, Revision: 2), expectedRevision: 1);
+            Assert.NotNull(updated);
+            Assert.Equal(2, updated!.Revision);
+            Assert.False(updated.ShowInPicker);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task A_profile_is_owned_by_the_authenticated_profile_and_cannot_be_shared()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");
+        try
+        {
+            var modelKey = "provider:model:current";
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var keyA = HomeModelProfileRepository.ProfileKey("profile-a", modelKey);
+            var keyB = HomeModelProfileRepository.ProfileKey("profile-b", modelKey);
+            Assert.NotEqual(keyA, keyB);
+
+            Assert.NotNull(await repository.SaveAsync(new(keyA, "profile-a", modelKey,
+                "Profile A", "", "", ShowInPicker: true, Revision: 1), 0));
+            // Claiming another profile's stable key is refused by the durable decode.
+            var refused = await repository.SaveAsync(new(keyA, "profile-b", modelKey,
+                "Profile B", "", "", ShowInPicker: false, Revision: 2), 1);
+            Assert.Null(refused);
+            Assert.Equal("Profile A", (await repository.GetAsync(keyA))!.DisplayName);
+            Assert.Null(await repository.GetAsync(keyB));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Repository_refuses_a_blank_profile_name()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");
+        try
+        {
+            var modelKey = "provider:model:current";
+            var stableKey = HomeModelProfileRepository.ProfileKey("profile-a", modelKey);
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+
+            Assert.Null(await repository.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "   ", "", "", ShowInPicker: true, Revision: 1), 0));
+            Assert.Null(await repository.GetAsync(stableKey));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+}

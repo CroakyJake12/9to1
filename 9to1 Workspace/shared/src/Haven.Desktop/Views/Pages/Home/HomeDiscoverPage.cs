@@ -10,6 +10,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.ViewModels;
+using HavenOS.Home;
 using HavenOS.Home.Discover;
 using HavenOS.Home.Core;
 
@@ -46,11 +47,16 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     public HomeDiscoverPage(HomeDiscoverCatalog catalog, IHuggingFaceModelService? huggingFace,
         HomeLocalProfileIdentity? homeProfiles, DulcheLocalClient? dulche, ICatalogRepository? specialists = null,
         CuiThemePreferenceContext? theme = null, Func<CancellationToken, Task<bool>>? openModelPicker = null,
-        Func<HomeDiscoverIdentity, CancellationToken, Task<HomeDiscoverModelUseResult>>? useModel = null)
+        Func<HomeDiscoverIdentity, CancellationToken, Task<HomeDiscoverModelUseResult>>? useModel = null,
+        IHomeModelProfileRepository? modelProfiles = null,
+        IHomeModelContextPolicyRepository? contextPolicies = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
         _useModel = useModel;
+        _modelProfiles = modelProfiles;
+        _contextPolicies = contextPolicies;
+        _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
         _work = new(StopDiscoverAsync, DetachDiscoverAsync);
@@ -64,7 +70,10 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         var parser = new CuiRichParser();
         var document = parser.Parse(reader.ReadToEnd(), "Discover.cui");
         if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Home Discover CUI document is invalid.");
+            throw new InvalidDataException("The Home Discover CUI document is invalid: " +
+                string.Join("; ", parser.Diagnostics.Diagnostics
+                    .Where(item => item.Severity == CuiDiagnosticSeverity.Error)
+                    .Select(item => item.ToString())));
         _loader.BindAuthoredControl("discover-browse", _ => _browse);
         _loader.BindAuthoredControl("discover-search", _ => _search);
         _loader.BindAuthoredControl("discover-category", _ => _category);
