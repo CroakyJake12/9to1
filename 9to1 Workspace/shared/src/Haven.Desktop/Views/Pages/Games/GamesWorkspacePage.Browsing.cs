@@ -96,6 +96,15 @@ internal sealed partial class GamesWorkspacePage
         }
         Select("files").SelectionChanged += (_, _) =>
             SetContentsSelection((Select("files").SelectedItem as FileChoice)?.File.RelativePath);
+        // A real file-manager drop imports into the shown folder through the same
+        // non-overwriting writer and conflict review as the native multi-file picker.
+        foreach (var key in new[] { "files", "asset-tiles" })
+        {
+            var target = Select(key);
+            DragDrop.SetAllowDrop(target, true);
+            target.AddHandler(DragDrop.DragOverEvent, OnContentsDragOver);
+            target.AddHandler(DragDrop.DropEvent, OnContentsDrop);
+        }
         Select("asset-tiles").SelectionChanged += (_, _) =>
             SetContentsSelection((Select("asset-tiles").SelectedItem as AssetTile)?.RelativePath);
         Select("files").DoubleTapped += async (_, _) => await ActAsync("open-file");
@@ -482,6 +491,64 @@ internal sealed partial class GamesWorkspacePage
             Label("status", message);
         }
         finally { foreach (var file in picked) file.Dispose(); }
+    }
+
+    // The dropped items come from the desktop file manager, so only their local
+    // paths are read after the original actor admits the continuation. The copy,
+    // conflict review, refresh and status reporting are exactly the picker's.
+    private async void OnContentsDrop(object? sender, DragEventArgs args)
+    {
+        if (args.DataTransfer.TryGetFiles() is not { } picked) return;
+        var paths = picked.OfType<IStorageFile>().Select(file => file.TryGetLocalPath())
+            .Where(path => path is not null).Select(path => path!).ToArray();
+        if (paths.Length == 0) { Label("status", "Only local files can be imported into the project contents."); return; }
+        args.Handled = true;
+        try { await ImportDroppedFilesAsync(paths, _lifetime.Token); }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception error) { if (!_disposed && !_retiring) Label("status", error.Message); }
+    }
+
+    private static DragDropEffects OnContentsDragOver(object? sender, DragEventArgs args) =>
+        args.DataTransfer.TryGetFiles()?.Any(file => file is IStorageFile) == true
+            ? DragDropEffects.Copy : DragDropEffects.None;
+
+    internal async Task ImportDroppedFilesAsync(IReadOnlyList<string> paths, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring) throw new ObjectDisposedException(nameof(GamesWorkspacePage));
+        DemandSaved();
+        var project = Project();
+        var source = _source;
+        var revision = _sourceRevision;
+        var folder = ContentsFolder();
+        token.ThrowIfCancellationRequested();
+        await _authorize(token);
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || !ReferenceEquals(_project, project) || !ReferenceEquals(_source, source))
+            throw new InvalidOperationException("The project or source changed while the files were held. The dropped files were not imported; retry in the intended project.");
+        DemandUnchangedSource(revision); DemandSaved();
+        var imported = new List<GodotProjectFile>();
+        var kept = 0;
+        string? firstFailure = null;
+        foreach (var path in paths)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(path)) { firstFailure ??= "A dropped item was not a local file."; continue; }
+            var relative = folder.Length == 0 ? Path.GetFileName(path) : folder + "/" + Path.GetFileName(path);
+            if (_project!.Files.Any(existing => string.Equals(existing.RelativePath, relative, StringComparison.Ordinal))
+                || File.Exists(Path.Combine(project.Root, relative)))
+            { kept++; continue; }
+            try { imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token)); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            { firstFailure ??= error.Message; }
+        }
+        await RefreshFilesAsync(token);
+        PresentContentsFolders();
+        var message = "Imported " + imported.Count + (imported.Count == 1 ? " dropped file" : " dropped files")
+            + (kept == 0 ? "" : "; kept " + kept + (kept == 1 ? " existing file unchanged" : " existing files unchanged")) + ".";
+        if (firstFailure is not null) message += " " + firstFailure;
+        Label("status", message);
     }
 
     private IGodotProjectFileOperations FileOperations() => _workspace as IGodotProjectFileOperations

@@ -260,4 +260,23 @@ public sealed class GamesAssetPickerAdmissionTests
             Directory.Delete(Root, true);
         }
     }
+
+    [AvaloniaFact]
+    public async Task Dropped_local_files_import_through_the_real_writer_and_keep_an_existing_file()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig(token, _ => Task.CompletedTask);
+        await rig.OpenAsync(token);
+        await rig.Page.ImportDroppedFilesAsync([rig.ExternalAsset], token);
+        rig.Refresh();
+        Assert.Equal(rig.AssetBytes, File.ReadAllBytes(Path.Combine(rig.Project, "texture.png")));
+        Assert.Equal(rig.AssetBytes, File.ReadAllBytes(rig.ExternalAsset));
+        Assert.Contains("Imported 1 dropped file", rig.Get<TextBlock>("status").Text, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(rig.Project, "texture.png"), "kept");
+        await rig.Page.ImportDroppedFilesAsync([rig.ExternalAsset], token);
+        rig.Refresh();
+        Assert.Contains("kept 1 existing file", rig.Get<TextBlock>("status").Text, StringComparison.Ordinal);
+        Assert.Equal("kept", File.ReadAllText(Path.Combine(rig.Project, "texture.png")));
+    }
 }

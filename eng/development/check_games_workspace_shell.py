@@ -301,6 +301,15 @@ def main() -> int:
         if required not in shell:
             failures.append("missing editor contract: " + description)
 
+    browsing = (GAMES / "GamesWorkspacePage.Browsing.cs").read_text(encoding="utf-8")
+    for required, description in (
+        ("DragDrop.SetAllowDrop", "a file-manager drop cannot target Contents"),
+        ("ImportDroppedFilesAsync", "a dropped file is not imported"),
+        ("ImportAssetAsync", "a dropped file bypasses the non-overwriting writer"),
+    ):
+        if required not in browsing:
+            failures.append("missing drop-import contract: " + description)
+
     runner = RUNNER.read_text(encoding="utf-8")
     for required, description in (("VerifyExecutable", "the engine install is not verified"),
                                   ("EnumerateExecutableCandidates", "the engine install is not discovered")):
