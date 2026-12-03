@@ -279,7 +279,12 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("\"schema\": \"9to1.game-project\"", manifestText);
         Assert.Contains("\"version\": 1", manifestText);
         Assert.Contains("\"project\": \"project.godot\"", manifestText);
-        Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", File.ReadAllText(Path.Combine(folder, "scenes/main.tscn")));
+        var newScene = File.ReadAllText(Path.Combine(folder, "scenes/main.tscn"));
+        Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", newScene);
+        // New projects must use metadata identifiers Godot accepts; a digit-leading
+        // key made the engine report two errors and drop the saved level style.
+        Assert.Contains("metadata/_9to1_level = true", newScene);
+        Assert.Contains("metadata/_9to1_lighting_style = \"in_world\"", newScene);
         Assert.Contains(created.Files, file => file.RelativePath == "scenes/main.tscn"
             && file.Kind == Haven.Application.Games.GodotFileKind.Scene && file.CanEdit);
         Assert.Equal("new-game", Control<TextBlock>(page, "project").Text);

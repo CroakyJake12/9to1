@@ -7,7 +7,7 @@ internal sealed partial class GamesWorkspacePage
 {
     private const string NewProjectScene = "scenes/main.tscn";
     private const string NewProjectSceneText = "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"
-        + "metadata/9to1_level = true\nmetadata/9to1_lighting_style = \"in_world\"\n";
+        + GodotLevelStyle.LevelProperty + " = true\n" + GodotLevelStyle.LightingProperty + " = \"in_world\"\n";
 
     /// <summary>Games owns the creation of a plain local Godot project. The owner picks
     /// an existing empty folder and Games writes only project.godot and scenes/main.tscn

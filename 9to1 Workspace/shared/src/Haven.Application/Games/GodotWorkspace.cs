@@ -62,7 +62,7 @@ public interface IGodotProjectManifestWriter
 /// level lighting. Installing is explicit and non-destructive: an existing different
 /// script or a conflicting `Level` autoload is reported, never replaced.</summary>
 public sealed record GodotLevelRuntimeSnapshot(string Root, string RelativePath,
-    bool ScriptCreated, bool ProjectUpdated);
+    bool ScriptCreated, bool ProjectUpdated, bool ScriptUpdated = false);
 
 public interface IGodotLevelRuntimeInstaller
 {

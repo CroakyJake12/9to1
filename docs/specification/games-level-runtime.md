@@ -4,9 +4,14 @@ Games stores a level's lighting model as ordinary metadata on the scene root nod
 
 ```text
 [node name="Main" type="Node2D"]
-metadata/9to1_level = true
-metadata/9to1_lighting_style = "in_world"
+metadata/_9to1_level = true
+metadata/_9to1_lighting_style = "in_world"
 ```
+
+Godot requires metadata identifiers to start with a letter or underscore, so
+the keys carry a leading `_`; a digit-leading `9to1_*` identifier is rejected by
+`set_meta`. Games still recognises the old keys in existing files, and applying
+a lighting style migrates those lines to the valid keys.
 
 `in_world` keeps the engine's normal lighting. `lit` is 9to1's intentional flat
 style: the level runtime renders visual nodes unshaded, so world lights and

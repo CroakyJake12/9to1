@@ -68,7 +68,7 @@ internal sealed partial class GamesWorkspacePage
         label == "Lit" ? GodotLevelLightingStyle.Lit : GodotLevelLightingStyle.InWorld;
 
     private static string SceneTemplateText(SceneTemplate template, GodotLevelLightingStyle lighting) =>
-        template.Text + "metadata/9to1_level = true\nmetadata/9to1_lighting_style = \""
+        template.Text + GodotLevelStyle.LevelProperty + " = true\n" + GodotLevelStyle.LightingProperty + " = \""
         + GodotLevelStyle.Value(lighting) + "\"\n";
 
     private void DemandSceneCreationContext(GodotProjectSnapshot project, GodotSourceSnapshot? source, long revision)

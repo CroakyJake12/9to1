@@ -31,8 +31,8 @@ public sealed class GamesLevelRuntimeTests
         Assert.Equal(GodotLevelLightingStyle.InWorld, GodotLevelStyle.Read(document));
 
         var lit = document.SetLevelLightingStyle(source, GodotLevelLightingStyle.Lit);
-        Assert.Contains("metadata/9to1_level = true", lit);
-        Assert.Contains("metadata/9to1_lighting_style = \"lit\"", lit);
+        Assert.Contains("metadata/_9to1_level = true", lit);
+        Assert.Contains("metadata/_9to1_lighting_style = \"lit\"", lit);
         Assert.Contains("[node name=\"Child\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(3, 4)", lit);
 
         var parsed = GodotSceneDocument.Parse(root, "levels/world.tscn", lit);
@@ -42,9 +42,68 @@ public sealed class GamesLevelRuntimeTests
         Assert.Equal(lit, parsed.SetLevelLightingStyle(lit, GodotLevelLightingStyle.Lit));
 
         var inWorld = parsed.SetLevelLightingStyle(lit, GodotLevelLightingStyle.InWorld);
-        Assert.Contains("metadata/9to1_lighting_style = \"in_world\"", inWorld);
+        Assert.Contains("metadata/_9to1_lighting_style = \"in_world\"", inWorld);
         Assert.Equal(GodotLevelLightingStyle.InWorld,
             GodotLevelStyle.Read(GodotSceneDocument.Parse(root, "levels/world.tscn", inWorld)));
+    }
+
+    [Fact]
+    public void Level_metadata_identifiers_are_valid_for_godot()
+    {
+        // Godot rejects a metadata identifier unless it starts with a letter or
+        // underscore. A digit-leading key made the engine drop the saved style.
+        foreach (var property in new[] { GodotLevelStyle.LevelProperty, GodotLevelStyle.LightingProperty })
+        {
+            var name = property["metadata/".Length..];
+            Assert.True(char.IsLetter(name[0]) || name[0] == '_', property);
+            Assert.All(name[1..], c => Assert.True(char.IsLetterOrDigit(c) || c == '_', property));
+        }
+        Assert.NotEqual(GodotLevelStyle.LegacyLevelProperty, GodotLevelStyle.LevelProperty);
+        Assert.NotEqual(GodotLevelStyle.LegacyLightingProperty, GodotLevelStyle.LightingProperty);
+    }
+
+    [Fact]
+    public void Legacy_level_metadata_is_read_and_migrated_only_on_the_root()
+    {
+        const string source = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n"
+            + "metadata/9to1_level = true\nmetadata/9to1_lighting_style = \"lit\"\n\n"
+            + "[node name=\"Child\" type=\"Node2D\" parent=\".\"]\n"
+            + "metadata/9to1_lighting_style = \"lit\"\nposition = Vector2(3, 4)\n";
+        var root = Path.GetFullPath(Path.GetTempPath());
+        var legacy = GodotSceneDocument.Parse(root, "levels/legacy.tscn", source);
+        Assert.True(GodotLevelStyle.IsLevel(legacy));
+        Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(legacy));
+
+        var written = legacy.SetLevelLightingStyle(source, GodotLevelLightingStyle.Lit);
+        Assert.Contains("metadata/_9to1_level = true", written);
+        Assert.Contains("metadata/_9to1_lighting_style = \"lit\"", written);
+        Assert.DoesNotContain("metadata/9to1_level", written);
+        // A child node's own legacy property is not the level root's metadata.
+        Assert.Contains("[node name=\"Child\" type=\"Node2D\" parent=\".\"]\n"
+            + "metadata/9to1_lighting_style = \"lit\"\nposition = Vector2(3, 4)", written);
+        var parsed = GodotSceneDocument.Parse(root, "levels/legacy.tscn", written);
+        Assert.True(GodotLevelStyle.IsLevel(parsed));
+        Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(parsed));
+        Assert.Equal(written, parsed.SetLevelLightingStyle(written, GodotLevelLightingStyle.Lit));
+    }
+
+    [Fact]
+    public async Task Installer_upgrades_only_the_exact_runtime_written_by_an_earlier_build()
+    {
+        using var project = new Project();
+        Directory.CreateDirectory(Path.GetDirectoryName(project.Script)!);
+        File.WriteAllText(project.Script, GodotLevelRuntimeScript.LegacyText);
+        var workspace = new LocalGodotProjectWorkspace();
+
+        var result = await workspace.EnsureLevelRuntimeAsync(project.Root, CancellationToken.None);
+        Assert.False(result.ScriptCreated);
+        Assert.True(result.ScriptUpdated);
+        Assert.Equal(GodotLevelRuntimeScript.Text, File.ReadAllText(project.Script));
+        Assert.Contains("const STYLE_METADATA := \"_9to1_lighting_style\"",
+            File.ReadAllText(project.Script));
+
+        var again = await workspace.EnsureLevelRuntimeAsync(project.Root, CancellationToken.None);
+        Assert.False(again.ScriptUpdated);
     }
 
     [Fact]
@@ -66,6 +125,13 @@ public sealed class GamesLevelRuntimeTests
         Assert.Contains("previous.queue_free()", script);
         Assert.Contains("value.contains(\"..\")", script);
         Assert.Contains("push_error(\"Level.Load: \" + reason)", script);
+        // Godot rejects digit-leading metadata identifiers, and get_meta with
+        // a null default still reports a missing key. Exercise both regressions.
+        Assert.Contains("const STYLE_METADATA := \"_9to1_lighting_style\"", script);
+        Assert.Contains("const LEVEL_METADATA := \"_9to1_level\"", script);
+        Assert.Contains("root.has_meta(STYLE_METADATA)", script);
+        Assert.DoesNotContain("const STYLE_METADATA := \"9to1", script);
+        Assert.DoesNotContain("get_meta(STYLE_METADATA, null)", script);
 
         var configuration = File.ReadAllText(project.Config);
         Assert.Contains("config/name=\"Disposable level fixture\"", configuration);

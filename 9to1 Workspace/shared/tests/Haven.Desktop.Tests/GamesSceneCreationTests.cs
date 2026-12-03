@@ -463,8 +463,8 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Page.ActAsync("create-scene"); host.Refresh();
 
         var text = File.ReadAllText(Path.Combine(rig.Project, relative));
-        Assert.Contains("metadata/9to1_level = true", text);
-        Assert.Contains("metadata/9to1_lighting_style = \"lit\"", text);
+        Assert.Contains("metadata/_9to1_level = true", text);
+        Assert.Contains("metadata/_9to1_lighting_style = \"lit\"", text);
         var document = GodotSceneDocument.Parse(rig.Project, relative, text);
         Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(document));
         Assert.True(GodotLevelStyle.IsLevel(document));

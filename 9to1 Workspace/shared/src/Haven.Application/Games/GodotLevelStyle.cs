@@ -12,10 +12,20 @@ public enum GodotLevelLightingStyle { InWorld, Lit }
 /// executes a command or rewrites a shared material.</summary>
 public static class GodotLevelStyle
 {
-    public const string LightingProperty = "metadata/9to1_lighting_style";
-    public const string LevelProperty = "metadata/9to1_level";
+    // Godot requires metadata identifiers to start with a letter or underscore.
+    // A digit-leading key such as `9to1_level` is rejected by set_meta, so the
+    // engine records an error and silently drops the saved style. Keep the same
+    // 9to1 names behind a leading underscore, which Godot accepts, and migrate
+    // files written by earlier Games builds.
+    public const string LightingProperty = "metadata/_9to1_lighting_style";
+    public const string LevelProperty = "metadata/_9to1_level";
+    public const string LegacyLightingProperty = "metadata/9to1_lighting_style";
+    public const string LegacyLevelProperty = "metadata/9to1_level";
     public const string InWorldValue = "in_world";
     public const string LitValue = "lit";
+
+    public static bool IsLegacyProperty(string name) =>
+        name is LegacyLightingProperty or LegacyLevelProperty;
 
     public static string Value(GodotLevelLightingStyle style) =>
         style == GodotLevelLightingStyle.Lit ? LitValue : InWorldValue;
@@ -30,7 +40,7 @@ public static class GodotLevelStyle
     {
         ArgumentNullException.ThrowIfNull(document);
         var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
-        var value = root?.Property(LightingProperty);
+        var value = root?.Property(LightingProperty) ?? root?.Property(LegacyLightingProperty);
         return value is { Kind: GodotSceneValueKind.String }
             && string.Equals(value.Text, LitValue, StringComparison.Ordinal)
             ? GodotLevelLightingStyle.Lit : GodotLevelLightingStyle.InWorld;
@@ -40,6 +50,7 @@ public static class GodotLevelStyle
     {
         ArgumentNullException.ThrowIfNull(document);
         var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
-        return root?.Property(LevelProperty) is { Kind: GodotSceneValueKind.Boolean, Boolean: true };
+        return (root?.Property(LevelProperty) ?? root?.Property(LegacyLevelProperty))
+            is { Kind: GodotSceneValueKind.Boolean, Boolean: true };
     }
 }

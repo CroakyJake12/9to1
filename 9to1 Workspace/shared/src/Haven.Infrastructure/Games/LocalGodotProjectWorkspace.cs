@@ -299,6 +299,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
 
         var scriptPath = Path.Combine(project, GodotLevelRuntimeScript.RelativePath.Replace('/', Path.DirectorySeparatorChar));
         var scriptCreated = false;
+        var scriptUpdated = false;
         if (!File.Exists(scriptPath))
         {
             token.ThrowIfCancellationRequested();
@@ -309,9 +310,20 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         else
         {
             var existing = await ReadAsync(project, GodotLevelRuntimeScript.RelativePath, token).ConfigureAwait(false);
-            if (!string.Equals(existing.Text, GodotLevelRuntimeScript.Text, StringComparison.Ordinal))
+            if (string.Equals(existing.Text, GodotLevelRuntimeScript.LegacyText, StringComparison.Ordinal))
+            {
+                // This is exactly the runtime our earlier build wrote, not an
+                // owner-authored script. Upgrade only that byte-identical copy
+                // so the corrected metadata identifiers reach existing levels.
+                token.ThrowIfCancellationRequested();
+                await SaveAsync(project, existing, GodotLevelRuntimeScript.Text, token).ConfigureAwait(false);
+                scriptUpdated = true;
+            }
+            else if (!string.Equals(existing.Text, GodotLevelRuntimeScript.Text, StringComparison.Ordinal))
+            {
                 throw new InvalidDataException("This project already has a different " +
                     GodotLevelRuntimeScript.RelativePath + ". Review it; Games did not overwrite it.");
+            }
         }
 
         if (projectUpdated)
@@ -320,7 +332,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             await SaveAsync(project, configuration, updated, token).ConfigureAwait(false);
         }
         return new GodotLevelRuntimeSnapshot(project, GodotLevelRuntimeScript.RelativePath,
-            scriptCreated, projectUpdated);
+            scriptCreated, projectUpdated, scriptUpdated);
     }
 
     private static string SafeManifestName(string projectName, string fallback)

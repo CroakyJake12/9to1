@@ -16,6 +16,25 @@ internal static class GodotLevelRuntimeScript
     public const string AutoloadName = "Level";
     public const string AutoloadPath = "*res://" + RelativePath;
 
+    // The exact script text written by Games before the metadata identifiers
+    // were corrected. Only this byte-identical generated file may be upgraded;
+    // any other existing script still requires the owner's review.
+    public static string LegacyText { get; } = Text
+        .Replace("## Godot requires metadata identifiers to start with a letter or underscore.\n"
+            + "const STYLE_METADATA := \"_9to1_lighting_style\"\n"
+            + "const LEVEL_METADATA := \"_9to1_level\"\n"
+            + "const LEGACY_STYLE_METADATA := \"9to1_lighting_style\"",
+            "const STYLE_METADATA := \"9to1_lighting_style\"\nconst LEVEL_METADATA := \"9to1_level\"")
+        .Replace("func _apply_lighting(root: Node) -> void:\n"
+            + "\tvar style := \"in_world\"\n"
+            + "\tif root.has_meta(STYLE_METADATA):\n"
+            + "\t\tstyle = str(root.get_meta(STYLE_METADATA))\n"
+            + "\telif root.has_meta(LEGACY_STYLE_METADATA):\n"
+            + "\t\tstyle = str(root.get_meta(LEGACY_STYLE_METADATA))\n"
+            + "\tif style != STYLE_LIT:",
+            "func _apply_lighting(root: Node) -> void:\n"
+            + "\tif str(root.get_meta(STYLE_METADATA, \"in_world\")) != STYLE_LIT:");
+
     public const string Text = """
 extends Node
 ## 9to1 level runtime. Installed by Games as the `Level` autoload.
@@ -32,8 +51,10 @@ extends Node
 signal level_loaded(level: Node)
 signal level_failed(reason: String)
 
-const STYLE_METADATA := "9to1_lighting_style"
-const LEVEL_METADATA := "9to1_level"
+## Godot requires metadata identifiers to start with a letter or underscore.
+const STYLE_METADATA := "_9to1_lighting_style"
+const LEVEL_METADATA := "_9to1_level"
+const LEGACY_STYLE_METADATA := "9to1_lighting_style"
 const STYLE_LIT := "lit"
 const MAX_WARNINGS := 16
 
@@ -104,7 +125,12 @@ func _adopt(level: Node) -> void:
 ## Reads the style saved on the level root by Games. Only an explicit `lit` value
 ## changes rendering; imported levels without the metadata keep engine lighting.
 func _apply_lighting(root: Node) -> void:
-	if str(root.get_meta(STYLE_METADATA, "in_world")) != STYLE_LIT:
+	var style := "in_world"
+	if root.has_meta(STYLE_METADATA):
+		style = str(root.get_meta(STYLE_METADATA))
+	elif root.has_meta(LEGACY_STYLE_METADATA):
+		style = str(root.get_meta(LEGACY_STYLE_METADATA))
+	if style != STYLE_LIT:
 		return
 	_apply_unshaded(root)
 
