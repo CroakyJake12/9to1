@@ -771,7 +771,8 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     IHomeModelPickerConversationSource? conversationSource = null,
     IHomeModelPickerRuntimeSource? runtimeSource = null,
     IHomeModelContextPolicyRepository? contextPolicyRepository = null,
-    IHomeModelPickerFailureSink? failureSink = null)
+    IHomeModelPickerFailureSink? failureSink = null,
+    IHomeModelProfileRepository? modelProfileRepository = null)
 {
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
@@ -781,6 +782,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private long _generation;
     private readonly IHomeModelContextPolicyRepository? _contextPolicyRepository = contextPolicyRepository;
     private readonly IHomeModelPickerFailureSink? _failureSink = failureSink;
+    private readonly IHomeModelProfileRepository? _modelProfileRepository = modelProfileRepository;
 
     public HomeModelPickerCuiSurface Surface { get; } = surface ?? HomeModelPickerCuiSurface.LoadDefault();
 
@@ -1094,7 +1096,31 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     {
         var result = await _editor.GetCatalogueAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         if (CanPublish()) Surface.ApplyCatalogue(result.Value, result.Message);
+        if (CanPublish()) await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>Reads the authenticated profile's saved Model Hub profiles so the compact list
+    /// honours each profile's Show in picker choice. A read fault keeps the retained visibility
+    /// and says so, rather than silently showing a profile the user hid.</summary>
+    private async Task LoadModelProfilesAsync(CancellationToken cancellationToken)
+    {
+        if (_modelProfileRepository is null || _actor?.ProfileId is not { Length: > 0 } profileId)
+        {
+            if (CanPublish()) Surface.ApplyModelProfiles(null);
+            return;
+        }
+        try
+        {
+            var profiles = await _modelProfileRepository.ListAsync(profileId, cancellationToken).ConfigureAwait(false);
+            if (CanPublish()) Surface.ApplyModelProfiles(profiles);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            if (CanPublish())
+                Surface.SetCompactStatus("Saved picker visibility is unavailable; showing the retained entries.");
+        }
     }
 
     private HomeCoreOperationResult<HomeModelRouteContract> AddCatalogueCandidate(HomeModelPickerActionRequest action)

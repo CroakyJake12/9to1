@@ -351,6 +351,53 @@ public sealed partial class HomeModelPickerCuiControllerTests
     }
 
     [Fact]
+    public async Task Compact_catalogue_honours_the_saved_Show_in_picker_choice()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "saved-hidden", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([
+                Model("local-hidden", "Text"),
+                Model("saved-hidden", false, "Text"),
+                Model("remote-shown", false, "Text"),
+                Model("plain-local", "Text"),
+            ], 0, 4, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-picker-visibility-{Guid.NewGuid():N}.json");
+        try
+        {
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            foreach (var (modelId, show) in new[] { ("local-hidden", false), ("remote-shown", true) })
+            {
+                var modelKey = new ModelIdentity("p", modelId).StableKey;
+                Assert.NotNull(await repository.SaveAsync(new(
+                    HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey), TestActor.ProfileId!,
+                    modelKey, modelId, "", "", ShowInPicker: show, Revision: 1), 0));
+            }
+            // A saved profile hiding a route candidate must not leak it into the list either.
+            var savedHiddenKey = new ModelIdentity("p", "saved-hidden").StableKey;
+            Assert.NotNull(await repository.SaveAsync(new(
+                HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, savedHiddenKey), TestActor.ProfileId!,
+                savedHiddenKey, "saved-hidden", "", "", ShowInPicker: false, Revision: 1), 0));
+
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider),
+                new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>")),
+                actor: TestActor, modelProfileRepository: repository);
+            await controller.OpenAsync("User", "chat");
+
+            var rows = Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue");
+            Assert.Equal(new[] { "plain-local", "remote-shown" },
+                rows.Select(row => Value<string>(row, "ModelId")).OrderBy(id => id));
+
+            var refused = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "local-hidden"));
+            Assert.False(refused.Succeeded);
+            Assert.Equal("CatalogueEntryUnavailable", refused.Code);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
     public async Task Failed_compact_model_commit_stays_pending_and_keeps_the_saved_route()
     {
         var route = Route("chat.active", new HomeModelRouteCandidate("p", "current", null, true, 0));

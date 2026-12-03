@@ -109,6 +109,10 @@ public interface IHomeModelProfileRepository
 {
     Task<HomeModelProfileRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default);
 
+    /// <summary>Every durable profile owned by one authenticated local profile, ordered by model
+    /// identity. Another local profile's records are never returned.</summary>
+    Task<IReadOnlyList<HomeModelProfileRecord>> ListAsync(string profileId, CancellationToken cancellationToken = default);
+
     /// <summary>Saves only when <paramref name="expectedRevision"/> still matches the stored
     /// record (zero for a first save). Null means the record changed concurrently.</summary>
     Task<HomeModelProfileRecord?> SaveAsync(HomeModelProfileRecord record, long expectedRevision,
@@ -139,6 +143,23 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
             throw new InvalidOperationException(read.Failure?.Message ?? "Home model-profile state unavailable.");
         var envelope = read.State!.Records.SingleOrDefault(record => record.RecordId == RecordId(stableKey));
         return envelope is null ? null : Decode(envelope);
+    }
+
+    public async Task<IReadOnlyList<HomeModelProfileRecord>> ListAsync(string profileId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return Array.Empty<HomeModelProfileRecord>();
+        var read = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!read.IsSuccess)
+            throw new InvalidOperationException(read.Failure?.Message ?? "Home model-profile state unavailable.");
+        // The profile component is length-prefixed before the model component, so this prefix
+        // selects every model key owned by the profile without matching another profile.
+        var prefix = RecordId($"{profileId.Length}:{profileId}");
+        return read.State!.Records
+            .Where(record => record.RecordId.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(Decode)
+            .OrderBy(record => record.ModelStableKey, StringComparer.Ordinal)
+            .ToArray();
     }
 
     public async Task<HomeModelProfileRecord?> SaveAsync(HomeModelProfileRecord record, long expectedRevision,

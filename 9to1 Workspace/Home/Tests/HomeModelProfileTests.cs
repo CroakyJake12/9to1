@@ -1,3 +1,4 @@
+using Dulche.Runtime;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using Xunit;
@@ -128,6 +129,35 @@ public sealed class HomeModelProfileTests
             Assert.Null(refused);
             Assert.Equal("Profile A", (await repository.GetAsync(keyA))!.DisplayName);
             Assert.Null(await repository.GetAsync(keyB));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Listing_profiles_returns_only_the_owners_records_with_their_picker_visibility()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");
+        try
+        {
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var shownKey = new ModelIdentity("Provider", "shown").StableKey;
+            var hiddenKey = new ModelIdentity("Provider", "hidden").StableKey;
+            Assert.NotNull(await repository.SaveAsync(new(
+                HomeModelProfileRepository.ProfileKey("profile-a", shownKey), "profile-a", shownKey,
+                "Shown", "", "", ShowInPicker: true, Revision: 1), 0));
+            Assert.NotNull(await repository.SaveAsync(new(
+                HomeModelProfileRepository.ProfileKey("profile-a", hiddenKey), "profile-a", hiddenKey,
+                "Hidden", "", "", ShowInPicker: false, Revision: 1), 0));
+            Assert.NotNull(await repository.SaveAsync(new(
+                HomeModelProfileRepository.ProfileKey("profile-b", shownKey), "profile-b", shownKey,
+                "Other profile", "", "", ShowInPicker: false, Revision: 1), 0));
+
+            var listed = await repository.ListAsync("profile-a");
+            Assert.Equal(new[] { hiddenKey, shownKey }, listed.Select(record => record.ModelStableKey).ToArray());
+            Assert.False(listed.Single(record => record.ModelStableKey == hiddenKey).ShowInPicker);
+            Assert.True(listed.Single(record => record.ModelStableKey == shownKey).ShowInPicker);
+            Assert.Empty(await repository.ListAsync("profile-c"));
+            Assert.Empty(await repository.ListAsync(""));
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }

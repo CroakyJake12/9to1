@@ -1239,7 +1239,8 @@ public sealed partial class App
                         contextPolicyRepository: new HomeModelContextPolicyRepository(_home.StateStore),
                         failureSink: _services.GetService<HavenNotificationService>() is { } notifications
                             ? new ModelPickerFailureSink(notifications, () => _chrome?.State.SelectedTabId)
-                            : null);
+                            : null,
+                        modelProfileRepository: new HomeModelProfileRepository(_home.StateStore));
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);

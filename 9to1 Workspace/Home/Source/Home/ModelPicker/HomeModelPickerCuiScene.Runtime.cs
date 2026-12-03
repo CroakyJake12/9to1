@@ -1,3 +1,4 @@
+using Dulche.Runtime;
 using Haven.Core;
 using HavenOS.Home.Core;
 
@@ -76,12 +77,50 @@ public sealed partial class HomeModelPickerCuiSurface
         selected.ProviderId == entry.ProviderId && selected.ModelId == entry.ModelId &&
         selected.ArtifactRevision == entry.ArtifactRevision;
 
+    /// <summary>The V7 picker visibility choice saved in Model Hub for each configured profile.
+    /// Keyed by exact model stable identity; a missing entry means no profile is saved yet.</summary>
+    private readonly Dictionary<string, bool> _savedProfileVisibility = new(StringComparer.Ordinal);
+
+    /// <summary>Applies the authenticated profile's saved model profiles. A profile with
+    /// Show in picker off is hidden from the compact list while staying editable in Model
+    /// Hub; an unconfigured downloaded model keeps its existing setup visibility.</summary>
+    internal void ApplyModelProfiles(IReadOnlyList<HomeModelProfileRecord>? profiles)
+    {
+        var records = profiles ?? Array.Empty<HomeModelProfileRecord>();
+        var changed = records.Count != _savedProfileVisibility.Count;
+        if (!changed)
+        {
+            foreach (var profile in records)
+            {
+                if (!_savedProfileVisibility.TryGetValue(profile.ModelStableKey, out var visible) ||
+                    visible != profile.ShowInPicker)
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed) return;
+        _savedProfileVisibility.Clear();
+        foreach (var profile in records)
+            _savedProfileVisibility[profile.ModelStableKey] = profile.ShowInPicker;
+        NotifyChanged();
+    }
+
     /// <summary>The V7 compact selection list shows only newly downloaded local models and model
     /// profiles the user has actually saved. A general remote catalogue entry is not picker-visible.
     /// A saved profile is identified by an exact provider/model (and pinned revision) candidate in
-    /// the real current route snapshot; unknown locality alone never makes an entry visible.</summary>
+    /// the real current route snapshot; unknown locality alone never makes an entry visible. A saved
+    /// profile is shown only when its Show in picker choice is on.</summary>
     internal bool IsPickerVisible(HomeModelPickerCatalogueEntry entry) =>
-        entry.IsLocal == true || IsSavedPickerProfile(entry);
+        IsSavedProfileVisible(entry) ?? (entry.IsLocal == true || IsSavedPickerProfile(entry));
+
+    /// <summary>The saved Model Hub visibility for this exact model, or null when no profile
+    /// has been configured for it yet.</summary>
+    internal bool? IsSavedProfileVisible(HomeModelPickerCatalogueEntry entry) =>
+        entry.ProviderId is { Length: > 0 } provider && entry.ModelId is { Length: > 0 } model &&
+        _savedProfileVisibility.TryGetValue(new ModelIdentity(provider, model).StableKey, out var visible)
+            ? visible : null;
 
     private bool IsSavedPickerProfile(HomeModelPickerCatalogueEntry entry) =>
         State.Snapshot?.Routes.Any(route => route.Candidates.Any(candidate =>
