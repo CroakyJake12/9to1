@@ -182,7 +182,7 @@
       </Container>
       <Container Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
         <Container Type="Wrap" CellGap="6">
-          <Button action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="10 5" MinHeight="28" />
+          <Button action="OpenWidget" IsVisible="{Binding CanOpen, fallback=false}" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="10 5" MinHeight="28" />
           <Button action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="10 5" MinHeight="28" />
         </Container>
         <Button id="widget-resize-handle" Column="1" Content="↘" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget" Tooltip="Drag to resize" Padding="4" MinWidth="28" MinHeight="28" />
@@ -195,7 +195,7 @@
       </Container>
       <Container Row="1" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="5" VerticalAlignment="Center">
         <Text Text="{Binding Primary}" FontSize="22" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextTrimming="CharacterEllipsis" />
-        <Button Column="1" action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="6 4" MinHeight="28" />
+        <Button Column="1" action="OpenWidget" IsVisible="{Binding CanOpen, fallback=false}" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="6 4" MinHeight="28" />
         <Button id="widget-compact-resize-handle" Column="2" Content="↘" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget" Tooltip="Drag to resize" Padding="3" MinWidth="24" MinHeight="28" />
       </Container>
     </Container>

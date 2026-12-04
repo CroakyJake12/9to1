@@ -47,6 +47,33 @@ public sealed class DashboardWidgetCanvasTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void Dashboard_optional_calendar_appears_only_after_show_and_has_no_unavailable_action()
+    {
+        using var canvas = new DashboardWidgetCanvas();
+        var definition = Tile("planner-up-next", 30) with { DefaultVisible = false, ActionKey = "" };
+        var view = new DashboardWidgetViewState(definition, new DashboardTileData("Project review", "Today at 16:00"),
+            DashboardWidgetDataState.Ready);
+        var existing = View("existing", 1, "3");
+        canvas.SetWidgets([existing, view], null, true, "home");
+        var window = new Window { Width = 860, Height = 640, Content = canvas };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.False(canvas.Placements.Single(p => p.Key == definition.Key).IsVisible);
+            Assert.DoesNotContain(canvas.Children, control => Equals(control.Tag, definition.Key));
+            canvas.ShowWidget(definition.Key);
+            window.UpdateLayout();
+            var card = Assert.Single(canvas.Children, control => Equals(control.Tag, definition.Key));
+            Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Project review");
+            Assert.DoesNotContain(card.GetVisualDescendants().OfType<Button>(), button =>
+                Equals(button.Content, "Open") && button.IsEffectivelyVisible);
+            Assert.True(canvas.Placements.Single(p => p.Key == "existing").IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void Move_snaps_to_six_column_grid_and_reflows_collisions_deterministically()
     {

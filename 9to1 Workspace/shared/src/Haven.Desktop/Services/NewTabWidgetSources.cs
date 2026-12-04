@@ -109,6 +109,15 @@ internal sealed class NewTabWidgetSources(
         }
     }
 
+    internal async Task<NewTabWidgetContent> ReadCalendarForDashboardAsync(string sourceId, CancellationToken token)
+    {
+        await admit(token).ConfigureAwait(false);
+        var content = await LoadCalendarAsync(sourceId, token).ConfigureAwait(false);
+        await admit(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return content;
+    }
+
     private async Task<NewTabWidgetContent> LoadCalendarAsync(string sourceId, CancellationToken token)
     {
         if (planner is null) return new("Planner is unavailable in this host.", []);

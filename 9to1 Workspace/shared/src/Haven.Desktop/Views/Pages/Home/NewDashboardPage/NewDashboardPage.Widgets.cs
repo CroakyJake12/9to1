@@ -226,6 +226,12 @@ public sealed partial class NewDashboardPage
         {
             throw;
         }
+        catch (UnauthorizedAccessException)
+        {
+            _widgetCache.Remove(provider.Definition.Key);
+            return (new DashboardWidgetViewState(provider.Definition, null, DashboardWidgetDataState.Error,
+                "The current profile cannot read this source."), null);
+        }
         catch (Exception ex)
         {
             if (_widgetCache.TryGetValue(provider.Definition.Key, out var cached))

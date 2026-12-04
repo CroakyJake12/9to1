@@ -64,7 +64,7 @@ internal static class DashboardWidgetLayoutEngine
             }
 
             var (width, height) = SpanFor(definition.DefaultSize);
-            result.Add(FindFirstOpen(definition.Key, width, height, result, isVisible: true));
+            result.Add(FindFirstOpen(definition.Key, width, height, result, isVisible: definition.DefaultVisible));
         }
 
         return ResolveCollisions(result, priorityKey: null);
@@ -364,8 +364,10 @@ internal sealed class DashboardWidgetCanvas : Canvas, IDisposable
         values.Set("IsCustomizing", _isCustomizing);
         values.Set("OpenLabel", view.Definition.ProviderKey.Equals("custom-local", StringComparison.OrdinalIgnoreCase) ? "Edit" : "Open");
         values.Set("OpenName", "Open " + view.Definition.Title);
+        values.Set("CanOpen", !string.IsNullOrWhiteSpace(view.Definition.ActionKey));
         values.Set("HideName", "Hide " + view.Definition.Title);
-        values.On("OpenWidget", _ => OpenRequested?.Invoke(view.Definition.ActionKey));
+        if (!string.IsNullOrWhiteSpace(view.Definition.ActionKey))
+            values.On("OpenWidget", _ => OpenRequested?.Invoke(view.Definition.ActionKey));
         values.On("HideWidget", _ => HideWidget(key));
         var loader = DashboardCuiDocument.CreateLoader(_interfaceTheme);
         _cardLoaders.Add(loader);

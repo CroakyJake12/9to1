@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -303,6 +304,62 @@ public sealed partial class UnifiedHomeContentTests
             window?.Close();
             Directory.Delete(paths.DataDirectory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Dashboard_up_next_preserves_the_saved_calendar_and_requires_current_profile_admission()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = new LayoutPaths();
+        try
+        {
+            var database = new SqliteDatabase(paths);
+            await database.InitializeAsync(token);
+            var planner = new PlannerRepository(database);
+            await planner.EnsureDefaultsAsync(token);
+            var now = DateTimeOffset.UtcNow;
+            await planner.UpsertEventAsync(new PlannerEvent(Guid.NewGuid(), PlannerDefaults.LocalCalendarId,
+                "Project review", "", "", now.AddHours(1), now.AddHours(2), false,
+                null, null, false, null, null, now, now, null, "UTC"), token);
+            var settings = new VersionedAtomicSettingsStore(paths);
+            var legacy = new NewTabLayoutPreferences(settings, "home-profile", _ => Task.CompletedTask);
+            var original = await legacy.ReadAsync(token);
+            var selected = original.Layout with
+            {
+                Widgets = original.Layout.Widgets.Select(widget => widget.Id == "up-next"
+                    ? widget with { SourceId = $"calendar:{PlannerDefaults.LocalCalendarId:D}" } : widget).ToImmutableArray()
+            };
+            var saved = await legacy.SaveAsync(original, selected, token);
+            Assert.True(saved.Saved);
+            var admitted = true;
+            var sources = new NewTabWidgetSources(planner, null, null, null, _ => admitted ? Task.CompletedTask
+                : Task.FromException(new UnauthorizedAccessException("The profile changed.")));
+            var provider = new DashboardUpNextProvider(sources, legacy);
+            var snapshot = new DashboardSnapshot(now, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, TimeSpan.Zero, [], []);
+            Assert.False(provider.Definition.DefaultVisible);
+            Assert.Empty(provider.Definition.ActionKey);
+            var tile = await provider.GetDataAsync(snapshot, token);
+            Assert.Equal("Project review", tile.Primary);
+            Assert.NotEmpty(tile.Secondary);
+            Assert.Equal(saved.Current.Serialized, (await legacy.ReadAsync(token)).Serialized);
+
+            admitted = false;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => provider.GetDataAsync(snapshot, token));
+
+            admitted = true;
+            var current = await legacy.ReadAsync(token);
+            var inaccessible = current.Layout with
+            {
+                Widgets = current.Layout.Widgets.Select(widget => widget.Id == "up-next"
+                    ? widget with { SourceId = $"calendar:{Guid.NewGuid():D}" } : widget).ToImmutableArray()
+            };
+            Assert.True((await legacy.SaveAsync(current, inaccessible, token)).Saved);
+            var unavailable = await provider.GetDataAsync(snapshot, token);
+            Assert.Equal("Planner", unavailable.Primary);
+            Assert.Contains("unavailable", unavailable.Secondary);
+            Assert.DoesNotContain("Project review", unavailable.Secondary);
+        }
+        finally { Directory.Delete(paths.DataDirectory, recursive: true); }
     }
 
     [Fact]

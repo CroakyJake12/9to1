@@ -813,11 +813,24 @@ public sealed partial class App
         {
             Dispatcher.UIThread.VerifyAccess(); DemandCurrent();
             var actor = _actor ?? throw new UnauthorizedAccessException("The original Home profile is unavailable.");
+            async Task AdmitDashboardCalendarAsync(CancellationToken token)
+            {
+                if (await ObserveActorAsync(token).ConfigureAwait(false) != actor)
+                    throw new UnauthorizedAccessException("The Dashboard profile changed.");
+            }
+            var providers = _services.GetServices<IDashboardTileProvider>();
+            if (_services.GetService<IPlannerRepository>() is { } planner)
+            {
+                var calendarSources = new NewTabWidgetSources(planner, null, null, null, AdmitDashboardCalendarAsync);
+                var previousLayout = new NewTabLayoutPreferences(_services.GetRequiredService<IVersionedSettingsStore>(),
+                    actor.ProfileId, AdmitDashboardCalendarAsync);
+                providers = providers.Append(new DashboardUpNextProvider(calendarSources, previousLayout));
+            }
             var page = new NewDashboardPage(_services.GetRequiredService<HavenEventBus>(),
                 _services.GetRequiredService<IModeRegistry>(), _services.GetRequiredService<IModeUsageRepository>(),
                 _services.GetRequiredService<IPinRepository>(), _services.GetRequiredService<IConversationRepository>(),
                 _services.GetRequiredService<IVersionedSettingsStore>(), _services.GetRequiredService<IDashboardRepository>(),
-                _services.GetRequiredService<IDashboardLayoutRepository>(), _services.GetServices<IDashboardTileProvider>(),
+                _services.GetRequiredService<IDashboardLayoutRepository>(), providers,
                 _homeTheme?.Context);
             if (_services.GetService<IProviderModelClient>() is { } routedModels &&
                 _services.GetService<HomeModelSelectionSource>() is { } selection)

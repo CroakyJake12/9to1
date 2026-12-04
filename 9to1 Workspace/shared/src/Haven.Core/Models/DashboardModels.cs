@@ -58,7 +58,10 @@ public sealed record DashboardTileDefinition(
     string ActionKey,
     DashboardTileSize DefaultSize = DashboardTileSize.Standard,
     int DefaultOrder = 0,
-    bool IsBuiltIn = true);
+    bool IsBuiltIn = true)
+{
+    public bool DefaultVisible { get; init; } = true;
+}
 
 /// <summary>
 /// Represents dashboard tile data and keeps its related state and behavior together.
