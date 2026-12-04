@@ -40,13 +40,17 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 
     public void SetViewportWidth(double width)
     {
-        _compact = width is > 0 and <= 750;
+        var compact = width is > 0 and <= 750;
+        var changed = compact != _compact;
+        _compact = compact;
         if (!_compact) _navigationOpen = false;
-        _values.Set("rail.compact", _compact);
         _values.Set("rail.navigationOpen", _navigationOpen);
         UpdateRailDimensions();
         _values.Set("newTab.contentPadding", _compact ? "18 22 18 32" : "30 26 30 38");
         _values.Set("newTab.showActionLabels", width >= 470);
+        // These paths are computed, not stored in the backing view model.
+        // Notify their bindings when the measured breakpoint changes.
+        if (changed) Refresh();
     }
 
     internal void SetNavigationOpen(bool open)
