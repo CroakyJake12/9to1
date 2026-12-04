@@ -159,8 +159,8 @@
     </Container>
     <If Condition="{Binding Composer.HasSendModePreference}">
       <Container id="send-mode-panel" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding SendModeOpen}" accessible-name="Preferred Space send action choices">
-        <Button action="composer.prefer-steer" content="Steer" MinHeight="44" accessible-name="Use Steer by default in this Space" />
-        <Button action="composer.prefer-queue" content="Queue" MinHeight="44" accessible-name="Use Queue by default in this Space" />
+        <Button id="prefer-steer-button" action="composer.prefer-steer" content="Steer" MinHeight="44" IsVisible="{Binding Composer.HasSteerPreference}" accessible-name="Use Steer by default in this Space" />
+        <Button id="prefer-queue-button" action="composer.prefer-queue" content="Queue" MinHeight="44" IsVisible="{Binding Composer.HasQueuePreference}" accessible-name="Use Queue by default in this Space" />
       </Container>
     </If>
 

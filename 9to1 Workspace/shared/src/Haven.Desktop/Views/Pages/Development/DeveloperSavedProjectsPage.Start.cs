@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
@@ -79,11 +81,14 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartProjectToolsColumn" => compactCards ? 1 : 2,
             "StartProjectDetailsRow" => compactCards ? 2 : 1,
             "StartProjectDetailsSpan" => compactCards ? 2 : 3,
+            "StartProjectsHeading" => _startSurface == "open" ? "Available projects" : "Your projects",
+            "StartCanClearProjectSearch" => IsStartActionAvailable("dev.start.clear-project-search"),
             "StartHasProjects" => MergeProjectItems().Length != 0,
             "StartEmptyProjects" => _projectView != "drafts" && MergeProjectItems().Length == 0 && FilteredSetupDrafts().Length == 0,
             "StartEmptyMessage" => !_metadataAvailable ? _status : !_manualMetadataAvailable ? _manualCatalogStatus :
-                _projectView == "pinned" ? "No current projects or setup drafts match this pinned view." :
-                _projectQuery.Length > 0 ? "No projects match this search." : "Open an existing folder or choose a template to start.",
+                _projectQuery.Length > 0 ? "No projects match this search." :
+                _projectView == "pinned" ? "Pin a project or setup draft to keep it here." :
+                "Open an existing folder or choose a template to start.",
             "StartDiagnosticsVisible" => _showStartDiagnostics,
             "StartDiagnosticsLabel" => _showStartDiagnostics ? "Hide project details" : "Project details",
             "StartTemplateFiltersVisible" => ShowAdvancedTemplates,
@@ -166,10 +171,11 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private static bool IsStartCommand(string command) => command is "dev.start.projects" or "dev.start.new" or
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
-        "dev.start.template-filters" or "dev.start.browse-folder";
+        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.clear-project-search";
 
     private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking && (command switch
     {
+        "dev.start.clear-project-search" => (_startSurface is "projects" or "open") && _projectQuery.Length > 0,
         "dev.start.details" => MergeProjectItems().Length > 0,
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,
         _ => IsStartCommand(command)
@@ -178,6 +184,15 @@ public sealed partial class DeveloperSavedProjectsPage
     private ValueTask DispatchStartActionAsync(string command, object? parameter, CancellationToken token)
     {
         if (command == "dev.start.browse-folder") return BrowseStartFolderAsync(token);
+        if (command == "dev.start.clear-project-search")
+        {
+            token.ThrowIfCancellationRequested();
+            TrySetValue("ProjectQuery", string.Empty);
+            this.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(control => control.Name == "dev-project-query" && control.IsEffectivelyVisible)
+                ?.Focus(NavigationMethod.Tab);
+            return ValueTask.CompletedTask;
+        }
         long generation;
         lock (_gate)
         {
@@ -270,6 +285,14 @@ public sealed partial class DeveloperSavedProjectsPage
             }
         })); }
         catch { lock (_gate) _startFolderPicking = false; throw; }
+    }
+
+    private void OnStartProjectKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.Source is not TextBox { Name: "dev-project-query" } ||
+            IsActionAvailable("dev.start.clear-project-search") != true) return;
+        TrySetValue("ProjectQuery", string.Empty);
+        e.Handled = true;
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)

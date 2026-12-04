@@ -5,6 +5,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
@@ -139,6 +141,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         AutomationProperties.SetAutomationId(this, "DeveloperSavedProjects");
         AutomationProperties.SetName(this, "Saved development projects and existing tasks");
         Content = _host;
+        AddHandler(KeyDownEvent, OnStartProjectKeyDown, RoutingStrategies.Tunnel);
     }
 
     private DeveloperSavedProjectsPage(string setupRequired, Action<DeveloperSavedProjectsPage> retainActualPartial)

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
@@ -173,6 +175,59 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 await Record.ExceptionAsync(() => close ?? session.CloseAndDrainAsync());
             }
         });
+    }
+
+    [AvaloniaFact]
+    public async Task Build_search_clear_and_escape_keep_the_current_project_filter_and_restore_real_rows()
+    {
+        await Run(async rig =>
+        {
+            var token = TestContext.Current.CancellationToken;
+            var landing = BuildLanding(rig);
+            using var lifetime = new CancellationTokenSource();
+            var session = CreateStartSession(rig, landing, lifetime, rig.Provider.GetRequiredService<IVersionedSettingsStore>());
+            await session.InitializeAsync(token);
+            var view = Assert.IsType<Border>(session.OriginalNativeView);
+            var page = Assert.IsType<DeveloperSavedProjectsPage>(view.Child);
+            var window = new Window { Width = 900, Height = 700, Content = view };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(page.TryGetValue("StartProjectsHeading", out var title));
+                Assert.Equal("Your projects", title);
+                await page.DispatchAsync("dev.start.open", null, token);
+                Assert.True(page.TryGetValue("StartProjectsHeading", out title));
+                Assert.Equal("Available projects", title);
+                var knownRow = StartManualSelection(page);
+
+                Assert.True(page.TrySetValue("ProjectQuery", "___no_such_project___"));
+                Assert.True(page.TryGetValue("Projects", out var rows));
+                Assert.Empty(Assert.IsType<object[]>(rows));
+                Assert.True(page.IsActionAvailable("dev.start.clear-project-search"));
+                await page.DispatchAsync("dev.start.clear-project-search", null, token);
+                Assert.Equal(knownRow, StartManualSelection(page));
+
+                await page.DispatchAsync("dev.start.projects", null, token);
+                await page.DispatchAsync("dev.setup.pinned", null, token);
+                var search = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(),
+                    control => control.Name == "dev-project-query");
+                search.Text = "remove only this query";
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(page.IsActionAvailable("dev.start.clear-project-search"));
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Assert.True(page.TryGetValue("ProjectQuery", out var query));
+                Assert.Equal(string.Empty, query);
+                Assert.True(page.TryGetValue("ProjectViewPinned", out var pinned));
+                Assert.Equal(true, pinned);
+            }
+            finally
+            {
+                window.Close();
+                await session.CloseAndDrainAsync();
+            }
+        }, includeOriginalManualOwners: true);
     }
 
     private static BuildBrowseAppContentSession CreateStartSession(Rig rig, BuildLandingState landing,

@@ -172,22 +172,28 @@
                 <Text id="home-newtab-time" FontSize="58" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
                 <Text id="home-newtab-date" FontSize="14" FontWeight="600" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
+              <Text id="home-newtab-greeting" FontSize="18" FontRole="SectionTitle" TextAlignment="Center"
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+              <Container id="home-explore-search-modes" Type="Wrap" CellGap="6" HorizontalAlignment="Center"
+                         AccessibleName="Explore search mode">
+                <Button id="home-mode-web" Action="home.search-web" Content="Web Search" AccessibleName="Web Search"
+                        Selected="{Binding newTab.search.webSelected}" MinHeight="36" CornerRadius="18" />
+                <Button id="home-mode-ai" Action="home.search-ai" Content="Ask AI" AccessibleName="Ask AI search mode"
+                        IsVisible="{Binding newTab.search.aiAvailable, fallback=false}"
+                        Selected="{Binding newTab.search.aiSelected}" MinHeight="36" CornerRadius="18" />
+                <Button id="home-mode-content" Action="home.search-content" Content="Search Your Content" AccessibleName="Search Your Content"
+                        IsVisible="{Binding newTab.search.contentAvailable, fallback=false}"
+                        Selected="{Binding newTab.search.contentSelected}" MinHeight="36" CornerRadius="18" />
+              </Container>
               <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="16" Padding="22 10 12 10"
                          MinHeight="68" Background="{Resource CuiPanelBrush}" CornerRadius="21">
                 <Image Source="icon:search" Width="23" Height="23" VerticalAlignment="Center" IsHitTestVisible="False" />
-                <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search apps or enter an address" AccessibleName="New Tab search or prompt"
+                <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search the web or enter an address" AccessibleName="Explore search or prompt"
                        MinWidth="0" MinHeight="44" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" VerticalContentAlignment="Center" />
                 <Button id="home-submit" Column="2" Action="home.submit" Content="→" AccessibleName="Go" Tooltip="Submit New Tab search"
                         Width="44" Height="44" Padding="0" FontSize="20" VerticalAlignment="Center" CornerRadius="14" AccentRole="Primary" />
               </Container>
               <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center">
-                <Button id="home-newtab-ask-ai" Action="home.ask-ai" AccessibleName="Ask AI"
-                        MinHeight="36" CornerRadius="18" AccentRole="Secondary">
-                  <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
-                    <Image Source="icon:sparkles" Width="16" Height="16" />
-                    <Text Text="Ask AI" FontWeight="700" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
                 <Button id="home-newtab-all-apps" Action="home.apps" AccessibleName="All apps"
                         MinHeight="36" CornerRadius="18" Chromeless="True">
                   <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">

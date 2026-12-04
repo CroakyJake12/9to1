@@ -316,7 +316,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 TryGetConversationOptionValue("Composer.PermissionLabel", out var permissionLabel);
                 value = (_source.ConversationActions?.Current?.SupportsApprovalPolicy == true ? "Permissions: " : "Allowed actions: ") + permissionLabel;
                 return true;
-            case "Composer.HasSendModePreference": value = _source.HasSendModePreference; return true;
+            case "Composer.HasSendModePreference":
+                value = _source.HasSendModePreference && (_source.HasSteerAction || _source.HasQueueAction); return true;
+            case "Composer.HasSteerPreference": value = _source.HasSteerAction; return true;
+            case "Composer.HasQueuePreference": value = _source.HasQueueAction; return true;
             case "Composer.PreferredSendModeLabel":
                 value = _source.PreferredSendMode switch
                 {

@@ -360,6 +360,47 @@ public sealed class ChatComposerActionShelfTests
     }
 
     [AvaloniaFact]
+    public async Task Shared_composer_preference_choices_follow_the_mounted_task_capabilities()
+    {
+        var source = new Source { IsSending = true, HasSendModePreference = true };
+        await using var view = new ChatComposerCuiView(source);
+        var window = new Window { Width = 630, Height = 400, Content = view };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Button Find(string id) => view.GetVisualDescendants().OfType<Button>()
+                .Single(child => AutomationProperties.GetAutomationId(child) == id);
+            void Refresh()
+            {
+                view.Bindings.Refresh();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
+            Refresh();
+            var trigger = Find("send-mode-button");
+            Assert.True(trigger.IsEffectivelyVisible);
+            trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Refresh();
+            Assert.True(Find("prefer-queue-button").IsEffectivelyVisible);
+            Assert.False(Find("prefer-steer-button").IsEffectivelyVisible);
+
+            source.HasSteerAction = true;
+            Refresh();
+            Assert.True(Find("prefer-steer-button").IsEffectivelyVisible);
+            Assert.Equal(0, source.Mutations);
+
+            source.IsSending = false;
+            source.HasSteerAction = false;
+            Refresh();
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                child => AutomationProperties.GetAutomationId(child) == "send-mode-button" && child.IsEffectivelyVisible);
+        }
+        finally { window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Active_shelf_retains_disabled_empty_followups_and_activates_actual_stop_instead_of_pause()
     {
         var source = new Source { IsSending = true, HasSteerAction = true, CanSteer = true, CanPause = true, CanEnterVoice = true };
@@ -468,6 +509,7 @@ public sealed class ChatComposerActionShelfTests
         public bool? CanSendOverride { get; set; }
         public bool CanSend => CanSendOverride ?? (!IsSafetyLocked && !string.IsNullOrWhiteSpace(Draft));
         public bool HasSteerAction { get; set; }
+        public bool HasSendModePreference { get; set; }
         public bool CanSteer { get; set; }
         public bool CanPause { get; set; }
         public bool CanResume { get; set; }

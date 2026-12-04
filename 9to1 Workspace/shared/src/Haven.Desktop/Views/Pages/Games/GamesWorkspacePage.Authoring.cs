@@ -1301,6 +1301,10 @@ internal sealed partial class GamesWorkspacePage
             _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 2);
             _bindings.Set("Games.InspectorRow", 0); _bindings.Set("Games.InspectorColumn", 4);
         }
+        _bindings.Set("Games.ContentsHeaderColumns", narrow ? "1fr" : "1fr Auto");
+        _bindings.Set("Games.ContentsHeaderRows", narrow ? "Auto Auto" : "Auto");
+        _bindings.Set("Games.ContentsActionsColumn", narrow ? 0 : 1);
+        _bindings.Set("Games.ContentsActionsRow", narrow ? 1 : 0);
         _bindings.Set("Games.AssetColumns", _project is null ? "1fr" : narrow ? "220 1fr" : "260 1fr");
         _bindings.Set("Games.ContentsColumn", _project is null ? 0 : 1);
         _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);

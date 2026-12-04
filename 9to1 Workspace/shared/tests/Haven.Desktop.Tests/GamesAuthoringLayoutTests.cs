@@ -8,6 +8,30 @@ namespace Haven.Desktop.Tests;
 
 public sealed partial class GamesNativeAuthoringTests
 {
+    [AvaloniaFact]
+    public async Task Narrow_manage_game_keeps_contents_actions_inside_the_visible_header()
+    {
+        using var rig = EmptySceneCreationRig();
+        await using var host = new Mounted(rig, 530);
+        await OpenEmptySceneProjectAsync(host, rig);
+        await host.Act("contents");
+        host.Refresh();
+
+        var header = host.Get<Control>("auto-370");
+        var title = host.Get<Control>("contents-heading");
+        var titleEdge = title.TranslatePoint(new Point(0, title.Bounds.Height), header)!.Value;
+        foreach (var id in new[] { "contents-view-grid", "contents-view-list", "contents-create-level",
+                     "contents-add", "contents-import", "assets-refresh-destination" })
+        {
+            var action = host.Get<Button>(id);
+            Assert.True(action.IsEffectivelyVisible);
+            var origin = action.TranslatePoint(default(Point), header)!.Value;
+            Assert.True(origin.Y >= titleEdge.Y - .5, id);
+            Assert.InRange(origin.X, -.5, header.Bounds.Width - action.Bounds.Width + .5);
+            Assert.InRange(origin.Y, -.5, header.Bounds.Height - action.Bounds.Height + .5);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(849, true)]
     [InlineData(850, false)]

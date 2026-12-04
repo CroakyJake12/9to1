@@ -49,9 +49,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private readonly Border _viewport = new();
     private readonly TextBlock _heading = new(), _status = new();
     private readonly TextBlock _newTabTime = new(), _newTabDate = new();
-    private readonly TextBlock _newTabAiUnavailable = new();
+    private readonly TextBlock _newTabAiUnavailable = new(), _newTabGreeting = new();
+    private ExploreSearchMode _exploreSearchMode;
+    private int _searchModeRevision;
+
+    private enum ExploreSearchMode { Web, AskAi, Content }
     private readonly TextBox _search = new();
-    private readonly Button _newTabGo = new(), _newTabAskAi = new();
+    private readonly Button _newTabGo = new();
     private readonly DispatcherTimer? _newTabClock;
     private readonly HomeAppsCuiBindings _appsBindings;
     private readonly HomeRailCuiBindings _railBindings;
@@ -142,10 +146,10 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _loader.BindAuthoredControl("home-status", _ => _status);
         _loader.BindAuthoredControl("home-search", _ => _search);
         _loader.BindAuthoredControl("home-submit", _ => _newTabGo);
-        _loader.BindAuthoredControl("home-newtab-ask-ai", _ => _newTabAskAi);
         _loader.BindAuthoredControl("home-newtab-ai-unavailable", _ => _newTabAiUnavailable);
         _loader.BindAuthoredControl("home-newtab-time", _ => _newTabTime);
         _loader.BindAuthoredControl("home-newtab-date", _ => _newTabDate);
+        _loader.BindAuthoredControl("home-newtab-greeting", _ => _newTabGreeting);
         _loader.BindAuthoredControl("home-newtab-shortcuts", _ => _newTabShortcuts = new("Grid"));
         RegisterNewTabCustomisation(newTabLayout);
         RegisterNewTabShortcuts();
@@ -159,7 +163,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         // keyboard-focus visibility (same retained popup/transparency seam) for this Home surface.
         _keyboardTooltips = CuiKeyboardTooltipHost.Attach(loaded.Root);
         Set(_newTabAiUnavailable, "IsVisible", !_aiAvailable);
-        RefreshNewTabSearchActions();
+        ApplyExploreSearchMode();
         Content = loaded.Root;
         SizeChanged += (_, args) => RefreshInterfaceViewport(args.NewSize.Width);
         if (_newTabClock is not null && _newTabShortcuts is not null)
@@ -216,7 +220,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         command == "home.explore" ? _createExplore is not null :
         command == "home.specialists" ? _createSpecialists is not null :
         command == "home.assistants" ? _assistantsAvailable :
-        command == "home.ask-ai" ? _aiAvailable && _section == "newtab" : command is
+        command is "home.ask-ai" or "home.search-ai" ? _aiAvailable && _section == "newtab" :
+        command == "home.search-content" ? _createLibrary is not null && _section == "newtab" :
+        command == "home.search-web" ? _section == "newtab" : command is
         "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.submit" or
         "home.mesh" or
         "home.notifications" or "home.open-app" or "home.set-app-query" or "home.clear-app-query");
@@ -275,7 +281,10 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     break;
                 case "home.account": Queue(AccountSettingsAddress, original, newTab: true); break;
                 case "home.assistants": Queue(AssistantsAddress, original, newTab: true); break;
-                case "home.submit": SubmitSearch(original, linked.Token); break;
+                case "home.search-web": SelectExploreSearchMode(ExploreSearchMode.Web); break;
+                case "home.search-ai": SelectExploreSearchMode(ExploreSearchMode.AskAi); break;
+                case "home.search-content": SelectExploreSearchMode(ExploreSearchMode.Content); break;
+                case "home.submit": await SubmitExploreSearchAsync(original, linked.Token); break;
                 case "home.ask-ai": await AskAiAsync(original, linked.Token); break;
                 case "home.open-app":
                     if (TryResolveAppRoute(parameter as string, out var appAddress)) Queue(appAddress, original);
@@ -744,6 +753,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         var culture = CultureInfo.CurrentCulture;
         Set(_newTabTime, "Text", now.ToString("t", culture));
         Set(_newTabDate, "Text", now.ToString("D", culture));
+        Set(_newTabGreeting, "Text", now.Hour < 12 ? "Good morning" : now.Hour < 18 ? "Good afternoon" : "Good evening");
         // Avalonia schedules in whole milliseconds. Round past the minute boundary.
         var ticksUntilNextMinute = TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute;
         _newTabClock.Interval = TimeSpan.FromTicks(ticksUntilNextMinute + TimeSpan.TicksPerMillisecond);
@@ -752,22 +762,69 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
 
     private void OnSearchTextChanged(object? sender, TextChangedEventArgs args) => RefreshNewTabSearchActions();
 
+    private void SelectExploreSearchMode(ExploreSearchMode mode)
+    {
+        if (_exploreSearchMode == mode) return;
+        _exploreSearchMode = mode;
+        _searchModeRevision++;
+        Set(_status, "Text", string.Empty);
+        ApplyExploreSearchMode();
+    }
+
+    private void ApplyExploreSearchMode()
+    {
+        _railBindings.SetExploreSearch("webSelected", _exploreSearchMode == ExploreSearchMode.Web);
+        _railBindings.SetExploreSearch("aiSelected", _exploreSearchMode == ExploreSearchMode.AskAi);
+        _railBindings.SetExploreSearch("contentSelected", _exploreSearchMode == ExploreSearchMode.Content);
+        _railBindings.SetExploreSearch("aiAvailable", _aiAvailable);
+        _railBindings.SetExploreSearch("contentAvailable", _createLibrary is not null);
+        _search.PlaceholderText = _exploreSearchMode switch
+        {
+            ExploreSearchMode.AskAi => "Ask a question or start a task",
+            ExploreSearchMode.Content => "Search files and saved work",
+            _ => "Search the web or enter an address"
+        };
+        RefreshNewTabSearchActions();
+    }
+
     private void RefreshNewTabSearchActions()
     {
         var hasQuery = !string.IsNullOrWhiteSpace(_search.Text);
-        Set(_newTabGo, "IsEnabled", hasQuery);
-        Set(_newTabAskAi, "IsEnabled", hasQuery && _aiAvailable && !_preparingAiDraft);
+        Set(_newTabGo, "IsEnabled", hasQuery && (_exploreSearchMode != ExploreSearchMode.AskAi || !_preparingAiDraft));
     }
 
     private void OnSearchKey(object? sender, KeyEventArgs args)
     {
         if (args.Key != Key.Enter || !IsAlive || _section != "newtab") return;
         args.Handled = true;
-        _ = _work.RunAsync(original =>
+        _ = _work.RunAsync(original => SubmitExploreSearchAsync(original, original.Token));
+    }
+
+    private async Task SubmitExploreSearchAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var query = _search.Text?.Trim();
+        if (_section != "newtab" || string.IsNullOrWhiteSpace(query)) return;
+        switch (_exploreSearchMode)
         {
-            SubmitSearch(original, original.Token);
-            return Task.CompletedTask;
-        });
+            case ExploreSearchMode.AskAi:
+                await AskAiAsync(original, token);
+                return;
+            case ExploreSearchMode.Content:
+                if (_createLibrary is null) return;
+                AppContentAddress target;
+                try { target = BrowseOmniboxSearchRoute.Create(query, filesOnly: false); }
+                catch (ArgumentException)
+                {
+                    Set(_status, "Text", "Use up to 256 characters without line breaks or control characters.");
+                    return;
+                }
+                Queue(target, original);
+                return;
+            default:
+                SubmitSearch(original, token);
+                return;
+        }
     }
 
     private void SubmitSearch(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
@@ -803,8 +860,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (_section != "newtab" || _preparingAiDraft || string.IsNullOrWhiteSpace(query)) return;
 
         var generation = _selection;
+        var searchModeRevision = _searchModeRevision;
         original.BindPublicationGuard(() => IsAlive && _selection == generation &&
-            string.Equals(_search.Text, query, StringComparison.Ordinal));
+            _searchModeRevision == searchModeRevision && string.Equals(_search.Text, query, StringComparison.Ordinal));
         _preparingAiDraft = true;
         RefreshNewTabSearchActions();
         try

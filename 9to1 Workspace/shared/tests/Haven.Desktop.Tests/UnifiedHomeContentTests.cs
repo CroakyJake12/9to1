@@ -2121,10 +2121,10 @@ public sealed partial class UnifiedHomeContentTests
             var previousMinute = now.AddMinutes(-1);
             Assert.Contains(clock.Text, new[] { now.ToString("t"), previousMinute.ToString("t") });
             Assert.Contains(date.Text, new[] { now.ToString("D"), previousMinute.ToString("D") });
-            var askAi = SettingsControl<Button>(page, "home-newtab-ask-ai");
+            var askAi = SettingsControl<Button>(page, "home-mode-ai");
             var allApps = SettingsControl<Button>(page, "home-newtab-all-apps");
             var help = SettingsControl<TextBlock>(page, "home-newtab-ai-unavailable");
-            Assert.False(askAi.IsEnabled);
+            Assert.False(askAi.IsEffectivelyVisible);
             Assert.True(help.IsEffectivelyVisible);
             Assert.Equal("Ask AI requires an available Spaces destination.", help.Text);
             Assert.Equal(false, page.IsActionAvailable("home.ask-ai"));
@@ -2177,8 +2177,6 @@ public sealed partial class UnifiedHomeContentTests
             search.Text = "charging diagnosis";
             SettleFixtureLayout(window);
             Assert.True(submit.IsEnabled && submit.Focus());
-            ClickSettingsButton(window, askAi);
-            await page.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20));
             Assert.Equal("charging diagnosis", search.Text);
             Assert.Null(navigation);
             ClickSettingsButton(window, submit);
@@ -2265,8 +2263,10 @@ public sealed partial class UnifiedHomeContentTests
         try
         {
             var search = SettingsControl<TextBox>(page, "home-search");
-            var askAi = SettingsControl<Button>(page, "home-newtab-ask-ai");
+            var askMode = SettingsControl<Button>(page, "home-mode-ai");
+            var askAi = SettingsControl<Button>(page, "home-submit");
             Assert.False(askAi.IsEnabled);
+            ClickSettingsButton(window, askMode);
             search.Text = prompt;
             SettleFixtureLayout(window);
             Assert.True(askAi.IsEnabled);
