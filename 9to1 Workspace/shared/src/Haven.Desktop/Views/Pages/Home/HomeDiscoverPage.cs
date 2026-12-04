@@ -178,6 +178,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             PublishCatalogue(page);
             await ReadSavedModelsAsync(generation, token);
             if (!Current(generation, token)) return;
+            await ReadSavedProfilesAsync(++_savedProfilesEpoch, token);
+            if (!Current(generation, token)) return;
             foreach (var model in _catalogueModels.Where(model => selected.Contains(model.Identity.StableKey)))
                 _models.SelectedItems?.Add(model);
             var problems = page.Providers.Where(provider => provider.ErrorMessage is not null)
@@ -242,7 +244,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
         $"Context: {model.ContextLimit?.ToString() ?? "Unknown"} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
         $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { _active = false; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    public void Deactivate() { _active = false; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {

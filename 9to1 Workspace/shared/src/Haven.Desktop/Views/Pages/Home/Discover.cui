@@ -5,6 +5,7 @@
     <Action name="InspectSavedModel" command="models.saved-details" parameter="{Binding saved.target}" />
     <Action name="RemoveSavedModel" command="models.remove-saved" parameter="{Binding saved.target}" />
     <Action name="EditModelProfile" command="models.profile" />
+    <Action name="OpenSavedProfile" command="models.profile-open" parameter="{Binding profile.target}" />
     <Action name="CloseModelProfile" command="models.profile-close" />
     <Action name="NewBlankProfile" command="models.new-profile" />
     <Action name="ProviderSetupLocal" command="models.new-profile-provider" parameter="LocalGgufZip" />
@@ -52,17 +53,25 @@
                   Column="{Binding models.headerActionColumn}" Row="{Binding models.headerActionRow}" HorizontalAlignment="Left" VerticalAlignment="Center"
                   MinHeight="38" Padding="16 9" AccentRole="Primary" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
         </Container>
-        <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="12" Margin="0 8 0 12"
+        <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="12" Margin="0 8 0 9"
                    AccessibleName="Model navigation" IsVisible="{Binding models.navigationVisible, fallback=true}">
-          <Container Type="Wrap" CellGap="4">
-            <Button id="discover-tab" Content="Discover" Action="models.discover" Selected="{Binding models.discover}" MinHeight="38" Padding="14 9"
+          <Container Type="Wrap" CellGap="4" AccessibleName="Model Hub sections">
+            <Button id="discover-tab" Content="Discover" Action="models.discover" Selected="{Binding models.discover}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="discover-my-models" Content="My models" Action="models.mine" Selected="{Binding models.mine}" MinHeight="38" Padding="14 9"
+            <Button id="discover-downloaded-models" Content="Downloaded Models" Action="models.downloaded" Selected="{Binding models.downloaded}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="discover-new-profile" Content="New profile" Action="NewBlankProfile" MinHeight="38" Padding="14 9"
+            <Button id="discover-created-models" Content="Created Models" Action="models.created" Selected="{Binding models.created}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="discover-manage" Content="Providers &amp; routing" AccessibleName="Open shared model and provider settings" MinHeight="38" Padding="14 9"
-                    Background="{Resource CuiTransparentBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+            <Button id="discover-manage" AccessibleName="Open shared model and provider settings" Tooltip="Providers and routing" Width="{Binding models.navigationMinHeight, fallback=38}" Height="{Binding models.navigationMinHeight, fallback=38}"
+                    Padding="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0"><Image Source="icon:sliders" Width="18" Height="18" /></Button>
+          </Container>
+          <Container id="downloaded-subtabs" Type="Wrap" CellGap="4" IsVisible="{Binding models.downloaded, fallback=false}" AccessibleName="Downloaded models views">
+            <Button id="downloaded-model-list" Content="Model List" Action="models.downloaded-list" Selected="{Binding models.downloadedList}" MinHeight="34" Padding="12 7"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+            <Button id="downloaded-model-profiles" Content="Model Profiles and Roles" Action="models.downloaded-profiles" Selected="{Binding models.downloadedProfiles}" MinHeight="34" Padding="12 7"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+            <Button id="discover-new-profile" Content="New profile" Action="NewBlankProfile" MinHeight="34" Padding="12 7"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
           </Container>
           <Button id="discover-model-picker" Action="models.picker" IsEnabled="{Binding models.canChoose, fallback=false}" AccessibleName="Model picker"
                   AccessibleDescription="{Binding models.pickerReason}" Tooltip="{Binding models.pickerReason}" MinHeight="36" Padding="10 8"
@@ -79,7 +88,7 @@
         </Container>
         <Container id="discover-catalogue" Type="Vertical Stack" CellGap="15" IsVisible="{Binding models.discover, fallback=true}" AccessibleName="Discover model catalogue">
           <Container Type="Grid" ColumnSizes="{Binding models.searchColumns}" RowSizes="{Binding models.searchRows}" CellGap="12">
-            <Container id="discover-search-field" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12" MinHeight="50" MinWidth="0"
+            <Container id="discover-search-field" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12" MinHeight="50" MinWidth="0" IsVisible="{Binding models.searchVisible, fallback=true}"
                        Padding="15 10" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}">
               <Image Source="icon:search" Width="18" Height="18" VerticalAlignment="Center" />
               <Input id="discover-search" Column="1" Type="Text" PlaceholderText="Search models or capabilities" AccessibleName="Search model catalogue"
@@ -213,6 +222,43 @@
               <Button id="setup-save" Content="Save setup" Action="SaveProviderSetup" IsEnabled="{Binding setup.saveEnabled, fallback=false}" Tooltip="{Binding setup.saveReason}" AccessibleDescription="{Binding setup.saveReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
               <Button id="setup-cancel" Content="Cancel" Action="CancelProviderSetup" MinHeight="34" Padding="12 7" />
             </Container>
+          </Container>
+        </Container>
+        <Container id="discover-model-profiles" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.profilesVisible, fallback=false}" AccessibleName="Model profiles and roles">
+          <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="12">
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Model profiles and roles" FontSize="24" FontRole="SectionTitle" />
+              <Text Text="Each saved profile references a model already known to this device or provider. The role is instructions for that profile; it does not change the model's weights, capabilities or permissions." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Button id="profiles-new-profile" Content="New profile" Action="NewBlankProfile" Column="{Binding models.headerActionColumn}" Row="{Binding models.headerActionRow}" HorizontalAlignment="Left" VerticalAlignment="Center" MinHeight="34" Padding="14 8" AccentRole="Primary" />
+          </Container>
+          <Text id="profiles-status" Text="{Binding models.profilesStatus}" IsVisible="{Binding models.hasProfilesStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+          <Container id="profiles-empty" Type="Vertical Stack" CellGap="6" Padding="22" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding models.profilesEmpty, fallback=false}">
+            <Text Text="No saved model profiles" FontSize="19" FontRole="SectionTitle" />
+            <Text Text="Save a profile from a downloaded model's details, or start a new blank profile with its provider setup. An incomplete provider setup stays editable and is not listed as a usable picker profile." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Repeat Source="{Binding models.profileRows}" As="profile" Key="{Binding profile.key}" Panel="Vertical Stack">
+            <Container id="discover-profile-card" Type="Grid" ColumnSizes="{Binding models.cardColumns}" RowSizes="{Binding models.cardRows}" CellGap="18" Padding="22" Margin="0 0 0 10" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+              <Container Type="Vertical Stack" CellGap="7" MinWidth="0">
+                <Text id="discover-profile-name" Text="{Binding profile.name}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                <Text id="discover-profile-model" Text="{Binding profile.model}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="discover-profile-role" Text="{Binding profile.role}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="discover-profile-visibility" Text="{Binding profile.visibility}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container Type="Wrap" CellGap="8" Column="{Binding models.cardActionColumn}" Row="{Binding models.cardActionRow}" VerticalAlignment="Center">
+                <Button id="discover-profile-open" Content="Open profile" Action="OpenSavedProfile" IsEnabled="{Binding profile.canopen, fallback=false}" Tooltip="{Binding profile.reason}" AccessibleDescription="{Binding profile.reason}" AccessibleName="{Binding profile.openlabel}" MinHeight="32" Padding="12 7" />
+              </Container>
+            </Container>
+          </Repeat>
+        </Container>
+        <Container id="discover-created-view" Type="Vertical Stack" CellGap="14" IsVisible="{Binding models.created, fallback=false}" AccessibleName="Created models">
+          <Container Type="Vertical Stack" CellGap="6">
+            <Text Text="Created models" FontSize="30" FontRole="PageTitle" />
+            <Text Text="Models, adapters and fine-tunes produced through Train will appear here with their real training-run identity, source, completion state, evaluations, export formats and profile-creation actions." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="created-empty" Type="Vertical Stack" CellGap="8" Padding="24" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Text Text="No created models are connected in this build" FontSize="19" FontRole="SectionTitle" />
+            <Text Text="Model Hub is not connected to a Train artifact owner here, so it does not invent an artifact, a completed run or a successful export. Train keeps its own run and attempt records; a created model will be listed only once its real artifact, evaluation and export evidence is available." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
         <Container id="discover-model-profile" Type="Vertical Stack" CellGap="14" IsVisible="{Binding models.profileVisible, fallback=false}" AccessibleName="Model profile editor">

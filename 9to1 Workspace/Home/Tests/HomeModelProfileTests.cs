@@ -163,6 +163,47 @@ public sealed class HomeModelProfileTests
     }
 
     [Fact]
+    public void Downloaded_profile_listing_keeps_saved_order_role_and_visibility()
+    {
+        var firstKey = HomeModelProfileRepository.ProfileKey("profile-a", "provider:a:current");
+        var secondKey = HomeModelProfileRepository.ProfileKey("profile-a", "provider:b:current");
+        var records = new[]
+        {
+            new HomeModelProfileRecord(secondKey, "profile-a", "provider:b:current",
+                "Audit", "Reviews a codebase", "codebase audit", ShowInPicker: false, Revision: 2),
+            new HomeModelProfileRecord(firstKey, "profile-a", "provider:a:current",
+                "Review", "", "", ShowInPicker: true, Revision: 1),
+        };
+
+        var listings = HomeModelProfileCatalogue.Project(records);
+
+        Assert.Equal(new[] { firstKey, secondKey }, listings.Select(listing => listing.StableKey).ToArray());
+        Assert.Equal("Review", listings[0].DisplayName);
+        Assert.Equal(HomeModelProfileCatalogue.NoRoleSummary, listings[0].RoleSummary);
+        Assert.True(listings[0].ShowInPicker);
+        Assert.Equal("codebase audit", listings[1].RoleSummary);
+        Assert.False(listings[1].ShowInPicker);
+        Assert.Empty(HomeModelProfileCatalogue.Project([]));
+    }
+
+    [Fact]
+    public void Downloaded_profile_listing_refuses_invalid_or_duplicate_saved_records()
+    {
+        var key = HomeModelProfileRepository.ProfileKey("profile-a", "provider:a:current");
+        var valid = new HomeModelProfileRecord(key, "profile-a", "provider:a:current",
+            "Review", "", "", ShowInPicker: true, Revision: 1);
+
+        Assert.Throws<InvalidDataException>(() => HomeModelProfileCatalogue.Project(
+            [valid, valid with { Revision = 2 }]));
+        Assert.Throws<InvalidDataException>(() => HomeModelProfileCatalogue.Project(
+            [valid with { ProfileId = "profile-b" }]));
+        Assert.Throws<InvalidDataException>(() => HomeModelProfileCatalogue.Project(
+            [valid with { DisplayName = "   " }]));
+        Assert.Throws<InvalidDataException>(() => HomeModelProfileCatalogue.Project(
+            [valid with { Revision = 0 }]));
+    }
+
+    [Fact]
     public async Task Repository_refuses_a_blank_profile_name()
     {
         var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");

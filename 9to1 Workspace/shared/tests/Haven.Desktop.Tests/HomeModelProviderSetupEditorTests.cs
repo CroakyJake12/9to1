@@ -43,9 +43,13 @@ public sealed class HomeModelProviderSetupEditorTests
                 window.Measure(new Size(1000, 1400));
                 window.Arrange(new Rect(0, 0, 1000, 1400));
                 window.UpdateLayout();
+                Find<Button>(page, "discover-downloaded-models").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await page.TryPrepareToCloseAsync(token));
+                window.UpdateLayout();
                 Assert.True(Find<Button>(page, "discover-new-profile").IsEffectivelyVisible);
 
-                await page.DispatchAsync("models.new-profile", null, token);
+                Find<Button>(page, "discover-new-profile").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await page.TryPrepareToCloseAsync(token));
                 window.UpdateLayout();
                 Assert.Equal("new-profile", page.CurrentView);
                 Assert.True(Find<Control>(page, "discover-new-profile-view").IsVisible);
@@ -116,7 +120,7 @@ public sealed class HomeModelProviderSetupEditorTests
                 Find<Button>(page, "setup-cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await page.TryPrepareToCloseAsync(token);
                 window.UpdateLayout();
-                Assert.Equal("discover", page.CurrentView);
+                Assert.Equal("mine", page.CurrentView);
             }
             finally
             {

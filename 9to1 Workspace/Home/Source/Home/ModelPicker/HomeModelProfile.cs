@@ -105,6 +105,56 @@ public static class HomeModelProfileEditor
     }
 }
 
+/// <summary>One saved model profile projected for Model Hub's downloaded-profile list. It
+/// keeps the profile's stable ownership and the exact base model it belongs to; it does not
+/// resolve the model in a catalogue or claim that the profile is loadable.</summary>
+public sealed record HomeModelProfileListing(
+    string StableKey,
+    string ProfileId,
+    string ModelStableKey,
+    string DisplayName,
+    string RoleSummary,
+    bool ShowInPicker,
+    long Revision);
+
+/// <summary>Deterministic projection of one local profile's saved Model Hub profiles.
+/// Invalid or duplicate records are refused rather than silently repaired; a listing is
+/// never invented for a model that has no saved profile.</summary>
+public static class HomeModelProfileCatalogue
+{
+    public const string NoRoleSummary = "No role instructions saved";
+
+    public static IReadOnlyList<HomeModelProfileListing> Project(
+        IEnumerable<HomeModelProfileRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        var listings = records.Select(record =>
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            if (string.IsNullOrWhiteSpace(record.StableKey) || string.IsNullOrWhiteSpace(record.ProfileId) ||
+                string.IsNullOrWhiteSpace(record.ModelStableKey) || record.Revision < 1 ||
+                !string.Equals(record.StableKey,
+                    HomeModelProfileRepository.ProfileKey(record.ProfileId, record.ModelStableKey),
+                    StringComparison.Ordinal) ||
+                !HomeModelProfileEditor.Validate(record.DisplayName, record.Description,
+                    record.RoleDescription).Succeeded)
+                throw new InvalidDataException("A saved model profile has invalid identity or settings.");
+            return new HomeModelProfileListing(record.StableKey, record.ProfileId, record.ModelStableKey,
+                record.DisplayName.Trim(), RoleSummary(record.RoleDescription), record.ShowInPicker,
+                record.Revision);
+        }).ToArray();
+        if (listings.Select(listing => listing.StableKey).Distinct(StringComparer.Ordinal).Count() != listings.Length)
+            throw new InvalidDataException("The saved model profiles contain a duplicate stable identity.");
+        return listings.OrderBy(listing => listing.ModelStableKey, StringComparer.Ordinal)
+            .ThenBy(listing => listing.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(listing => listing.StableKey, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public static string RoleSummary(string? roleDescription) =>
+        string.IsNullOrWhiteSpace(roleDescription) ? NoRoleSummary : roleDescription.Trim();
+}
+
 public interface IHomeModelProfileRepository
 {
     Task<HomeModelProfileRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default);

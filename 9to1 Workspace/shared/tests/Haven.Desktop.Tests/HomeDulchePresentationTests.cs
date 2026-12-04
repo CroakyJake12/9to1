@@ -27,7 +27,7 @@ public sealed partial class HomeDulcheIntegrationTests
     private static async Task OpenFirstModelAsync(DiscoverView page, CancellationToken token)
     {
         Assert.True(await page.TryPrepareToCloseAsync(token));
-        var mine = ModelUiControl<Button>(page, "discover-my-models");
+        var mine = ModelUiControl<Button>(page, "discover-downloaded-models");
         Assert.True(mine.IsEffectivelyVisible && mine.IsEffectivelyEnabled);
         mine.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(await page.TryPrepareToCloseAsync(token));
@@ -82,7 +82,7 @@ public sealed partial class HomeDulcheIntegrationTests
                 ModelUiControl<Button>(page, "discover-more-filters").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.True(await page.TryPrepareToCloseAsync(timeout.Token)); ModelUiLayout(window);
 
-                ModelUiControl<Button>(page, "discover-my-models").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ModelUiControl<Button>(page, "discover-downloaded-models").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.True(await page.TryPrepareToCloseAsync(timeout.Token)); ModelUiLayout(window);
                 Assert.Equal("mine", page.CurrentView);
                 Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "dulche-local-details");
@@ -358,7 +358,7 @@ public sealed partial class HomeDulcheIntegrationTests
         try
         {
             window.Show(); await page.ActivateAsync(timeout.Token); Assert.True(await page.TryPrepareToCloseAsync(timeout.Token));
-            ModelUiControl<Button>(page, "discover-my-models").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ModelUiControl<Button>(page, "discover-downloaded-models").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(await page.TryPrepareToCloseAsync(timeout.Token)); ModelUiLayout(window);
             var details = page.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "dulche-local-details").ToArray();
             Assert.Equal(2, details.Length);

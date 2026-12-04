@@ -53,6 +53,7 @@ public sealed partial class HomeDiscoverPage
             switch (command)
             {
                 case "models.new-profile":
+                    _section = "downloaded";
                     _setupKind = HomeModelProviderKind.LocalGgufZip;
                     _setupName = string.Empty;
                     _setupArtifactPath = string.Empty;
@@ -76,7 +77,7 @@ public sealed partial class HomeDiscoverPage
                     break;
                 case "models.new-profile-cancel":
                     _setupBusy = false;
-                    ShowView("discover");
+                    ShowView("mine");
                     break;
             }
         }, token));

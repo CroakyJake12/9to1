@@ -115,30 +115,12 @@ public sealed partial class HomeDiscoverPage
                     if (model is null || !_catalogueModels.Any(current => ReferenceEquals(current, model)) ||
                         !ReferenceEquals(model, _inspectedModel))
                     { SetDiscoverValue(_status, "Text", "This model entry changed. Inspect its current details again."); return; }
-                    _profileDetailsOrigin = _view;
-                    _profileModel = model;
-                    _profileRecord = null;
-                    _profileContext = null;
-                    _profileContextMode = null;
-                    _profileContextTokens = null;
-                    _profileContextEditing = false;
-                    _profileName = model.DisplayName ?? model.Name;
-                    _profileDescription = string.Empty;
-                    _profileRoleDescription = string.Empty;
-                    _profileShowInPicker = true;
-                    _profileStatus = null;
-                    _profileContextStatus = null;
-                    _profileMesh = null;
-                    _profileMeshSyncWeights = false;
-                    _profileMeshRemoteEndpoint = false;
-                    _profileMeshStatus = null;
-                    _profileResponse = null;
-                    _profileMemory = HomeModelMemoryMode.On;
-                    _profilePersonality = string.Empty;
-                    _profileInstructions = string.Empty;
-                    _profileResponseStatus = null;
+                    PrepareModelProfile(model, _view);
                     ShowView("profile");
                     await ReadModelProfileAsync(++_profileEpoch, cancellation);
+                    break;
+                case "models.profile-open":
+                    if (parameter is SavedProfileRow savedRow) await OpenSavedProfileAsync(savedRow, cancellation);
                     break;
                 case "models.profile-close":
                     _profileEpoch++;
@@ -204,6 +186,32 @@ public sealed partial class HomeDiscoverPage
                     break;
             }
         }, token));
+
+    private void PrepareModelProfile(HomeDiscoverModel model, string origin)
+    {
+        _profileDetailsOrigin = origin;
+        _profileModel = model;
+        _profileRecord = null;
+        _profileContext = null;
+        _profileContextMode = null;
+        _profileContextTokens = null;
+        _profileContextEditing = false;
+        _profileName = model.DisplayName ?? model.Name;
+        _profileDescription = string.Empty;
+        _profileRoleDescription = string.Empty;
+        _profileShowInPicker = true;
+        _profileStatus = null;
+        _profileContextStatus = null;
+        _profileMesh = null;
+        _profileMeshSyncWeights = false;
+        _profileMeshRemoteEndpoint = false;
+        _profileMeshStatus = null;
+        _profileResponse = null;
+        _profileMemory = HomeModelMemoryMode.On;
+        _profilePersonality = string.Empty;
+        _profileInstructions = string.Empty;
+        _profileResponseStatus = null;
+    }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
     {
@@ -502,6 +510,7 @@ public sealed partial class HomeDiscoverPage
             _profileRecord = saved;
             ApplyProfileDraft(model);
             _profileStatus = "Model profile saved for this local profile.";
+            await ReadSavedProfilesAsync(++_savedProfilesEpoch, token);
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException) { _profileStatus = "The model profile is invalid and was left unchanged."; }
