@@ -28,6 +28,8 @@ public sealed partial class HomeDiscoverPage
     private string _profileName = string.Empty;
     private string _profileDescription = string.Empty;
     private string _profileRoleDescription = string.Empty;
+    private string _profileModelNickname = string.Empty;
+    private string _profileUserNickname = string.Empty;
     private bool _profileShowInPicker = true;
     private bool _profileRoleSettingsOpen;
     private bool _profileContextEditing;
@@ -63,7 +65,8 @@ public sealed partial class HomeDiscoverPage
         "models.profile-close" => IsProfileView && !_profileBusy,
         "models.profile-role-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
         "models.profile-show-in-picker" => ProfileSaveAvailable,
-        "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded,
+        "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded &&
+            EvaluateProfileNicknames().Succeeded,
         "models.profile-context-auto" or "models.profile-context-manual" => ProfileContextChoiceAvailable,
         "models.profile-context-tokens" => ProfileContextTokensAvailable,
         "models.profile-context-step" => ProfileContextTokensAvailable && _profileModel?.ContextLimit is { } stepCapacity &&
@@ -103,6 +106,9 @@ public sealed partial class HomeDiscoverPage
 
     private HomeModelProfileValidation EvaluateProfile() =>
         HomeModelProfileEditor.Validate(_profileName, _profileDescription, _profileRoleDescription);
+
+    private HomeModelNicknameValidation EvaluateProfileNicknames() =>
+        HomeModelNicknameEditor.Validate(_profileModelNickname, _profileUserNickname);
 
     private ValueTask DispatchModelProfileAsync(string command, object? parameter, CancellationToken token) =>
         new(RunDiscoverAsync(async cancellation =>
@@ -199,6 +205,8 @@ public sealed partial class HomeDiscoverPage
         _profileName = model.DisplayName ?? model.Name;
         _profileDescription = string.Empty;
         _profileRoleDescription = string.Empty;
+        _profileModelNickname = string.Empty;
+        _profileUserNickname = string.Empty;
         _profileShowInPicker = true;
         _profileStatus = null;
         _profileContextStatus = null;
@@ -304,6 +312,8 @@ public sealed partial class HomeDiscoverPage
         _profileName = _profileRecord?.DisplayName ?? model.DisplayName ?? model.Name;
         _profileDescription = _profileRecord?.Description ?? string.Empty;
         _profileRoleDescription = _profileRecord?.RoleDescription ?? string.Empty;
+        _profileModelNickname = _profileRecord?.ModelNickname ?? string.Empty;
+        _profileUserNickname = _profileRecord?.UserNickname ?? string.Empty;
         _profileShowInPicker = _profileRecord?.ShowInPicker ?? true;
         _profileContextEditing = false;
         _profileStatus = null;
@@ -485,7 +495,9 @@ public sealed partial class HomeDiscoverPage
         var model = _profileModel;
         if (model is null || !HasProfileRepositories || _profileBusy) return;
         var validation = EvaluateProfile();
+        var nicknames = EvaluateProfileNicknames();
         if (!validation.Succeeded) { _profileStatus = validation.Explanation; RefreshModelProfile(); return; }
+        if (!nicknames.Succeeded) { _profileStatus = nicknames.Explanation; RefreshModelProfile(); return; }
         _profileBusy = true;
         RefreshModelProfile();
         try
@@ -498,7 +510,8 @@ public sealed partial class HomeDiscoverPage
             var expected = _profileRecord?.Revision ?? 0;
             var record = new HomeModelProfileRecord(stableKey, profileId, modelKey,
                 validation.DisplayName!, validation.Description ?? string.Empty,
-                validation.RoleDescription ?? string.Empty, _profileShowInPicker, expected + 1);
+                validation.RoleDescription ?? string.Empty, _profileShowInPicker, expected + 1,
+                nicknames.ModelNickname, nicknames.UserNickname);
             var saved = await AwaitDiscoverSourceAsync(
                 _modelProfiles!.SaveAsync(record, expected, token));
             if (!_active) return;
@@ -572,6 +585,8 @@ public sealed partial class HomeDiscoverPage
             case "profile.name": _profileName = value?.ToString() ?? string.Empty; break;
             case "profile.description": _profileDescription = value?.ToString() ?? string.Empty; break;
             case "profile.roleDescription": _profileRoleDescription = value?.ToString() ?? string.Empty; break;
+            case "profile.modelNickname": _profileModelNickname = value?.ToString() ?? string.Empty; break;
+            case "profile.userNickname": _profileUserNickname = value?.ToString() ?? string.Empty; break;
             case "profile.personality": _profilePersonality = value?.ToString() ?? string.Empty;
                 _profileResponseStatus = null; break;
             case "profile.instructions": _profileInstructions = value?.ToString() ?? string.Empty;
@@ -599,6 +614,7 @@ public sealed partial class HomeDiscoverPage
         var model = _profileModel;
         var capacity = model?.ContextLimit;
         var validation = EvaluateProfile();
+        var nicknames = EvaluateProfileNicknames();
         var context = EvaluateProfileContext();
         var confirmed = _profileContext is { } saved && capacity is > 0 &&
             saved.EffectiveTokens <= capacity && !_profileContextEditing;
@@ -608,6 +624,9 @@ public sealed partial class HomeDiscoverPage
             : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}");
         _bindings.Set("profile.description", _profileDescription);
         _bindings.Set("profile.roleDescription", _profileRoleDescription);
+        _bindings.Set("profile.modelNickname", _profileModelNickname);
+        _bindings.Set("profile.userNickname", _profileUserNickname);
+        _bindings.Set("profile.nicknameExplanation", nicknames.Explanation);
         _bindings.Set("profile.roleSettingsOpen", _profileRoleSettingsOpen);
         _bindings.Set("profile.roleSettingsChevron", _profileRoleSettingsOpen ? "⌃" : "⌄");
         _bindings.Set("profile.showInPicker", _profileShowInPicker);
@@ -616,12 +635,13 @@ public sealed partial class HomeDiscoverPage
             ? _profileRecord is null ? "This model has no saved profile yet. Saving creates its default profile." : ""
             : "Model profiles are unavailable in this view."));
         _bindings.Set("profile.hasStatus", !string.IsNullOrWhiteSpace(_profileStatus) || !HasProfileRepositories);
-        _bindings.Set("profile.canSave", ProfileSaveAvailable && validation.Succeeded);
+        _bindings.Set("profile.canSave", ProfileSaveAvailable && validation.Succeeded && nicknames.Succeeded);
         _bindings.Set("profile.saveReason", !HasProfileRepositories ? "Model profiles are unavailable in this view."
             : _profileBusy ? "Wait for the current profile action."
             : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
             : _profileContextEditing ? "Save or cancel the context policy first."
-            : validation.Explanation);
+            : !validation.Succeeded ? validation.Explanation
+            : nicknames.Explanation);
         _bindings.Set("profile.validation", validation.Succeeded
             ? "The role description is saved as profile instructions. It does not change the model's weights, capabilities or permissions."
             : validation.Explanation);

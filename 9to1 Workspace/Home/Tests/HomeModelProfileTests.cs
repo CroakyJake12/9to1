@@ -163,6 +163,58 @@ public sealed class HomeModelProfileTests
     }
 
     [Fact]
+    public void Nicknames_are_trimmed_bounded_and_do_not_claim_a_capability_change()
+    {
+        var valid = HomeModelNicknameEditor.Validate("  Design reviewer  ", "  Jacob  ");
+        Assert.True(valid.Succeeded);
+        Assert.Equal("Design reviewer", valid.ModelNickname);
+        Assert.Equal("Jacob", valid.UserNickname);
+        Assert.Contains("weights", valid.Explanation, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("permissions", valid.Explanation, StringComparison.OrdinalIgnoreCase);
+
+        var model = HomeModelNicknameEditor.Validate(
+            new string('m', HomeModelNicknameEditor.MaximumNicknameLength + 1), "");
+        var user = HomeModelNicknameEditor.Validate(
+            "", new string('u', HomeModelNicknameEditor.MaximumNicknameLength + 1));
+        Assert.False(model.Succeeded);
+        Assert.False(user.Succeeded);
+        Assert.Contains("81", model.Explanation);
+        Assert.Contains("80", model.Explanation);
+        Assert.Contains("81", user.Explanation);
+        Assert.Contains("80", user.Explanation);
+    }
+
+    [Fact]
+    public async Task Nicknames_are_persisted_with_the_profile_and_oversized_values_are_refused()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-model-profile-{Guid.NewGuid():N}.json");
+        try
+        {
+            var modelKey = "provider:model:current";
+            var stableKey = HomeModelProfileRepository.ProfileKey("profile-a", modelKey);
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            Assert.NotNull(await repository.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "Design review", "", "visual review", ShowInPicker: true, Revision: 1,
+                ModelNickname: "  Design reviewer  ", UserNickname: "  Jacob  "), 0));
+
+            var reopened = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var saved = await reopened.GetAsync(stableKey);
+            Assert.Equal("Design reviewer", saved!.ModelNickname);
+            Assert.Equal("Jacob", saved.UserNickname);
+            Assert.Equal(1, saved.Revision);
+
+            Assert.Null(await reopened.SaveAsync(new(stableKey, "profile-a", modelKey,
+                "Design review", "", "visual review", ShowInPicker: true, Revision: 2,
+                ModelNickname: new string('m', HomeModelNicknameEditor.MaximumNicknameLength + 1),
+                UserNickname: "Jacob"), 1));
+            var unchanged = await reopened.GetAsync(stableKey);
+            Assert.Equal("Design reviewer", unchanged!.ModelNickname);
+            Assert.Equal(1, unchanged.Revision);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
     public void Downloaded_profile_listing_keeps_saved_order_role_and_visibility()
     {
         var firstKey = HomeModelProfileRepository.ProfileKey("profile-a", "provider:a:current");

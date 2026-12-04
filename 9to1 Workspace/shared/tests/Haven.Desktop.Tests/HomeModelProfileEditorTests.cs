@@ -60,6 +60,11 @@ public sealed class HomeModelProfileEditorTests
             Assert.True(role.IsEffectivelyVisible);
             role.Text = "Review design screenshots";
             Dispatcher.UIThread.RunJobs();
+            Find<TextBox>(page, "profile-model-nickname").Text = "Design reviewer";
+            Find<TextBox>(page, "profile-user-nickname").Text = "Jacob";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("weights", Find<TextBlock>(page, "profile-nickname-explanation").Text,
+                StringComparison.OrdinalIgnoreCase);
             await page.DispatchAsync("models.profile-show-in-picker", null, token);
             await page.DispatchAsync("models.profile-save", null, token);
 
@@ -67,6 +72,8 @@ public sealed class HomeModelProfileEditorTests
             Assert.NotNull(saved);
             Assert.Equal("Profile model", saved!.DisplayName);
             Assert.Equal("Review design screenshots", saved.RoleDescription);
+            Assert.Equal("Design reviewer", saved.ModelNickname);
+            Assert.Equal("Jacob", saved.UserNickname);
             Assert.False(saved.ShowInPicker);
             Assert.Equal(1, saved.Revision);
 

@@ -31,7 +31,9 @@ public sealed record HomeModelProfileRecord(
     string Description,
     string RoleDescription,
     bool ShowInPicker,
-    long Revision);
+    long Revision,
+    string ModelNickname = "",
+    string UserNickname = "");
 
 public sealed record HomeModelProfileValidation(
     bool Succeeded,
@@ -105,6 +107,37 @@ public static class HomeModelProfileEditor
     }
 }
 
+public sealed record HomeModelNicknameValidation(
+    bool Succeeded,
+    string Explanation,
+    string ModelNickname,
+    string UserNickname);
+
+/// <summary>The V7 s13.C.6 Model Profile nicknames. A nickname is saved as profile
+/// presentation; it never changes the model's weights, capabilities or permissions.</summary>
+public static class HomeModelNicknameEditor
+{
+    public const int MaximumNicknameLength = 80;
+
+    public static HomeModelNicknameValidation Validate(string? modelNickname, string? userNickname)
+    {
+        var model = modelNickname?.Trim() ?? string.Empty;
+        var user = userNickname?.Trim() ?? string.Empty;
+        if (model.Length > MaximumNicknameLength)
+            return new(false,
+                $"The model nickname is {model.Length:N0} characters; the limit is {MaximumNicknameLength:N0}.",
+                model, user);
+        if (user.Length > MaximumNicknameLength)
+            return new(false,
+                $"Your nickname is {user.Length:N0} characters; the limit is {MaximumNicknameLength:N0}.",
+                model, user);
+        return new(true,
+            "Nicknames are saved with this profile. They change how the model and you are addressed; " +
+            "they do not change the model's weights, capabilities or permissions.",
+            model, user);
+    }
+}
+
 /// <summary>One saved model profile projected for Model Hub's downloaded-profile list. It
 /// keeps the profile's stable ownership and the exact base model it belongs to; it does not
 /// resolve the model in a catalogue or claim that the profile is loadable.</summary>
@@ -137,7 +170,8 @@ public static class HomeModelProfileCatalogue
                     HomeModelProfileRepository.ProfileKey(record.ProfileId, record.ModelStableKey),
                     StringComparison.Ordinal) ||
                 !HomeModelProfileEditor.Validate(record.DisplayName, record.Description,
-                    record.RoleDescription).Succeeded)
+                    record.RoleDescription).Succeeded ||
+                !HomeModelNicknameEditor.Validate(record.ModelNickname, record.UserNickname).Succeeded)
                 throw new InvalidDataException("A saved model profile has invalid identity or settings.");
             return new HomeModelProfileListing(record.StableKey, record.ProfileId, record.ModelStableKey,
                 record.DisplayName.Trim(), RoleSummary(record.RoleDescription), record.ShowInPicker,
@@ -217,7 +251,8 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
     {
         ArgumentNullException.ThrowIfNull(record);
         var validation = HomeModelProfileEditor.Validate(record.DisplayName, record.Description, record.RoleDescription);
-        if (!validation.Succeeded) return null;
+        var nicknames = HomeModelNicknameEditor.Validate(record.ModelNickname, record.UserNickname);
+        if (!validation.Succeeded || !nicknames.Succeeded) return null;
         if (string.IsNullOrWhiteSpace(record.StableKey) || string.IsNullOrWhiteSpace(record.ProfileId)
             || string.IsNullOrWhiteSpace(record.ModelStableKey) || record.Revision != expectedRevision + 1
             || !string.Equals(record.StableKey, ProfileKey(record.ProfileId, record.ModelStableKey), StringComparison.Ordinal))
@@ -227,6 +262,8 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
             DisplayName = validation.DisplayName!,
             Description = validation.Description ?? string.Empty,
             RoleDescription = validation.RoleDescription ?? string.Empty,
+            ModelNickname = nicknames.ModelNickname,
+            UserNickname = nicknames.UserNickname,
         };
         var envelope = new HomeCoreStateRecord(RecordId(normalized.StableKey), RecordType, 1,
             HomeDataScope.DeviceLocal, HomeRecordAuthority.LocalCanonical, normalized.Revision,
@@ -247,13 +284,16 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
         if (string.IsNullOrWhiteSpace(record.StableKey) || envelope.RecordId != RecordId(record.StableKey)
             || envelope.Revision != record.Revision || record.Revision < 1
             || !string.Equals(record.StableKey, expectedKey, StringComparison.Ordinal)
-            || !HomeModelProfileEditor.Validate(record.DisplayName, record.Description, record.RoleDescription).Succeeded)
+            || !HomeModelProfileEditor.Validate(record.DisplayName, record.Description, record.RoleDescription).Succeeded
+            || !HomeModelNicknameEditor.Validate(record.ModelNickname, record.UserNickname).Succeeded)
             throw new InvalidDataException("Home model-profile identity, revision or settings are invalid.");
         return record with
         {
             DisplayName = record.DisplayName.Trim(),
             Description = record.Description.Trim(),
             RoleDescription = record.RoleDescription.Trim(),
+            ModelNickname = (record.ModelNickname ?? string.Empty).Trim(),
+            UserNickname = (record.UserNickname ?? string.Empty).Trim(),
         };
     }
 

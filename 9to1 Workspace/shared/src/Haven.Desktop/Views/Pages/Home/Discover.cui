@@ -344,9 +344,18 @@
               <Button id="profile-response-save" Content="Save response preferences" Action="SaveProfileResponse" IsEnabled="{Binding profile.canSaveResponse, fallback=false}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
           </Container>
-          <Container id="profile-section-model-profile" Type="Vertical Stack" CellGap="4">
+          <Container id="profile-section-model-profile" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text id="profile-heading-model-profile" Text="Model Profile" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-model-profile" Text="Model and user nicknames are configured in the model picker; no separate profile value is stored here yet." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Model nickname" FontSize="13" FontWeight="650" />
+              <Input id="profile-model-nickname" Type="Text" Text="{Binding profile.modelNickname}" PlaceholderText="How the model refers to itself" AccessibleName="Model nickname" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Your nickname" FontSize="13" FontWeight="650" />
+              <Input id="profile-user-nickname" Type="Text" Text="{Binding profile.userNickname}" PlaceholderText="How the model refers to you" AccessibleName="Your nickname" />
+            </Container>
+            <Text id="profile-nickname-explanation" Text="{Binding profile.nicknameExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Default Assistant and Default Specialist are not exposed in this build; selecting them requires the real eligible assistant and specialist catalogue owner." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="profile-section-advanced-role-settings" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-advanced-role-settings" Text="Advanced Role Settings" FontSize="17" FontWeight="750" />
