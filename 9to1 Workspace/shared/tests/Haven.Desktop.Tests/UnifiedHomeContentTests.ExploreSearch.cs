@@ -31,19 +31,20 @@ public sealed partial class UnifiedHomeContentTests
             SettleFixtureLayout(window);
             var menu = SettingsControl<Button>(page, "home-navigation-toggle");
             var search = SettingsControl<TextBox>(page, "home-search");
-            var sidebar = SettingsControl<Control>(page, "home-sidebar");
+            bool Visible(string id) => page.GetVisualDescendants().OfType<Control>()
+                .Any(control => control.Name == id && control.IsEffectivelyVisible);
             Assert.True(menu.IsEffectivelyVisible);
-            Assert.True(search.IsEffectivelyVisible);
-            Assert.False(sidebar.IsEffectivelyVisible);
+            Assert.True(Visible("home-search"));
+            Assert.False(Visible("home-sidebar"));
             search.Text = "Keep this search";
 
             ClickSettingsButton(window, menu);
             await page.WhenActionsIdleAsync();
             SettleFixtureLayout(window);
-            Assert.True(sidebar.IsEffectivelyVisible);
-            Assert.False(search.IsEffectivelyVisible);
+            Assert.True(Visible("home-sidebar"));
+            Assert.False(Visible("home-search"));
             Assert.Equal("Close navigation", menu.Content);
-            Assert.InRange(sidebar.Bounds.Width, 380, 395);
+            Assert.InRange(SettingsControl<Control>(page, "home-sidebar").Bounds.Width, 380, 395);
             var explore = HomeRailButton(page, "home-newtab", "Explore");
             Assert.True(explore.IsFocused);
             Assert.Contains(explore.GetVisualDescendants().OfType<TextBlock>(),
@@ -51,26 +52,26 @@ public sealed partial class UnifiedHomeContentTests
 
             PressSettingsKey(window, PhysicalKey.Escape);
             SettleFixtureLayout(window);
-            Assert.False(sidebar.IsEffectivelyVisible);
-            Assert.True(search.IsEffectivelyVisible);
+            Assert.False(Visible("home-sidebar"));
+            Assert.True(Visible("home-search"));
             Assert.True(menu.IsFocused);
-            Assert.Equal("Keep this search", search.Text);
+            Assert.Equal("Keep this search", SettingsControl<TextBox>(page, "home-search").Text);
 
             ClickSettingsButton(window, menu);
             await page.WhenActionsIdleAsync();
             SettleFixtureLayout(window);
-            ClickSettingsButton(window, explore);
+            ClickSettingsButton(window, HomeRailButton(page, "home-newtab", "Explore"));
             await page.WhenActionsIdleAsync();
             SettleFixtureLayout(window);
-            Assert.False(sidebar.IsEffectivelyVisible);
-            Assert.True(search.IsEffectivelyVisible);
+            Assert.False(Visible("home-sidebar"));
+            Assert.True(Visible("home-search"));
             Assert.True(menu.IsFocused);
 
             window.Width = 1280;
             SettleFixtureLayout(window);
             Assert.False(menu.IsEffectivelyVisible);
-            Assert.True(sidebar.IsEffectivelyVisible);
-            Assert.True(search.IsEffectivelyVisible);
+            Assert.True(Visible("home-sidebar"));
+            Assert.True(Visible("home-search"));
         }
         finally
         {
