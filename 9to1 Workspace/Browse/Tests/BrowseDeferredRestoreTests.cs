@@ -34,6 +34,28 @@ public sealed partial class BrowseNativeOwnershipTests
     }
 
     [Fact]
+    public async Task Opening_the_same_route_focuses_a_deferred_saved_tab_and_initializes_it()
+    {
+        var selected = Guid.NewGuid(); var dormant = Guid.NewGuid();
+        var address = AppContentAddress.Parse("9to1://write/dormant");
+        var apps = new PreparedFactory();
+        var session = new TabSessionFixture(new([
+            new(selected, "Visible", "9to1://write/visible", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow),
+            new(dormant, "Saved draft", "9to1://write/dormant", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow)
+        ], selected));
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), appContentFactory: apps,
+            tabSessionPersistence: session, deferBackgroundRestoration: true);
+        Assert.Single(apps.Sessions);
+        Assert.Null(chrome.ObserveOriginalAppContent(dormant));
+        await chrome.OpenContentAsync(address, openInNewTab: true, sourceTabId: selected);
+        // Focusing the saved document must actually open it, not leave its
+        // placeholder showing as though its editor were already available.
+        Assert.Equal(2, apps.Sessions.Count);
+        Assert.Equal(dormant, chrome.State.SelectedTabId);
+        Assert.NotNull(chrome.ObserveOriginalAppContent(dormant));
+    }
+
+    [Fact]
     public async Task Deferred_restore_late_initialization_does_not_steal_a_newer_tab_selection()
     {
         var first = Guid.NewGuid(); var slow = Guid.NewGuid(); var later = Guid.NewGuid();

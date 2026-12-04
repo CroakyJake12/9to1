@@ -593,6 +593,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             && _tabs.FirstOrDefault(tab => tab.Id != source.Id && tab.Address.Equals(address)
                 && tab.Privacy == source.Privacy && tab.ProfileId == source.ProfileId) is { } same)
         {
+            // A saved tab may still be deferred until selected. Focusing the same
+            // project-bound document must open it; merely selecting its presentation
+            // would leave the saved-tab placeholder showing as though it were open.
+            await EnsureRestoredTabInitializedAsync(same, cancellationToken).ConfigureAwait(false);
             if (activate) SelectTabPresentation(same.Id);
             if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
             _status = same.Status;
