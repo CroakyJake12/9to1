@@ -212,6 +212,41 @@ public sealed class GamesLevelDocumentTests
     }
 
     [AvaloniaFact]
+    public async Task A_restored_Manage_Game_stays_on_Contents_when_the_host_already_holds_the_level_tab()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var directory = Path.Combine(rig.Paths.DataDirectory, "Games");
+        Directory.CreateDirectory(directory);
+        var profile = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("test"))).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(directory, "workspace-" + profile + ".json"),
+            "{\"Schema\":1,\"SelectedRoot\":" + System.Text.Json.JsonSerializer.Serialize(rig.Project)
+            + ",\"SelectedFile\":\"levels/main.tscn\",\"View\":\"3d\"}");
+        // Restoring saved tabs has no current action: the host may already hold
+        // the level's own tab, so its navigation request is refused. The saved
+        // Manage Game tab must still publish on Contents rather than fail.
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return false;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        Assert.NotEmpty(requested);
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(requested[0]));
+        Assert.Equal("levels/main.tscn", route.RelativePath);
+        Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+        Assert.Contains("keeps its own saved level tab", Control<TextBlock>(page, "status").Text);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task A_level_route_for_a_project_that_is_not_saved_in_this_profile_is_refused_clearly()
     {
         var token = TestContext.Current.CancellationToken;
