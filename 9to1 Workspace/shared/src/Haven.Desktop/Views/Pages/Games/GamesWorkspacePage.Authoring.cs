@@ -883,6 +883,7 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoringInspector()
     {
         var selected = SelectedSceneNode();
+        PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
         Label("entity-type", selected is null ? "" : (selected.Type ?? "Linked scene instance") + " · " + selected.NodePath);
         Label("entity-role", selected is null ? "" : SceneGraphType(selected.Type));
@@ -965,6 +966,20 @@ internal sealed partial class GamesWorkspacePage
         Enabled("entity-source", ready && selected is not null);
         PresentAssetAssignment();
     }
+    /// <summary>The transform axes belong to the selected object, not to the viewport
+    /// projection. A Node2D selected while the viewport still shows the 3D perspective
+    /// is still a 2D transform: X/Y position and scale, one angle field. Only a
+    /// spatial object exposes the Z axis, even in the 2D view. With no selection the
+    /// viewport's own view remains the default for the next authored object.</summary>
+    private void PresentTransformAxes(GodotSceneDocumentNode? selected)
+    {
+        var transformKind = selected?.TransformKind;
+        _bindings.Set("Games.Axis3D", IsAuthoring && (transformKind == GodotSceneTransformKind.Spatial3D
+            || transformKind is null && EffectiveSceneView == GamesSceneViewKind.Perspective3D));
+        _bindings.Set("Games.Axis2D", IsAuthoring && (transformKind == GodotSceneTransformKind.Canvas2D
+            || transformKind is null && EffectiveSceneView == GamesSceneViewKind.Top2D));
+    }
+
     private void PresentAuthoring()
     {
         if (!_controls.ContainsKey("scene-heading")) return;
@@ -978,8 +993,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.Details", IsAuthoring && _showDetails);
         _bindings.Set("Games.ViewportMaximised", IsAuthoring && _maximisedViewport);
         _bindings.Set("Games.WideLayout", !IsNarrowLayout);
-        _bindings.Set("Games.Axis3D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
-        _bindings.Set("Games.Axis2D", IsAuthoring && EffectiveSceneView == GamesSceneViewKind.Top2D);
+        PresentTransformAxes(SelectedSceneNode());
         _bindings.Set("Games.AssetDrawer", IsAuthoring && _showAssetDrawer);
         _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
         _bindings.Set("Games.ComponentDialog", _showComponentDialog);

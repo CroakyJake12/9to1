@@ -227,6 +227,54 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task Transform_axes_follow_the_selected_object_not_the_viewport_projection()
+    {
+        using var rig = new Rig();
+        // A mixed scene: the 3D viewport stays open, but a Node2D is selected.
+        // Its transform is still 2D, so it must not expose the Z position/scale
+        // or the two extra rotation axes merely because the view is perspective.
+        File.AppendAllText(rig.Scene, """
+
+            [node name="Marker" type="Node2D" parent="."]
+            position = Vector2(8, 6)
+            rotation = 0.785398
+            scale = Vector2(2, 3)
+            """ + "\n");
+        await using var host = new Mounted(rig);
+        await host.Open(rig); await host.Select("Player");
+        Assert.Equal(GamesSceneViewKind.Perspective3D, host.Viewport.ViewKind);
+        Assert.True(host.Get<NumericUpDown>("position-z").IsEffectivelyVisible);
+        Assert.True(host.Get<NumericUpDown>("rotation-x").IsEffectivelyVisible);
+        Assert.True(host.Get<NumericUpDown>("scale-z").IsEffectivelyVisible);
+
+        await host.Select("Marker");
+        Assert.Equal(GamesSceneViewKind.Perspective3D, host.Viewport.ViewKind);
+        // An invisible CUI control is not materialized in the rendered tree, so
+        // its absence is the real observable form of "this axis is not offered".
+        Control? Offered(string key) => host.Page.GetVisualDescendants().OfType<Control>()
+            .SingleOrDefault(control => control.Name == "games-" + key);
+        Assert.Null(Offered("position-z"));
+        Assert.Null(Offered("rotation-x"));
+        Assert.Null(Offered("rotation-y"));
+        Assert.Null(Offered("scale-z"));
+        var angle = host.Get<TextBlock>("auto-241");
+        Assert.Equal("Angle", angle.Text);
+        Assert.True(angle.IsEffectivelyVisible, "A Node2D must label its single rotation field as Angle.");
+        Assert.True(host.Get<NumericUpDown>("position-x").IsEffectivelyVisible);
+        Assert.True(host.Get<NumericUpDown>("scale-y").IsEffectivelyVisible);
+        Assert.Equal(8m, host.Get<NumericUpDown>("position-x").Value);
+        Assert.Equal(6m, host.Get<NumericUpDown>("position-y").Value);
+        Assert.Equal(45m, Math.Round(host.Get<NumericUpDown>("rotation-z").Value ?? 0m, 3));
+        Assert.Equal(2m, host.Get<NumericUpDown>("scale-x").Value);
+        Assert.Equal(3m, host.Get<NumericUpDown>("scale-y").Value);
+
+        await host.Select("Player");
+        Assert.True(host.Get<NumericUpDown>("position-z").IsEffectivelyVisible);
+        Assert.True(host.Get<NumericUpDown>("rotation-x").IsEffectivelyVisible);
+        Assert.True(host.Get<NumericUpDown>("scale-z").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task Hud_content_anchor_and_width_edit_one_real_control_and_reopen_in_the_same_native_view()
     {
         using var rig = new Rig();
