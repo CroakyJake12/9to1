@@ -599,7 +599,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         if (!RoutesLevelsToDocuments || _project is null
             || !relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) return false;
         var address = GamesLevelDocumentRoute.For(_project.Root, relative);
-        if (!_navigate!(address.Value, _action!))
+        // Restoring saved tabs has no current action; the host still owns the
+        // tab lifetime, and the document's own session publishes when ready.
+        if (!_navigate!(address.Value, _action ?? Task.CompletedTask))
             throw new InvalidOperationException("The level could not open in its own document tab. Manage Game remains on Contents.");
         var main = _project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
         var kind = main is not null && string.Equals(main, relative, StringComparison.Ordinal) ? "main level"

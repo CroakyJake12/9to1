@@ -178,6 +178,40 @@ public sealed class GamesLevelDocumentTests
     }
 
     [AvaloniaFact]
+    public async Task Reopening_Manage_Game_routes_its_remembered_scene_to_a_document_tab_instead_of_opening_it_twice()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var directory = Path.Combine(rig.Paths.DataDirectory, "Games");
+        Directory.CreateDirectory(directory);
+        var profile = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("test"))).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(directory, "workspace-" + profile + ".json"),
+            "{\"Schema\":1,\"SelectedRoot\":" + System.Text.Json.JsonSerializer.Serialize(rig.Project)
+            + ",\"SelectedFile\":\"levels/main.tscn\",\"View\":\"3d\"}");
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        // The remembered scene becomes its own document tab, so Manage Game must
+        // not also hold an in-place editor and its recovery lease for that file.
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("levels/main.tscn", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(rig.Project), route.ProjectIdentity);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+        Assert.Contains("own document tab", Control<TextBlock>(page, "status").Text);
+        Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task A_level_route_for_a_project_that_is_not_saved_in_this_profile_is_refused_clearly()
     {
         var token = TestContext.Current.CancellationToken;

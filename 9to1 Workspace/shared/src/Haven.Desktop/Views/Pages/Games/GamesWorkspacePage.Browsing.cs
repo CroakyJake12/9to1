@@ -1114,6 +1114,10 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task OpenRememberedFileAsync(string relative, CancellationToken token)
     {
+        // A scene is a document tab, not an in-place editor in Manage Game. The
+        // restored level tab opens the same file; routing here would otherwise
+        // hold the one recovery lease twice and fail on the second open.
+        if (relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase) && TryOpenLevelDocument(relative)) return;
         var file = Project().Files.FirstOrDefault(x => x.RelativePath == relative);
         if (file is not null) await OpenFileAsync(file, token);
         else await OpenSourceAsync(relative, token);
@@ -1121,6 +1125,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task OpenFileAsync(GodotProjectFile file, CancellationToken token)
     {
+        if (file.Kind == GodotFileKind.Scene && TryOpenLevelDocument(file.RelativePath)) return;
         if (file.CanEdit) { await OpenSourceAsync(file.RelativePath, token); return; }
         DemandSaved();
         var revision = _sourceRevision;
