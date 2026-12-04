@@ -178,7 +178,7 @@ internal sealed partial class GamesWorkspacePage
             {
                 if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
-                else if (_showSceneCreation) { _showSceneCreation = false; ShowSceneDestination(); Present(); e.Handled = true; }
+                else if (_showSceneCreation) { CloseSceneCreation(); ShowSceneDestination(); Present(); e.Handled = true; }
                 else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
                 else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
                 return;

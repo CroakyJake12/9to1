@@ -623,6 +623,46 @@ internal sealed partial class GamesWorkspacePage
     {
         _showComponentDialog = false;
         Present();
+        // The dialog's name field owns keyboard focus while it is open. Closing
+        // must return focus to the hierarchy button that opened it once the
+        // action re-enables that button, rather than leave focus on a control
+        // the layout just hid.
+        FocusWhenAvailable("hierarchy-add", () => !_showComponentDialog);
+    }
+
+    /// <summary>Closes the Create level panel and returns keyboard focus to the
+    /// toolbar action that reopened it, after that action leaves its busy state.</summary>
+    private void CloseSceneCreation()
+    {
+        _showSceneCreation = false;
+        RestoreSceneCreationFocus();
+    }
+
+    /// <summary>Returns keyboard focus to the toolbar action that reopened the
+    /// Create level panel, after that action leaves its busy state.</summary>
+    private void RestoreSceneCreationFocus()
+        => FocusWhenAvailable("new-scene", () => !_showSceneCreation);
+
+    // Closing a dialog is often itself an action, so the opener is still
+    // transiently disabled when the dialog hides. Keep one pending focus
+    // request and apply it from the action's completion path.
+    private (string Key, Func<bool> StillClosed)? _pendingFocus;
+
+    private void FocusWhenAvailable(string key, Func<bool> stillClosed)
+    {
+        _pendingFocus = (key, stillClosed);
+        Avalonia.Threading.Dispatcher.UIThread.Post(TryApplyPendingFocus,
+            Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    internal void TryApplyPendingFocus()
+    {
+        if (_pendingFocus is not { } pending) return;
+        if (_disposed || _retiring || !pending.StillClosed()) { _pendingFocus = null; return; }
+        if (!_controls.TryGetValue(pending.Key, out var control) || control is not Button button
+            || !button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
+        _pendingFocus = null;
+        button.Focus();
     }
 
     private void PushUndo(string previous, string? coalesceKey = null)

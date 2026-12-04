@@ -53,6 +53,7 @@ internal sealed partial class GamesWorkspacePage
     private string _liveEditKey = "";
     private DateTime _liveEditAt = DateTime.MinValue;
     private bool _applyingInspector;
+    internal bool IsComponentDialogOpen => _showComponentDialog;
     private bool _showComponentDialog;
     private bool _showAssetDrawer = true;
     private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 190;
@@ -369,7 +370,7 @@ internal sealed partial class GamesWorkspacePage
             case "asset-refresh":
                 DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
             case "scene-create-close":
-                _showSceneCreation = false; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                CloseSceneCreation(); ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
             case "output-close": _showOutput = false; Present(); break;
             case "place-asset": await PlaceAssetAsync(token); break;
             case "open-scene":
@@ -454,7 +455,7 @@ internal sealed partial class GamesWorkspacePage
                     return text;
                 });
                 _selectedSceneNode = path; Input("component-name").Text = "";
-                _showComponentDialog = false;
+                CloseComponentDialog();
                 await RememberSceneSelectionAsync();
                 break;
             }

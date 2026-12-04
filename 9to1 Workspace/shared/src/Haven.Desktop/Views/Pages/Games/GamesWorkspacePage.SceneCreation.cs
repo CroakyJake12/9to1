@@ -129,6 +129,7 @@ internal sealed partial class GamesWorkspacePage
             Label("status", "Created and opened " + relative + ". Lighting: " + GodotLevelStyle.Label(request.Lighting)
                 + ". Add scene objects, then save your changes explicitly.");
             _showSceneCreation = false;
+            RestoreSceneCreationFocus();
         }
         catch (Exception error)
         {

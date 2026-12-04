@@ -55,6 +55,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private Task? _action;
     internal bool HasDirtySource => _source is not null && Input("source").Text != _source.Text;
     internal bool IsContentsEmpty => _project is null;
+    internal bool IsSceneCreationOpen => _showSceneCreation;
     internal bool IsRetiring => _retiring;
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
@@ -299,7 +300,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "open-scene-creation": case "contents-create-level":
                     _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
-                case "new-scene": _showSceneCreation = !_showSceneCreation; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                case "new-scene":
+                    if (_showSceneCreation) CloseSceneCreation(); else _showSceneCreation = true;
+                    ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
                     await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
@@ -488,6 +491,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 await SynchronizeEngineAuthoringSafelyAsync(token);
             _busy = false;
             if (!_disposed) Present();
+            TryApplyPendingFocus();
             ScheduleEngineProposalDispatch();
         }
     }

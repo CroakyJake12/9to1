@@ -361,9 +361,12 @@
                   </Container>
                 </Container>
 
-                <!-- Contextual add dialog; never a permanent form. -->
-                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDialog}" Background="Transparent" IsHitTestVisible="False" id="games-auto-317">
-                  <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="300" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 26 0 0" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-auto-318">
+                <!-- Contextual add dialog; never a permanent form. The layer is
+                     sized to the dialog so it never places an invisible wall over
+                     the hierarchy, palette or viewport, and its controls receive
+                     real pointer input. -->
+                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDialog}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 26 0 0" id="games-component-dialog-layer">
+                  <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="300" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-component-dialog-panel">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-319">
                       <Text Text="Add scene object" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-auto-320" />
                       <Button id="games-component-dialog-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add object dialog">
@@ -380,9 +383,11 @@
                   </Container>
                 </Container>
 
-                <!-- Scene creation; appears only when requested or when the project has no scene. -->
-                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" IsHitTestVisible="False" id="games-auto-348">
-                  <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-auto-349">
+                <!-- Scene creation; appears only when requested or when the project has no scene.
+                     The layer is sized to the panel so the rest of the editor stays
+                     reachable and its controls receive real pointer input. -->
+                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" id="games-scene-create-layer">
+                  <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-scene-create-panel">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-350">
                       <Text Text="Create level" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
                       <Button id="games-scene-create-close" Column="1" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close" AccessibleName="Close the create level panel">

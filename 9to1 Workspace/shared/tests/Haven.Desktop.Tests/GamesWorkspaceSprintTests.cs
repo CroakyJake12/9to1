@@ -607,6 +607,87 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Add_scene_object_dialog_receives_real_pointer_input_without_covering_the_hierarchy()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        var add = Control<Button>(page, "hierarchy-add");
+        Assert.True(add.IsEffectivelyVisible && add.IsEffectivelyEnabled);
+        mount.Click(add);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsComponentDialogOpen);
+
+        // The dialog sits inside a layer that used to be excluded from hit
+        // testing, so its fields focused but its buttons could not be clicked.
+        // Hit-test a real dialog button instead of raising its event.
+        var layer = Control<Control>(page, "component-dialog-layer");
+        var close = Control<Button>(page, "component-dialog-close");
+        var closeHit = mount.Hit(mount.Center(close));
+        Assert.True(closeHit is not null && (ReferenceEquals(closeHit, close) || close.IsVisualAncestorOf(closeHit)),
+            "The add-object dialog close button is not reachable; hit " + Describe(closeHit));
+        Assert.True(ReferenceEquals(closeHit, layer) || layer.IsVisualAncestorOf(closeHit));
+
+        // The dialog is a contextual popover, not an invisible wall over the
+        // hierarchy/palette column: a real pointer outside it still reaches the
+        // scene hierarchy while the dialog stays open.
+        var search = Control<Control>(page, "hierarchy-search");
+        var outside = mount.Hit(mount.Center(search));
+        Assert.True(outside is not null && !ReferenceEquals(outside, layer) && !layer.IsVisualAncestorOf(outside),
+            "The add-object layer covered the hierarchy; hit " + Describe(outside));
+        Assert.True(ReferenceEquals(outside, search) || search.IsVisualAncestorOf(outside));
+
+        mount.Click(close);
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsComponentDialogOpen);
+        Assert.True(add.IsFocused, "Closing the dialog must return keyboard focus to its opener.");
+    }
+
+    [AvaloniaFact]
+    public async Task Create_level_panel_receives_real_pointer_input_and_leaves_the_editor_reachable()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        var opener = Control<Button>(page, "new-scene");
+        Assert.True(opener.IsEffectivelyVisible && opener.IsEffectivelyEnabled);
+        mount.Click(opener);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsSceneCreationOpen);
+
+        // The Create level panel had the same non-hit-test-visible ancestor:
+        // its path field focused but its Create level button could not be
+        // clicked. Hit-test and click the real controls.
+        var layer = Control<Control>(page, "scene-create-layer");
+        var create = Control<Button>(page, "create-scene");
+        var createHit = mount.Hit(mount.Center(create));
+        Assert.True(createHit is not null && (ReferenceEquals(createHit, create) || create.IsVisualAncestorOf(createHit)),
+            "The Create level button is not reachable; hit " + Describe(createHit));
+        Assert.True(ReferenceEquals(createHit, layer) || layer.IsVisualAncestorOf(createHit));
+
+        var search = Control<Control>(page, "hierarchy-search");
+        var outside = mount.Hit(mount.Center(search));
+        Assert.True(outside is not null && !ReferenceEquals(outside, layer) && !layer.IsVisualAncestorOf(outside),
+            "The Create level layer covered the editor; hit " + Describe(outside));
+
+        var close = Control<Button>(page, "scene-create-close");
+        mount.Click(close);
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsSceneCreationOpen);
+        Assert.True(opener.IsFocused, "Closing the Create level panel must focus its opener.");
+    }
+
+    [AvaloniaFact]
     public async Task Contents_browser_navigates_folders_creates_content_and_imports_multiple_files_safely()
     {
         var token = TestContext.Current.CancellationToken;
