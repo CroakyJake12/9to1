@@ -607,6 +607,47 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Add_to_contents_accepts_a_bare_script_name_and_reports_a_refusal_inside_the_dialog()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "notes"));
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        var add = Control<Button>(page, "contents-add");
+        mount.Click(add);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+
+        // A bare name is a script name, not an extensionless file the writer
+        // refuses. The real dialog button, reached by pointer input, creates it.
+        Control<TextBox>(page, "new-path").Text = "notes/hello";
+        mount.Click(Control<Button>(page, "new-script"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.gd")));
+        Assert.Equal("", Control<TextBox>(page, "new-path").Text);
+        Assert.Contains("notes/hello.gd", Control<TextBlock>(page, "contents-create-notice").Text);
+
+        // A refusal belongs beside the name field: the page status bar sits
+        // behind the modal, so a refusal visible only there looked like a dead
+        // button. The typed input and keyboard focus are retained. The create
+        // route itself was already exercised through real pointer input above.
+        var path = Control<TextBox>(page, "new-path");
+        path.Text = "notes/hello.txt";
+        await page.ActAsync("new-script");
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Equal("notes/hello.txt", path.Text);
+        var notice = Control<TextBlock>(page, "contents-create-notice");
+        Assert.Contains(".gd or .cs", notice.Text);
+        Assert.True(path.IsFocused, "A refused create must keep keyboard focus in the name field.");
+    }
+
+    [AvaloniaFact]
     public async Task Add_scene_object_dialog_receives_real_pointer_input_without_covering_the_hierarchy()
     {
         var token = TestContext.Current.CancellationToken;

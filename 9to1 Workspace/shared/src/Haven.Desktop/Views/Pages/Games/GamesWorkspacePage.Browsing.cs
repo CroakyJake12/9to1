@@ -501,6 +501,7 @@ internal sealed partial class GamesWorkspacePage
     {
         _contentsRelocation = relocation;
         _showContentsCreate = true;
+        ContentsNotice("");
         _bindings.Set("Games.ContentsRelocate", relocation is not null);
         Label("contents-create-title", relocation is null ? "Add to Contents"
             : relocation.Mode == "rename" ? "Rename in Contents" : "Move in Contents");
@@ -523,6 +524,7 @@ internal sealed partial class GamesWorkspacePage
     {
         _showContentsCreate = false;
         _contentsRelocation = null;
+        ContentsNotice("");
         _bindings.Set("Games.ContentsRelocate", false);
         Present();
         // The dialog's name field owns keyboard focus while it is open. Hiding
@@ -648,7 +650,7 @@ internal sealed partial class GamesWorkspacePage
             case "new-script":
             {
                 DemandSaved();
-                var relative = NewPath();
+                var relative = NewScriptPath(NewPath());
                 var text = Path.GetExtension(relative).ToLowerInvariant() switch
                 {
                     ".gd" => "extends Node\n",
@@ -659,6 +661,8 @@ internal sealed partial class GamesWorkspacePage
                 await RefreshFilesAsync(token);
                 await OpenSourceAsync(relative, token);
                 Input("new-path").Text = "";
+                ContentsNotice("Created " + relative + " and opened it. Existing files were preserved.");
+                FocusContentsPath();
                 Label("status", "Created " + relative + ". Existing files were preserved.");
                 break;
             }
@@ -672,6 +676,8 @@ internal sealed partial class GamesWorkspacePage
                 catch (InvalidDataException) { }
                 PresentContentsFolders(); PresentContentsBrowser();
                 Input("new-path").Text = relative + "/";
+                ContentsNotice("Created folder " + relative + ". Add content here or type another path.");
+                FocusContentsPath();
                 Label("status", "Created folder " + relative + ". Import a file here or create a source file.");
                 break;
             }
@@ -775,6 +781,8 @@ internal sealed partial class GamesWorkspacePage
                 await RefreshFilesAsync(token);
                 await OpenSourceAsync(relative, token);
                 Input("new-path").Text = "";
+                ContentsNotice("Created " + relative + " and opened it.");
+                FocusContentsPath();
                 Label("status", "Created " + relative + " as a real project resource. Edit its saved properties or open it in the engine.");
                 break;
             }
@@ -875,6 +883,42 @@ internal sealed partial class GamesWorkspacePage
     private string NewPath() => !string.IsNullOrWhiteSpace(Input("new-path").Text)
         ? Input("new-path").Text!.Trim()
         : throw new InvalidOperationException("Enter a path inside this project, such as scripts/new_script.gd or assets.");
+
+    /// <summary>A bare name typed for New script is the script name; append the
+    /// editor's source extension so the owner does not have to remember it. Other
+    /// extensions keep their meaning, and an ambiguous one is refused in the
+    /// dialog rather than silently creating a differently typed file.</summary>
+    private static string NewScriptPath(string typed)
+    {
+        var path = typed.Trim();
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension.Length == 0) return path + ".gd";
+        if (extension is ".gd" or ".cs") return path;
+        throw new InvalidDataException("New script creates .gd or .cs source. Enter a script name, or use New scene or New material for another file type.");
+    }
+
+    /// <summary>One refusal or confirmation line inside the Add to Contents dialog.
+    /// It stays beside the name field so a refused path is visible while the modal
+    /// is open, instead of disappearing behind it in the page status bar.</summary>
+    private void ContentsNotice(string message)
+    {
+        Label("contents-create-notice", message);
+    }
+
+    /// <summary>Restores keyboard focus to the dialog's name field after a create
+    /// or a refusal, keeping the owner's typed input and making the next action
+    /// reachable without a second click.</summary>
+    private void FocusContentsPath()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || !_showContentsCreate) return;
+            var input = Input("new-path");
+            if (!input.IsEffectivelyVisible) return;
+            input.Focus();
+            input.CaretIndex = input.Text?.Length ?? 0;
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
 
     /// <summary>Picks an unused project path in the folder shown by Contents. The
     /// owner can create from the context menu without typing, and an existing file

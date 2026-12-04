@@ -79,7 +79,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
@@ -484,7 +484,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { if (!_disposed) Label("status", "Games operation cancelled."); }
-        catch (Exception e) { if (!_disposed) Label("status", e.Message); }
+        catch (Exception e)
+        {
+            if (!_disposed)
+            {
+                // A refusal raised by an action in the Add to Contents dialog must
+                // be visible where the owner typed. The page status bar can sit
+                // behind the modal, so reporting only there looked like a dead
+                // button. Both places carry the same honest message.
+                Label("status", e.Message);
+                if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
+            }
+        }
         finally
         {
             if (!_disposed && !_retiring && !token.IsCancellationRequested)
