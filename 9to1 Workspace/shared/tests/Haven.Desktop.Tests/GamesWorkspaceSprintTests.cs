@@ -557,6 +557,40 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task The_contents_grid_keeps_a_working_area_and_the_selection_context_scrolls_in_a_bounded_band()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page, height: 700);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+        ChooseFile(page, "main.tscn"); mount.Refresh();
+
+        var files = Control<SelectingItemsControl>(page, "files");
+        var details = Control<Control>(page, "contents-details");
+        Assert.True(details.IsEffectivelyVisible, "A selected file's context must be visible in Contents.");
+        // The thumbnail grid keeps a real working area at a short window instead of
+        // being pushed below the fold by the selected-file context, and its own
+        // footer stays reachable.
+        Assert.True(files.Bounds.Height >= 240, "The thumbnail grid must keep a real working height.");
+        var open = Control<Button>(page, "open-file");
+        Assert.True(open.IsEffectivelyVisible, "The grid's own action must stay visible.");
+        var openOrigin = open.TranslatePoint(default, page);
+        Assert.NotNull(openOrigin);
+        Assert.True(openOrigin.Value.Y + open.Bounds.Height <= page.Bounds.Height + 0.5,
+            "The grid's action must stay inside the page.");
+        // The selection context scrolls on its own bounded band. The whole
+        // destination must not scroll as one long document.
+        var scroller = details.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+        Assert.NotNull(scroller);
+        Assert.True(scroller.Viewport.Height > 0, "The selection context needs a real viewport.");
+        Assert.True(scroller.Viewport.Height <= 221,
+            "The selection context must scroll inside a bounded band, not the whole destination.");
+        Assert.True(details.Bounds.Top < page.Bounds.Height, "The selection context must start inside the page.");
+    }
+
+    [AvaloniaFact]
     public async Task Setting_the_main_level_marks_the_scene_and_updates_the_startup_scene()
     {
         var token = TestContext.Current.CancellationToken;

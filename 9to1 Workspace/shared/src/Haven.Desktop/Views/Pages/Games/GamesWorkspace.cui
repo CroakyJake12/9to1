@@ -435,8 +435,7 @@
                   <Button id="games-assets-refresh-destination" Content="Refresh" AccessibleName="Refresh the project contents" Padding="11 5" MinHeight="30" />
                 </Container>
               </Container>
-              <Container Row="1" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" ClipToBounds="True" id="games-contents-body">
-              <Container Type="Grid" ColumnSizes="{Binding Games.AssetColumns}" RowSizes="Auto" CellGap="10" id="games-auto-377">
+              <Container Row="1" Type="Grid" ColumnSizes="{Binding Games.AssetColumns}" RowSizes="1fr" CellGap="10" ClipToBounds="True" id="games-contents-body">
                 <!-- Navigation column: folders and the project-wide filter. -->
                 <Container Column="0" Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" VerticalAlignment="Top" id="games-auto-378">
                   <Text Text="Folders" FontWeight="650" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-379" />
@@ -445,16 +444,17 @@
                   <Input id="games-file-sort" Type="Select" AccessibleName="Sort project contents" HorizontalAlignment="Stretch" />
                   <Input id="games-file-search" Type="Text" AccessibleName="Find project file" PlaceholderText="Search this project" />
                 </Container>
-                <!-- Main column: the real thumbnail grid, then the selected-file detail. -->
-                <Container Column="1" Type="Vertical Stack" CellGap="10" id="games-auto-600">
+                <!-- Main column: the file grid fills the page; selection context scrolls beneath it. -->
+                <Container Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="10" ClipToBounds="True" id="games-auto-600">
                   <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-601">
-                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="320" IsVisible="{Binding Games.ContentsGridView}" />
-                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="320" IsVisible="{Binding Games.ContentsListView}" />
+                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="240" IsVisible="{Binding Games.ContentsGridView}" />
+                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="240" IsVisible="{Binding Games.ContentsListView}" />
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-602">
                       <Button id="games-open-file" Content="Open selected file" FontWeight="650" Padding="11 5" MinHeight="30" HorizontalAlignment="Left" />
                       <Text id="games-file-count" Column="1" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     </Container>
                   </Container>
+                  <Container Row="1" Type="Vertical Stack" CellGap="10" MaxHeight="{Binding Games.ContentsSecondaryHeight}" VerticalScrolling="True" ClipToBounds="True" id="games-contents-secondary">
                   <Container Type="Vertical Stack" CellGap="7" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasContentsSelection}" id="games-contents-details">
                     <Text Text="Details" FontWeight="650" FontSize="12" />
                     <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="6" id="games-contents-detail-heading">
@@ -480,17 +480,17 @@
                     <Text Text="Assign a script to a registered node, or a texture to a Sprite2D or TextureRect." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-396" />
                     <Text id="games-file-state" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
+                  <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasScene}" id="games-auto-400">
+                    <Text Text="Selected scene" FontWeight="650" FontSize="12" id="games-auto-401" />
+                    <Text id="games-scene-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+                    <Input id="games-scene-nodes" Type="Select" AccessibleName="Scene node declarations" HorizontalAlignment="Stretch" />
+                    <Container Type="Wrap" CellGap="6" id="games-auto-404">
+                      <Button id="games-open-node-script" Content="Open node script" />
+                      <Button id="games-view-scene" Content="View scene source" />
+                    </Container>
+                  </Container>
+                  </Container>
                 </Container>
-              </Container>
-              <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasScene}" id="games-auto-400">
-                <Text Text="Selected scene" FontWeight="650" FontSize="12" id="games-auto-401" />
-                <Text id="games-scene-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
-                <Input id="games-scene-nodes" Type="Select" AccessibleName="Scene node declarations" HorizontalAlignment="Stretch" />
-                <Container Type="Wrap" CellGap="6" id="games-auto-404">
-                  <Button id="games-open-node-script" Content="Open node script" />
-                  <Button id="games-view-scene" Content="View scene source" />
-                </Container>
-              </Container>
               </Container>
             </Container>
 

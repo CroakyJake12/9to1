@@ -703,6 +703,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         var narrow = IsNarrowLayout;
         _bindings.Set("Games.Padding", narrow ? "12" : "24");
+        // Bound the selected-file context to a compact band so the thumbnail grid
+        // keeps the larger share of the page. The Contents destination then has
+        // independently scrolling regions instead of one long document scrolled
+        // as a whole.
+        var pageHeight = Bounds.Height > 0 ? Bounds.Height : 900;
+        _bindings.Set("Games.ContentsSecondaryHeight",
+            Math.Clamp((int)pageHeight - 490, 0, 220).ToString(System.Globalization.CultureInfo.InvariantCulture));
         // Match Atlas container breakpoints against the actual app width, not the display.
         var width = Bounds.Width > 0 ? Bounds.Width : 1440;
         var stackedProject = width <= 760;
