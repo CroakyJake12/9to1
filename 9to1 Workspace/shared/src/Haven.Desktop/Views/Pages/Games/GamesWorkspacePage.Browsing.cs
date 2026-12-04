@@ -1114,10 +1114,14 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task OpenRememberedFileAsync(string relative, CancellationToken token)
     {
-        // A scene is a document tab, not an in-place editor in Manage Game. The
-        // restored level tab opens the same file; routing here would otherwise
-        // hold the one recovery lease twice and fail on the second open.
-        if (relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase) && TryOpenLevelDocument(relative)) return;
+        // In Manage Game a level is its own document tab. Opening the file in
+        // place here would hold the same level's exclusive recovery lease twice
+        // and would leave Manage Game on a second editor of that document.
+        if (RoutesLevelsToDocuments && relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+        {
+            TryOpenLevelDocument(relative);
+            return;
+        }
         var file = Project().Files.FirstOrDefault(x => x.RelativePath == relative);
         if (file is not null) await OpenFileAsync(file, token);
         else await OpenSourceAsync(relative, token);

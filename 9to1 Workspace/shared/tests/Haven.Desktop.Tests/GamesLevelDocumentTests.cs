@@ -244,6 +244,40 @@ public sealed class GamesLevelDocumentTests
         Assert.Contains("keeps its own saved level tab", Control<TextBlock>(page, "status").Text);
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
             control => control.Name == "games-source" && control.IsEffectivelyVisible);
+        // A refused route must not fall back to an in-place editor: that would
+        // hold the level's exclusive recovery lease beside its own tab.
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json.lock"));
+    }
+
+    [AvaloniaFact]
+    public async Task Manage_Game_Scene_destination_routes_the_open_level_instead_of_a_second_editor()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+        await page.ActAsync("scene"); mount.Refresh();
+        // Choose the Scene destination from Manage Game: the level is already
+        // its own document tab, so focus that tab instead of opening the same
+        // file in place with a second draft.
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("levels/main.tscn", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(rig.Project), route.ProjectIdentity);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+        Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+        Assert.Contains("own document tab", Control<TextBlock>(page, "status").Text);
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json.lock"));
     }
 
     [AvaloniaFact]

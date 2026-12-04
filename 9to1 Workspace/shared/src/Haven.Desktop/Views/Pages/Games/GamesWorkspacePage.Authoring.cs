@@ -276,6 +276,16 @@ internal sealed partial class GamesWorkspacePage
                 validateContext?.Invoke();
                 return;
             }
+            if (RoutesLevelsToDocuments)
+            {
+                // In Manage Game a level is its own document tab. A second
+                // in-place editor here would hold the same file's exclusive
+                // recovery lease twice; route or focus the level instead.
+                // The tab stays on Contents when the host owns that tab.
+                TryOpenLevelDocument(scene);
+                validateContext?.Invoke();
+                return;
+            }
             await OpenSourceAsync(scene, token);
             validateContext?.Invoke();
         }
