@@ -76,7 +76,7 @@ public sealed partial class UnifiedHomeContentTests
 
             window.Width = 1280;
             SettleFixtureLayout(window);
-            Assert.False(menu.IsEffectivelyVisible);
+            Assert.False(Visible("home-navigation-toggle"));
             Assert.True(Visible("home-sidebar"));
             Assert.True(Visible("home-search"));
         }
