@@ -962,7 +962,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 inferenceSettings: homeState is null ? null : new HomeModelInferenceSettingsRepository(homeState),
                 inferenceDevicePool: async token => Haven.Desktop.Services.HomeInferenceDevicePoolSource.Read(
                     await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(token)),
-                responseSettings: homeState is null ? null : new HomeModelResponseSettingsRepository(homeState));
+                responseSettings: homeState is null ? null : new HomeModelResponseSettingsRepository(homeState),
+                advancedInferenceSettings: homeState is null ? null : new HomeModelAdvancedInferenceSettingsRepository(homeState));
             _homeDiscoverPage.ManageProvidersRequested += (_, _) => StartOriginalShellEvent(original =>
             {
                 AcquireOriginalShellSynchronous(original, () => { OpenApplicationSettings(); return true; });

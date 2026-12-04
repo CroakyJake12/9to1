@@ -39,6 +39,15 @@
     <Action name="ProfileSystemPromptOverride" command="models.profile-response-setting" parameter="Override" />
     <Action name="ToggleProfileRepeatReasoning" command="models.profile-response-repeat" />
     <Action name="SaveProfileResponseSettings" command="models.profile-response-settings-save" />
+    <Action name="ToggleProfileAdvancedInferenceSettings" command="models.profile-advanced-inference-settings" />
+    <Action name="ProfileKvCacheAuto" command="models.profile-advanced-inference-kv-cache" parameter="Auto" />
+    <Action name="ProfileKvCacheOn" command="models.profile-advanced-inference-kv-cache" parameter="On" />
+    <Action name="ProfileKvCacheOff" command="models.profile-advanced-inference-kv-cache" parameter="Off" />
+    <Action name="ToggleProfileExpertCache" command="models.profile-advanced-inference-expert-cache" />
+    <Action name="ToggleProfileSpeculativeDecoding" command="models.profile-advanced-inference-speculative" />
+    <Action name="ToggleProfileLoraAdapters" command="models.profile-advanced-inference-lora" />
+    <Action name="ToggleProfileOptimiseSpeeds" command="models.profile-advanced-inference-optimise" />
+    <Action name="SaveProfileAdvancedInferenceSettings" command="models.profile-advanced-inference-save" />
     <Action name="SaveModelProfile" command="models.profile-save" />
     <Action name="ProfileContextAuto" command="models.profile-context-auto" />
     <Action name="ProfileContextManual" command="models.profile-context-manual" />
@@ -571,9 +580,38 @@
               <Button id="profile-response-settings-save" Content="Save advanced response settings" Action="SaveProfileResponseSettings" IsEnabled="{Binding profile.canSaveResponseSettings, fallback=false}" Tooltip="{Binding profile.responseSettingsSaveReason}" AccessibleDescription="{Binding profile.responseSettingsSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
           </Container>
-          <Container id="profile-section-advanced-inference-settings" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-advanced-inference-settings" Text="Advanced Inference Settings" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-advanced-inference-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-advanced-inference-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-advanced-inference" Action="ToggleProfileAdvancedInferenceSettings" AccessibleName="Toggle Advanced Inference Settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Advanced Inference Settings" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.advancedInferenceChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="profile-advanced-inference-unavailable" Text="{Binding profile.advancedInferenceUnavailableReason}" IsVisible="{Binding profile.advancedInferenceUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-advanced-inference-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.advancedInferenceBodyVisible, fallback=false}">
+              <Text Text="KV Cache Settings" FontSize="13" FontWeight="650" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr 1fr" CellGap="6">
+                <Button id="profile-kv-cache-auto" Content="Auto" Action="ProfileKvCacheAuto" Selected="{Binding profile.advancedKvCacheAuto, fallback=false}" MinHeight="32" />
+                <Button id="profile-kv-cache-on" Column="1" Content="On" Action="ProfileKvCacheOn" Selected="{Binding profile.advancedKvCacheOn, fallback=false}" MinHeight="32" />
+                <Button id="profile-kv-cache-off" Column="2" Content="Off" Action="ProfileKvCacheOff" Selected="{Binding profile.advancedKvCacheOff, fallback=false}" MinHeight="32" />
+              </Container>
+              <Text Text="KV cache token budget (blank for no limit)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-kv-cache-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.advancedKvCacheLimit}" AccessibleName="KV cache token budget" />
+              <Text Text="Expert Cache Settings" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Button id="profile-expert-cache" Content="Expert Cache" Action="ToggleProfileExpertCache" Selected="{Binding profile.advancedExpertCache, fallback=false}" IsEnabled="{Binding profile.advancedExpertCacheToggleAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text id="profile-expert-cache-explanation" Text="{Binding profile.advancedExpertCacheExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Button id="profile-speculative-decoding" Content="Speculative Decoding" Action="ToggleProfileSpeculativeDecoding" Selected="{Binding profile.advancedSpeculativeDecoding, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text Text="LoRA Adapters" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Button id="profile-lora-enabled" Content="Enable LoRA adapters for this profile" Action="ToggleProfileLoraAdapters" Selected="{Binding profile.advancedLoraEnabled, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Input id="profile-lora-adapters" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140" Text="{Binding profile.advancedLoraAdapters}" PlaceholderText="One adapter identity per line" AccessibleName="LoRA adapters, one per line" />
+              <Text Text="Compatibility, ALORA lineage and activation safeguards are retained. This build does not activate an adapter." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Button id="profile-optimise-speeds" Content="Optimise Speeds — benchmark and apply the fastest validated stable configuration" Action="ToggleProfileOptimiseSpeeds" Selected="{Binding profile.advancedOptimiseSpeeds, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text id="profile-optimise-speeds-explanation" Text="{Binding profile.advancedOptimiseSpeedsExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-advanced-inference-explanation" Text="{Binding profile.advancedInferenceExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-advanced-inference-validation" Text="{Binding profile.advancedInferenceValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-advanced-inference-status" Text="{Binding profile.advancedInferenceStatus}" IsVisible="{Binding profile.hasAdvancedInferenceStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Button id="profile-advanced-inference-save" Content="Save advanced inference settings" Action="SaveProfileAdvancedInferenceSettings" IsEnabled="{Binding profile.canSaveAdvancedInference, fallback=false}" Tooltip="{Binding profile.advancedInferenceSaveReason}" AccessibleDescription="{Binding profile.advancedInferenceSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+            </Container>
           </Container>
           <Container id="profile-section-advanced-permission-options" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-advanced-permission-options" Text="Advanced Permission Options" FontSize="17" FontWeight="750" />

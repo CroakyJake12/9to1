@@ -23,6 +23,7 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelInferenceSettingsRepository? _inferenceSettings;
     private readonly Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? _inferenceDevicePool;
     private readonly IHomeModelResponseSettingsRepository? _responseSettings;
+    private readonly IHomeModelAdvancedInferenceSettingsRepository? _advancedInferenceSettings;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -94,6 +95,16 @@ public sealed partial class HomeDiscoverPage
     private HomeModelSystemPromptMode _profileSystemPromptMode = HomeModelSystemPromptMode.AppDefault;
     private string _profileSystemPromptOverride = string.Empty;
     private string? _profileResponseSettingsStatus;
+    private HomeModelAdvancedInferenceSettingsRecord? _profileAdvancedInferenceSettings;
+    private bool _profileAdvancedInferenceOpen;
+    private HomeModelKvCacheMode _profileKvCacheMode = HomeModelKvCacheMode.Auto;
+    private long? _profileKvCacheLimit;
+    private bool _profileExpertCache;
+    private bool _profileSpeculativeDecoding;
+    private bool _profileLoraEnabled;
+    private string[] _profileLoraAdapters = [];
+    private bool _profileOptimiseSpeeds;
+    private string? _profileAdvancedInferenceStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -148,11 +159,23 @@ public sealed partial class HomeDiscoverPage
         "models.profile-response-repeat" => ProfileResponseSettingsAvailable,
         "models.profile-response-settings-save" => ProfileResponseSettingsAvailable &&
             EvaluateResponseSettings().Succeeded,
+        "models.profile-advanced-inference-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-advanced-inference-kv-cache" => AdvancedInferenceAvailable,
+        "models.profile-advanced-inference-expert-cache" => AdvancedInferenceAvailable &&
+            (_profileInferenceEngine == HomeModelInferenceEngine.Thunder || _profileExpertCache),
+        "models.profile-advanced-inference-speculative" or
+            "models.profile-advanced-inference-lora" or
+            "models.profile-advanced-inference-optimise" => AdvancedInferenceAvailable,
+        "models.profile-advanced-inference-save" => AdvancedInferenceAvailable &&
+            EvaluateAdvancedInference().Succeeded,
         _ => null,
     };
 
     private bool ProfileResponseSettingsAvailable => IsProfileView && ProfileModelCurrent &&
         _responseSettings is not null && !_profileBusy;
+
+    private bool AdvancedInferenceAvailable => IsProfileView && ProfileModelCurrent &&
+        _advancedInferenceSettings is not null && !_profileBusy;
 
     private bool ProfileInferenceAvailable => IsProfileView && ProfileModelCurrent &&
         _inferenceSettings is not null && !_profileBusy;
@@ -399,6 +422,47 @@ public sealed partial class HomeDiscoverPage
                     _profileResponseSettingsStatus = null;
                     RefreshModelProfile();
                     break;
+                case "models.profile-advanced-inference-settings":
+                    _profileAdvancedInferenceOpen = !_profileAdvancedInferenceOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-advanced-inference-kv-cache":
+                    if (parameter is string cacheName &&
+                        Enum.TryParse<HomeModelKvCacheMode>(cacheName, out var cacheMode) &&
+                        Enum.IsDefined(cacheMode))
+                    {
+                        _profileKvCacheMode = cacheMode;
+                        _profileAdvancedInferenceStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-advanced-inference-expert-cache":
+                    if (AdvancedInferenceAvailable &&
+                        (_profileInferenceEngine == HomeModelInferenceEngine.Thunder || _profileExpertCache))
+                    {
+                        _profileExpertCache = !_profileExpertCache;
+                        _profileAdvancedInferenceStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-advanced-inference-speculative":
+                    _profileSpeculativeDecoding = !_profileSpeculativeDecoding;
+                    _profileAdvancedInferenceStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-advanced-inference-lora":
+                    _profileLoraEnabled = !_profileLoraEnabled;
+                    _profileAdvancedInferenceStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-advanced-inference-optimise":
+                    _profileOptimiseSpeeds = !_profileOptimiseSpeeds;
+                    _profileAdvancedInferenceStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-advanced-inference-save":
+                    await SaveProfileAdvancedInferenceAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -469,6 +533,16 @@ public sealed partial class HomeDiscoverPage
         _profileSystemPromptMode = HomeModelSystemPromptMode.AppDefault;
         _profileSystemPromptOverride = string.Empty;
         _profileResponseSettingsStatus = null;
+        _profileAdvancedInferenceSettings = null;
+        _profileAdvancedInferenceOpen = false;
+        _profileKvCacheMode = HomeModelKvCacheMode.Auto;
+        _profileKvCacheLimit = null;
+        _profileExpertCache = false;
+        _profileSpeculativeDecoding = false;
+        _profileLoraEnabled = false;
+        _profileLoraAdapters = [];
+        _profileOptimiseSpeeds = false;
+        _profileAdvancedInferenceStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -613,6 +687,31 @@ public sealed partial class HomeDiscoverPage
                 }
                 if (epoch != _profileEpoch || !_active) return;
                 ApplyProfileResponseSettings();
+            }
+            if (_advancedInferenceSettings is not null)
+            {
+                var advancedKey =
+                    HomeModelAdvancedInferenceSettingsRepository.ProfileKey(profileId, modelKey);
+                try
+                {
+                    _profileAdvancedInferenceSettings = await AwaitDiscoverSourceAsync(
+                        _advancedInferenceSettings.GetAsync(advancedKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileAdvancedInferenceSettings = null;
+                    _profileAdvancedInferenceStatus =
+                        "The saved advanced inference settings are invalid and were left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileAdvancedInferenceSettings = null;
+                    _profileAdvancedInferenceStatus =
+                        "Advanced-inference setting state is unavailable right now.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
+                ApplyProfileAdvancedInference();
             }
             if (model.ContextLimit is > 0)
             {
@@ -914,6 +1013,96 @@ public sealed partial class HomeDiscoverPage
         _profileSystemPromptMode = saved?.SystemPromptMode ?? HomeModelSystemPromptMode.AppDefault;
         _profileSystemPromptOverride = saved?.SystemPromptOverride ?? string.Empty;
         _profileResponseSettingsOpen = false;
+    }
+
+    private void ApplyProfileAdvancedInference()
+    {
+        var preferences = _profileAdvancedInferenceSettings?.Preferences ??
+            HomeModelAdvancedInferencePreferences.Empty;
+        _profileKvCacheMode = preferences.KvCacheMode;
+        _profileKvCacheLimit = preferences.KvCacheLimitTokens;
+        _profileExpertCache = preferences.ExpertCacheEnabled;
+        _profileSpeculativeDecoding = preferences.SpeculativeDecodingEnabled;
+        _profileLoraEnabled = preferences.LoraAdaptersEnabled;
+        _profileLoraAdapters = HomeModelAdvancedInferenceSettingsEditor.NormalizeAdapters(
+            preferences.LoraAdapters);
+        _profileOptimiseSpeeds = preferences.OptimiseSpeeds;
+        _profileAdvancedInferenceOpen = false;
+    }
+
+    private HomeModelAdvancedInferencePreferences BuildProfileAdvancedInferencePreferences() =>
+        new(_profileKvCacheMode, _profileKvCacheLimit, _profileExpertCache,
+            _profileSpeculativeDecoding, _profileLoraEnabled, _profileLoraAdapters,
+            _profileOptimiseSpeeds);
+
+    private HomeModelAdvancedInferenceValidation EvaluateAdvancedInference() =>
+        HomeModelAdvancedInferenceSettingsEditor.Validate(
+            BuildProfileAdvancedInferencePreferences(), _profileInferenceEngine,
+            new HomeModelAdvancedInferenceCapability(), _profileModel?.ContextLimit);
+
+    private async Task SaveProfileAdvancedInferenceAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _advancedInferenceSettings is null || _profileBusy) return;
+        var validation = EvaluateAdvancedInference();
+        if (!validation.Succeeded)
+        {
+            _profileAdvancedInferenceStatus = validation.Explanation;
+            RefreshModelProfile();
+            return;
+        }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profileAdvancedInferenceStatus =
+                    "Sign in to a local profile before saving advanced inference settings.";
+                return;
+            }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var key = HomeModelAdvancedInferenceSettingsRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileAdvancedInferenceSettings?.Revision ?? 0;
+            var record = new HomeModelAdvancedInferenceSettingsRecord(key, profileId, modelKey,
+                _profileInferenceEngine, BuildProfileAdvancedInferencePreferences(),
+                expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _advancedInferenceSettings.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileAdvancedInferenceStatus =
+                    "The advanced inference settings changed elsewhere. Reopen the profile editor " +
+                    "and try again.";
+                ApplyProfileAdvancedInference();
+                return;
+            }
+            _profileAdvancedInferenceSettings = saved;
+            ApplyProfileAdvancedInference();
+            _profileAdvancedInferenceOpen = true;
+            _profileAdvancedInferenceStatus =
+                "Advanced inference settings saved for this local profile. " +
+                HomeModelAdvancedInferenceSettingsEditor.KvCacheBoundary + " " +
+                HomeModelAdvancedInferenceSettingsEditor.LoraBoundary;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _profileAdvancedInferenceStatus =
+                "The saved advanced inference settings are invalid and were left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            _profileAdvancedInferenceStatus =
+                "Advanced-inference setting state is unavailable right now.";
+        }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
     }
 
     private HomeModelResponseSettingsRecord BuildProfileResponseSettings(string profileId,
@@ -1293,6 +1482,12 @@ public sealed partial class HomeDiscoverPage
             case "profile.responseSystemPromptOverride":
                 _profileSystemPromptOverride = value?.ToString() ?? string.Empty;
                 _profileResponseSettingsStatus = null; break;
+            case "profile.advancedKvCacheLimit":
+                _profileKvCacheLimit = ReadOptionalWholeNumber(value);
+                _profileAdvancedInferenceStatus = null; break;
+            case "profile.advancedLoraAdapters":
+                _profileLoraAdapters = ParseAdapters(value);
+                _profileAdvancedInferenceStatus = null; break;
             case "profile.contextTokens":
                 SetProfileContextTokens(ReadWholeNumber(value));
                 return true;
@@ -1341,6 +1536,10 @@ public sealed partial class HomeDiscoverPage
         return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
             ? number : null;
     }
+
+    private static string[] ParseAdapters(object? value) =>
+        value?.ToString()?.Split(['\n', '\r', ','],
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     private void RefreshModelProfile()
     {
@@ -1611,5 +1810,61 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.responseSettingsStatus", _profileResponseSettingsStatus ?? string.Empty);
         _bindings.Set("profile.hasResponseSettingsStatus",
             !string.IsNullOrWhiteSpace(_profileResponseSettingsStatus));
+        var advancedValidation = EvaluateAdvancedInference();
+        var expertCacheAvailable = _profileInferenceEngine == HomeModelInferenceEngine.Thunder;
+        _bindings.Set("profile.advancedInferenceOpen", _profileAdvancedInferenceOpen);
+        _bindings.Set("profile.advancedInferenceBodyVisible",
+            _profileAdvancedInferenceOpen && _advancedInferenceSettings is not null);
+        _bindings.Set("profile.advancedInferenceChevron",
+            _profileAdvancedInferenceOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.advancedInferenceAvailable",
+            _advancedInferenceSettings is not null);
+        _bindings.Set("profile.advancedInferenceUnavailableVisible",
+            _advancedInferenceSettings is null);
+        _bindings.Set("profile.advancedInferenceUnavailableReason",
+            _advancedInferenceSettings is null
+                ? "Advanced inference settings are unavailable in this view."
+                : "");
+        _bindings.Set("profile.advancedKvCacheAuto",
+            _profileKvCacheMode == HomeModelKvCacheMode.Auto);
+        _bindings.Set("profile.advancedKvCacheOn",
+            _profileKvCacheMode == HomeModelKvCacheMode.On);
+        _bindings.Set("profile.advancedKvCacheOff",
+            _profileKvCacheMode == HomeModelKvCacheMode.Off);
+        _bindings.Set("profile.advancedKvCacheLimit", _profileKvCacheLimit is { } cacheLimit
+            ? cacheLimit.ToString(CultureInfo.InvariantCulture) : string.Empty);
+        _bindings.Set("profile.advancedExpertCache", _profileExpertCache);
+        _bindings.Set("profile.advancedExpertCacheToggleAvailable",
+            AdvancedInferenceAvailable && (expertCacheAvailable || _profileExpertCache));
+        _bindings.Set("profile.advancedExpertCacheExplanation", expertCacheAvailable
+            ? "Expert Cache Settings are available because Thunder is selected. They affect cache " +
+                "behaviour, not model weights or quantisation."
+            : _profileExpertCache
+                ? "Saved Expert Cache is unavailable while Thunder is not selected. Choose Thunder " +
+                    "or turn Expert Cache off."
+                : "Expert Cache Settings are available only when Thunder is selected.");
+        _bindings.Set("profile.advancedSpeculativeDecoding", _profileSpeculativeDecoding);
+        _bindings.Set("profile.advancedLoraEnabled", _profileLoraEnabled);
+        _bindings.Set("profile.advancedLoraAdapters",
+            string.Join("\n", _profileLoraAdapters));
+        _bindings.Set("profile.advancedOptimiseSpeeds", _profileOptimiseSpeeds);
+        _bindings.Set("profile.advancedOptimiseSpeedsExplanation",
+            HomeModelAdvancedInferenceSettingsEditor.NoSpeedEvidence);
+        _bindings.Set("profile.advancedInferenceExplanation",
+            advancedValidation.Explanation);
+        _bindings.Set("profile.advancedInferenceValidation",
+            advancedValidation.Explanation);
+        _bindings.Set("profile.canSaveAdvancedInference",
+            AdvancedInferenceAvailable && advancedValidation.Succeeded);
+        _bindings.Set("profile.advancedInferenceSaveReason",
+            !AdvancedInferenceAvailable
+                ? "Advanced inference settings are unavailable in this view."
+                : _profileBusy ? "Wait for the current profile action."
+                : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+                : advancedValidation.Explanation);
+        _bindings.Set("profile.advancedInferenceStatus",
+            _profileAdvancedInferenceStatus ?? string.Empty);
+        _bindings.Set("profile.hasAdvancedInferenceStatus",
+            !string.IsNullOrWhiteSpace(_profileAdvancedInferenceStatus));
     }
 }
