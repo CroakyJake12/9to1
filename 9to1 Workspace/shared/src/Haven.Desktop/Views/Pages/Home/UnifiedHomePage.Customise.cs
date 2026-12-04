@@ -21,7 +21,6 @@ internal sealed partial class UnifiedHomePage
     private const string MissingNewTabBackground = "The saved background image is unavailable. Showing its built-in background.";
     private readonly Button _newTabCustomise = new();
     private readonly Button _newTabCustomiseDone = new();
-    private readonly Button _newTabCustomiseAddWidget = new();
     private readonly Border _newTabCustomiseMount = new();
     private readonly CuiViewModel _newTabEditor = new();
     private readonly List<IDisposable> _newTabBackgroundObservations = [];
@@ -33,7 +32,6 @@ internal sealed partial class UnifiedHomePage
     private CuiContainerControl? _newTabBackdrop, _newTabHero, _newTabClockBlock, _newTabShortcutsBlock;
     private bool _newTabResetRequested, _newTabLayoutSaving, _newTabChoosingImage, _newTabLayoutEverAttached;
     private bool _focusNewTabEditorOnAttach;
-    private bool _newTabVisibilityOpen;
     private string? _newTabEditorStatus, _newTabLoadedImageId;
     private bool _newTabImageUnavailable;
     private Bitmap? _newTabSavedImage;
@@ -56,7 +54,6 @@ internal sealed partial class UnifiedHomePage
         _newTabLayoutPreferences = preferences;
         _loader.BindAuthoredControl("home-newtab-customise-open", _ => _newTabCustomise);
         _loader.BindAuthoredControl("home-newtab-customise-done", _ => _newTabCustomiseDone);
-        _loader.BindAuthoredControl("home-newtab-customise-add-widget", _ => _newTabCustomiseAddWidget);
         _loader.BindAuthoredControl("home-newtab-customise-mount", _ => _newTabCustomiseMount);
         _loader.BindAuthoredControl("home-main", _ => _newTabBackdrop = new("Grid"));
         _loader.BindAuthoredControl("home-newtab-hero", _ => _newTabHero = new("Vertical Stack"));
@@ -144,13 +141,12 @@ internal sealed partial class UnifiedHomePage
             "retry" or "revert" => _retryNewTabLayout is not null,
             "done" => _retryNewTabLayout is null && !ShortcutSurfaceOpen,
             "visibility" => CanChangeNewTabLayout,
-            "widget-visibility" => _newTabVisibilityOpen && _newTabWidgetSources is not null && CanEditWidgetLayout,
             "accent" => _createSettings is not null && CanChangeNewTabLayout,
             "upload" => CanAcceptNewTabImage && TopLevel.GetTopLevel(this)?.StorageProvider.CanOpen == true,
             "use-image" or "cancel-image" => _newTabImageCandidate is not null,
             "confirm-reset" or "cancel-reset" => _newTabResetRequested,
             "custom" or "remove-image" or "fit" or "fill" => EffectiveNewTabLayout.BackgroundImageId is not null && CanChangeNewTabLayout,
-            "focus" or "balanced" or "more-widgets" or "neutral" or "horizon" or "paper" or "clock" or "shortcuts" or "reset" =>
+            "neutral" or "horizon" or "paper" or "shortcuts" or "reset" =>
                 CanChangeNewTabLayout,
             _ => false
         };
@@ -165,10 +161,6 @@ internal sealed partial class UnifiedHomePage
         {
             case "open": OpenNewTabCustomisation(); return;
             case "done": CloseNewTabCustomisation(); return;
-            case "visibility": _newTabVisibilityOpen = !_newTabVisibilityOpen; PublishNewTabLayout(); return;
-            case "widget-visibility":
-                if (parameter is string id) await ToggleNewTabWidgetVisibilityAsync(id, original, token);
-                return;
             case "accent":
                 if (!Queue(AppContentAddress.Parse("browse://home/settings/appearance-palette"), original, newTab: true))
                 {
@@ -190,9 +182,6 @@ internal sealed partial class UnifiedHomePage
 
         Func<NewTabLayoutPreference, NewTabLayoutPreference> change = command[NewTabCustomisationPrefix.Length..] switch
         {
-            "focus" => layout => layout with { Preset = NewTabLayoutPreset.Focus },
-            "balanced" => layout => layout with { Preset = NewTabLayoutPreset.Balanced },
-            "more-widgets" => layout => layout with { Preset = NewTabLayoutPreset.MoreWidgets },
             "neutral" => layout => layout with { Background = NewTabBackgroundPreset.Neutral, ShowCustomBackground = false },
             "horizon" => layout => layout with { Background = NewTabBackgroundPreset.Horizon, ShowCustomBackground = false },
             "paper" => layout => layout with { Background = NewTabBackgroundPreset.Paper, ShowCustomBackground = false },
@@ -200,7 +189,6 @@ internal sealed partial class UnifiedHomePage
             "remove-image" => layout => layout with { ShowCustomBackground = false, BackgroundImageId = null },
             "fit" => layout => layout with { FillBackgroundImage = false },
             "fill" => layout => layout with { FillBackgroundImage = true },
-            "clock" => layout => layout with { ShowClock = !layout.ShowClock },
             "shortcuts" => layout => layout with { ShowShortcuts = !layout.ShowShortcuts },
             "confirm-reset" => ResetNewTabLayout,
             _ => throw new InvalidOperationException("Unknown New Tab layout action.")
@@ -212,36 +200,14 @@ internal sealed partial class UnifiedHomePage
 
     private static NewTabLayoutPreference ResetNewTabLayout(NewTabLayoutPreference layout)
     {
-        var defaultOrder = NewTabLayoutPreference.Default.Widgets
-            .Select((widget, index) => (widget.Id, Index: index))
-            .ToDictionary(entry => entry.Id, entry => entry.Index, StringComparer.Ordinal);
         var defaultShortcutOrder = NewTabShortcutPlacement.Defaults
             .Select((shortcut, index) => (shortcut.Id, Index: index))
             .ToDictionary(entry => entry.Id, entry => entry.Index, StringComparer.Ordinal);
         return layout with
         {
-            Preset = NewTabLayoutPreset.Balanced, ShowClock = true, ShowShortcuts = true,
-            Shortcuts = [.. layout.Shortcuts.OrderBy(shortcut => defaultShortcutOrder.GetValueOrDefault(shortcut.Id, int.MaxValue))],
-            Widgets = [.. layout.Widgets.OrderBy(widget => defaultOrder.GetValueOrDefault(widget.Id, int.MaxValue))
-                .Select(widget => widget with { IsVisible = true, IsWide = false, IsPinned = false, IsLocked = false })]
+            ShowShortcuts = true,
+            Shortcuts = [.. layout.Shortcuts.OrderBy(shortcut => defaultShortcutOrder.GetValueOrDefault(shortcut.Id, int.MaxValue))]
         };
-    }
-
-    private async Task ToggleNewTabWidgetVisibilityAsync(string id, DesktopOriginalWorkLifetime.Original original, CancellationToken token)
-    {
-        if (NewTabWidgetSources.Catalogue.FirstOrDefault(widget => widget.Id == id) is not { } definition) return;
-        var show = FindWidget(id) is not { IsVisible: true };
-        await ChangeNewTabLayoutAsync(layout =>
-        {
-            var settings = layout.Widgets;
-            var placement = settings.FirstOrDefault(widget => widget.Id == id);
-            var updated = show
-                ? EditWidgetVisibility(settings, definition, placement is null ? "add" : "show")
-                : EditWidgetOptions(settings, id, "hide", null);
-            return layout with { Widgets = updated };
-        }, original, token);
-        if (show && _retryNewTabLayout is null && original.IsAcceptedPublicationCurrent)
-            await RefreshNewTabWidgetsAsync(original, token, id);
     }
 
     private async Task RetryNewTabLayoutAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
@@ -341,7 +307,7 @@ internal sealed partial class UnifiedHomePage
             loader.SetBindingContext(_newTabEditor);
             loader.BindAuthoredControl("home-newtab-editor-fields", _ =>
             {
-                var fields = new CuiContainerControl("Grid");
+                var fields = new CuiContainerControl("Vertical Stack");
                 fields.SizeChanged += (_, args) => SetNewTabEditorColumns(InterfaceWidth(args.NewSize.Width));
                 return fields;
             });
@@ -369,11 +335,6 @@ internal sealed partial class UnifiedHomePage
 
     private void SetNewTabEditorColumns(double width)
     {
-        var wide = width >= 700;
-        _newTabEditor.Set("EditorColumns", wide ? "1fr 1fr" : "1fr");
-        _newTabEditor.Set("EditorRows", wide ? "Auto" : "Auto Auto");
-        _newTabEditor.Set("BackgroundColumn", wide ? 1 : 0);
-        _newTabEditor.Set("BackgroundRow", wide ? 0 : 1);
         var choiceColumns = width >= 330 ? 3 : width >= 218 ? 2 : 1;
         _newTabEditor.Set("ChoiceColumns", choiceColumns == 3 ? "1fr 1fr 1fr" : choiceColumns == 2 ? "1fr 1fr" : "1fr");
         _newTabEditor.Set("ChoiceRows", choiceColumns == 3 ? "Auto" : choiceColumns == 2 ? "Auto Auto" : "Auto Auto Auto");
@@ -385,7 +346,6 @@ internal sealed partial class UnifiedHomePage
 
     private void CloseNewTabCustomisation()
     {
-        _newTabVisibilityOpen = false;
         _newTabResetRequested = false;
         _newTabLayoutPreview = null;
         _newTabEditorStatus = null;
@@ -429,24 +389,14 @@ internal sealed partial class UnifiedHomePage
         }
         Set(_newTabCustomise, "IsVisible", CanCustomiseNewTab && !IsNewTabCustomising);
         Set(_newTabCustomiseDone, "IsVisible", IsNewTabCustomising);
-        Set(_newTabCustomiseAddWidget, "IsVisible", IsNewTabCustomising && _newTabWidgetSources is not null);
-        Set(_newTabClockBlock, "IsVisible", layout.ShowClock);
+        Set(_newTabClockBlock, "IsVisible", true);
         Set(_newTabShortcutsBlock, "IsVisible", layout.ShowShortcuts);
-        Set(_newTabHero, "Margin", layout.Preset == NewTabLayoutPreset.Focus ? new Thickness(0, 26, 0, 10) : default(Thickness));
-        Set(_newTabHero, "CellGap", layout.Preset == NewTabLayoutPreset.MoreWidgets ? 8d : 14d);
-        Set(_newTabTime, "FontSize", (layout.Preset == NewTabLayoutPreset.MoreWidgets
-            ? 42d : InterfaceWidth(_newTabHero.Bounds.Width) >= 520 ? 58d : 46d) * _interfaceScale);
         ApplyNewTabBackground();
-        ApplyNewTabWidgets(layout);
         PublishNewTabShortcuts();
 
-        _newTabEditor.Set("FocusSelected", layout.Preset == NewTabLayoutPreset.Focus);
-        _newTabEditor.Set("BalancedSelected", layout.Preset == NewTabLayoutPreset.Balanced);
-        _newTabEditor.Set("MoreWidgetsSelected", layout.Preset == NewTabLayoutPreset.MoreWidgets);
         _newTabEditor.Set("NeutralSelected", !layout.ShowCustomBackground && layout.Background == NewTabBackgroundPreset.Neutral);
         _newTabEditor.Set("HorizonSelected", !layout.ShowCustomBackground && layout.Background == NewTabBackgroundPreset.Horizon);
         _newTabEditor.Set("PaperSelected", !layout.ShowCustomBackground && layout.Background == NewTabBackgroundPreset.Paper);
-        _newTabEditor.Set("ClockVisible", layout.ShowClock);
         _newTabEditor.Set("ShortcutsVisible", layout.ShowShortcuts);
         _newTabEditor.Set("ResetRequested", _newTabResetRequested);
         _newTabEditor.Set("HasFailedChange", _retryNewTabLayout is not null);
@@ -456,17 +406,6 @@ internal sealed partial class UnifiedHomePage
         var status = _newTabEditorStatus ?? (missingBackground ? MissingNewTabBackground : string.Empty);
         _newTabEditor.Set("EditorStatus", status);
         _newTabEditor.Set("HasEditorStatus", status.Length != 0);
-        _newTabEditor.Set("VisibilityOpen", _newTabVisibilityOpen);
-        _newTabEditor.Set("VisibilityChevron", _newTabVisibilityOpen ? "icon:chevron-up" : "icon:chevron-down");
-        _newTabEditor.Set("WidgetVisibility", _newTabWidgetSources is null ? Array.Empty<Dictionary<string, object?>>() : NewTabWidgetSources.Catalogue
-            .Select(widget => new Dictionary<string, object?>
-            {
-                ["Id"] = widget.Id,
-                ["Title"] = widget.Title,
-                ["IsShown"] = layout.Widgets.Any(placement => placement.Id == widget.Id && placement.IsVisible),
-                ["CanEdit"] = CanEditWidgetLayout
-            })
-            .ToArray());
         _newTabEditor.Set("CanUpload", _newTabLayoutPreferences?.Assets is not null);
         _newTabEditor.Set("CanPickImage", NewTabCustomisationActionAvailable(NewTabCustomisationPrefix + "upload") && _newTabImageCandidate is null);
         _newTabEditor.Set("HasImagePreview", _newTabImageCandidate is not null);

@@ -5,6 +5,8 @@ using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Infrastructure;
 using Haven.Desktop.Views.Pages.Home;
 using HavenOS.Apps.Browse;
 
@@ -12,6 +14,53 @@ namespace Haven.Desktop.Tests;
 
 public sealed partial class UnifiedHomeContentTests
 {
+    [AvaloniaFact]
+    public async Task Explore_appearance_keeps_background_and_shortcuts_without_mounting_legacy_widgets()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = new LayoutPaths();
+        var request = Request("browse://newtab");
+        var owner = new NewTabLayoutPreferences(new VersionedAtomicSettingsStore(paths), request.ProfileId, _ => Task.CompletedTask);
+        var baseline = await owner.ReadAsync(token);
+        var legacy = baseline.Layout with { Preset = NewTabLayoutPreset.MoreWidgets, ShowClock = false };
+        await owner.SaveAsync(baseline, legacy, token);
+        var page = new UnifiedHomePage(request, new Registry(),
+            () => throw new InvalidOperationException("Explore must not open Dashboard."),
+            () => throw new InvalidOperationException("Explore must not load a model."),
+            (_, _) => throw new InvalidOperationException("Appearance editing must not navigate."),
+            (_, _) => throw new InvalidOperationException("Appearance editing must not prepare a draft."),
+            newTabLayout: owner, newTabWidgets: new NewTabWidgetSources(null, null, null, null, _ => Task.CompletedTask));
+        var window = Show(page);
+        try
+        {
+            await page.InitializeAsync(token);
+            SettleFixtureLayout(window);
+            Assert.True(page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "home-newtab-clock").IsVisible);
+            ClickSettingsButton(window, SettingsControl<Button>(page, "home-newtab-customise-open"));
+            await page.WhenActionsIdleAsync();
+            SettleFixtureLayout(window);
+            var names = page.GetVisualDescendants().OfType<Control>().Select(control => control.Name).ToArray();
+            Assert.DoesNotContain("home-newtab-layout-choices", names);
+            Assert.DoesNotContain("home-newtab-widgets-mount", names);
+            Assert.DoesNotContain("home-newtab-customise-add-widget", names);
+            Assert.Contains("home-newtab-visibility-shortcuts", names);
+            ClickSettingsButton(window, SettingsControl<Button>(page, "home-newtab-background-horizon"));
+            await page.WhenActionsIdleAsync();
+            var saved = (await owner.ReadAsync(token)).Layout;
+            Assert.Equal(NewTabBackgroundPreset.Horizon, saved.Background);
+            Assert.Equal(legacy.Widgets.ToArray(), saved.Widgets.ToArray());
+            Assert.Equal(legacy.Shortcuts.ToArray(), saved.Shortcuts.ToArray());
+            Assert.Equal(legacy.Preset, saved.Preset);
+            Assert.False(saved.ShowClock);
+        }
+        finally
+        {
+            window.Close();
+            await page.CloseAndDrainAsync();
+            if (Directory.Exists(paths.DataDirectory)) Directory.Delete(paths.DataDirectory, recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Explore_uses_one_sidebar_destination_and_keeps_existing_app_advice_available()
     {
@@ -121,6 +170,13 @@ public sealed partial class UnifiedHomeContentTests
             SettleFixtureLayout(window);
             Assert.Equal("Ask a question or start a task", search.PlaceholderText);
             search.Text = "Review my project notes";
+            SettleFixtureLayout(window);
+            Assert.True(submit.IsEffectivelyEnabled);
+            var submitCenter = submit.TranslatePoint(new Rect(submit.Bounds.Size).Center, window);
+            Assert.NotNull(submitCenter);
+            var submitHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(submitCenter.Value));
+            Assert.True(ReferenceEquals(submitHit, submit) || submitHit.GetVisualAncestors().Contains(submit),
+                $"Ask AI submission hit {(submitHit as Control)?.Name ?? submitHit.GetType().Name} instead of Go.");
             ClickSettingsButton(window, submit);
             await page.WhenActionsIdleAsync();
             Assert.Equal(search.Text, Assert.Single(prompts));

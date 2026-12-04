@@ -141,23 +141,14 @@
                      VerticalAlignment="Top" MaxWidth="1120" Padding="{Binding newTab.contentPadding, fallback=12 16 12 16}"
                      VerticalScrolling="True" HorizontalScrolling="False">
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="20" MinHeight="44">
-              <Text id="home-newtab-heading" Text="Home" FontSize="36" FontRole="PageTitle" />
-              <Button id="home-newtab-customise-open" Column="2" Action="home.newtab-customise-open" Content="Customise"
+              <Text id="home-newtab-heading" Text="Explore" FontSize="36" FontRole="PageTitle" />
+              <Button id="home-newtab-customise-open" Column="2" Action="home.newtab-customise-open" Content="Customise" AccessibleName="Customise Explore shortcuts and background"
                       VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
-              <Button id="home-newtab-customise-add-widget" Column="1" Action="OpenCustomiseWidgetPicker"
-                      AccessibleName="Add widget" Tooltip="Add widget" Background="{Resource CuiAccentSoftBrush}"
-                      IsVisible="False" VerticalAlignment="Center" MinHeight="36" MinWidth="36" CornerRadius="18">
-                <Container Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center">
-                  <Image Source="icon:plus" Width="15" Height="15" VerticalAlignment="Center" />
-                  <Text Text="Add widget" FontWeight="700" VerticalAlignment="Center"
-                        IsVisible="{Binding newTab.showActionLabels, fallback=false}" />
-                </Container>
-              </Button>
               <Button id="home-newtab-customise-done" Column="2" Action="home.newtab-customise-done" Content="Done" AccentRole="Primary"
                       IsVisible="False" VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
             </Container>
             <Container id="home-newtab-customise-mount" Type="Overlay" IsVisible="False" />
-            <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="780" HorizontalAlignment="Center" CellGap="15" Margin="0 24 0 26">
+            <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="780" HorizontalAlignment="Stretch" CellGap="15" Margin="0 24 0 26">
               <Container id="home-newtab-clock" Type="Vertical Stack" CellGap="10" Margin="0 0 0 13">
                 <Text id="home-newtab-time" FontSize="58" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
                 <Text id="home-newtab-date" FontSize="14" FontWeight="600" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -319,7 +310,6 @@
                         AccentRole="Primary" HorizontalAlignment="Left" />
               </Container>
             </Container>
-            <Container id="home-newtab-widgets-mount" Type="Overlay" IsVisible="False" />
           </Container>
           <Container id="home-content" Row="2" Type="Overlay" />
           <Text id="home-status" Row="3" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

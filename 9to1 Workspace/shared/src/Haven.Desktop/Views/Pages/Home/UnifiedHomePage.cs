@@ -153,12 +153,11 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _loader.BindAuthoredControl("home-newtab-shortcuts", _ => _newTabShortcuts = new("Grid"));
         RegisterNewTabCustomisation(newTabLayout);
         RegisterNewTabShortcuts();
-        RegisterNewTabWidgets(newTabWidgets, newTabLayout?.CanEdit == true);
+        // V7 Explore no longer owns widget presentation or reads widget feeds. Keep the old records for migration.
         var loaded = _loader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The shared Home document could not be rendered. " + string.Join(" ", loaded.Diagnostics));
         _loader.WireBindings(loaded.Root);
-        MountNewTabWidgets();
         // Bounded canonical CUI keyboard-focus tooltip capability: authored rail tooltips gain real
         // keyboard-focus visibility (same retained popup/transparency seam) for this Home surface.
         _keyboardTooltips = CuiKeyboardTooltipHost.Attach(loaded.Root);
@@ -742,8 +741,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (width <= 0) return;
         var logicalWidth = InterfaceWidth(width);
         UpdateNewTabShortcutWidth(logicalWidth);
-        Set(_newTabTime, "FontSize", (EffectiveNewTabLayout.Preset == NewTabLayoutPreset.MoreWidgets
-            ? 42d : logicalWidth >= 520 ? 58d : 46d) * _interfaceScale);
+        Set(_newTabTime, "FontSize", (logicalWidth >= 520 ? 58d : 46d) * _interfaceScale);
     }
 
     private void RefreshNewTabClock()
