@@ -592,12 +592,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
 
     /// <summary>Only a real host navigation turns a level into its own document.
     /// Tests and hosts without navigation keep the in-place editor fallback.</summary>
-    private bool RoutesLevelsToDocuments => _navigate is not null && _levelDocument is null;
+    private bool RoutesLevelsToDocuments => _navigate is not null;
 
     private bool TryOpenLevelDocument(string relative)
     {
         if (!RoutesLevelsToDocuments || _project is null
             || !relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) return false;
+        // The current level document already owns this level file. Opening it
+        // again is a no-op, not a reason to replace the tab with another scene.
+        if (_levelDocument is not null
+            && string.Equals(_levelDocument.RelativePath, relative, StringComparison.Ordinal)) return true;
         var address = GamesLevelDocumentRoute.For(_project.Root, relative);
         // Restoring saved tabs has no current action; the host still owns the
         // tab lifetime, and the document's own session publishes when ready.

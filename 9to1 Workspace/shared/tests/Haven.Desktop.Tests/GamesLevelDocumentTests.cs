@@ -57,6 +57,7 @@ public sealed class GamesLevelDocumentTests
             _window.UpdateLayout();
         }
         public void Dispose() => _window.Close();
+        public Window Window => _window;
     }
 
     private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
@@ -278,6 +279,57 @@ public sealed class GamesLevelDocumentTests
         Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
         Assert.Contains("own document tab", Control<TextBlock>(page, "status").Text);
         Assert.Empty(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json.lock"));
+    }
+
+    [AvaloniaFact]
+    public async Task A_level_document_routes_a_different_level_to_its_own_tab_instead_of_replacing_itself()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        File.WriteAllText(Path.Combine(rig.Project, "levels", "second.tscn"),
+            Rig.SceneText.Replace("World", "Second", StringComparison.Ordinal));
+        var current = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, "levels/main.tscn"));
+        using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
+        {
+            using var managerMount = new Mount(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(rig.Project, token);
+        }
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate, levelDocument: current);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        // Opening the level this tab already holds is a no-op: no second tab and
+        // no in-place reload that could disturb the visible scene.
+        await OpenTileAsync(page, mount, "main.tscn");
+        Assert.Empty(requested);
+        Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
+        // Opening a different level must route to its own document instead of
+        // replacing this level document with another scene path.
+        await OpenTileAsync(page, mount, "second.tscn");
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("levels/second.tscn", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(rig.Project), route.ProjectIdentity);
+        Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
+        Assert.Contains("own document tab", Control<TextBlock>(page, "status").Text);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+    }
+
+    private static async Task OpenTileAsync(GamesWorkspacePage page, Mount mount, string name)
+    {
+        var tiles = Control<SelectingItemsControl>(page, "asset-tiles");
+        tiles.SelectedItem = tiles.Items.Cast<object>().Single(item => item.ToString() == name);
+        mount.Refresh();
+        await page.OpenSelectedAssetAsync();
+        mount.Refresh();
     }
 
     [AvaloniaFact]

@@ -478,13 +478,17 @@ internal sealed partial class GamesWorkspacePage
         _assetTileBitmaps.Clear();
     }
 
-    private async Task OpenSelectedAssetAsync()
+    internal async Task OpenSelectedAssetAsync()
     {
         if (_busy || _loadingProject || _retiring || IsPreview) return;
         if (Select("asset-tiles").SelectedItem is not AssetTile tile) return;
         var extension = Path.GetExtension(tile.RelativePath).ToLowerInvariant();
         if (extension == ".tscn")
         {
+            // A level opened from the current level's drawer is still its own
+            // project-bound document, not another scene in this tab. Hosts
+            // without navigation keep the in-place fallback below.
+            if (TryOpenLevelDocument(tile.RelativePath)) return;
             try
             {
                 DemandSaved();
