@@ -495,25 +495,43 @@
             </Container>
 
             <!-- PROJECT SETTINGS -->
-            <Container Type="Vertical Stack" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.SettingsView}" VerticalScrolling="True" id="games-auto-423">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-424">
+            <Container Type="Grid" RowSizes="Auto 1fr" CellGap="8" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.SettingsView}" ClipToBounds="True" id="games-auto-423">
+              <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-424">
                 <Container Type="Vertical Stack" CellGap="2" id="games-auto-425">
                   <Text Text="Project Settings" FontSize="17" FontRole="SectionTitle" id="games-auto-426" />
-                  <Text Text="Read from the saved project.godot and export_presets.cfg. Open the real configuration source to change input, rendering, physics, dependencies or export settings." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-427" />
+                  <Text id="games-settings-summary" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Button id="games-settings-refresh" Column="1" Content="Refresh" AccessibleName="Read the saved project settings again" />
-              </Container>
-              <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-431">
-                <Text Text="Saved configuration" FontWeight="650" FontSize="12" id="games-auto-432" />
-                <Text id="games-settings-summary" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container Type="Wrap" CellGap="8" id="games-auto-434">
+                <Container Column="1" Type="Wrap" CellGap="6" VerticalAlignment="Center" id="games-auto-427">
+                  <Button id="games-settings-refresh" Content="Refresh" AccessibleName="Read the saved project settings again" />
                   <Button id="games-open-project-config" Content="Open project.godot" AccessibleName="Open the real project configuration source" FontWeight="650" Padding="11 5" MinHeight="30" />
-                  <Button id="games-open-export-config" Content="Open export_presets.cfg" AccessibleName="Open the real export preset source" />
+                  <Button id="games-open-export-config" Content="Open export presets" AccessibleName="Open the real export preset source" />
                 </Container>
               </Container>
-              <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-439">
-                <Text Text="Settings groups" FontWeight="650" FontSize="12" id="games-auto-440" />
-                <Text Text="Input map, rendering method, physics engine, editor plugins and export presets are read from the project files. A missing group is reported honestly; Games never invents an engine setting." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-441" />
+              <Container Row="1" Type="Grid" ColumnSizes="270 1fr" CellGap="10" ClipToBounds="True" id="games-auto-428">
+                <Container Type="Grid" RowSizes="Auto 1fr Auto" CellGap="6" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-auto-429">
+                  <Container Type="Grid" ColumnSizes="15 1fr" CellGap="7" Padding="8 2" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="7" id="games-auto-430">
+                    <Image Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" id="games-auto-431" />
+                    <Input id="games-settings-filter" Column="1" Type="Text" AccessibleName="Search saved project settings" PlaceholderText="Search settings" FontSize="12" MinHeight="26" MinWidth="0" />
+                  </Container>
+                  <Input id="games-settings-keys" Row="1" Type="List" AccessibleName="Saved project settings" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="120" />
+                  <Text id="games-settings-empty" Row="2" Text="No saved settings match this search." IsVisible="{Binding Games.SettingsEmpty}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Container Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto Auto" CellGap="7" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-auto-432">
+                  <Text id="games-settings-key-title" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                  <Text id="games-settings-key-help" Row="1" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Row="2" Type="Vertical Stack" CellGap="5" ClipToBounds="True" VerticalScrolling="True" id="games-auto-433">
+                    <Text Text="Current value" IsVisible="{Binding Games.SettingEditable}" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Input id="games-settings-value" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="170" FontSize="12" AccessibleName="Saved setting value" IsVisible="{Binding Games.SettingTextEditor}" />
+                    <Input id="games-settings-choice" Type="Select" AccessibleName="Choose the setting value" IsVisible="{Binding Games.SettingChoiceEditor}" />
+                    <Text id="games-settings-value-hint" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Container Row="3" Type="Wrap" CellGap="8" id="games-auto-434">
+                    <Button id="games-settings-apply" Content="Save setting" AccentRole="Primary" FontWeight="650" MinHeight="30" Padding="12 5" IsVisible="{Binding Games.SettingEditable}" />
+                    <Button id="games-settings-revert" Content="Revert field" IsVisible="{Binding Games.SettingEditable}" />
+                    <Button id="games-settings-open-preset-source" Content="Open preset source" IsVisible="{Binding Games.SettingPreset}" />
+                  </Container>
+                  <Text id="games-settings-status" Row="4" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
               </Container>
             </Container>
 

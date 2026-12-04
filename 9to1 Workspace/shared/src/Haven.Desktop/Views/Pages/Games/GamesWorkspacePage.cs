@@ -88,6 +88,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("contents-detail-preview", new Image { Stretch = Stretch.Uniform, MaxHeight = 180 });
         Mount("contents-folders", CreateFolderChoiceList());
         Mount("asset-tiles", CreateAssetTileList());
+        MountSettingsControls();
         foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play contents-view-list contents-view-grid").Split(' '))
         {
@@ -114,6 +115,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 string.Join("; ", parser.Diagnostics.Diagnostics.Concat(result.Diagnostics).Select(d => d.Message)));
         _loader.WireBindings(result.Root); Content = result.Root;
         InitializeBrowsing();
+        InitializeSettings();
         InitializeAuthoring();
         InitializeGraphs();
         InitializeProjectTasks();
@@ -244,6 +246,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "assets-refresh":
                     DemandSaved(); if (_project is not null) await RefreshFilesAsync(token); break;
                 case "settings-refresh": await RefreshSettingsAsync(token); break;
+                case "settings-apply": await ApplySettingAsync(token); break;
+                case "settings-revert":
+                    PresentSettingsEditor();
+                    Label("settings-status", "Reverted the field to the saved project value. No file was written.");
+                    break;
+                case "settings-open-preset-source":
+                    DemandSaved();
+                    if (_project is not null && _project.Files.Any(x => x.RelativePath == "export_presets.cfg"))
+                    { await OpenSourceAsync("export_presets.cfg", token); SetWorkspaceView("development"); }
+                    else Label("settings-status", "This project has no export_presets.cfg. The game engine creates it with an export preset.");
+                    break;
                 case "open-project-config":
                     DemandSaved(); await OpenSourceAsync("project.godot", token); SetWorkspaceView("development"); break;
                 case "open-export-config":
@@ -767,7 +780,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
         _bindings.Set("Games.Development", _activeView == "development");
         _bindings.Set("Games.Output", _showOutput);
-        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated".Split(' '))
+        foreach (var key in "open reopen pin save-native new-project projects scene assets contents settings development refresh open-file choose-runtime copy-help open-chat build create-project assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated settings-apply settings-revert settings-open-preset-source settings-filter settings-keys settings-value settings-choice".Split(' '))
             Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring);
         foreach (var key in "3d 2d ui editor play".Split(' ')) Enabled(key, _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && (!HasDirtySource || IsSceneSource));
         foreach (var key in "card-development card-3d card-2d card-ui card-dev card-play".Split(' '))
