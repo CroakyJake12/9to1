@@ -586,6 +586,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
             return Publish();
         }
+        // Opening the same project-bound document again focuses its existing tab
+        // instead of creating a duplicate with separate unsaved state. Web pages
+        // may still open in several tabs, as a browser ordinarily allows.
+        if (openInNewTab && !address.IsWeb
+            && _tabs.FirstOrDefault(tab => tab.Id != source.Id && tab.Address.Equals(address)
+                && tab.Privacy == source.Privacy && tab.ProfileId == source.ProfileId) is { } same)
+        {
+            if (activate) SelectTabPresentation(same.Id);
+            if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+            _status = same.Status;
+            return Publish();
+        }
         if (openInNewTab || source.IsHome)
         {
             var created = await AddRuntimeAsync(Guid.NewGuid(), address.Authority, address, source.Privacy,

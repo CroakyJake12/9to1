@@ -137,6 +137,16 @@ internal sealed partial class GamesWorkspacePage
                 throw new InvalidDataException("The refreshed project could not admit the created scene into its editable file listing.");
             _project = refreshed; PresentFiles();
             RememberSceneLevel(_project, relative, text);
+            // A created level opens as its own project-bound document tab. The
+            // file is already published on disk; this tab keeps Contents.
+            if (TryOpenLevelDocument(relative))
+            {
+                if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
+                SceneCreateNotice("");
+                _showSceneCreation = false;
+                RestoreSceneCreationFocus();
+                return;
+            }
             await OpenSourceAsync(relative, token, expectedCreatedSource: created);
             var admitted = _source;
             if (admitted is null || admitted.RelativePath != relative || admitted.Sha256 != created.Sha256)

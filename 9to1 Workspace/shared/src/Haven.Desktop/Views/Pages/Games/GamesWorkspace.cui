@@ -3,7 +3,7 @@
     <Page id="games-page" Role="main" AccessibleName="Manage Game" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="0" id="games-auto-4">
         <!-- One compact application header: identity on the left, primary destinations on the right. -->
-        <Container Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="14" Padding="16 7 16 7" id="games-auto-6">
+        <Container Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="14" Padding="16 7 16 7" IsVisible="{Binding Games.ManageGameHeader}" id="games-auto-6">
           <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center" id="games-auto-7">
             <Text Text="Manage Game" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" id="games-auto-8" />
             <Text id="games-project" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="340" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />

@@ -13,6 +13,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Application.Games;
+using Haven.Desktop.Services;
 using Haven.Infrastructure.Games;
 using HavenOS.Files.Browsing;
 
@@ -36,6 +37,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly Func<CancellationToken, Task> _authorize;
     private readonly Func<string, Task, bool>? _navigate;
     private readonly Func<GodotHelpRequest, CancellationToken, Task<string>>? _prepareHelp;
+    private readonly GamesLevelDocumentRoute? _levelDocument;
     private readonly CancellationTokenSource _lifetime;
     private readonly CuiControlLoader _loader = new(CreateGamesAtlasRegistry());
     private readonly CuiViewModel _bindings = new();
@@ -65,10 +67,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<string, Task, bool>? navigate = null, IGodotProjectWorkspace? workspace = null,
         GodotProcessRunner? runner = null,
         Func<GodotHelpRequest, CancellationToken, Task<string>>? prepareHelp = null,
-        IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null)
+        IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
+        GamesLevelDocumentRoute? levelDocument = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp;
+        _levelDocument = levelDocument;
+        // A level document is an editor tab, not Manage Game. Hide the Manage Game
+        // destination header and start on the scene editor; the project opens below.
+        if (levelDocument is not null) _activeView = "scene";
         _projectTasks = projectTasks;
         _projectTasksUnavailable = projectTasksUnavailable ?? "Project agents are not configured in this native host. Saved help drafts remain available separately.";
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -152,6 +159,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         RestoreLayoutPreferences();
         _initialized = true;
         PresentProjects(); Present();
+        if (_levelDocument is not null)
+        {
+            await OpenLevelDocumentAsync(token);
+            return;
+        }
         if (_preferences.SelectedRoot is { } root)
         {
             try
@@ -315,8 +327,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         await OpenProjectAsync(card.Root, token);
                         if (action is "card-development" or "card-dev") SetWorkspaceView("development");
-                        else if (action == "card-play") { await ShowSceneViewAsync("auto", token, startRenderer: false); await ActAuthoringAsync("play", token); }
-                        else await ShowSceneViewAsync(action[5..], token);
+                        else
+                        {
+                            // The card's scene opens as a project-bound level document,
+                            // not inside this Manage Game tab.
+                            var level = _project is { } opened ? LevelForCard(opened, card) : null;
+                            if (level is not null && TryOpenLevelDocument(level)) break;
+                            if (action == "card-play") { await ShowSceneViewAsync("auto", token, startRenderer: false); await ActAuthoringAsync("play", token); }
+                            else await ShowSceneViewAsync(action[5..], token);
+                        }
                     }
                     break;
                 case "reopen":
@@ -329,6 +348,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     DemandSaved();
                     if (_project is not null && Select("files").SelectedItem is FileChoice choice)
                     {
+                        if (choice.File.Kind == GodotFileKind.Scene && TryOpenLevelDocument(choice.File.RelativePath))
+                        { await RememberSceneSelectionAsync(); break; }
                         await OpenFileAsync(choice.File, token);
                         SetWorkspaceView("development");
                         await RememberSceneSelectionAsync();
@@ -545,6 +566,61 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             Label("status", "Project opened. No project code was executed.");
         }
         finally { _loadingProject = false; Present(); }
+    }
+    private async Task OpenLevelDocumentAsync(CancellationToken token)
+    {
+        var route = _levelDocument ?? throw new InvalidOperationException("This tab is not a level document.");
+        var root = (_preferences.Projects ?? []).FirstOrDefault(project =>
+                string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root), route.ProjectIdentity, StringComparison.Ordinal))?.Root
+            ?? throw new InvalidDataException("This level's project is not in your saved game projects. Open the project from Projects, then open the level again.");
+        await OpenProjectAsync(root, token, route.RelativePath);
+        _loadingProject = true; Present();
+        try
+        {
+            var project = Project();
+            var file = project.Files.FirstOrDefault(item =>
+                string.Equals(item.RelativePath, route.RelativePath, StringComparison.Ordinal));
+            if (file is null || file.Kind != GodotFileKind.Scene || !file.CanEdit
+                || !file.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("This level is no longer an editable text scene in its project. It was not opened.");
+            await OpenSourceAsync(file.RelativePath, token);
+            await ShowSceneViewAsync("auto", token);
+            Label("status", "Editing " + file.RelativePath + " as its own level document. Save applies to the project file, not a copy.");
+        }
+        finally { _loadingProject = false; Present(); }
+    }
+
+    /// <summary>Only a real host navigation turns a level into its own document.
+    /// Tests and hosts without navigation keep the in-place editor fallback.</summary>
+    private bool RoutesLevelsToDocuments => _navigate is not null && _levelDocument is null;
+
+    private bool TryOpenLevelDocument(string relative)
+    {
+        if (!RoutesLevelsToDocuments || _project is null
+            || !relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) return false;
+        var address = GamesLevelDocumentRoute.For(_project.Root, relative);
+        if (!_navigate!(address.Value, _action!))
+            throw new InvalidOperationException("The level could not open in its own document tab. Manage Game remains on Contents.");
+        var main = _project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
+        var kind = main is not null && string.Equals(main, relative, StringComparison.Ordinal) ? "main level"
+            : _sceneLevels.TryGetValue(relative, out var known) && known.IsLevel ? "level" : "scene";
+        Label("status", "Opened " + relative + " (" + kind + ") in its own document tab. Manage Game stays on Contents.");
+        return true;
+    }
+
+    private string? LevelForCard(GodotProjectSnapshot project, ProjectChoice card)
+    {
+        foreach (var candidate in new[] { card.Scene,
+            (_preferences.Projects ?? []).FirstOrDefault(item => item.Root == card.Root)?.Scene, project.MainScene })
+        {
+            var relative = candidate is null || candidate.Length == 0 ? null
+                : GodotDiagnostics.SafeProjectRelativePath(candidate);
+            if (relative is not null && relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+                && project.Files.Any(file => file.RelativePath == relative
+                    && file.Kind == GodotFileKind.Scene && file.CanEdit)) return relative;
+        }
+        return project.Files.FirstOrDefault(file => file.Kind == GodotFileKind.Scene && file.CanEdit
+            && file.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))?.RelativePath;
     }
     private async Task OpenSourceAsync(string relative, CancellationToken token, GodotSourceSnapshot? expectedCreatedSource = null,
         Action? sourceAdmitted = null)
@@ -794,6 +870,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
+        _bindings.Set("Games.ManageGameHeader", _levelDocument is null);
         _bindings.Set("Games.Projects", destination == "projects");
         _bindings.Set("Games.Scene", destination == "scene");
         _bindings.Set("Games.ContentsView", destination == "assets");

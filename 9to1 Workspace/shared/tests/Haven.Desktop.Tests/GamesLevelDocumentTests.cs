@@ -1,0 +1,194 @@
+using System.Text;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using Haven.Application;
+using Haven.Application.Games;
+using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Games;
+
+namespace Haven.Desktop.Tests;
+
+public sealed class GamesLevelDocumentTests
+{
+    private sealed class Paths(string root) : IAppPaths
+    {
+        public string DataDirectory => root;
+        public string DatabasePath => Path.Combine(root, "state.db");
+        public string BrowserProfileDirectory => Path.Combine(root, "browser");
+        public string AttachmentsDirectory => Path.Combine(root, "attachments");
+        public string LogsDirectory => Path.Combine(root, "logs");
+        public string LegacyStatePath => Path.Combine(root, "legacy.json");
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "9to1-games-leveldoc-" + Guid.NewGuid().ToString("N"));
+        public string Project => Path.Combine(Root, "project");
+        public Paths Paths { get; }
+        public Rig()
+        {
+            Directory.CreateDirectory(Project);
+            Paths = new(Path.Combine(Root, "profile"));
+            File.WriteAllText(Path.Combine(Project, "project.godot"),
+                "config_version=5\n[application]\nconfig/name=\"Level document sample\"\nrun/main_scene=\"res://levels/main.tscn\"\n");
+            Directory.CreateDirectory(Path.Combine(Project, "levels"));
+            File.WriteAllText(Path.Combine(Project, "levels", "main.tscn"), SceneText);
+            File.WriteAllText(Path.Combine(Project, "main.gd"), "extends Node\n");
+        }
+        public const string SceneText = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n";
+        public void Dispose() => Directory.Delete(Root, true);
+    }
+
+    private sealed class Mount : IDisposable
+    {
+        private readonly Window _window;
+        public Mount(Control page)
+        {
+            _window = new Window { Content = page, Width = 1180, Height = 900 };
+            _window.Show(); _window.Activate();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();
+        }
+        public void Refresh()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+        }
+        public void Dispose() => _window.Close();
+    }
+
+    private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
+    {
+        var matches = page.GetVisualDescendants().OfType<T>().Where(control => control.Name == "games-" + key).ToArray();
+        return matches.Length == 1 ? matches[0]
+            : throw new InvalidOperationException($"Expected one mounted {typeof(T).Name} named games-{key}; found {matches.Length}. "
+                + "Materialized controls: " + string.Join(", ", page.GetVisualDescendants().OfType<Control>()
+                    .Select(control => control.Name).Where(name => name is not null).Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal)));
+    }
+
+    private static void ChooseScene(GamesWorkspacePage page, string relative)
+    {
+        var list = Control<SelectingItemsControl>(page, "files");
+        list.SelectedItem = list.Items.Cast<object>().Single(item =>
+            item.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public void Level_route_round_trips_project_identity_and_scene_path()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-route-" + Guid.NewGuid().ToString("N"));
+        var address = GamesLevelDocumentRoute.For(root, "levels/space scene.tscn");
+        Assert.Equal(AppContentNamespace.NativeApp, address.Namespace);
+        Assert.Equal("games", address.Authority);
+        Assert.StartsWith("9to1://games/level/", address.Value);
+        var route = GamesLevelDocumentRoute.Parse(address);
+        Assert.Equal("levels/space scene.tscn", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(root), route.ProjectIdentity);
+        Assert.Equal("Level · space scene", route.Title);
+        // The same saved project and level must produce the same tab identity,
+        // which is what lets the host focus an already-open level tab.
+        Assert.Equal(address, GamesLevelDocumentRoute.For(root + Path.DirectorySeparatorChar, "levels/space scene.tscn"));
+        Assert.True(GamesLevelDocumentRoute.IsLevelAddress(address));
+        Assert.False(GamesLevelDocumentRoute.IsLevelAddress(
+            AppContentAddress.Parse("9to1://games")));
+        Assert.NotEqual(GamesLevelDocumentRoute.ProjectIdentityOf(root),
+            GamesLevelDocumentRoute.ProjectIdentityOf(root + "-other"));
+    }
+
+    [Fact]
+    public void Level_route_refuses_traversal_absolute_and_non_scene_paths()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-route-escape-" + Guid.NewGuid().ToString("N"));
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.For(root, "../outside.tscn"));
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.For(root, "levels/../outside.tscn"));
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.For(root, "/absolute.tscn"));
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.For(root, "levels/main.gd"));
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.For(root, ""));
+        var identity = GamesLevelDocumentRoute.ProjectIdentityOf(root);
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes("../outside.tscn"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var escaped = AppContentAddress.Parse($"9to1://games/level/{identity}/{encoded}");
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.Parse(escaped));
+        var notBase64 = AppContentAddress.Parse($"9to1://games/level/{identity}/A");
+        Assert.Throws<FormatException>(() => GamesLevelDocumentRoute.Parse(notBase64));
+        Assert.Throws<UnauthorizedAccessException>(() => GamesLevelDocumentRoute.Parse(
+            AppContentAddress.Parse($"9to1://files/level/{identity}")));
+    }
+
+    [AvaloniaFact]
+    public async Task Opening_a_scene_from_Contents_requests_its_own_project_bound_document_tab()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token);
+        await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+        ChooseScene(page, "levels/main.tscn");
+        await page.ActAsync("open-file"); mount.Refresh();
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("levels/main.tscn", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(rig.Project), route.ProjectIdentity);
+        // Manage Game keeps Contents; the scene is not loaded into this tab.
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+        Assert.Contains("own document tab", Control<TextBlock>(page, "status").Text);
+        Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task A_level_document_tab_opens_its_saved_scene_without_the_Manage_Game_header()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
+        {
+            using var managerMount = new Mount(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(rig.Project, token);
+        }
+        var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, "levels/main.tscn"));
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            levelDocument: route);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
+        Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
+        Assert.Contains("Editing levels/main.tscn as its own level document",
+            Control<TextBlock>(page, "status").Text);
+        Assert.False(page.HasDirtySource);
+        // The Manage Game header and its project library belong to the manager tab.
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(),
+            control => control.Name == "games-project" && control.IsEffectivelyVisible);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+            control => control.Name == "games-new-project" && control.IsEffectivelyVisible);
+        Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task A_level_route_for_a_project_that_is_not_saved_in_this_profile_is_refused_clearly()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, "levels/main.tscn"));
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            levelDocument: route);
+        using var mount = new Mount(page);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => page.InitializeAsync(token));
+        Assert.Contains("saved game projects", error.Message);
+        Assert.Null(page.GetVisualDescendants().OfType<TextBox>()
+            .FirstOrDefault(control => control.Name == "games-source")?.Text);
+    }
+}

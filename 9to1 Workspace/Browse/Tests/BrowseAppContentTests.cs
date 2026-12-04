@@ -27,6 +27,25 @@ public sealed partial class BrowseNativeOwnershipTests
     }
 
     [Fact]
+    public async Task Opening_the_same_native_document_again_focuses_its_existing_tab_instead_of_duplicating_it()
+    {
+        var apps = new AppFixtureFactory();
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(),
+            appContentFactory: apps, homeProfileId: "profile");
+        var home = chrome.State.SelectedTabId;
+        var address = AppContentAddress.Parse("9to1://write/document-42");
+        await chrome.OpenContentAsync(address, openInNewTab: true, sourceTabId: home);
+        var opened = chrome.State.SelectedTabId;
+        Assert.NotEqual(home, opened);
+        Assert.Single(apps.Sessions);
+        await chrome.SelectTabAsync(home);
+        await chrome.OpenContentAsync(address, openInNewTab: true, sourceTabId: home);
+        Assert.Equal(opened, chrome.State.SelectedTabId);
+        Assert.Single(apps.Sessions);
+        Assert.Equal(2, chrome.State.Tabs.Count);
+    }
+
+    [Fact]
     public async Task Failed_app_initialization_preserves_diagnosis_and_live_web_tab_but_clean_resources_can_retire()
     {
         var engines = new ChromiumFixtureFactory(includeGecko: true);
