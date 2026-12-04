@@ -124,6 +124,9 @@ internal sealed partial class GamesWorkspacePage
         };
         AttachContentsContextMenu(Select("files"));
         AttachContentsContextMenu(Select("contents-list"));
+        // The drawer thumbnail grid is the persistent browser surface; it offers
+        // the identical contextual commands as the destination.
+        AttachContentsContextMenu(Select("asset-tiles"));
         // A real file-manager drop imports into the shown folder through the same
         // non-overwriting writer and conflict review as the native multi-file picker.
         foreach (var key in new[] { "files", "contents-list", "asset-tiles" })
@@ -518,6 +521,72 @@ internal sealed partial class GamesWorkspacePage
                 else Label("status", "Save the current source before creating a scene.");
                 break;
             }
+            case "contents-new-scene":
+            {
+                // The contextual creation route reuses the real Create level panel,
+                // because the level type and lighting are explicit owner choices.
+                if (!HasDirtySource && _project is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
+                        Input("scene-create-path").Text = UniqueContentsPath("new_level", ".tscn", underscore: true);
+                    Select("scene-create-type").SelectedIndex = 0;
+                    _showSceneCreation = true; _showContentsCreate = false;
+                    ShowSceneDestination();
+                    Present();
+                    Label("status", "Choose the new level's dimensionality and lighting, then create it.");
+                }
+                else Label("status", "Save the current source before creating a level.");
+                break;
+            }
+            case "contents-new-folder":
+            {
+                DemandSaved();
+                var project = Project();
+                var relative = UniqueContentsPath("New folder", "", underscore: false);
+                await FileOperations().CreateDirectoryAsync(project.Root, relative, token);
+                await RefreshFilesAsync(token);
+                try { _contentsBrowser?.Navigate(relative); }
+                catch (InvalidDataException) { }
+                PresentContentsFolders(); PresentContentsBrowser();
+                Label("status", "Created folder " + relative + " in " + project.Name
+                    + ". Add content here or drag it into the scene.");
+                break;
+            }
+            case "contents-new-script":
+            {
+                DemandSaved();
+                var project = Project();
+                var relative = UniqueContentsPath("new_script", ".gd", underscore: true);
+                await FileOperations().CreateSourceAsync(project.Root, relative, "extends Node\n", token);
+                await RefreshFilesAsync(token);
+                await OpenSourceAsync(relative, token);
+                Label("status", "Created " + relative + " in " + project.Name
+                    + " and opened it. Existing files were preserved.");
+                break;
+            }
+            case "contents-new-material":
+            {
+                DemandSaved();
+                var project = Project();
+                var relative = UniqueContentsPath("new_material", ".tres", underscore: true);
+                const string text = "[gd_resource type=\"StandardMaterial3D\" format=3]\n\n[resource]\nalbedo_color = Color(1, 1, 1, 1)\n";
+                await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
+                await RefreshFilesAsync(token);
+                await OpenSourceAsync(relative, token);
+                Label("status", "Created " + relative + " in " + project.Name
+                    + " and opened it. Existing files were preserved.");
+                break;
+            }
+            case "contents-new-graph":
+            {
+                if (!HasDirtySource && _project is not null)
+                {
+                    Input("new-path").Text = UniqueContentsPath("new_gameplay", ".9to1graph.json", underscore: true);
+                    await CreateGraphAsync(CaptureGraphAction("graph-new"), token);
+                }
+                else Label("status", "Save the current source before creating a visual script.");
+                break;
+            }
             case "new-material":
             {
                 DemandSaved();
@@ -617,6 +686,27 @@ internal sealed partial class GamesWorkspacePage
     private string NewPath() => !string.IsNullOrWhiteSpace(Input("new-path").Text)
         ? Input("new-path").Text!.Trim()
         : throw new InvalidOperationException("Enter a path inside this project, such as scripts/new_script.gd or assets.");
+
+    /// <summary>Picks an unused project path in the folder shown by Contents. The
+    /// owner can create from the context menu without typing, and an existing file
+    /// or folder is never replaced. The real writer still validates the path and
+    /// rejects anything outside the project.</summary>
+    private string UniqueContentsPath(string stem, string extension, bool underscore)
+    {
+        var project = Project();
+        var folder = _contentsFolder;
+        var prefix = folder is { Length: > 0 } ? folder + "/" : "";
+        for (var index = 1; index <= 999; index++)
+        {
+            var name = index == 1 ? stem : stem + (underscore ? "_" : " ") + index.ToString(CultureInfo.InvariantCulture);
+            var relative = prefix + name + extension;
+            if (project.Files.Any(file => string.Equals(file.RelativePath, relative, StringComparison.Ordinal))) continue;
+            if (Directory.Exists(Path.Combine(project.Root, relative))
+                || File.Exists(Path.Combine(project.Root, relative))) continue;
+            return relative;
+        }
+        throw new InvalidDataException("This folder already has too many similarly named items. Enter an exact path in the Add dialog.");
+    }
 
     // The native picker has no cancellation token and may stay open while the
     // original Home actor or selected editor changes. Its returned path is data,

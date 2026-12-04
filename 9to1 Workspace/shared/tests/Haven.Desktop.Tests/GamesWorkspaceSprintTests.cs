@@ -512,6 +512,63 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contents_context_menu_offers_real_import_and_creation_in_the_shown_folder()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "art"));
+        File.WriteAllText(Path.Combine(rig.Project, "art", "readme.txt"), "art folder");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The drawer thumbnail grid and the destination share the one browser and
+        // one contextual menu; Import and New are visible without another panel.
+        static IEnumerable<MenuItem> Items(Control surface) =>
+            surface.ContextMenu?.Items.Cast<object>().OfType<MenuItem>() ?? [];
+        var gridItems = Items(Control<SelectingItemsControl>(page, "files")).ToArray();
+        Assert.Contains(gridItems, item => (item.Header as string) == "Import files…");
+        var newMenu = Assert.Single(gridItems, item => (item.Header as string) == "New");
+        var creation = newMenu.ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
+        foreach (var header in new[] { "Folder", "Script", "Material", "Visual script", "Level or scene…" })
+            Assert.Contains(creation, item => (item.Header as string) == header);
+
+        // Work inside the art folder, as a right-click on its tile would.
+        var folders = Control<SelectingItemsControl>(page, "contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "art");
+        mount.Refresh();
+
+        // Creation publishes real files and never replaces what already exists.
+        await page.ActAsync("contents-new-script"); mount.Refresh();
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.gd")));
+        Assert.Contains("Created art/new_script.gd", Control<TextBlock>(page, "status").Text);
+        await page.ActAsync("contents-new-script"); mount.Refresh();
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.gd")));
+        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script_2.gd")));
+
+        await page.ActAsync("contents-new-material"); mount.Refresh();
+        Assert.Contains("StandardMaterial3D",
+            File.ReadAllText(Path.Combine(rig.Project, "art", "new_material.tres")));
+
+        await page.ActAsync("contents-new-folder"); mount.Refresh();
+        Assert.True(Directory.Exists(Path.Combine(rig.Project, "art", "New folder")));
+        Assert.Contains("art / New folder", Control<TextBlock>(page, "contents-path").Text);
+
+        await page.ActAsync("contents-new-graph"); mount.Refresh();
+        var graphPath = Path.Combine(rig.Project, "art", "New folder", "new_gameplay.9to1graph.json");
+        Assert.True(File.Exists(graphPath));
+        Assert.Contains("SchemaVersion", File.ReadAllText(graphPath));
+
+        // A level needs its explicit dimensionality and lighting, so the
+        // contextual route opens the real Create level panel with an unused path.
+        await page.ActAsync("contents"); mount.Refresh();
+        await page.ActAsync("contents-new-scene"); mount.Refresh();
+        Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
+        Assert.Equal("art/New folder/new_level.tscn", Control<TextBox>(page, "scene-create-path").Text);
+    }
+
+    [AvaloniaFact]
     public async Task A_short_window_keeps_the_contents_filter_sort_and_search_visible_and_trims_folder_names()
     {
         var token = TestContext.Current.CancellationToken;

@@ -229,6 +229,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "clear-search": Input("project-search").Text = ""; break;
                 case "new-script": case "new-folder": case "import-asset":
                 case "new-scene-from-contents": case "new-interface-from-contents": case "new-material":
+                case "contents-new-folder": case "contents-new-script": case "contents-new-material":
+                case "contents-new-graph": case "contents-new-scene":
                 case "contents-add": case "contents-import": case "contents-up":
                 case "contents-create-close": case "contents-import-files": case "asset-add": case "asset-import":
                 case "contents-generated": case "asset-generated":

@@ -226,8 +226,24 @@ internal sealed partial class GamesWorkspacePage
             SetContentsFolder(folder == "/" ? "" : folder);
             SetContentsSelection(relative);
         };
-        var newFolder = new MenuItem { Header = "New folder…" };
-        newFolder.Click += async (_, _) => await ActAsync("contents-add");
+        // Import and creation live in the browser's own context menu so the owner
+        // never has to hunt another destination for the way to add content. Each
+        // command routes to the same real writer and canonical editor as the
+        // visible + Add dialog; nothing is a placeholder.
+        var importFiles = new MenuItem { Header = "Import files…" };
+        importFiles.Click += async (_, _) => await ActAsync("contents-import-files");
+        var newFolder = new MenuItem { Header = "Folder" };
+        newFolder.Click += async (_, _) => await ActAsync("contents-new-folder");
+        var newScript = new MenuItem { Header = "Script" };
+        newScript.Click += async (_, _) => await ActAsync("contents-new-script");
+        var newMaterial = new MenuItem { Header = "Material" };
+        newMaterial.Click += async (_, _) => await ActAsync("contents-new-material");
+        var newGraph = new MenuItem { Header = "Visual script" };
+        newGraph.Click += async (_, _) => await ActAsync("contents-new-graph");
+        var newScene = new MenuItem { Header = "Level or scene…" };
+        newScene.Click += async (_, _) => await ActAsync("contents-new-scene");
+        var create = new MenuItem { Header = "New" };
+        create.ItemsSource = new Control[] { newFolder, newScript, newMaterial, newGraph, new Separator(), newScene };
         var mainLevel = new MenuItem { Header = "Set as main level" };
         mainLevel.Click += async (_, _) =>
         {
@@ -236,7 +252,11 @@ internal sealed partial class GamesWorkspacePage
             await ActAsync("open-file");
             if (_contentsBrowser?.SelectedPath == relative) await ActAsync("set-main-level");
         };
-        menu.ItemsSource = new Control[] { open, mainLevel, new Separator(), copy, copyAbsolute, reveal, new Separator(), newFolder };
+        menu.ItemsSource = new Control[]
+        {
+            open, mainLevel, new Separator(), importFiles, create, new Separator(),
+            copy, copyAbsolute, reveal
+        };
         menu.Opening += (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;
@@ -248,6 +268,13 @@ internal sealed partial class GamesWorkspacePage
             mainLevel.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel && command.Enabled);
             mainLevel.IsVisible = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel);
             reveal.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
+            // Creating and importing need a writable project and a clean draft.
+            var writable = _initialized && !_busy && !_loadingProject && !_retiring
+                && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations;
+            importFiles.IsEnabled = writable;
+            create.IsEnabled = writable;
+            newScene.IsEnabled = _initialized && !_busy && !_loadingProject && !_retiring
+                && _project is not null && !HasDirtySource;
         };
         list.ContextMenu = menu;
     }
