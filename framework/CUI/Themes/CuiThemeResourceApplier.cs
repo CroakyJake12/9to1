@@ -306,6 +306,12 @@ public static class CuiThemeResourceApplier
         resources["CuiWorkspaceBrush"] = new SolidColorBrush(professional ? palette.TideColour : palette.TideBase);
         var material = professional && !settings.HighContrast;
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
+        // A scene viewport is an editing surface, not page chrome. Derive one
+        // quiet neutral from the active light/dark appearance so the themed
+        // workspace tint never colours geometry, grid or selection judgement;
+        // high contrast keeps the palette's own extreme surface.
+        resources["CuiSceneViewportBrush"] = new SolidColorBrush(settings.HighContrast ? WithAlpha(palette.TideBase, 255) :
+            dark ? Color.FromRgb(0x15, 0x17, 0x1B) : Color.FromRgb(0xF5, 0xF7, 0xF9));
         var floating = Color.FromRgb(
             (byte)Math.Round(palette.Panel3.R + (255 - palette.Panel3.R) * (dark ? .055 : .70)),
             (byte)Math.Round(palette.Panel3.G + (255 - palette.Panel3.G) * (dark ? .055 : .70)),

@@ -4,6 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Haven.Desktop.Views.Pages.Games;
 using Vector = Avalonia.Vector;
@@ -201,5 +204,89 @@ public sealed class GamesSceneViewportTests
         host.Viewport.TransformProposed += (_, e) => edit = e;
         host.Key(Key.Right, RawInputModifiers.Shift);
         Assert.Equal(new Rect(21, 20, 60, 30), edit!.HudBounds);
+    }
+
+    [AvaloniaFact]
+    public void Scene_surface_is_neutral_and_the_grid_covers_the_whole_drawing_area()
+    {
+        using var host = new Mounted(Node("Root/Box", new(0.15f, 0.0f, -0.2f)));
+        // A strongly tinted themed workspace behind the scene must not tint
+        // the actual scene surface.
+        var workspace = Color.FromRgb(0x0B, 0x33, 0x6B);
+        host.Window.Resources["CuiWorkspaceBrush"] = new SolidColorBrush(workspace);
+        static double Luma(Color c) => (.2126 * c.R + .7152 * c.G + .0722 * c.B) / 255d;
+        var dark = Assert.IsAssignableFrom<ISolidColorBrush>(host.Viewport.ResolveSurfaceBrush(ThemeVariant.Dark));
+        var light = Assert.IsAssignableFrom<ISolidColorBrush>(host.Viewport.ResolveSurfaceBrush(ThemeVariant.Light));
+        foreach (var surface in new[] { dark.Color, light.Color })
+        {
+            var spread = Math.Max(surface.R, Math.Max(surface.G, surface.B))
+                - Math.Min(surface.R, Math.Min(surface.G, surface.B));
+            Assert.InRange(spread, 0, 8);
+            Assert.True(Math.Abs(surface.R - workspace.R) + Math.Abs(surface.G - workspace.G)
+                + Math.Abs(surface.B - workspace.B) > 40, "The scene surface adopted the themed workspace tint " + surface + ".");
+        }
+        Assert.True(Luma(dark.Color) < 0.2, "The dark scene surface is not neutral-dark.");
+        Assert.True(Luma(light.Color) > 0.85, "The light scene surface is not neutral-light.");
+        // The same surface and grid are checked in actual rendered pixels when
+        // the Skia capture platform is enabled, which normal suites do not use.
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR")))
+            Assert.Skip("Rendered-pixel verification needs the Skia capture platform (HAVEN_VISUAL_CAPTURE_DIR).");
+        host.Pump(); host.Viewport.FitToScene(); host.Pump();
+
+        (byte R, byte G, byte B)[] Capture(out int width, out int height, out int stride)
+        {
+            using var frame = host.Window.CaptureRenderedFrame()
+                ?? throw new InvalidOperationException("The viewport did not render a frame.");
+            using var locked = frame.Lock();
+            width = locked.Size.Width; height = locked.Size.Height; stride = locked.RowBytes;
+            var bytes = new byte[stride * height];
+            System.Runtime.InteropServices.Marshal.Copy(locked.Address, bytes, 0, bytes.Length);
+            var colours = new (byte, byte, byte)[width * height];
+            var bgra = locked.Format == PixelFormat.Bgra8888;
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var offset = y * stride + x * 4;
+                colours[y * width + x] = bgra
+                    ? (bytes[offset + 2], bytes[offset + 1], bytes[offset])
+                    : (bytes[offset], bytes[offset + 1], bytes[offset + 2]);
+            }
+            return colours;
+        }
+
+        var first = Capture(out var width, out var height, out _);
+        Assert.True(width >= 900 && height >= 600, "The headless frame is smaller than the mounted window.");
+        var origin = host.Viewport.TranslatePoint(default(Point), host.Window)!.Value;
+        var left = (int)origin.X + 12; var top = (int)origin.Y + 42;
+        var right = (int)origin.X + (int)host.Viewport.Bounds.Width - 12;
+        var bottom = (int)origin.Y + (int)host.Viewport.Bounds.Height - 34;
+        (byte, byte, byte) At((byte R, byte G, byte B)[] frame, int x, int y) => frame[y * width + x];
+        // The modal colour is the surface: grid lines and one small node are sparse.
+        var counts = new Dictionary<(byte, byte, byte), int>();
+        for (var y = top + 8; y < bottom - 8; y += 3)
+        for (var x = left + 8; x < right - 8; x += 3)
+        { var colour = At(first, x, y); counts[colour] = counts.GetValueOrDefault(colour) + 1; }
+        var shown = counts.MaxBy(pair => pair.Value).Key;
+        var shownSpread = Math.Max(shown.Item1, Math.Max(shown.Item2, shown.Item3))
+            - Math.Min(shown.Item1, Math.Min(shown.Item2, shown.Item3));
+        var shownLuma = (.2126 * shown.Item1 + .7152 * shown.Item2 + .0722 * shown.Item3) / 255d;
+        Assert.InRange(shownSpread, 0, 8);
+        Assert.True(shownLuma < 0.2 || shownLuma > 0.85, "The rendered scene surface is not neutral: " + shown);
+
+        // The grid must reach the far edge of the drawing area rather than
+        // occupying a small square in the middle of the viewport. Give the grid
+        // a known high-contrast pen so this checks geometry, not theme colour.
+        host.Viewport.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B));
+        host.Viewport.GridBrush = Brushes.White;
+        host.Viewport.FitToScene(); host.Pump();
+        var second = Capture(out _, out _, out _);
+        var offSurface = 0;
+        var strip = right - 6;
+        for (var y = top + 2; y < bottom - 2; y++)
+        for (var x = strip - 60; x < strip; x++)
+            if ((.2126 * At(second, x, y).Item1 + .7152 * At(second, x, y).Item2 + .0722 * At(second, x, y).Item3) / 255d > 0.25)
+                offSurface++;
+        Assert.True(offSurface >= 100, "The grid reached only " + offSurface
+            + " pixels at the drawing area's far edge; it does not fill the viewport.");
     }
 }

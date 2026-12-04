@@ -370,7 +370,11 @@ internal sealed class GamesSceneViewport : Control
         PrepareProjection();
         var light = ActualThemeVariant == ThemeVariant.Light;
         var ink = Foreground ?? Brush("CuiTextBrush", light ? Brushes.Black : Brushes.White);
-        var background = Background ?? Brush("CuiWorkspaceBrush", light ? Brushes.White : new SolidColorBrush(Color.FromRgb(24, 24, 28)));
+        // The scene is an editing surface, not a page background: a saturated
+        // theme workspace behind the grid makes geometry and selection hard to
+        // judge. Keep a distinct neutral surface per light/dark appearance; a
+        // host may still supply an explicit viewport Background.
+        var background = ResolveSurfaceBrush(ActualThemeVariant);
         var accent = Accent ?? Brush("CuiFocusBrush", Brush("CuiAccentPrimaryBrush", ink));
         var grid = GridBrush ?? Brush("CuiTextSoftBrush", ink);
         using var overallClip = context.PushClip(new Rect(Bounds.Size));
@@ -399,7 +403,12 @@ internal sealed class GamesSceneViewport : Control
                 DrawText(context, ViewKind == GamesSceneViewKind.Hud ? "No resolved UI bounds in this scene." :
                     "No visible spatial nodes in this scene.", new(area.X + 20, area.Center.Y), ink, 14, Math.Max(0, area.Width - 40));
         }
-        context.DrawRectangle(null, new Pen(IsFocused ? accent : grid, IsFocused ? 2 : 1), area);
+        // The scene surface has no permanent frame; only keyboard focus draws a
+        // ring, so the viewport edge is not mistaken for a camera or crop
+        // boundary and the drawing area is not visually boxed in.
+        if (IsFocused)
+            context.DrawRectangle(null, new Pen(accent, 2), new Rect(area.X + 1, area.Y + 1,
+                Math.Max(0, area.Width - 2), Math.Max(0, area.Height - 2)));
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         var hint = _interactionStatus ?? (Tool switch
         {
@@ -412,6 +421,13 @@ internal sealed class GamesSceneViewport : Control
         if (_omitted > 0) hint = $"{_omitted} invalid/over-limit nodes omitted. " + hint;
         DrawText(context, hint, new(14, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 28));
     }
+
+    /// <summary>The actual scene editing surface: a host-provided Background
+    /// wins, otherwise a neutral surface follows the light/dark appearance; the
+    /// themed page workspace is never used behind the editor.</summary>
+    internal IBrush ResolveSurfaceBrush(ThemeVariant variant) => Background ??
+        (variant == ThemeVariant.Light ? new SolidColorBrush(Color.FromRgb(0xF5, 0xF7, 0xF9))
+            : new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B)));
 
     private IBrush Brush(string key, IBrush fallback) => this.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
     private static void DrawText(DrawingContext context, string text, Point origin, IBrush brush, double size, double maxWidth)
@@ -427,18 +443,22 @@ internal sealed class GamesSceneViewport : Control
     {
         var is2D = ViewKind == GamesSceneViewKind.Top2D && IsCanvas2D;
         var span = ViewKind == GamesSceneViewKind.Perspective3D ? _distance : DrawingArea.Width / Math.Max(1e-10, _pixelsPerUnit);
-        var step = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(0.0000001, span / 16))));
+        // Choose a 1/2/5 step near one twelfth of the visible span so the grid
+        // covers the actual drawing area at a readable density. Flooring the
+        // exponent made the grid up to ten times too small for the view.
+        var step = GridStep(span);
         var startX = Math.Round(_target.X / step) * step;
         var startY = Math.Round((is2D ? _target.Y : _target.Z) / step) * step;
-        using (context.PushOpacity(0.2))
+        var cells = Math.Clamp((int)Math.Ceiling(span / step) + 1, 8, 160);
+        using (context.PushOpacity(0.3))
         {
             var pen = new Pen(grid, 1);
-            for (var i = -20; i <= 20; i++)
+            for (var i = -cells; i <= cells; i++)
             {
-                var a = new Vector3((float)(startX + i * step), 0, (float)(startY - 20 * step));
-                var b = new Vector3(a.X, 0, (float)(startY + 20 * step));
-                var c = new Vector3((float)(startX - 20 * step), 0, (float)(startY + i * step));
-                var d = new Vector3((float)(startX + 20 * step), 0, c.Z);
+                var a = new Vector3((float)(startX + i * step), 0, (float)(startY - cells * step));
+                var b = new Vector3(a.X, 0, (float)(startY + cells * step));
+                var c = new Vector3((float)(startX - cells * step), 0, (float)(startY + i * step));
+                var d = new Vector3((float)(startX + cells * step), 0, c.Z);
                 if (is2D) { a = new(a.X, a.Z, 0); b = new(b.X, b.Z, 0); c = new(c.X, c.Z, 0); d = new(d.X, d.Z, 0); }
                 DrawWorldLine(context, pen, a, b, is2D); DrawWorldLine(context, pen, c, d, is2D);
             }
@@ -455,6 +475,14 @@ internal sealed class GamesSceneViewport : Control
             DrawWorldLine(context, new Pen(grid, 1.5), origin, Vector3.UnitY * length, false);
             if (Project(Vector3.UnitY * length, false, out var up, out _)) DrawText(context, "Y", up, grid, 11, 20);
         }
+    }
+
+    private static double GridStep(double span)
+    {
+        var target = Math.Max(1e-7, span / 12);
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(target)));
+        var normalized = target / magnitude;
+        return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * magnitude;
     }
 
     private void DrawWorldLine(DrawingContext context, IPen pen, Vector3 a, Vector3 b, bool is2D)
