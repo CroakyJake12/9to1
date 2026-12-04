@@ -50,7 +50,7 @@ public sealed partial class UnifiedHomeContentTests
             var search = SettingsControl<CuiContainerControl>(page, "home-search-entry");
             Assert.True(search.CornerRadius.TopLeft > 16);
 
-            var nav = HomeRailButton(page, "home-newtab", "New Tab");
+            var nav = HomeRailButton(page, "home-newtab", "Explore");
             var unselected = HomeRailButton(page, "home-dashboard", "Dashboard");
             Assert.True(SettingsCategorySelected(nav));
             Assert.False(SettingsCategorySelected(unselected));
@@ -215,7 +215,7 @@ public sealed partial class UnifiedHomeContentTests
             Assert.Equal(new BrowseNavigationIntent(request.TabId, address, true), actual);
             Assert.True(SpacesBrowseAppContentSession.TryReadAssistantRoute(actual.Address, out var scopedIdentity));
             Assert.Null(scopedIdentity);
-            Assert.True(SettingsCategorySelected(HomeRailButton(page, "home-newtab", "New Tab")));
+            Assert.True(SettingsCategorySelected(HomeRailButton(page, "home-newtab", "Explore")));
         }
         finally
         {

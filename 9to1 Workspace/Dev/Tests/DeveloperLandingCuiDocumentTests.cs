@@ -10,19 +10,24 @@ public sealed class DeveloperLandingCuiDocumentTests
     {
         var nodes = Descendants(DeveloperLandingCuiDocument.Load().Components).ToArray();
         string[] expected = ["dev.references.refresh", "dev.references.open-space", "dev.references.open-task",
-            "dev.references.create-manual-project", "dev.references.previous-projects", "dev.references.next-projects",
+            "dev.references.open-task", "dev.references.create-manual-project", "dev.references.previous-projects", "dev.references.next-projects",
             "dev.setup.drafts", "dev.setup.new", "dev.setup.pin-draft", "dev.setup.pinned", "dev.setup.pin-project",
             "dev.setup.recent", "dev.setup.resume", "dev.setup.save",
-            "dev.templates.select", "dev.templates.review", "dev.templates.create", "dev.templates.check-and-create",
+            "dev.templates.select", "dev.templates.select", "dev.templates.select", "dev.templates.select", "dev.templates.review", "dev.templates.create", "dev.templates.check-and-create",
             "dev.start.projects", "dev.start.projects", "dev.start.projects",
-            "dev.start.new", "dev.start.new", "dev.start.new",
-            "dev.start.open", "dev.start.open", "dev.start.open", "dev.start.open",
+            "dev.start.new", "dev.start.new", "dev.start.new", "dev.start.new",
+            "dev.start.open", "dev.start.open", "dev.start.open", "dev.start.open", "dev.start.open",
             "dev.start.extension", "dev.start.browse-folder", "dev.start.browse-folder", "dev.start.template-filters",
-            "dev.start.diagnostics", "dev.start.details"];
+            "dev.start.diagnostics", "dev.start.details", "dev.start.clear-project-search"];
         Assert.Equal(expected.OrderBy(value => value), nodes.SelectMany(node => node.Actions.Values).Select(action => action.Name).OrderBy(value => value));
         var filter = Assert.Single(nodes, node => node.Name == "dev-project-query");
         Assert.Contains(filter.Properties, property => property.Key.Equals("Value", StringComparison.OrdinalIgnoreCase)
             && property.Value is CuiBindingValue binding && binding.Path == "ProjectQuery");
+        var title = Assert.Single(nodes, node => node.Name == "dev-project-title");
+        Assert.Contains(title.Actions.Values, action => action.Name == "dev.references.open-task");
+        Assert.Contains(title.Properties.Values, value => value is CuiBindingValue binding && binding.Path == "item.CanOpen");
+        var clear = Assert.Single(nodes, node => node.Name == "dev-clear-project-query");
+        Assert.Contains(clear.Actions.Values, action => action.Name == "dev.start.clear-project-search");
         var open = Assert.Single(nodes, node => node.Name == "dev-open-task");
         Assert.Contains(open.Properties, property => property.Key.Equals("Content", StringComparison.OrdinalIgnoreCase)
             && property.Value is CuiBindingValue binding && binding.Path == "item.OpenLabel");

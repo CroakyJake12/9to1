@@ -264,7 +264,11 @@
                     <Image Source="icon:folder" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Container>
                   <Container id="dev-project-row-copy" Column="1" Type="Vertical Stack" CellGap="3">
-                    <Text id="dev-project-title" text="{Binding item.Title}" font-weight="800" font-size="13" text-wrapping="Wrap" />
+                    <Button id="dev-project-title" Action="dev.references.open-task" Interactive="{Binding item.CanOpen}"
+                            AccessibleName="{Binding item.OpenAccessibleName}" HorizontalAlignment="Left"
+                            HorizontalContentAlignment="Left" Chromeless="True" Padding="0" MinWidth="0">
+                      <Text Text="{Binding item.Title}" FontWeight="800" FontSize="13" TextWrapping="Wrap" />
+                    </Button>
                     <Text Text="{Binding item.DisplaySummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Container>

@@ -2113,7 +2113,7 @@ public sealed partial class UnifiedHomeContentTests
             {
                 var rail = SettingsControl<CuiContainerControl>(page, "home-sidebar");
                 Assert.InRange(rail.Bounds.Width, 233, 235);
-                Assert.Equal(210, HomeRailButton(page, "home-newtab", "New Tab").Bounds.Width, 1);
+                Assert.Equal(210, HomeRailButton(page, "home-newtab", "Explore").Bounds.Width, 1);
             }
             var clock = SettingsControl<TextBlock>(page, "home-newtab-time");
             var date = SettingsControl<TextBlock>(page, "home-newtab-date");
@@ -2710,7 +2710,7 @@ public sealed partial class UnifiedHomeContentTests
             // Preserve the actual frame/mode before checking the requested appearance.
             CaptureOptionalFrame(window, frame, $"home-apps-{width}-{appearance}", "UnifiedHome Apps layout fixture", appearance);
             Assert.Equal(appearance, CuiThemeScopeApplier.DetectAppearance());
-            foreach (var (id, label) in new[] { ("home-apps", "9to1 Apps"), ("home-models", "Models"), ("home-newtab", "New Tab") })
+            foreach (var (id, label) in new[] { ("home-apps", "9to1 Apps"), ("home-models", "Models"), ("home-newtab", "Explore") })
             {
                 var button = HomeRailButton(page, id, label);
                 Assert.True(button.Bounds.Width >= 44 && button.Bounds.Height >= 24);
@@ -2894,10 +2894,10 @@ public sealed partial class UnifiedHomeContentTests
                 .Single(item => item.Name == "home-rail-footer"));
             var scroll = Assert.IsType<ScrollViewer>(nav.Child);
             var buttons = nav.AuthoredChildren.OfType<Button>().Where(button => button.IsEffectivelyVisible && button.IsAttachedToVisualTree()).ToArray();
-            Assert.Equal(9, buttons.Length);
-            Assert.Equal(new[] { "home-explore", "home-dashboard", "home-newtab", "home-library", "home-assistants", "home-specialists", "home-apps", "home-models", "home-mesh" },
+            Assert.Equal(8, buttons.Length);
+            Assert.Equal(new[] { "home-newtab", "home-dashboard", "home-library", "home-assistants", "home-specialists", "home-apps", "home-models", "home-mesh" },
                 buttons.Select(button => button.Name));
-            Assert.All(buttons.Where(button => button.Name is "home-explore" or "home-assistants" or "home-specialists"),
+            Assert.All(buttons.Where(button => button.Name is "home-assistants" or "home-specialists"),
                 button => Assert.False(button.IsEffectivelyEnabled));
             Assert.Equal(new[] { "home-account", "home-settings" }, footer.AuthoredChildren.OfType<Button>().Select(button => button.Name));
             var settings = HomeRailButton(page, "home-settings", "Settings");

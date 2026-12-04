@@ -13,7 +13,7 @@ internal sealed partial class UnifiedHomePage
         return _work.RunAsync(async original =>
         {
             if (!CanRestoreExploreBrief(conversationId)) return false;
-            await SelectAsync("explore", original, token, "home-explore");
+            await SelectAsync("explore", original, token, "home-newtab");
             return original.IsAcceptedPublicationCurrent && CanRestoreExploreBrief(conversationId) && _section == "explore";
         });
     }

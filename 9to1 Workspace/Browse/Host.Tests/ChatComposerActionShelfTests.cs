@@ -384,7 +384,8 @@ public sealed class ChatComposerActionShelfTests
             trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Refresh();
             Assert.True(Find("prefer-queue-button").IsEffectivelyVisible);
-            Assert.False(Find("prefer-steer-button").IsEffectivelyVisible);
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                child => AutomationProperties.GetAutomationId(child) == "prefer-steer-button" && child.IsEffectivelyVisible);
 
             source.HasSteerAction = true;
             Refresh();

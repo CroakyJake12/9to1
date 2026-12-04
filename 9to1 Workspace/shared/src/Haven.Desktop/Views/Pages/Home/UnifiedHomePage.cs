@@ -223,7 +223,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         command is "home.ask-ai" or "home.search-ai" ? _aiAvailable && _section == "newtab" :
         command == "home.search-content" ? _createLibrary is not null && _section == "newtab" :
         command == "home.search-web" ? _section == "newtab" : command is
-        "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.submit" or
+        "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.open-explore" or "home.submit" or
         "home.mesh" or
         "home.notifications" or "home.open-app" or "home.set-app-query" or "home.clear-app-query");
 
@@ -274,6 +274,12 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     if (_createLibrary is null) throw new InvalidOperationException("The Home Library owner is unavailable.");
                     if (_request.Address.Authority == "newtab") Queue(AppContentAddress.Parse("browse://home/library"), original, false);
                     else await SelectAsync("library", original, linked.Token);
+                    break;
+                case "home.open-explore":
+                    if (_request.Address.Authority == "newtab")
+                        await SelectAsync("newtab", original, linked.Token, "home-newtab");
+                    else
+                        Queue(AppContentAddress.Parse("browse://newtab"), original, newTab: false);
                     break;
                 case "home.newtab":
                     if (_request.Address.Authority == "newtab") await SelectAsync("newtab", original, linked.Token);
@@ -778,12 +784,12 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _railBindings.SetExploreSearch("contentSelected", _exploreSearchMode == ExploreSearchMode.Content);
         _railBindings.SetExploreSearch("aiAvailable", _aiAvailable);
         _railBindings.SetExploreSearch("contentAvailable", _createLibrary is not null);
-        _search.PlaceholderText = _exploreSearchMode switch
+        _railBindings.SetExploreSearch("placeholder", _exploreSearchMode switch
         {
             ExploreSearchMode.AskAi => "Ask a question or start a task",
             ExploreSearchMode.Content => "Search files and saved work",
             _ => "Search the web or enter an address"
-        };
+        });
         RefreshNewTabSearchActions();
     }
 

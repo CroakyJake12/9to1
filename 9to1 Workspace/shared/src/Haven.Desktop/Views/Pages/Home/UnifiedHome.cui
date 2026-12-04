@@ -24,13 +24,13 @@
             </Container>
           </Button>
           <Container id="home-rail-nav" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="0" Padding="0 3 0 0">
-            <Button id="home-explore" Action="home.explore" AccessibleName="Explore" Tooltip="{Binding rail.exploreTooltip}" Selected="{Binding rail.exploreSelected}" IsEnabled="{Binding rail.exploreAvailable, fallback=false}"
+            <Button id="home-newtab" Action="home.open-explore" AccessibleName="Explore" Tooltip="Explore" Selected="{Binding rail.newtabSelected}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-explore-icon" Source="home-nav:compass" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Explore" FontSize="13" FontRole="{Binding rail.exploreFontRole, fallback=Navigation}"
+                <Image id="home-newtab-icon" Source="home-nav:compass" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text Text="Explore" FontSize="13" FontRole="{Binding rail.newtabFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -41,16 +41,6 @@
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-dashboard-icon" Source="home-nav:layout-dashboard" Width="19" Height="19" VerticalAlignment="Center" />
                 <Text Text="Dashboard" FontSize="13" FontRole="{Binding rail.dashboardFontRole, fallback=Navigation}"
-                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
-              </Container>
-            </Button>
-            <Button id="home-newtab" Action="home.newtab" AccessibleName="New Tab" Tooltip="New Tab" Selected="{Binding rail.newtabSelected}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
-              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-newtab-icon" Source="home-nav:square-plus" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="New Tab" FontSize="13" FontRole="{Binding rail.newtabFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -188,12 +178,14 @@
               <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="16" Padding="22 10 12 10"
                          MinHeight="68" Background="{Resource CuiPanelBrush}" CornerRadius="21">
                 <Image Source="icon:search" Width="23" Height="23" VerticalAlignment="Center" IsHitTestVisible="False" />
-                <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search the web or enter an address" AccessibleName="Explore search or prompt"
+                <Input id="home-search" Column="1" Type="Text" PlaceholderText="{Binding newTab.search.placeholder, fallback=Search the web or enter an address}" AccessibleName="Explore search or prompt"
                        MinWidth="0" MinHeight="44" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" VerticalContentAlignment="Center" />
                 <Button id="home-submit" Column="2" Action="home.submit" Content="→" AccessibleName="Go" Tooltip="Submit New Tab search"
                         Width="44" Height="44" Padding="0" FontSize="20" VerticalAlignment="Center" CornerRadius="14" AccentRole="Primary" />
               </Container>
               <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center">
+                <Button id="home-explore-app-advice" Action="home.explore" Content="Find the right app"
+                        IsVisible="{Binding rail.exploreAvailable, fallback=false}" MinHeight="36" CornerRadius="18" Chromeless="True" />
                 <Button id="home-newtab-all-apps" Action="home.apps" AccessibleName="All apps"
                         MinHeight="36" CornerRadius="18" Chromeless="True">
                   <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">

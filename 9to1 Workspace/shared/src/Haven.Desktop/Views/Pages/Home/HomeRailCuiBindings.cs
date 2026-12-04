@@ -21,7 +21,6 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         _values.Set("rail.assistantsAvailable", assistantsAvailable);
         _values.Set("rail.exploreAvailable", exploreAvailable);
         _values.Set("rail.specialistsAvailable", specialistsAvailable);
-        _values.Set("rail.exploreTooltip", exploreAvailable ? "Explore" : "Explore is unavailable in this host.");
         _values.Set("rail.specialistsTooltip", specialistsAvailable ? "Specialists" : "The Specialists owner is unavailable in this host.");
         _values.PropertyChanged += (_, args) => PropertyChanged?.Invoke(this, args);
         SetViewportWidth(0);
@@ -60,7 +59,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     public bool TryGetValue(string path, out object? value)
     {
         var section = _section();
-        var selectedSection = section is "hubs" or "hubs-customise" ? "apps" : section;
+        var selectedSection = section switch { "hubs" or "hubs-customise" => "apps", "explore" => "newtab", _ => section };
         // Atlas v5.2 owner density: a rail row is navigation (700) and the
         // current row is selected navigation (800).
         if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontRole", StringComparison.Ordinal))
@@ -72,7 +71,6 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         value = path switch
         {
             "rail.appsSelected" => selectedSection == "apps",
-            "rail.exploreSelected" => section == "explore",
             "rail.specialistsSelected" => section == "specialists",
             "rail.assistantsSelected" => section == "assistants",
             "rail.dashboardSelected" => section == "dashboard",
@@ -84,7 +82,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
             "rail.pagePadding" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? "0" : "16",
             "rail.eventsSelected" => section == "events",
             "rail.librarySelected" => section == "library",
-            "rail.newtabSelected" => section == "newtab",
+            "rail.newtabSelected" => selectedSection == "newtab",
             _ => Unresolved
         };
         return !ReferenceEquals(value, Unresolved) || _values.TryGetValue(path, out value);
