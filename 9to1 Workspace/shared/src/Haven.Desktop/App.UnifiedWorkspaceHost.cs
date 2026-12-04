@@ -460,7 +460,8 @@ public sealed partial class App
                     inferenceDevicePool: async token => HomeInferenceDevicePoolSource.Read(
                         await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(token)),
                     responseSettings: new HomeModelResponseSettingsRepository(_home.StateStore),
-                    advancedInferenceSettings: new HomeModelAdvancedInferenceSettingsRepository(_home.StateStore)),
+                    advancedInferenceSettings: new HomeModelAdvancedInferenceSettingsRepository(_home.StateStore),
+                    permissionSettings: new HomeModelPermissionSettingsRepository(_home.StateStore)),
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 PrepareNewTabChatDraftAsync, AdmitHomeAsync, () => IsCurrent, _windowLifetime,
                 aiAvailable: _services.GetRequiredService<IConversationProductionRepository>().SupportsUnsentChatDraft,

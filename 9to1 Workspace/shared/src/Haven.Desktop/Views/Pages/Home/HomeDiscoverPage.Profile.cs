@@ -24,6 +24,7 @@ public sealed partial class HomeDiscoverPage
     private readonly Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? _inferenceDevicePool;
     private readonly IHomeModelResponseSettingsRepository? _responseSettings;
     private readonly IHomeModelAdvancedInferenceSettingsRepository? _advancedInferenceSettings;
+    private readonly IHomeModelPermissionSettingsRepository? _permissionSettings;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -105,6 +106,16 @@ public sealed partial class HomeDiscoverPage
     private string[] _profileLoraAdapters = [];
     private bool _profileOptimiseSpeeds;
     private string? _profileAdvancedInferenceStatus;
+    private HomeModelPermissionSettingsRecord? _profilePermissionSettings;
+    private bool _profilePermissionOpen;
+    private HomeModelPermissionLists _profilePermissionLists = HomeModelPermissionLists.Empty;
+    private string _profilePermissionTool = string.Empty;
+    private string _profilePermissionAction = string.Empty;
+    private string _profilePermissionResource = string.Empty;
+    private HomeModelPermissionScope? _profilePermissionPendingScope;
+    private HomeModelPermissionVerdict? _profilePermissionCurrentResult;
+    private bool _profilePermissionGateVisible;
+    private string? _profilePermissionStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -168,8 +179,18 @@ public sealed partial class HomeDiscoverPage
             "models.profile-advanced-inference-optimise" => AdvancedInferenceAvailable,
         "models.profile-advanced-inference-save" => AdvancedInferenceAvailable &&
             EvaluateAdvancedInference().Succeeded,
+        "models.profile-advanced-permission-options" => IsProfileView && ProfileModelCurrent &&
+            !_profileBusy,
+        "models.profile-permission-check" => PermissionSettingsAvailable,
+        "models.profile-permission-gate" => PermissionSettingsAvailable &&
+            _profilePermissionGateVisible && _profilePermissionPendingScope is not null,
+        "models.profile-permission-save" => PermissionSettingsAvailable &&
+            HomeModelPermissionSettingsEditor.Validate(_profilePermissionLists).Succeeded,
         _ => null,
     };
+
+    private bool PermissionSettingsAvailable => IsProfileView && ProfileModelCurrent &&
+        _permissionSettings is not null && !_profileBusy;
 
     private bool ProfileResponseSettingsAvailable => IsProfileView && ProfileModelCurrent &&
         _responseSettings is not null && !_profileBusy;
@@ -463,6 +484,22 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-advanced-inference-save":
                     await SaveProfileAdvancedInferenceAsync(cancellation);
                     break;
+                case "models.profile-advanced-permission-options":
+                    _profilePermissionOpen = !_profilePermissionOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-permission-check":
+                    CheckProfilePermission();
+                    break;
+                case "models.profile-permission-gate":
+                    if (parameter is string gateName &&
+                        Enum.TryParse<HomeModelPermissionGateChoice>(gateName, out var gateChoice) &&
+                        Enum.IsDefined(gateChoice))
+                        ResolveProfilePermissionGate(gateChoice);
+                    break;
+                case "models.profile-permission-save":
+                    await SaveProfilePermissionSettingsAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -543,6 +580,16 @@ public sealed partial class HomeDiscoverPage
         _profileLoraAdapters = [];
         _profileOptimiseSpeeds = false;
         _profileAdvancedInferenceStatus = null;
+        _profilePermissionSettings = null;
+        _profilePermissionOpen = false;
+        _profilePermissionLists = HomeModelPermissionLists.Empty;
+        _profilePermissionTool = string.Empty;
+        _profilePermissionAction = string.Empty;
+        _profilePermissionResource = string.Empty;
+        _profilePermissionPendingScope = null;
+        _profilePermissionCurrentResult = null;
+        _profilePermissionGateVisible = false;
+        _profilePermissionStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -712,6 +759,30 @@ public sealed partial class HomeDiscoverPage
                 }
                 if (epoch != _profileEpoch || !_active) return;
                 ApplyProfileAdvancedInference();
+            }
+            if (_permissionSettings is not null)
+            {
+                var permissionKey =
+                    HomeModelPermissionSettingsRepository.ProfileKey(profileId, modelKey);
+                try
+                {
+                    _profilePermissionSettings = await AwaitDiscoverSourceAsync(
+                        _permissionSettings.GetAsync(permissionKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profilePermissionSettings = null;
+                    _profilePermissionStatus =
+                        "The saved permission lists are invalid and were left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profilePermissionSettings = null;
+                    _profilePermissionStatus = "Permission-list state is unavailable right now.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
+                ApplyProfilePermissionSettings();
             }
             if (model.ContextLimit is > 0)
             {
@@ -1105,6 +1176,123 @@ public sealed partial class HomeDiscoverPage
         }
     }
 
+    private void ApplyProfilePermissionSettings()
+    {
+        _profilePermissionLists = HomeModelPermissionSettingsEditor.Normalize(
+            _profilePermissionSettings?.Lists ?? HomeModelPermissionLists.Empty);
+        _profilePermissionOpen = false;
+        _profilePermissionPendingScope = null;
+        _profilePermissionCurrentResult = null;
+        _profilePermissionGateVisible = false;
+        _profilePermissionStatus = null;
+    }
+
+    private HomeModelPermissionSettingsRecord BuildProfilePermissionSettings(string profileId,
+        string modelKey, long revision) =>
+        new(HomeModelPermissionSettingsRepository.ProfileKey(profileId, modelKey), profileId,
+            modelKey, _profilePermissionLists, revision);
+
+    private HomeModelPermissionValidation EvaluatePermissionSettings() =>
+        HomeModelPermissionSettingsEditor.Validate(_profilePermissionLists);
+
+    private void CheckProfilePermission()
+    {
+        if (!PermissionSettingsAvailable) return;
+        var scope = new HomeModelPermissionScope(_profilePermissionTool.Trim(),
+            _profilePermissionAction.Trim(), _profilePermissionResource.Trim());
+        if (!HomeModelPermissionSettingsEditor.TryParse(
+                HomeModelPermissionSettingsEditor.EntryKey(scope), out var normalized))
+        {
+            _profilePermissionPendingScope = null;
+            _profilePermissionCurrentResult = null;
+            _profilePermissionGateVisible = false;
+            _profilePermissionStatus =
+                "Name the requested tool, action and resource before checking a permission.";
+            RefreshModelProfile();
+            return;
+        }
+        var decision = HomeModelPermissionSettingsEditor.Evaluate(
+            _profilePermissionLists, normalized);
+        _profilePermissionPendingScope = normalized;
+        _profilePermissionCurrentResult = decision.Verdict;
+        _profilePermissionGateVisible = decision.Verdict == HomeModelPermissionVerdict.Ask;
+        _profilePermissionStatus = decision.Explanation;
+        RefreshModelProfile();
+    }
+
+    private void ResolveProfilePermissionGate(HomeModelPermissionGateChoice choice)
+    {
+        if (!PermissionSettingsAvailable || _profilePermissionPendingScope is not { } scope) return;
+        var resolved = HomeModelPermissionSettingsEditor.ResolveGate(
+            _profilePermissionLists, scope, choice);
+        _profilePermissionLists = resolved.Lists;
+        _profilePermissionCurrentResult = resolved.CurrentResult;
+        _profilePermissionGateVisible = false;
+        _profilePermissionStatus = resolved.Explanation;
+        RefreshModelProfile();
+    }
+
+    private async Task SaveProfilePermissionSettingsAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _permissionSettings is null || _profileBusy) return;
+        var validation = EvaluatePermissionSettings();
+        if (!validation.Succeeded)
+        {
+            _profilePermissionStatus = validation.Explanation;
+            RefreshModelProfile();
+            return;
+        }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profilePermissionStatus =
+                    "Sign in to a local profile before saving permission lists.";
+                return;
+            }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var expected = _profilePermissionSettings?.Revision ?? 0;
+            var record = BuildProfilePermissionSettings(profileId, modelKey, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _permissionSettings.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profilePermissionStatus =
+                    "The permission lists changed elsewhere. Reopen the profile editor and try " +
+                    "again.";
+                ApplyProfilePermissionSettings();
+                return;
+            }
+            _profilePermissionSettings = saved;
+            ApplyProfilePermissionSettings();
+            _profilePermissionOpen = true;
+            _profilePermissionStatus =
+                "Permission lists saved for this local profile. " +
+                HomeModelPermissionSettingsEditor.Boundary + " " +
+                HomeModelPermissionSettingsEditor.GateBoundary;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _profilePermissionStatus =
+                "The saved permission lists are invalid and were left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            _profilePermissionStatus = "Permission-list state is unavailable right now.";
+        }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
     private HomeModelResponseSettingsRecord BuildProfileResponseSettings(string profileId,
         string modelKey, long revision) =>
         new(HomeModelResponseSettingsRepository.ProfileKey(profileId, modelKey), profileId, modelKey,
@@ -1488,6 +1676,48 @@ public sealed partial class HomeDiscoverPage
             case "profile.advancedLoraAdapters":
                 _profileLoraAdapters = ParseAdapters(value);
                 _profileAdvancedInferenceStatus = null; break;
+            case "profile.permissionWhitelist":
+                _profilePermissionLists = HomeModelPermissionSettingsEditor.WithEntries(
+                    _profilePermissionLists, HomeModelPermissionList.Whitelist,
+                    ParsePermissionLines(value));
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
+            case "profile.permissionGreylist":
+                _profilePermissionLists = HomeModelPermissionSettingsEditor.WithEntries(
+                    _profilePermissionLists, HomeModelPermissionList.Greylist,
+                    ParsePermissionLines(value));
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
+            case "profile.permissionBlacklist":
+                _profilePermissionLists = HomeModelPermissionSettingsEditor.WithEntries(
+                    _profilePermissionLists, HomeModelPermissionList.Blacklist,
+                    ParsePermissionLines(value));
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
+            case "profile.permissionRequestTool":
+                _profilePermissionTool = value?.ToString() ?? string.Empty;
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
+            case "profile.permissionRequestAction":
+                _profilePermissionAction = value?.ToString() ?? string.Empty;
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
+            case "profile.permissionRequestResource":
+                _profilePermissionResource = value?.ToString() ?? string.Empty;
+                _profilePermissionPendingScope = null;
+                _profilePermissionCurrentResult = null;
+                _profilePermissionGateVisible = false;
+                _profilePermissionStatus = null; break;
             case "profile.contextTokens":
                 SetProfileContextTokens(ReadWholeNumber(value));
                 return true;
@@ -1539,6 +1769,10 @@ public sealed partial class HomeDiscoverPage
 
     private static string[] ParseAdapters(object? value) =>
         value?.ToString()?.Split(['\n', '\r', ','],
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    private static string[] ParsePermissionLines(object? value) =>
+        value?.ToString()?.Split(['\n', '\r'],
             StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     private void RefreshModelProfile()
@@ -1866,5 +2100,55 @@ public sealed partial class HomeDiscoverPage
             _profileAdvancedInferenceStatus ?? string.Empty);
         _bindings.Set("profile.hasAdvancedInferenceStatus",
             !string.IsNullOrWhiteSpace(_profileAdvancedInferenceStatus));
+        var permissionValidation = EvaluatePermissionSettings();
+        var permissionCurrent = _profilePermissionCurrentResult switch
+        {
+            HomeModelPermissionVerdict.Allow => "Allowed for this request.",
+            HomeModelPermissionVerdict.Ask => "Always Ask: the scoped permission gate is shown.",
+            HomeModelPermissionVerdict.Block => "Blocked. The request cannot proceed.",
+            HomeModelPermissionVerdict.Deny => "Denied for this request.",
+            _ => string.Empty,
+        };
+        _bindings.Set("profile.permissionOpen", _profilePermissionOpen);
+        _bindings.Set("profile.permissionBodyVisible",
+            _profilePermissionOpen && _permissionSettings is not null);
+        _bindings.Set("profile.permissionChevron",
+            _profilePermissionOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.permissionAvailable", _permissionSettings is not null);
+        _bindings.Set("profile.permissionUnavailableVisible", _permissionSettings is null);
+        _bindings.Set("profile.permissionUnavailableReason", _permissionSettings is null
+            ? "Advanced permission options are unavailable in this view."
+            : "");
+        _bindings.Set("profile.permissionWhitelist",
+            string.Join("\n", _profilePermissionLists.AlwaysAllow));
+        _bindings.Set("profile.permissionGreylist",
+            string.Join("\n", _profilePermissionLists.AlwaysAsk));
+        _bindings.Set("profile.permissionBlacklist",
+            string.Join("\n", _profilePermissionLists.AlwaysBlock));
+        _bindings.Set("profile.permissionRequestTool", _profilePermissionTool);
+        _bindings.Set("profile.permissionRequestAction", _profilePermissionAction);
+        _bindings.Set("profile.permissionRequestResource", _profilePermissionResource);
+        _bindings.Set("profile.permissionGateVisible",
+            PermissionSettingsAvailable && _profilePermissionGateVisible &&
+            _profilePermissionPendingScope is not null);
+        _bindings.Set("profile.permissionCurrentResult", permissionCurrent);
+        _bindings.Set("profile.hasPermissionCurrentResult",
+            permissionCurrent.Length > 0);
+        _bindings.Set("profile.permissionBoundary",
+            HomeModelPermissionSettingsEditor.Boundary + " " +
+            HomeModelPermissionSettingsEditor.SparseBoundary + " " +
+            HomeModelPermissionSettingsEditor.GateBoundary);
+        _bindings.Set("profile.permissionValidation", permissionValidation.Explanation);
+        _bindings.Set("profile.canSavePermission",
+            PermissionSettingsAvailable && permissionValidation.Succeeded);
+        _bindings.Set("profile.permissionSaveReason",
+            !PermissionSettingsAvailable
+                ? "Advanced permission options are unavailable in this view."
+                : _profileBusy ? "Wait for the current profile action."
+                : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+                : permissionValidation.Explanation);
+        _bindings.Set("profile.permissionStatus", _profilePermissionStatus ?? string.Empty);
+        _bindings.Set("profile.hasPermissionStatus",
+            !string.IsNullOrWhiteSpace(_profilePermissionStatus));
     }
 }

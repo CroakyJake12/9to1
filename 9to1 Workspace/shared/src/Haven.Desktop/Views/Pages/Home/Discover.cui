@@ -48,6 +48,13 @@
     <Action name="ToggleProfileLoraAdapters" command="models.profile-advanced-inference-lora" />
     <Action name="ToggleProfileOptimiseSpeeds" command="models.profile-advanced-inference-optimise" />
     <Action name="SaveProfileAdvancedInferenceSettings" command="models.profile-advanced-inference-save" />
+    <Action name="ToggleProfileAdvancedPermissionOptions" command="models.profile-advanced-permission-options" />
+    <Action name="CheckProfilePermission" command="models.profile-permission-check" />
+    <Action name="ProfilePermissionAllow" command="models.profile-permission-gate" parameter="Allow" />
+    <Action name="ProfilePermissionDeny" command="models.profile-permission-gate" parameter="Deny" />
+    <Action name="ProfilePermissionBlock" command="models.profile-permission-gate" parameter="Block" />
+    <Action name="ProfilePermissionAlwaysAllow" command="models.profile-permission-gate" parameter="AlwaysAllow" />
+    <Action name="SaveProfilePermissionSettings" command="models.profile-permission-save" />
     <Action name="SaveModelProfile" command="models.profile-save" />
     <Action name="ProfileContextAuto" command="models.profile-context-auto" />
     <Action name="ProfileContextManual" command="models.profile-context-manual" />
@@ -613,9 +620,46 @@
               <Button id="profile-advanced-inference-save" Content="Save advanced inference settings" Action="SaveProfileAdvancedInferenceSettings" IsEnabled="{Binding profile.canSaveAdvancedInference, fallback=false}" Tooltip="{Binding profile.advancedInferenceSaveReason}" AccessibleDescription="{Binding profile.advancedInferenceSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
           </Container>
-          <Container id="profile-section-advanced-permission-options" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-advanced-permission-options" Text="Advanced Permission Options" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-advanced-permission-options" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-advanced-permission-options" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-advanced-permission-options" Action="ToggleProfileAdvancedPermissionOptions" AccessibleName="Toggle Advanced Permission Options" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Advanced Permission Options" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.permissionChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="profile-permission-unavailable" Text="{Binding profile.permissionUnavailableReason}" IsVisible="{Binding profile.permissionUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-permission-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.permissionBodyVisible, fallback=false}">
+              <Text Text="Remembered tools and permissions" FontSize="13" FontWeight="650" />
+              <Text Text="One entry per line as tool | action | resource. The lists start empty; add only what you intend to remember." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Whitelist (Always Allow)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-permission-whitelist" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="140" Text="{Binding profile.permissionWhitelist}" PlaceholderText="plugin:git | run-command | workspace" AccessibleName="Whitelist entries, one per line" />
+              <Text Text="Greylist (Always Ask)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-permission-greylist" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="140" Text="{Binding profile.permissionGreylist}" PlaceholderText="plugin:image | create-image | workspace" AccessibleName="Greylist entries, one per line" />
+              <Text Text="Blacklist (Always Block)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-permission-blacklist" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="140" Text="{Binding profile.permissionBlacklist}" PlaceholderText="plugin:files | access-files | private" AccessibleName="Blacklist entries, one per line" />
+              <Text Text="Check an attempted permission" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Text Text="Tool" FontSize="12" FontWeight="650" />
+              <Input id="profile-permission-tool" Type="Text" Text="{Binding profile.permissionRequestTool}" PlaceholderText="plugin:git" AccessibleName="Requested tool" />
+              <Text Text="Action" FontSize="12" FontWeight="650" />
+              <Input id="profile-permission-action" Type="Text" Text="{Binding profile.permissionRequestAction}" PlaceholderText="run-command" AccessibleName="Requested action" />
+              <Text Text="Resource" FontSize="12" FontWeight="650" />
+              <Input id="profile-permission-resource" Type="Text" Text="{Binding profile.permissionRequestResource}" PlaceholderText="workspace" AccessibleName="Requested resource" />
+              <Button id="profile-permission-check" Content="Check permission" Action="CheckProfilePermission" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+              <Text id="profile-permission-current" Text="{Binding profile.permissionCurrentResult}" IsVisible="{Binding profile.hasPermissionCurrentResult, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Container id="profile-permission-gate" Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.permissionGateVisible, fallback=false}">
+                <Text Text="This attempted permission is not remembered. Choose what happens now; Allow and Deny affect only this request." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="profile-permission-allow" Content="Allow" Action="ProfilePermissionAllow" MinHeight="34" Padding="14 8" />
+                  <Button id="profile-permission-deny" Content="Deny" Action="ProfilePermissionDeny" MinHeight="34" Padding="14 8" />
+                  <Button id="profile-permission-block" Content="Block" Action="ProfilePermissionBlock" MinHeight="34" Padding="14 8" />
+                  <Button id="profile-permission-always-allow" Content="Always Allow" Action="ProfilePermissionAlwaysAllow" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+                </Container>
+              </Container>
+              <Text id="profile-permission-boundary" Text="{Binding profile.permissionBoundary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-permission-validation" Text="{Binding profile.permissionValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-permission-status" Text="{Binding profile.permissionStatus}" IsVisible="{Binding profile.hasPermissionStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Button id="profile-permission-save" Content="Save permission lists" Action="SaveProfilePermissionSettings" IsEnabled="{Binding profile.canSavePermission, fallback=false}" Tooltip="{Binding profile.permissionSaveReason}" AccessibleDescription="{Binding profile.permissionSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+            </Container>
           </Container>
           <Container id="profile-section-mesh" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Button id="profile-mesh-settings" Action="ToggleProfileMeshSettings" AccessibleName="Toggle Mesh settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">

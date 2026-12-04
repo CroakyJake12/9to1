@@ -140,6 +140,7 @@
     <Compile Include="HomeModelAdvancedRoleSettingsTests.cs" />
     <Compile Include="HomeModelInferenceSettingsEditorTests.cs" />
     <Compile Include="HomeModelAdvancedInferenceSettingsEditorTests.cs" />
+    <Compile Include="HomeModelPermissionSettingsEditorTests.cs" />
     <Compile Include="HomeModelResponseSettingsEditorTests.cs" />
     <Compile Include="ModelPickerFailureSinkTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />

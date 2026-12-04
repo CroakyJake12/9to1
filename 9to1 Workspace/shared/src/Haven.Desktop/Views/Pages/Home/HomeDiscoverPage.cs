@@ -59,7 +59,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         IHomeModelInferenceSettingsRepository? inferenceSettings = null,
         Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? inferenceDevicePool = null,
         IHomeModelResponseSettingsRepository? responseSettings = null,
-        IHomeModelAdvancedInferenceSettingsRepository? advancedInferenceSettings = null)
+        IHomeModelAdvancedInferenceSettingsRepository? advancedInferenceSettings = null,
+        IHomeModelPermissionSettingsRepository? permissionSettings = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
@@ -75,6 +76,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _inferenceDevicePool = inferenceDevicePool;
         _responseSettings = responseSettings;
         _advancedInferenceSettings = advancedInferenceSettings;
+        _permissionSettings = permissionSettings;
         _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
