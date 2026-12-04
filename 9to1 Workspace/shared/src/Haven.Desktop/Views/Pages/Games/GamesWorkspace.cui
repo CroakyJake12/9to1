@@ -516,10 +516,10 @@
                   <Input id="games-settings-keys" Row="1" Type="List" AccessibleName="Saved project settings" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="120" />
                   <Text id="games-settings-empty" Row="2" Text="No saved settings match this search." IsVisible="{Binding Games.SettingsEmpty}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
-                <Container Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto Auto" CellGap="7" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-auto-432">
+                <Container Column="1" Type="Grid" RowSizes="Auto Auto Auto Auto 1fr" CellGap="7" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-auto-432">
                   <Text id="games-settings-key-title" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
                   <Text id="games-settings-key-help" Row="1" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Container Row="2" Type="Vertical Stack" CellGap="5" ClipToBounds="True" VerticalScrolling="True" id="games-auto-433">
+                  <Container Row="2" Type="Vertical Stack" CellGap="5" ClipToBounds="True" VerticalScrolling="False" id="games-auto-433">
                     <Text Text="Current value" IsVisible="{Binding Games.SettingEditable}" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
                     <Input id="games-settings-value" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="170" FontSize="12" AccessibleName="Saved setting value" IsVisible="{Binding Games.SettingTextEditor}" />
                     <Input id="games-settings-choice" Type="Select" AccessibleName="Choose the setting value" IsVisible="{Binding Games.SettingChoiceEditor}" />
