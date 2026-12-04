@@ -527,8 +527,10 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("Open or create a game project", Control<TextBlock>(page, "contents-empty-title").Text);
         Assert.True(Control<Button>(page, "contents-new-project").IsEffectivelyEnabled);
         Assert.True(Control<Button>(page, "contents-open-project").IsEffectivelyEnabled);
-        foreach (var key in new[] { "contents-add", "contents-import", "contents-create-level", "contents-generated", "contents-up" })
-            Assert.False(Control<Button>(page, key).IsEffectivelyEnabled, key + " must stay disabled without a project");
+        foreach (var key in new[] { "contents-add", "contents-import", "contents-create-level", "contents-generated" })
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "games-" + key && button.IsEffectivelyVisible);
+        Assert.False(Control<Button>(page, "contents-up").IsEffectivelyEnabled);
 
         // Opening a real project replaces the empty state and restores the actions.
         await page.OpenProjectAsync(rig.Project, token);
