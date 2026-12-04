@@ -59,6 +59,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     internal bool HasDirtySource => _source is not null && Input("source").Text != _source.Text;
     internal bool IsContentsEmpty => _project is null;
     internal bool IsSceneCreationOpen => _showSceneCreation;
+    internal bool IsEmbeddedSurfaceOccluded => _embeddedHost.IsSurfaceOccluded;
     internal bool IsRetiring => _retiring;
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
@@ -967,6 +968,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsView", destination == "assets");
         _bindings.Set("Games.SettingsView", destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
+        // The native engine surface is a raised child window, not page content.
+        // A CUI modal cannot cover it, so remove the surface while one is open
+        // and restore the same visible region when it closes. The fallback
+        // declarative viewport paints underneath the modal in the meantime.
+        var modal = _showContentsCreate || _showSceneCreation || _showComponentDialog;
+        _embeddedHost.SetSurfaceOccluded(modal);
+        if (modal) _sceneViewport.InvalidateVisual();
         _bindings.Set("Games.Generated", _contentsBrowser?.ShowGenerated == true);
         _bindings.Set("Games.SourcePane", _activeView == "development");
         // The engine status row belongs to an open project. A refusal while choosing a

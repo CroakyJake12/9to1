@@ -25,10 +25,13 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private nint _clipDisplay, _clippedHolder;
     private PixelRect? _lastClip;
     private bool _shapeUnavailable;
+    private bool _surfaceOccluded;
+    private nint _hiddenHolder;
 
     public event EventHandler? StateChanged;
     public event EventHandler? StopRequested;
     public bool HasRunLease => _run is not null;
+    internal bool IsSurfaceOccluded => _surfaceOccluded;
     public bool IsReady => EmbeddedWindow is not null;
     public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
 
@@ -114,6 +117,20 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
     }
 
+    /// <summary>The native engine surface is a raised X11 child window, so a CUI
+    /// dialog drawn in the page is behind it and cannot be read or clicked.
+    /// Shape the holder and the engine child away while a modal is open, and
+    /// restore the same visible clip when it closes. The process keeps running;
+    /// this only removes the native surface from display and pointer input.</summary>
+    public void SetSurfaceOccluded(bool occluded)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_surfaceOccluded == occluded) return;
+        _surfaceOccluded = occluded;
+        _lastClip = null;
+        UpdateNativeClip();
+    }
+
     /// <summary>Call only from an explicit user focus gesture; attaching a game never steals focus.</summary>
     public void FocusGame()
     {
@@ -127,6 +144,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _attached = true;
+        _lastClip = null;
         base.OnAttachedToVisualTree(e);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -144,6 +162,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     {
         var handle = base.CreateNativeControlCore(parent);
         _handle = handle;
+        // A newly created native holder has no children yet; do not let the
+        // previous clip cache suppress the first shape pass over the engine
+        // child window that Godot creates immediately afterwards.
+        _lastClip = null;
         return handle;
     }
 
@@ -219,15 +241,56 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var holder = GetClipParent(handle.Handle);
         if (holder == 0 || holder == topHandle.Handle || GetClipParent(holder) != topHandle.Handle)
             return;
+        if (_surfaceOccluded)
+        {
+            // A CUI modal is drawn in the page under this raised native child.
+            // Shaping the child away leaves the page's pixels behind it
+            // unpainted, so the modal is still invisible. Unmap the holder
+            // instead: the engine child stays alive under an unmapped parent
+            // and the page genuinely repaints where it was.
+            if (_hiddenHolder != holder)
+            {
+                XUnmapWindowForClip(_clipDisplay, holder);
+                _hiddenHolder = holder;
+                _clippedHolder = 0; _lastClip = null;
+                XFlushForClip(_clipDisplay);
+            }
+            return;
+        }
         var clip = PixelClip(GetViewportClip(), top.RenderScaling);
+        if (_hiddenHolder != 0)
+        {
+            _hiddenHolder = 0;
+            XMapWindowForClip(_clipDisplay, holder);
+            XRaiseWindowForClip(_clipDisplay, holder);
+        }
         if (_clippedHolder == holder && _lastClip == clip) return;
         var rectangles = clip.Width > 0 && clip.Height > 0
             ? new[] { new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height) }
             : Array.Empty<XShapeRectangle>();
-        XShapeCombineRectangles(_clipDisplay, holder, 0 /* ShapeBounding */, 0, 0,
-            rectangles, rectangles.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        // Keep the native holder and the engine child inside the visible
+        // drawing area, and include ShapeInput so the child cannot accept
+        // clicks outside the viewport. The Godot process keeps running.
+        ShapeSubtree(holder, rectangles);
         XFlushForClip(_clipDisplay);
         _clippedHolder = holder; _lastClip = clip;
+    }
+
+    private void ShapeSubtree(nint window, XShapeRectangle[] rectangles, int depth = 0)
+    {
+        if (window == 0 || depth > 4) return;
+        foreach (var kind in new[] { 0 /* ShapeBounding */, 1 /* ShapeInput */ })
+            XShapeCombineRectangles(_clipDisplay, window, kind, 0, 0,
+                rectangles, rectangles.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        if (XQueryTreeForClip(_clipDisplay, window, out _, out _, out var children, out var count) == 0 || children == 0)
+            return;
+        try
+        {
+            var handles = new nint[(int)Math.Min(count, 32)];
+            System.Runtime.InteropServices.Marshal.Copy(children, handles, 0, handles.Length);
+            foreach (var child in handles) ShapeSubtree(child, rectangles, depth + 1);
+        }
+        finally { XFreeForClip(children); }
     }
 
     private nint GetClipParent(nint window)
@@ -255,6 +318,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         out nint root, out nint parent, out nint children, out uint count);
     [DllImport("libX11.so.6", EntryPoint = "XFree")] private static extern int XFreeForClip(nint value);
     [DllImport("libX11.so.6", EntryPoint = "XFlush")] private static extern int XFlushForClip(nint display);
+    [DllImport("libX11.so.6", EntryPoint = "XMapWindow")] private static extern int XMapWindowForClip(nint display, nint window);
+    [DllImport("libX11.so.6", EntryPoint = "XUnmapWindow")] private static extern int XUnmapWindowForClip(nint display, nint window);
+    [DllImport("libX11.so.6", EntryPoint = "XRaiseWindow")] private static extern int XRaiseWindowForClip(nint display, nint window);
     [DllImport("libXext.so.6")] private static extern int XShapeQueryExtension(nint display, out int eventBase, out int errorBase);
     [DllImport("libXext.so.6")] private static extern void XShapeCombineRectangles(nint display, nint window, int kind,
         int xOffset, int yOffset, [In] XShapeRectangle[] rectangles, int count, int operation, int ordering);

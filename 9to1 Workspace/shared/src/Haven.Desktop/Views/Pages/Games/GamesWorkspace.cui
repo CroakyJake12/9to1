@@ -679,15 +679,18 @@
               <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.gd" MinHeight="30" />
               <Text id="games-contents-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="Add to Contents status" />
               <Button id="games-contents-relocate" Content="Rename" FontWeight="650" Padding="11 5" MinHeight="30" AccessibleName="Apply the new project path" Tooltip="Keep the existing bytes and relocate this item after checking saved references" IsVisible="{Binding Games.ContentsRelocate}" />
-              <Container Type="Wrap" CellGap="6" id="games-auto-412">
-                <Button id="games-new-folder" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
-                <Button id="games-new-scene-from-contents" Content="New level…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
-                <Button id="games-new-interface-from-contents" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
-                <Button id="games-new-script" Content="New script" Padding="11 5" MinHeight="30" />
-                <Button id="games-new-material" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
-                <Button id="games-graph-new" Content="New visual script" Padding="11 5" MinHeight="30" />
-                <Button id="games-import-asset" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
-                <Button id="games-contents-import-files" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
+              <!-- A wrapped row reports a single-line hit area, so only the
+                   first line's buttons receive pointer input. Lay the actions
+                   out as explicit rows instead of a Wrap. -->
+              <Container Type="Grid" ColumnSizes="Auto Auto Auto" RowSizes="Auto Auto Auto" CellGap="6" HorizontalAlignment="Left" id="games-auto-412">
+                <Button id="games-new-folder" Row="0" Column="0" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-scene-from-contents" Row="0" Column="1" Content="New level…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
+                <Button id="games-new-interface-from-contents" Row="0" Column="2" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
+                <Button id="games-new-script" Row="1" Column="0" Content="New script" Padding="11 5" MinHeight="30" />
+                <Button id="games-new-material" Row="1" Column="1" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
+                <Button id="games-graph-new" Row="1" Column="2" Content="New visual script" Padding="11 5" MinHeight="30" />
+                <Button id="games-import-asset" Row="2" Column="0" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
+                <Button id="games-contents-import-files" Row="2" Column="1" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
               </Container>
               <Text Text="New levels and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>

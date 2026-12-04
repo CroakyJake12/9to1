@@ -625,6 +625,44 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Add_to_contents_dialog_is_visible_and_reachable_from_the_scene_drawer()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        // Adding content must be available from the docked browser while the
+        // scene editor is showing, not only from the full-page destination.
+        var add = Control<Button>(page, "asset-add");
+        Assert.True(add.IsEffectivelyVisible && add.IsEffectivelyEnabled);
+        mount.Click(add);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.True(page.IsEmbeddedSurfaceOccluded,
+            "The modal did not remove the raised native engine surface.");
+        var layer = Control<Control>(page, "contents-create-layer");
+        Assert.True(layer.IsEffectivelyVisible,
+            "The Add to Contents dialog stays hidden over the scene editor.");
+        var dialog = Control<Control>(page, "contents-create-dialog");
+        var hit = mount.Hit(mount.Center(dialog));
+        Assert.True(hit is not null && (ReferenceEquals(hit, dialog) || dialog.IsVisualAncestorOf(hit)),
+            "The scene-drawer Add to Contents dialog is not reachable; hit " + Describe(hit));
+        var newLevel = Control<Button>(page, "new-scene-from-contents");
+        var newLevelHit = mount.Hit(mount.Center(newLevel));
+        Assert.True(newLevelHit is not null && (ReferenceEquals(newLevelHit, newLevel) || newLevel.IsVisualAncestorOf(newLevelHit)),
+            "The New level action in the scene drawer is not reachable; hit " + Describe(newLevelHit));
+        mount.Click(Control<Button>(page, "contents-create-close"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsContentsCreateOpen);
+        Assert.False(page.IsEmbeddedSurfaceOccluded,
+            "Closing the modal did not restore the native engine surface.");
+    }
+
+    [AvaloniaFact]
     public async Task Contents_create_level_row_and_submit_are_reachable_by_real_pointer_input()
     {
         var token = TestContext.Current.CancellationToken;
