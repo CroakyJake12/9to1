@@ -534,6 +534,20 @@ public sealed class GamesWorkspaceSprintTests
         foreach (var header in new[] { "Folder", "Script", "Material", "Visual script", "Level or scene…" })
             Assert.Contains(creation, item => (item.Header as string) == header);
 
+        // With nothing selected, the menu still offers Import and New: adding
+        // content is not hidden behind first selecting a file.
+        var filesList = Control<SelectingItemsControl>(page, "files");
+        filesList.SelectedItem = null;
+        mount.Refresh();
+        var menu = filesList.ContextMenu!;
+        menu.Open();
+        mount.Refresh();
+        Assert.True(menu.IsOpen);
+        var noSelection = menu.Items.Cast<object>().OfType<MenuItem>().ToArray();
+        Assert.True(Assert.Single(noSelection, item => (item.Header as string) == "Import files…").IsEnabled);
+        Assert.True(Assert.Single(noSelection, item => (item.Header as string) == "New").IsEnabled);
+        menu.Close();
+
         // Work inside the art folder, as a right-click on its tile would.
         var folders = Control<SelectingItemsControl>(page, "contents-folders");
         folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "art");

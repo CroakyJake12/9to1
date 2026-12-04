@@ -260,15 +260,21 @@ internal sealed partial class GamesWorkspacePage
         menu.Opening += (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;
-            if (relative is null) { menu.Close(); return; }
-            var commands = _contentsBrowser?.CommandsFor(relative) ?? [];
+            var commands = relative is null ? [] : _contentsBrowser?.CommandsFor(relative) ?? [];
+            var selected = relative is not null;
+            open.IsVisible = selected;
+            copy.IsVisible = selected;
+            copyAbsolute.IsVisible = selected;
+            reveal.IsVisible = selected;
+            mainLevel.IsVisible = selected
+                && commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel);
             open.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.Open && command.Enabled);
             copy.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
             copyAbsolute.IsEnabled = copy.IsEnabled;
             mainLevel.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel && command.Enabled);
-            mainLevel.IsVisible = commands.Any(command => command.Id == FileBrowserCommandIds.SetMainLevel);
-            reveal.IsEnabled = commands.Any(command => command.Id == FileBrowserCommandIds.CopyPath && command.Enabled);
-            // Creating and importing need a writable project and a clean draft.
+            reveal.IsEnabled = copy.IsEnabled;
+            // Import and New stay available whenever a project is open, even with
+            // no file selected, so adding content is never hidden behind a click.
             var writable = _initialized && !_busy && !_loadingProject && !_retiring
                 && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations;
             importFiles.IsEnabled = writable;
