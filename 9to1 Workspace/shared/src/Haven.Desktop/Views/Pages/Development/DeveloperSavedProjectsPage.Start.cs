@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Home;
@@ -194,6 +195,7 @@ public sealed partial class DeveloperSavedProjectsPage
             return ValueTask.CompletedTask;
         }
         long generation;
+        long focusNavigationRevision = -1;
         lock (_gate)
         {
             generation = _generation;
@@ -210,7 +212,11 @@ public sealed partial class DeveloperSavedProjectsPage
                 switch (command)
                 {
                     case "dev.start.projects": _startSurface = "projects"; break;
-                    case "dev.start.new": _startSurface = "new"; _setupInputRevision = checked(_setupInputRevision + 1); break;
+                    case "dev.start.new":
+                        _startSurface = "new";
+                        _setupInputRevision = checked(_setupInputRevision + 1);
+                        focusNavigationRevision = _setupNavigationRevision;
+                        break;
                     case "dev.start.open": _startSurface = "open"; break;
                     case "dev.start.extension": _startSurface = "extension"; _setupInputRevision = checked(_setupInputRevision + 1); break;
                     case "dev.start.diagnostics": _showStartDiagnostics = !_showStartDiagnostics; break;
@@ -224,6 +230,17 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             NotifyOriginal(original);
         });
+        if (focusNavigationRevision >= 0)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsCurrent(generation) || _startSurface != "new" ||
+                    _setupNavigationRevision != focusNavigationRevision || !IsAttachedToVisualTree()) return;
+                this.GetVisualDescendants().OfType<TextBox>()
+                    .FirstOrDefault(control => control.Name == "dev-project-name" && control.IsEffectivelyVisible)
+                    ?.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
+        }
         return ValueTask.CompletedTask;
     }
 

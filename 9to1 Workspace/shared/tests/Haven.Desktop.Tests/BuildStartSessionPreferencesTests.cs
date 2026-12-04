@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -175,6 +177,53 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 await Record.ExceptionAsync(() => close ?? session.CloseAndDrainAsync());
             }
         });
+    }
+
+    [AvaloniaTheory]
+    [InlineData(420d, "dev-start-new-card")]
+    [InlineData(1100d, "dev-start-new")]
+    public async Task Build_new_project_focuses_the_name_in_the_real_setup_form(double width, string actionId)
+    {
+        await Run(async rig =>
+        {
+            var token = TestContext.Current.CancellationToken;
+            using var lifetime = new CancellationTokenSource();
+            var session = CreateStartSession(rig, BuildLanding(rig), lifetime,
+                rig.Provider.GetRequiredService<IVersionedSettingsStore>());
+            await session.InitializeAsync(token);
+            var view = Assert.IsType<Border>(session.OriginalNativeView);
+            var page = Assert.IsType<DeveloperSavedProjectsPage>(view.Child);
+            var window = new Window { Width = width, Height = 740, Content = view };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var button = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                    control => control.Name == actionId && control.IsEffectivelyVisible);
+                button.BringIntoView();
+                window.UpdateLayout();
+                var point = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var input = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(),
+                    control => control.Name == "dev-project-name" && control.IsEffectivelyVisible);
+                Assert.True(input.IsFocused);
+                Assert.Equal(true, page.IsActionAvailable("dev.start.projects"));
+
+                await page.DispatchAsync("dev.start.new", null, token);
+                await page.DispatchAsync("dev.start.projects", null, token);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+                    control => control.Name == "dev-project-name" && control.IsEffectivelyVisible);
+            }
+            finally { window.Close(); await session.CloseAndDrainAsync(); }
+        }, includeOriginalManualOwners: true);
     }
 
     [AvaloniaFact]

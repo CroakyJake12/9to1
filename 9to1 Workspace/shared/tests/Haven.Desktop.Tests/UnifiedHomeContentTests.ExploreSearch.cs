@@ -60,7 +60,14 @@ public sealed partial class UnifiedHomeContentTests
             ClickSettingsButton(window, menu);
             await page.WhenActionsIdleAsync();
             SettleFixtureLayout(window);
-            ClickSettingsButton(window, HomeRailButton(page, "home-newtab", "Explore"));
+            var openExplore = HomeRailButton(page, "home-newtab", "Explore");
+            var center = openExplore.TranslatePoint(new Rect(openExplore.Bounds.Size).Center, window);
+            Assert.NotNull(center);
+            var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center.Value));
+            Assert.True(ReferenceEquals(hit, openExplore) || hit.GetVisualAncestors().Contains(openExplore),
+                $"Explore click hit {(hit as Control)?.Name ?? hit.GetType().Name} instead of its navigation row.");
+            Assert.True(openExplore.IsEffectivelyEnabled);
+            ClickSettingsButton(window, openExplore);
             await page.WhenActionsIdleAsync();
             SettleFixtureLayout(window);
             Assert.False(Visible("home-sidebar"));
