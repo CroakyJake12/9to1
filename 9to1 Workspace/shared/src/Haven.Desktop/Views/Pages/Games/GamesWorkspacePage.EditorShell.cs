@@ -508,6 +508,10 @@ internal sealed partial class GamesWorkspacePage
             {
                 await OpenFileAsync(file, _lifetime.Token);
                 SetWorkspaceView("assets");
+                // A tile-open is not an ActAsync command, so it must present the
+                // destination itself; otherwise the status changes while the old
+                // surface stays on screen.
+                Present();
                 Label("status", "Showing " + tile.RelativePath + " in Assets.");
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
@@ -519,6 +523,10 @@ internal sealed partial class GamesWorkspacePage
             DemandSaved();
             await OpenSourceAsync(tile.RelativePath, _lifetime.Token);
             SetWorkspaceView("development");
+            // Present the source destination from the tile gesture itself. The
+            // level document must actually show the opened script or shader,
+            // not only report it in the status line.
+            Present();
             Label("status", "Opened " + tile.RelativePath + " in the project source editor.");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
