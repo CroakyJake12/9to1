@@ -34,6 +34,11 @@
     <Action name="ToggleProfileInferenceInherit" command="models.profile-inference-inherit" />
     <Action name="SaveProfileInference" command="models.profile-inference-save" />
     <Action name="SaveProfileInferenceDefaults" command="models.profile-inference-save-defaults" />
+    <Action name="ToggleProfileResponseSettings" command="models.profile-response-settings" />
+    <Action name="ProfileSystemPromptAppDefault" command="models.profile-response-setting" parameter="AppDefault" />
+    <Action name="ProfileSystemPromptOverride" command="models.profile-response-setting" parameter="Override" />
+    <Action name="ToggleProfileRepeatReasoning" command="models.profile-response-repeat" />
+    <Action name="SaveProfileResponseSettings" command="models.profile-response-settings-save" />
     <Action name="SaveModelProfile" command="models.profile-save" />
     <Action name="ProfileContextAuto" command="models.profile-context-auto" />
     <Action name="ProfileContextManual" command="models.profile-context-manual" />
@@ -535,9 +540,36 @@
               </Container>
             </Container>
           </Container>
-          <Container id="profile-section-advanced-response-settings" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-advanced-response-settings" Text="Advanced Response Settings" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-advanced-response-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-advanced-response-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-response-settings" Action="ToggleProfileResponseSettings" AccessibleName="Toggle Advanced Response Settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Advanced Response Settings" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.responseSettingsChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="profile-response-settings-unavailable" Text="{Binding profile.responseSettingsUnavailableReason}" IsVisible="{Binding profile.responseSettingsUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-response-settings-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.responseSettingsBodyVisible, fallback=false}">
+              <Text Text="Output Limit (tokens per call or response)" FontSize="13" FontWeight="650" />
+              <Input id="profile-response-output-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.responseOutputLimit}" AccessibleName="Output limit in tokens" />
+              <Text Text="Temperature" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-response-temperature" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.responseTemperature}" AccessibleName="Temperature" />
+              <Button id="profile-response-repeat-reasoning" Content="Repeat Reasoning — request one additional review of the plan or work" Action="ToggleProfileRepeatReasoning" Selected="{Binding profile.responseRepeatReasoning, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text Text="Repetition Penalty" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-response-penalty" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.responsePenalty}" AccessibleName="Repetition penalty" />
+              <Text Text="System Prompt" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                <Button id="profile-system-prompt-app-default" Content="App Default" Action="ProfileSystemPromptAppDefault" Selected="{Binding profile.responseSystemPromptAppDefault, fallback=false}" MinHeight="34" />
+                <Button id="profile-system-prompt-override" Column="1" Content="Override" Action="ProfileSystemPromptOverride" Selected="{Binding profile.responseSystemPromptOverrideMode, fallback=false}" MinHeight="34" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.responseSystemPromptOverrideVisible, fallback=false}">
+                <Text Text="Override prompt" FontSize="13" FontWeight="650" />
+                <Input id="profile-system-prompt-override-text" Type="Text" Text="{Binding profile.responseSystemPromptOverride}" PlaceholderText="Add the configurable app prompt for this profile" AccessibleName="System prompt override" />
+              </Container>
+              <Text id="profile-response-capability" Text="{Binding profile.responseCapability}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-validation" Text="{Binding profile.responseValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-settings-status" Text="{Binding profile.responseSettingsStatus}" IsVisible="{Binding profile.hasResponseSettingsStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Button id="profile-response-settings-save" Content="Save advanced response settings" Action="SaveProfileResponseSettings" IsEnabled="{Binding profile.canSaveResponseSettings, fallback=false}" Tooltip="{Binding profile.responseSettingsSaveReason}" AccessibleDescription="{Binding profile.responseSettingsSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+            </Container>
           </Container>
           <Container id="profile-section-advanced-inference-settings" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-advanced-inference-settings" Text="Advanced Inference Settings" FontSize="17" FontWeight="750" />

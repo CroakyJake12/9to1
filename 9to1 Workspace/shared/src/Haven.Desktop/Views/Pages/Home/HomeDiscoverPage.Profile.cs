@@ -22,6 +22,7 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelRoleSettingsRepository? _roleSettings;
     private readonly IHomeModelInferenceSettingsRepository? _inferenceSettings;
     private readonly Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? _inferenceDevicePool;
+    private readonly IHomeModelResponseSettingsRepository? _responseSettings;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -84,6 +85,15 @@ public sealed partial class HomeDiscoverPage
     private long _profileInferenceVramHeadroom;
     private string? _profileInferenceStatus;
     private bool _profileInferenceUpdatingDevices;
+    private HomeModelResponseSettingsRecord? _profileResponseSettings;
+    private bool _profileResponseSettingsOpen;
+    private long? _profileOutputLimit;
+    private decimal? _profileTemperature;
+    private bool _profileRepeatReasoning;
+    private decimal? _profileRepetitionPenalty;
+    private HomeModelSystemPromptMode _profileSystemPromptMode = HomeModelSystemPromptMode.AppDefault;
+    private string _profileSystemPromptOverride = string.Empty;
+    private string? _profileResponseSettingsStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -133,8 +143,16 @@ public sealed partial class HomeDiscoverPage
         "models.profile-inference-save-defaults" => ProfileInferenceAvailable &&
             EvaluateInferenceSettings().Succeeded && EvaluateInferenceEngineSupport().Support !=
             HomeModelEngineSupport.Unsupported,
+        "models.profile-response-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-response-setting" => ProfileResponseSettingsAvailable,
+        "models.profile-response-repeat" => ProfileResponseSettingsAvailable,
+        "models.profile-response-settings-save" => ProfileResponseSettingsAvailable &&
+            EvaluateResponseSettings().Succeeded,
         _ => null,
     };
+
+    private bool ProfileResponseSettingsAvailable => IsProfileView && ProfileModelCurrent &&
+        _responseSettings is not null && !_profileBusy;
 
     private bool ProfileInferenceAvailable => IsProfileView && ProfileModelCurrent &&
         _inferenceSettings is not null && !_profileBusy;
@@ -359,6 +377,28 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-inference-save-defaults":
                     await SaveProfileInferenceDefaultsAsync(cancellation);
                     break;
+                case "models.profile-response-settings":
+                    _profileResponseSettingsOpen = !_profileResponseSettingsOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-response-setting":
+                    if (parameter is string settingName &&
+                        Enum.TryParse<HomeModelSystemPromptMode>(settingName, out var promptMode) &&
+                        Enum.IsDefined(promptMode))
+                    {
+                        _profileSystemPromptMode = promptMode;
+                        _profileResponseSettingsStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-response-settings-save":
+                    await SaveProfileResponseSettingsAsync(cancellation);
+                    break;
+                case "models.profile-response-repeat":
+                    _profileRepeatReasoning = !_profileRepeatReasoning;
+                    _profileResponseSettingsStatus = null;
+                    RefreshModelProfile();
+                    break;
             }
         }, token));
 
@@ -420,6 +460,15 @@ public sealed partial class HomeDiscoverPage
         _profileInferenceRamHeadroom = 0;
         _profileInferenceVramHeadroom = 0;
         _profileInferenceStatus = null;
+        _profileResponseSettings = null;
+        _profileResponseSettingsOpen = false;
+        _profileOutputLimit = null;
+        _profileTemperature = null;
+        _profileRepeatReasoning = false;
+        _profileRepetitionPenalty = null;
+        _profileSystemPromptMode = HomeModelSystemPromptMode.AppDefault;
+        _profileSystemPromptOverride = string.Empty;
+        _profileResponseSettingsStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -539,6 +588,31 @@ public sealed partial class HomeDiscoverPage
                 }
                 if (epoch != _profileEpoch || !_active) return;
                 ApplyProfileInference();
+            }
+            if (_responseSettings is not null)
+            {
+                var responseSettingsKey =
+                    HomeModelResponseSettingsRepository.ProfileKey(profileId, modelKey);
+                try
+                {
+                    _profileResponseSettings = await AwaitDiscoverSourceAsync(
+                        _responseSettings.GetAsync(responseSettingsKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileResponseSettings = null;
+                    _profileResponseSettingsStatus =
+                        "The saved advanced response settings are invalid and were left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileResponseSettings = null;
+                    _profileResponseSettingsStatus =
+                        "Advanced-response setting state is unavailable right now.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
+                ApplyProfileResponseSettings();
             }
             if (model.ContextLimit is > 0)
             {
@@ -822,6 +896,92 @@ public sealed partial class HomeDiscoverPage
         catch (InvalidOperationException)
         {
             _profileInferenceStatus = "Global inference-default state is unavailable right now.";
+        }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private void ApplyProfileResponseSettings()
+    {
+        var saved = _profileResponseSettings;
+        _profileOutputLimit = saved?.OutputLimitTokens;
+        _profileTemperature = saved?.Temperature;
+        _profileRepeatReasoning = saved?.RepeatReasoning ?? false;
+        _profileRepetitionPenalty = saved?.RepetitionPenalty;
+        _profileSystemPromptMode = saved?.SystemPromptMode ?? HomeModelSystemPromptMode.AppDefault;
+        _profileSystemPromptOverride = saved?.SystemPromptOverride ?? string.Empty;
+        _profileResponseSettingsOpen = false;
+    }
+
+    private HomeModelResponseSettingsRecord BuildProfileResponseSettings(string profileId,
+        string modelKey, long revision) =>
+        new(HomeModelResponseSettingsRepository.ProfileKey(profileId, modelKey), profileId, modelKey,
+            _profileOutputLimit, _profileTemperature, _profileRepeatReasoning,
+            _profileRepetitionPenalty, _profileSystemPromptMode, _profileSystemPromptOverride,
+            revision);
+
+    private HomeModelResponseSettingsValidation EvaluateResponseSettings()
+    {
+        var saved = _profileResponseSettings;
+        return HomeModelResponseSettingsEditor.Validate(BuildProfileResponseSettings(
+            saved?.ProfileId ?? string.Empty, saved?.ModelStableKey ?? string.Empty,
+            saved?.Revision ?? 1), new HomeModelResponseSettingsCapability());
+    }
+
+    private async Task SaveProfileResponseSettingsAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _responseSettings is null || _profileBusy) return;
+        var validation = EvaluateResponseSettings();
+        if (!validation.Succeeded)
+        {
+            _profileResponseSettingsStatus = validation.Explanation;
+            RefreshModelProfile();
+            return;
+        }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profileResponseSettingsStatus =
+                    "Sign in to a local profile before saving advanced response settings.";
+                return;
+            }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var expected = _profileResponseSettings?.Revision ?? 0;
+            var record = BuildProfileResponseSettings(profileId, modelKey, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _responseSettings.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileResponseSettingsStatus =
+                    "The advanced response settings changed elsewhere. Reopen the profile editor and try again.";
+                ApplyProfileResponseSettings();
+                return;
+            }
+            _profileResponseSettings = saved;
+            ApplyProfileResponseSettings();
+            _profileResponseSettingsOpen = true;
+            _profileResponseSettingsStatus = "Advanced response settings saved for this local profile. " +
+                HomeModelResponseSettingsEditor.OutputBoundary + " " +
+                HomeModelResponseSettingsEditor.SystemPromptBoundary;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _profileResponseSettingsStatus =
+                "The saved advanced response settings are invalid and were left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            _profileResponseSettingsStatus = "Advanced-response setting state is unavailable right now.";
         }
         finally
         {
@@ -1121,6 +1281,18 @@ public sealed partial class HomeDiscoverPage
             case "profile.inferenceVramHeadroom":
                 _profileInferenceVramHeadroom = ReadHeadroomGigabytes(value);
                 _profileInferenceStatus = null; break;
+            case "profile.responseOutputLimit":
+                _profileOutputLimit = ReadOptionalWholeNumber(value);
+                _profileResponseSettingsStatus = null; break;
+            case "profile.responseTemperature":
+                _profileTemperature = ReadOptionalDecimal(value);
+                _profileResponseSettingsStatus = null; break;
+            case "profile.responsePenalty":
+                _profileRepetitionPenalty = ReadOptionalDecimal(value);
+                _profileResponseSettingsStatus = null; break;
+            case "profile.responseSystemPromptOverride":
+                _profileSystemPromptOverride = value?.ToString() ?? string.Empty;
+                _profileResponseSettingsStatus = null; break;
             case "profile.contextTokens":
                 SetProfileContextTokens(ReadWholeNumber(value));
                 return true;
@@ -1153,6 +1325,22 @@ public sealed partial class HomeDiscoverPage
 
     private static long ReadHeadroomGigabytes(object? value) =>
         ReadOptionalGigabytes(value) ?? 0;
+
+    private static long? ReadOptionalWholeNumber(object? value)
+    {
+        var text = value?.ToString();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) &&
+            number > 0 ? number : null;
+    }
+
+    private static decimal? ReadOptionalDecimal(object? value)
+    {
+        var text = value?.ToString();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
+            ? number : null;
+    }
 
     private void RefreshModelProfile()
     {
@@ -1384,5 +1572,44 @@ public sealed partial class HomeDiscoverPage
                 _inferenceDevices.SelectedItems?.Add(choice);
         }
         finally { _profileInferenceUpdatingDevices = false; }
+        var responseSettingsValidation = EvaluateResponseSettings();
+        var responseCapability = new HomeModelResponseSettingsCapability();
+        _bindings.Set("profile.responseSettingsOpen", _profileResponseSettingsOpen);
+        _bindings.Set("profile.responseSettingsBodyVisible",
+            _profileResponseSettingsOpen && _responseSettings is not null);
+        _bindings.Set("profile.responseSettingsChevron", _profileResponseSettingsOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.responseSettingsAvailable", _responseSettings is not null);
+        _bindings.Set("profile.responseSettingsUnavailableVisible", _responseSettings is null);
+        _bindings.Set("profile.responseSettingsUnavailableReason", _responseSettings is null
+            ? "Advanced response settings are unavailable in this view."
+            : "");
+        _bindings.Set("profile.responseOutputLimit", _profileOutputLimit is { } outputLimit
+            ? outputLimit.ToString(CultureInfo.InvariantCulture) : string.Empty);
+        _bindings.Set("profile.responseTemperature", _profileTemperature is { } temperature
+            ? temperature.ToString(CultureInfo.InvariantCulture) : string.Empty);
+        _bindings.Set("profile.responseRepeatReasoning", _profileRepeatReasoning);
+        _bindings.Set("profile.responsePenalty", _profileRepetitionPenalty is { } penalty
+            ? penalty.ToString(CultureInfo.InvariantCulture) : string.Empty);
+        _bindings.Set("profile.responseSystemPromptAppDefault",
+            _profileSystemPromptMode == HomeModelSystemPromptMode.AppDefault);
+        _bindings.Set("profile.responseSystemPromptOverrideMode",
+            _profileSystemPromptMode == HomeModelSystemPromptMode.Override);
+        _bindings.Set("profile.responseSystemPromptOverride", _profileSystemPromptOverride);
+        _bindings.Set("profile.responseSystemPromptOverrideVisible",
+            _profileSystemPromptMode == HomeModelSystemPromptMode.Override);
+        _bindings.Set("profile.responseCapability",
+            HomeModelResponseSettingsEditor.DescribeCapability(responseCapability,
+                _profileSystemPromptMode, _profileOutputLimit is not null, _profileRepeatReasoning));
+        _bindings.Set("profile.responseValidation", responseSettingsValidation.Explanation);
+        _bindings.Set("profile.canSaveResponseSettings",
+            ProfileResponseSettingsAvailable && responseSettingsValidation.Succeeded);
+        _bindings.Set("profile.responseSettingsSaveReason", !ProfileResponseSettingsAvailable
+            ? "Advanced response settings are unavailable in this view."
+            : _profileBusy ? "Wait for the current profile action."
+            : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+            : responseSettingsValidation.Explanation);
+        _bindings.Set("profile.responseSettingsStatus", _profileResponseSettingsStatus ?? string.Empty);
+        _bindings.Set("profile.hasResponseSettingsStatus",
+            !string.IsNullOrWhiteSpace(_profileResponseSettingsStatus));
     }
 }
