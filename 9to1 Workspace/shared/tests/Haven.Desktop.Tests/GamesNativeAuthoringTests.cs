@@ -240,7 +240,7 @@ public sealed partial class GamesNativeAuthoringTests
             rotation = 0.785398
             scale = Vector2(2, 3)
             """ + "\n");
-        await using var host = new Mounted(rig);
+        await using var host = new Mounted(rig, 1080);
         await host.Open(rig); await host.Select("Player");
         Assert.Equal(GamesSceneViewKind.Perspective3D, host.Viewport.ViewKind);
         Assert.True(host.Get<NumericUpDown>("position-z").IsEffectivelyVisible);
@@ -260,6 +260,8 @@ public sealed partial class GamesNativeAuthoringTests
         var angle = host.Get<TextBlock>("auto-241");
         Assert.Equal("Angle", angle.Text);
         Assert.True(angle.IsEffectivelyVisible, "A Node2D must label its single rotation field as Angle.");
+        Assert.True(angle.Bounds.Width >= angle.DesiredSize.Width && angle.Bounds.Width >= 28,
+            $"The Angle label only received {angle.Bounds.Width:0.#} px of the {angle.DesiredSize.Width:0.#} px its own text needs.");
         Assert.True(host.Get<NumericUpDown>("position-x").IsEffectivelyVisible);
         Assert.True(host.Get<NumericUpDown>("scale-y").IsEffectivelyVisible);
         Assert.Equal(8m, host.Get<NumericUpDown>("position-x").Value);

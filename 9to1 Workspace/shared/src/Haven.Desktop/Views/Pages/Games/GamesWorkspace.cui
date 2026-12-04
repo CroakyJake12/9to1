@@ -240,30 +240,30 @@
                         <Text Text="Transform" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-224" />
                         <Button id="games-apply-transform" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Apply the typed transform values to the scene draft" AccessibleName="Apply the typed transform values" />
                       </Container>
-                      <Container Type="Grid" ColumnSizes="Auto Auto 6 Auto Auto 6 Auto Auto" CellGap="2" id="games-auto-227">
+                      <Container Type="Grid" ColumnSizes="Auto Auto Auto Auto Auto Auto Auto" CellGap="2" id="games-auto-227">
                         <Text Text="X" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-228" />
                         <Input id="games-position-x" Column="1" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X position" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="Y" Column="2" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-230" />
                         <Input id="games-position-y" Column="3" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y position" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="Z" Column="4" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis3D}" id="games-auto-232" />
-                        <Input id="games-position-z" Column="5" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z position" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
+                        <Input id="games-position-z" Column="6" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z position" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
                       </Container>
-                      <Container Type="Grid" ColumnSizes="Auto Auto 6 Auto Auto 6 Auto Auto" CellGap="2" id="games-auto-235">
+                      <Container Type="Grid" ColumnSizes="Auto Auto Auto Auto Auto Auto Auto" CellGap="2" id="games-auto-235">
                         <Text Text="X" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis3D}" id="games-auto-236" />
                         <Input id="games-rotation-x" Column="1" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X rotation in degrees" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
                         <Text Text="Y" Column="2" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis3D}" id="games-auto-238" />
                         <Input id="games-rotation-y" Column="3" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y rotation in degrees" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
                         <Text Text="Z" Column="4" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis3D}" id="games-auto-240" />
-                        <Text Text="Angle" Column="4" FontSize="10" FontWeight="600" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis2D}" id="games-auto-241" />
-                        <Input id="games-rotation-z" Column="5" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Rotation in degrees" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
+                        <Text Text="Angle" Column="5" FontSize="10" FontWeight="600" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis2D}" id="games-auto-241" />
+                        <Input id="games-rotation-z" Column="6" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Rotation in degrees" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                       </Container>
-                      <Container Type="Grid" ColumnSizes="Auto Auto 6 Auto Auto 6 Auto Auto" CellGap="2" id="games-auto-244">
+                      <Container Type="Grid" ColumnSizes="Auto Auto Auto Auto Auto Auto Auto" CellGap="2" id="games-auto-244">
                         <Text Text="X" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-245" />
                         <Input id="games-scale-x" Column="1" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local X scale" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="Y" Column="2" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-247" />
                         <Input id="games-scale-y" Column="3" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Y scale" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="Z" Column="4" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Axis3D}" id="games-auto-249" />
-                        <Input id="games-scale-z" Column="5" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z scale" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
+                        <Input id="games-scale-z" Column="6" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="Local Z scale" Width="64" Height="26" MinHeight="26" FontSize="12" Padding="6 0" IsVisible="{Binding Games.Axis3D}" />
                       </Container>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.HudInspector}" id="games-auto-253">
