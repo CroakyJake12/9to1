@@ -170,7 +170,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 if ((restoredView is "3d" or "2d" or "ui") && _sceneDocument is not null)
                     await ShowSceneViewAsync(restoredView, token);
                 else if (restoredView is "assets" or "settings" or "development")
+                {
                     SetWorkspaceView(restoredView);
+                    // The saved route is the owner's last normal destination. Present it
+                    // after restore; opening the project last presented Contents, so a
+                    // saved Project Settings or source route would otherwise not appear.
+                    Present();
+                }
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or EncoderFallbackException)
             { Label("status", "The saved project could not reopen: " + e.Message + " Select another project or retry."); }

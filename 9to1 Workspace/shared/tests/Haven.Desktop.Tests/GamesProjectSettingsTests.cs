@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -91,6 +93,17 @@ public sealed class GamesProjectSettingsTests
             File.WriteAllText(Path.Combine(Project, "forest.tscn"), "[gd_scene format=3]\n\n[node name=\"Forest\" type=\"Node3D\"]\n");
             File.WriteAllText(Path.Combine(Project, "main.tscn"), "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node\"]\n");
         }
+        public void SaveSettingsRoute()
+        {
+            var directory = Path.Combine(Paths.DataDirectory, "Games");
+            Directory.CreateDirectory(directory);
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("test"))).ToLowerInvariant();
+            File.WriteAllText(Path.Combine(directory, "workspace-" + hash + ".json"),
+                "{\"Schema\":1,\"Executable\":\"" + Path.Combine(Root, "engine") + "\","
+                + "\"Projects\":[{\"Root\":\"" + Project + "\",\"Name\":\"Disposable Settings\","
+                + "\"Pinned\":false,\"Scene\":\"main.tscn\",\"Node\":\".\",\"View\":\"settings\"}],"
+                + "\"SelectedRoot\":\"" + Project + "\",\"SelectedFile\":\"main.tscn\"}");
+        }
         public void Dispose() => Directory.Delete(Root, true);
     }
 
@@ -128,6 +141,21 @@ public sealed class GamesProjectSettingsTests
         var left = Lines(before); var right = Lines(after);
         Assert.Equal(left.Length, right.Length);
         return Enumerable.Range(0, left.Length).Where(index => left[index] != right[index]).ToArray();
+    }
+
+    [AvaloniaFact]
+    public async Task A_saved_settings_route_is_valid_and_restores_the_settings_destination()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        rig.SaveSettingsRoute();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+
+        Assert.Contains("Name · Disposable Settings", Control<TextBlock>(page, "settings-summary").Text);
+        Assert.True(Control<TextBlock>(page, "settings-summary").IsEffectivelyVisible,
+            "The saved settings route must restore the Project Settings destination.");
     }
 
     [Fact]

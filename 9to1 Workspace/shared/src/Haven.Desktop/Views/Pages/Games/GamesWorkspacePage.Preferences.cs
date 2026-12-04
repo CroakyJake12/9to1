@@ -207,7 +207,7 @@ internal sealed partial class GamesWorkspacePage
         {
             if (project is null || string.IsNullOrWhiteSpace(project.Root) || !Path.IsPathFullyQualified(project.Root)
                 || project.Root.Contains('\0') || project.Name is null || !seen.Add(PreferenceRootKey(project.Root))
-                || project.View is not ("auto" or "projects" or "3d" or "2d" or "ui" or "development")
+                || project.View is not ("auto" or "projects" or "3d" or "2d" or "ui" or "development" or "assets" or "settings")
                 || project.Scene is { } scene && (GodotDiagnostics.SafeProjectRelativePath(scene) != scene || !scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
                 || project.Node is { } node && (node.Length > 4096 || node.Any(char.IsControl)))
                 throw new InvalidDataException("The Games workspace contains an invalid or duplicate project entry. Its contents were preserved.");
