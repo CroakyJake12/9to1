@@ -10,7 +10,9 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     private readonly Func<string> _section;
     private readonly CuiViewModel _values = new();
     private long _revision;
-    private bool _showLabels;
+    private bool _compact, _navigationOpen;
+    internal bool Compact => _compact;
+    internal bool NavigationOpen => _navigationOpen;
 
     public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool libraryAvailable, bool assistantsAvailable,
         bool exploreAvailable = false, bool specialistsAvailable = false)
@@ -38,22 +40,33 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 
     public void SetViewportWidth(double width)
     {
-        _showLabels = width > 750;
-        _values.Set("rail.showLabels", _showLabels);
+        _compact = width is > 0 and <= 750;
+        if (!_compact) _navigationOpen = false;
+        _values.Set("rail.compact", _compact);
+        _values.Set("rail.navigationOpen", _navigationOpen);
         UpdateRailDimensions();
-        _values.Set("newTab.contentPadding", _showLabels ? "30 26 30 38" : "18 22 18 32");
+        _values.Set("newTab.contentPadding", _compact ? "18 22 18 32" : "30 26 30 38");
         _values.Set("newTab.showActionLabels", width >= 470);
+    }
+
+    internal void SetNavigationOpen(bool open)
+    {
+        _navigationOpen = _compact && open;
+        _values.Set("rail.navigationOpen", _navigationOpen);
+        Refresh();
     }
 
     private void UpdateRailDimensions()
     {
-        _values.Set("rail.sidebarWidth", _showLabels ? 234d : 68d);
-        _values.Set("rail.itemWidth", _showLabels ? 210d : 52d);
-        _values.Set("rail.brandWidth", _showLabels ? 124d : 52d);
-        _values.Set("rail.sidebarPadding", _showLabels ? "12 24 12 12" : "8 10 8 12");
-        _values.Set("rail.itemPadding", _showLabels ? "14 9" : "0 9");
-        _values.Set("rail.itemContentAlignment", _showLabels ? "Left" : "Center");
-        _values.Set("rail.brandPadding", _showLabels ? "10 5 14 5" : "11 5");
+        _values.Set("rail.showLabels", true);
+        _values.Set("rail.sidebarWidth", _compact ? double.NaN : 234d);
+        _values.Set("rail.sidebarSpan", _compact ? 2 : 1);
+        _values.Set("rail.itemWidth", _compact ? double.PositiveInfinity : 210d);
+        _values.Set("rail.brandWidth", 124d);
+        _values.Set("rail.sidebarPadding", _compact ? "12 8 12 12" : "12 24 12 12");
+        _values.Set("rail.itemPadding", "14 9");
+        _values.Set("rail.itemContentAlignment", "Left");
+        _values.Set("rail.brandPadding", "10 5 14 5");
     }
 
     public bool TryGetValue(string path, out object? value)
@@ -76,7 +89,10 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
             "rail.dashboardSelected" => section == "dashboard",
             "rail.modelsSelected" => section == "models",
             "rail.settingsSelected" => section == "settings",
-            "rail.homeVisible" => section != "settings",
+            "rail.homeVisible" => section != "settings" && (!_compact || _navigationOpen),
+            "rail.menuVisible" => section != "settings" && _compact,
+            "rail.mainVisible" => !_navigationOpen,
+            "rail.menuLabel" => _navigationOpen ? "Close navigation" : "Home navigation",
             "rail.pageGap" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? 0d : 8d,
             "rail.customCanvas" => section == "newtab",
             "rail.pagePadding" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? "0" : "16",

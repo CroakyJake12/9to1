@@ -7,12 +7,17 @@
     <Action name="ChooseNewTabShortcutTarget" command="home.newtab-shortcut-choose" parameter="{Binding target.Id}" />
     <Action name="ChooseNewTabShortcutIcon" command="home.newtab-shortcut-icon-select" parameter="{Binding icon.Key}" />
   </Actions>
-  <!-- At desktop widths the Home rail shows labels beside its icons. Compact widths keep the
-       same actions, names and keyboard tooltips. Settings stays below the scrolling destinations. -->
+  <!-- The same sidebar becomes a temporary, fully labelled panel at compact widths. -->
   <Theme Name="user_preference">
     <Page AccessibleName="9to1 Home" OwnsBackdrop="True">
-      <Container id="unified-home-root" Type="Grid" ColumnSizes="Auto 1fr" RowSizes="1fr" Background="{Resource CuiWorkspaceBrush}">
-        <Container id="home-sidebar" Width="{Binding rail.sidebarWidth, fallback=68}" IsVisible="{Binding rail.homeVisible, fallback=true}"
+      <Container id="unified-home-root" Type="Grid" ColumnSizes="Auto 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceBrush}">
+        <Container Row="0" ColumnSpan="2" Type="Horizontal Stack" Padding="12 8"
+                   IsVisible="{Binding rail.menuVisible, fallback=false}" Background="{Resource CuiBackgroundBrush}">
+          <Button id="home-navigation-toggle" Action="home.navigation-toggle" Content="{Binding rail.menuLabel}"
+                  AccessibleName="{Binding rail.menuLabel}" Selected="{Binding rail.navigationOpen, fallback=false}"
+                  MinHeight="40" CornerRadius="12" />
+        </Container>
+        <Container id="home-sidebar" Row="1" ColumnSpan="{Binding rail.sidebarSpan, fallback=1}" Width="{Binding rail.sidebarWidth, fallback=234}" IsVisible="{Binding rail.homeVisible, fallback=true}"
                    Role="navigation" AccessibleName="Home navigation" Type="Grid" RowSizes="Auto 1fr Auto"
                    Padding="{Binding rail.sidebarPadding}" CellGap="4" Background="{Resource CuiBackgroundBrush}" BorderWidth="0">
           <Button id="home-brand" Action="home.newtab" AccessibleName="Home" Tooltip="Home"
@@ -130,9 +135,9 @@
           </Container>
         </Container>
         <!-- This retained backdrop is also the owner of the user's independent New Tab background. -->
-        <Container id="home-canvas" Column="1" Type="Overlay" IsHitTestVisible="False"
+        <Container id="home-canvas" Row="1" Column="1" Type="Overlay" IsHitTestVisible="False"
                    IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiWorkspaceBrush}" />
-        <Container id="home-main" Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
+        <Container id="home-main" Row="1" Column="1" IsVisible="{Binding rail.mainVisible, fallback=true}" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
           <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False"
                      VerticalAlignment="Top" MaxWidth="1120" Padding="{Binding newTab.contentPadding, fallback=12 16 12 16}"

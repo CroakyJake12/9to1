@@ -55,6 +55,22 @@ internal sealed partial class UnifiedHomePage
             }).ToArray());
     }
 
+    private void SetCompactNavigationOpen(bool open, bool restoreFocus)
+    {
+        _railBindings.SetNavigationOpen(open);
+        if (!restoreFocus) return;
+        var target = open ? "home-newtab" : "home-navigation-toggle";
+        FocusAfterSelection(() => this.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.Name == target && button.IsEffectivelyVisible)?.Focus(NavigationMethod.Tab));
+    }
+
+    private void OnCompactNavigationKey(object? sender, KeyEventArgs args)
+    {
+        if (!IsAlive || !_railBindings.NavigationOpen || args.Key != Key.Escape) return;
+        args.Handled = true;
+        SetCompactNavigationOpen(false, restoreFocus: true);
+    }
+
     private async Task LoadHomeSidebarAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
     {
         if (_homeSidebar is not { } owner) return;

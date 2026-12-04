@@ -153,6 +153,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _loader.BindAuthoredControl("home-newtab-date", _ => _newTabDate);
         _loader.BindAuthoredControl("home-newtab-greeting", _ => _newTabGreeting);
         _loader.BindAuthoredControl("home-newtab-shortcuts", _ => _newTabShortcuts = new("Grid"));
+        AddHandler(KeyDownEvent, OnCompactNavigationKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         RegisterNewTabCustomisation(newTabLayout);
         RegisterNewTabShortcuts();
         // V7 Explore no longer owns widget presentation or reads widget feeds. Keep the old records for migration.
@@ -211,6 +212,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     }
 
     public bool? IsActionAvailable(string command) => IsAlive && (
+        command == "home.navigation-toggle" ? _railBindings.Compact && _section != "settings" :
         command.StartsWith(HomeSidebarPrefix, StringComparison.Ordinal) ? HomeSidebarActionAvailable(command) :
         command.StartsWith(NewTabCustomisationPrefix, StringComparison.Ordinal) ? NewTabCustomisationActionAvailable(command) :
         command.StartsWith(NewTabShortcutPrefix, StringComparison.Ordinal) ? NewTabShortcutActionAvailable(command) :
@@ -238,8 +240,15 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         return new(_work.RunAsync(async original =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
+            if (_railBindings.NavigationOpen && command is "home.dashboard" or "home.apps" or "home.models" or
+                "home.specialists" or "home.settings" or "home.library" or "home.open-explore" or "home.newtab" or
+                "home.account" or "home.assistants" or "home.mesh")
+                SetCompactNavigationOpen(false, restoreFocus: true);
             switch (command)
             {
+                case "home.navigation-toggle":
+                    SetCompactNavigationOpen(!_railBindings.NavigationOpen, restoreFocus: true);
+                    break;
                 case var _ when command.StartsWith(HomeSidebarPrefix, StringComparison.Ordinal):
                     await DispatchHomeSidebarAsync(command, parameter, original, linked.Token); break;
                 case var _ when command.StartsWith(NewTabCustomisationPrefix, StringComparison.Ordinal):
@@ -427,6 +436,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (section != "explore") _explore?.Deactivate();
         if (section != "specialists") _specialists?.Deactivate();
         _section = section;
+        if (_railBindings.NavigationOpen) SetCompactNavigationOpen(false, restoreFocus: false);
         if (section != "newtab")
         {
             if (_homeSidebarOpen) { _homeSidebarOpen = false; PublishHomeSidebar(); }
@@ -437,7 +447,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _railBindings.Refresh();
         if (focusRailButton is not null)
             FocusAfterSelection(() => this.GetVisualDescendants().OfType<Button>()
-                .SingleOrDefault(button => button.Name == focusRailButton)?.Focus(NavigationMethod.Tab));
+                .SingleOrDefault(button => button.Name == (_railBindings.Compact ? "home-navigation-toggle" : focusRailButton))?.Focus(NavigationMethod.Tab));
         Set(_searchRow!, "IsVisible", section == "newtab");
         RefreshNewTabClock();
         _viewport.IsVisible = section != "newtab";
@@ -1085,6 +1095,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (!_stopped) throw new InvalidOperationException("The original Home children must finish closing before detachment.");
         // The scoped-appearance observation was retired in StopAsync before the loaders tore down.
         _search.KeyDown -= OnSearchKey;
+        RemoveHandler(KeyDownEvent, OnCompactNavigationKey);
         _search.TextChanged -= OnSearchTextChanged;
         CleanUpNewTabCustomisation();
         if (_dashboard is not null)

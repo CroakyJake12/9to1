@@ -15,6 +15,71 @@ namespace Haven.Desktop.Tests;
 public sealed partial class UnifiedHomeContentTests
 {
     [AvaloniaFact]
+    public async Task Compact_Home_navigation_opens_a_labelled_panel_and_restores_focus_and_input()
+    {
+        var page = new UnifiedHomePage(Request("browse://newtab"), new Registry(),
+            () => throw new InvalidOperationException("Opening navigation must not open Dashboard."),
+            () => throw new InvalidOperationException("Opening navigation must not load a model."),
+            (_, _) => throw new InvalidOperationException("Opening or closing navigation must not navigate."),
+            (_, _) => throw new InvalidOperationException("Opening navigation must not create a draft."));
+        var window = Show(page);
+        try
+        {
+            window.Width = 395;
+            window.Height = 640;
+            await page.InitializeAsync(CancellationToken.None);
+            SettleFixtureLayout(window);
+            var menu = SettingsControl<Button>(page, "home-navigation-toggle");
+            var search = SettingsControl<TextBox>(page, "home-search");
+            var sidebar = SettingsControl<Control>(page, "home-sidebar");
+            Assert.True(menu.IsEffectivelyVisible);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.False(sidebar.IsEffectivelyVisible);
+            search.Text = "Keep this search";
+
+            ClickSettingsButton(window, menu);
+            await page.WhenActionsIdleAsync();
+            SettleFixtureLayout(window);
+            Assert.True(sidebar.IsEffectivelyVisible);
+            Assert.False(search.IsEffectivelyVisible);
+            Assert.Equal("Close navigation", menu.Content);
+            Assert.InRange(sidebar.Bounds.Width, 380, 395);
+            var explore = HomeRailButton(page, "home-newtab", "Explore");
+            Assert.True(explore.IsFocused);
+            Assert.Contains(explore.GetVisualDescendants().OfType<TextBlock>(),
+                label => label.IsEffectivelyVisible && label.Text == "Explore");
+
+            PressSettingsKey(window, PhysicalKey.Escape);
+            SettleFixtureLayout(window);
+            Assert.False(sidebar.IsEffectivelyVisible);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.True(menu.IsFocused);
+            Assert.Equal("Keep this search", search.Text);
+
+            ClickSettingsButton(window, menu);
+            await page.WhenActionsIdleAsync();
+            SettleFixtureLayout(window);
+            ClickSettingsButton(window, explore);
+            await page.WhenActionsIdleAsync();
+            SettleFixtureLayout(window);
+            Assert.False(sidebar.IsEffectivelyVisible);
+            Assert.True(search.IsEffectivelyVisible);
+            Assert.True(menu.IsFocused);
+
+            window.Width = 1280;
+            SettleFixtureLayout(window);
+            Assert.False(menu.IsEffectivelyVisible);
+            Assert.True(sidebar.IsEffectivelyVisible);
+            Assert.True(search.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            await page.CloseAndDrainAsync();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Home_sidebar_persists_optional_placements_and_restores_defaults_without_touching_other_settings()
     {
         var token = TestContext.Current.CancellationToken;
