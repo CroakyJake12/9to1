@@ -207,12 +207,12 @@ internal sealed partial class GamesWorkspacePage
         var plugins = CountPlugins(_settings.FirstOrDefault(setting =>
             setting.Section.Equals("[editor_plugins]", StringComparison.Ordinal)
             && string.Equals(setting.Key, "enabled", StringComparison.Ordinal))?.Value);
-        return "Name · " + name + " · Main level · " + main + " · Window · " + window
-            + " · Rendering · " + renderer + " · Physics · " + physics
+        return "Name · " + name + " · Main · " + main + " · Window " + window
+            + " · Renderer " + renderer + " · Physics " + physics
             + " · " + input + (input == 1 ? " input action" : " input actions")
             + " · " + dependencies + (dependencies == 1 ? " dependency" : " dependencies")
-            + " · " + plugins + (plugins == 1 ? " editor plugin" : " editor plugins")
-            + " · " + _settingsPresets.Count + (_settingsPresets.Count == 1 ? " export preset" : " export presets");
+            + " · " + plugins + (plugins == 1 ? " plugin" : " plugins")
+            + " · " + _settingsPresets.Count + (_settingsPresets.Count == 1 ? " preset" : " presets");
     }
 
     private static int CountPlugins(string? literal)

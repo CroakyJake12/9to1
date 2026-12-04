@@ -197,12 +197,12 @@ public sealed class GamesProjectSettingsTests
         // The real saved groups, values and counts are visible before any edit.
         var summary = Control<TextBlock>(page, "settings-summary").Text!;
         Assert.Contains("Name · Disposable Settings", summary);
-        Assert.Contains("Window · 1280×720", summary);
-        Assert.Contains("Rendering · gl_compatibility", summary);
-        Assert.Contains("Physics · Jolt Physics", summary);
+        Assert.Contains("Window 1280×720", summary);
+        Assert.Contains("Renderer gl_compatibility", summary);
+        Assert.Contains("Physics Jolt Physics", summary);
         Assert.Contains("1 input action", summary);
-        Assert.Contains("1 editor plugin", summary);
-        Assert.Contains("2 export presets", summary);
+        Assert.Contains("1 plugin", summary);
+        Assert.Contains("2 presets", summary);
         var list = Control<SelectingItemsControl>(page, "settings-keys");
         Assert.True(list.ItemCount >= 12, "Every real saved setting must be listed; got " + list.ItemCount + ".");
 
