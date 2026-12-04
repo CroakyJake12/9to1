@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Haven.Application;
@@ -50,8 +52,8 @@ public sealed class GamesWorkspaceSprintTests
     private sealed class Mount : IDisposable
     {
         private readonly Window _window;
-        public Mount(Control page, int width = 1180)
-        { _window = new Window { Content = page, Width = width, Height = 900 }; _window.Show(); _window.UpdateLayout(); }
+        public Mount(Control page, int width = 1180, int height = 900)
+        { _window = new Window { Content = page, Width = width, Height = height }; _window.Show(); _window.UpdateLayout(); }
         public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
         public void Dispose() => _window.Close();
     }
@@ -507,6 +509,51 @@ public sealed class GamesWorkspaceSprintTests
             [StorageFile(first)]), token); mount.Refresh();
         Assert.Contains("kept 1 existing file", Control<TextBlock>(page, "status").Text);
         Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "notes", "incoming-one.png")));
+    }
+
+    [AvaloniaFact]
+    public async Task A_short_window_keeps_the_contents_filter_sort_and_search_visible_and_trims_folder_names()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        // Many folders push the navigation card past a short window unless the
+        // folder list itself is bounded and scrolls.
+        for (var index = 0; index < 14; index++)
+            Directory.CreateDirectory(Path.Combine(rig.Project, "level-" + index.ToString("00")));
+        Directory.CreateDirectory(Path.Combine(rig.Project, "addons", "9to1_level_runtime"));
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page, height: 700);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        var folders = Control<ListBox>(page, "contents-folders");
+        Assert.True(folders.Bounds.Height > 0);
+        // The authored page bounds the folder list so the kind filter, sort order
+        // and search beneath it stay in the visible browser area at a short height.
+        Assert.True(folders.Bounds.Height <= 171, "The folder list must scroll inside its bounded card.");
+        static Rect Bounds(Visual control, Visual pane)
+        {
+            var origin = control.TranslatePoint(default, pane)
+                ?? throw new InvalidOperationException("The contents controls must share the page layout.");
+            return new Rect(origin, control.Bounds.Size);
+        }
+        foreach (var key in new[] { "file-kind", "file-sort", "file-search" })
+        {
+            var control = Control<Control>(page, key);
+            Assert.True(control.IsEffectivelyVisible, key + " must stay visible");
+            var bounds = Bounds(control, page);
+            Assert.True(bounds.Height > 0, key + " must have a real height");
+            Assert.True(bounds.Bottom <= page.Bounds.Height, key + " must stay inside the page");
+        }
+
+        // A deep folder is trimmed with an ellipsis rather than cut mid-word, and
+        // the full project-relative path stays available as the item's tooltip.
+        var label = folders.GetVisualDescendants().OfType<ListBoxItem>()
+            .Select(item => item.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault())
+            .FirstOrDefault(text => text?.Text is { } value && value.Contains("9to1_level_runtime", StringComparison.Ordinal));
+        Assert.NotNull(label);
+        Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
+        Assert.Equal(label.Text, ToolTip.GetTip(label));
     }
 
     [AvaloniaFact]

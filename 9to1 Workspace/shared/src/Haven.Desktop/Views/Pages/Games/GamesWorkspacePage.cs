@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -85,7 +86,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("contents-icon", new Image { Width = 18, Height = 18 });
         Mount("contents-detail-icon", new Image { Width = 20, Height = 20 });
         Mount("contents-detail-preview", new Image { Stretch = Stretch.Uniform, MaxHeight = 180 });
-        Mount("contents-folders", new ListBox());
+        Mount("contents-folders", CreateFolderChoiceList());
         Mount("asset-tiles", CreateAssetTileList());
         foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
             "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play contents-view-list contents-view-grid").Split(' '))

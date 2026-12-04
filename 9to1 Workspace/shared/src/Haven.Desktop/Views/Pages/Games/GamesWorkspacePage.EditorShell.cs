@@ -295,6 +295,27 @@ internal sealed partial class GamesWorkspacePage
             : "Creating at the project root.");
     }
 
+    /// <summary>Contents lists folders at every depth. A long relative path is
+    /// trimmed with an ellipsis instead of being cut mid-word, and the complete
+    /// label stays available as the item's tooltip. The list is height-bounded by
+    /// the authored page so the kind filter, sort order and search under it stay
+    /// reachable without scrolling the whole browser body.</summary>
+    private static ListBox CreateFolderChoiceList() => new()
+    {
+        ItemTemplate = new FuncDataTemplate<FolderChoice>((choice, _) =>
+        {
+            var label = choice?.Label ?? "";
+            var text = new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            if (label.Length > 0) ToolTip.SetTip(text, label);
+            return text;
+        })
+    };
+
     private ListBox CreateAssetTileList() => new()
     {
         Name = "games-asset-tiles",
