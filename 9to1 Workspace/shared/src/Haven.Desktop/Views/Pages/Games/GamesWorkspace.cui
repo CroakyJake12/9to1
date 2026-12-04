@@ -132,7 +132,6 @@
                   </Container>
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-133" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-134">
-                    <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-135" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-136">
                     <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Frame scene (F)" AccessibleName="Frame the whole scene">
                       <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />

@@ -376,6 +376,7 @@ internal sealed partial class GamesWorkspacePage
                 DemandSaved();
                 if (Select("scene-picker").SelectedItem is SceneChoice choice)
                 { await OpenSourceAsync(choice.RelativePath, token); await ShowSceneViewAsync(_activeView == "ui" ? "ui" : _activeView == "2d" ? "2d" : "3d", token); }
+                else Label("status", "Choose a scene from the scene list, then open it.");
                 break;
             case "scene-source": SetWorkspaceView("development"); break;
             case "entity-source":

@@ -155,6 +155,14 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await CopySelectedContentsPathAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); return; }
             if (control && e.Key == Key.S)
             { e.Handled = true; await ActAsync(IsSceneSource ? "save-scene" : "save"); return; }
+            // The scene toolbar advertises New scene (Ctrl+N) and Open a scene
+            // (Ctrl+O); both must actually work, including while a draft is typed.
+            // Neither shortcut discards a draft: New only reveals its panel, and
+            // Open refuses through the same saved-draft gate as its button.
+            if (control && e.Key == Key.N)
+            { e.Handled = true; await ActAsync("new-scene"); return; }
+            if (control && e.Key == Key.O)
+            { e.Handled = true; await ActAsync("open-scene"); return; }
             if (control && e.Key == Key.Z && !editingText)
             { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "history-redo" : "history-undo"); return; }
             if (control && e.Key == Key.Y && !editingText)
