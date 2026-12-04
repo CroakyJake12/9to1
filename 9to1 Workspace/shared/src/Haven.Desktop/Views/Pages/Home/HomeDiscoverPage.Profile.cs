@@ -17,6 +17,7 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelProfileRepository? _modelProfiles;
     private readonly IHomeModelContextPolicyRepository? _contextPolicies;
     private readonly IHomeModelMeshPreferenceRepository? _meshPreferences;
+    private readonly IHomeModelResponsePreferenceRepository? _responsePreferences;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -39,6 +40,11 @@ public sealed partial class HomeDiscoverPage
     private bool _profileMeshRemoteEndpoint;
     private bool _profileMeshOpen;
     private string? _profileMeshStatus;
+    private HomeModelResponsePreferenceRecord? _profileResponse;
+    private HomeModelMemoryMode _profileMemory = HomeModelMemoryMode.On;
+    private string _profilePersonality = string.Empty;
+    private string _profileInstructions = string.Empty;
+    private string? _profileResponseStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -70,6 +76,8 @@ public sealed partial class HomeDiscoverPage
         "models.profile-mesh-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
         "models.profile-mesh-weights" or "models.profile-mesh-endpoint" => IsProfileView &&
             ProfileModelCurrent && _meshPreferences is not null && !_profileBusy,
+        "models.profile-memory" or "models.profile-response-save" => IsProfileView &&
+            ProfileModelCurrent && _responsePreferences is not null && !_profileBusy,
         _ => null,
     };
 
@@ -124,6 +132,11 @@ public sealed partial class HomeDiscoverPage
                     _profileMeshSyncWeights = false;
                     _profileMeshRemoteEndpoint = false;
                     _profileMeshStatus = null;
+                    _profileResponse = null;
+                    _profileMemory = HomeModelMemoryMode.On;
+                    _profilePersonality = string.Empty;
+                    _profileInstructions = string.Empty;
+                    _profileResponseStatus = null;
                     ShowView("profile");
                     await ReadModelProfileAsync(++_profileEpoch, cancellation);
                     break;
@@ -177,6 +190,18 @@ public sealed partial class HomeDiscoverPage
                     _profileMeshRemoteEndpoint = !_profileMeshRemoteEndpoint;
                     await SaveProfileMeshAsync(cancellation);
                     break;
+                case "models.profile-memory":
+                    if (parameter is string modeName && Enum.TryParse<HomeModelMemoryMode>(modeName, out var mode) &&
+                        Enum.IsDefined(mode))
+                    {
+                        _profileMemory = mode;
+                        _profileResponseStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-response-save":
+                    await SaveProfileResponseAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -214,6 +239,16 @@ public sealed partial class HomeDiscoverPage
                 if (epoch != _profileEpoch || !_active) return;
             }
             ApplyProfileMesh();
+            if (_responsePreferences is not null)
+            {
+                var responseKey = HomeModelResponsePreferenceRepository.ProfileKey(profileId, modelKey);
+                try { _profileResponse = await AwaitDiscoverSourceAsync(_responsePreferences.GetAsync(responseKey, token)); }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException) { _profileResponse = null; _profileResponseStatus = "The saved response preferences are invalid and were left unchanged."; }
+                catch (InvalidOperationException) { _profileResponse = null; _profileResponseStatus = "Response-preference state is unavailable right now."; }
+                if (epoch != _profileEpoch || !_active) return;
+            }
+            ApplyProfileResponse();
             if (model.ContextLimit is > 0)
             {
                 var contextKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
@@ -264,6 +299,13 @@ public sealed partial class HomeDiscoverPage
         _profileShowInPicker = _profileRecord?.ShowInPicker ?? true;
         _profileContextEditing = false;
         _profileStatus = null;
+    }
+
+    private void ApplyProfileResponse()
+    {
+        _profileMemory = _profileResponse?.Memory ?? HomeModelMemoryMode.On;
+        _profilePersonality = _profileResponse?.Personality ?? string.Empty;
+        _profileInstructions = _profileResponse?.CustomInstructions ?? string.Empty;
     }
 
     private void ApplyProfileMesh()
@@ -344,6 +386,49 @@ public sealed partial class HomeDiscoverPage
         _profileContextStatus = null;
         if (_profileModel is { } model) ApplyProfileContext(model);
         RefreshModelProfile();
+    }
+
+    private async Task SaveProfileResponseAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _responsePreferences is null || _profileBusy) return;
+        var validation = HomeModelResponsePreferenceEditor.Validate(
+            _profileMemory, _profilePersonality, _profileInstructions);
+        if (!validation.Succeeded)
+        { _profileResponseStatus = validation.Explanation; RefreshModelProfile(); return; }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileResponseStatus = "Sign in to a local profile before saving response preferences."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var key = HomeModelResponsePreferenceRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileResponse?.Revision ?? 0;
+            var record = new HomeModelResponsePreferenceRecord(key, profileId, modelKey, _profileMemory,
+                validation.Personality ?? string.Empty, validation.CustomInstructions ?? string.Empty,
+                expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(_responsePreferences.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileResponseStatus = "The response preferences changed elsewhere. Reopen the profile editor and try again.";
+                ApplyProfileResponse();
+                return;
+            }
+            _profileResponse = saved;
+            ApplyProfileResponse();
+            _profileResponseStatus = "Response preferences saved for this local profile.";
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException) { _profileResponseStatus = "The saved response preferences are invalid and were left unchanged."; }
+        catch (InvalidOperationException) { _profileResponseStatus = "Response-preference state is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
     }
 
     private async Task SaveProfileMeshAsync(CancellationToken token)
@@ -478,6 +563,10 @@ public sealed partial class HomeDiscoverPage
             case "profile.name": _profileName = value?.ToString() ?? string.Empty; break;
             case "profile.description": _profileDescription = value?.ToString() ?? string.Empty; break;
             case "profile.roleDescription": _profileRoleDescription = value?.ToString() ?? string.Empty; break;
+            case "profile.personality": _profilePersonality = value?.ToString() ?? string.Empty;
+                _profileResponseStatus = null; break;
+            case "profile.instructions": _profileInstructions = value?.ToString() ?? string.Empty;
+                _profileResponseStatus = null; break;
             case "profile.contextTokens":
                 var tokens = value switch
                 {
@@ -577,5 +666,21 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.meshUnavailableReason", _meshPreferences is null
             ? "Mesh preferences are unavailable in this view."
             : "");
+        var responseValidation = HomeModelResponsePreferenceEditor.Validate(
+            _profileMemory, _profilePersonality, _profileInstructions);
+        _bindings.Set("profile.memoryOn", _profileMemory == HomeModelMemoryMode.On);
+        _bindings.Set("profile.memorySeparate", _profileMemory == HomeModelMemoryMode.Separate);
+        _bindings.Set("profile.memoryOff", _profileMemory == HomeModelMemoryMode.Off);
+        _bindings.Set("profile.memoryExplanation", HomeModelResponsePreferenceEditor.Description(_profileMemory) +
+            " A memory choice does not grant access to other accounts, devices, assistants or data.");
+        _bindings.Set("profile.personality", _profilePersonality);
+        _bindings.Set("profile.instructions", _profileInstructions);
+        _bindings.Set("profile.responseExplanation", responseValidation.Explanation);
+        _bindings.Set("profile.responseStatus", _profileResponseStatus ?? string.Empty);
+        _bindings.Set("profile.hasResponseStatus", !string.IsNullOrWhiteSpace(_profileResponseStatus));
+        _bindings.Set("profile.responseAvailable", _responsePreferences is not null);
+        _bindings.Set("profile.responseUnavailableVisible", _responsePreferences is null);
+        _bindings.Set("profile.canSaveResponse", IsProfileView && ProfileModelCurrent &&
+            _responsePreferences is not null && !_profileBusy && responseValidation.Succeeded);
     }
 }

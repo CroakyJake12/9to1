@@ -18,6 +18,10 @@
     <Action name="ToggleProfileMeshSettings" command="models.profile-mesh-settings" />
     <Action name="ToggleProfileMeshWeights" command="models.profile-mesh-weights" />
     <Action name="ToggleProfileMeshEndpoint" command="models.profile-mesh-endpoint" />
+    <Action name="ProfileMemoryOn" command="models.profile-memory" parameter="On" />
+    <Action name="ProfileMemorySeparate" command="models.profile-memory" parameter="Separate" />
+    <Action name="ProfileMemoryOff" command="models.profile-memory" parameter="Off" />
+    <Action name="SaveProfileResponse" command="models.profile-response-save" />
     <Action name="ToggleProfileShowInPicker" command="models.profile-show-in-picker" />
     <Action name="ToggleProfileRoleSettings" command="models.profile-role-settings" />
     <Action name="SaveModelProfile" command="models.profile-save" />
@@ -274,9 +278,25 @@
               <Text Text="The role is saved as instructions for this profile. It does not change the model's weights, capabilities or permissions, and assigning it through a specialist remains a separate capability." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
-          <Container id="profile-section-response-preferences" Type="Vertical Stack" CellGap="4">
+          <Container id="profile-section-response-preferences" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Text id="profile-heading-response-preferences" Text="Response Preferences" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-response-preferences" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-response-unavailable" Text="Response preferences are unavailable in this view." IsVisible="{Binding profile.responseUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-response-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.responseAvailable, fallback=false}">
+              <Text Text="Memory" FontSize="13" FontWeight="650" />
+              <Container id="profile-memory-choices" Type="Grid" ColumnSizes="1fr 1fr 1fr" CellGap="6">
+                <Button id="profile-memory-on" Content="On" Action="ProfileMemoryOn" Selected="{Binding profile.memoryOn, fallback=false}" MinHeight="34" />
+                <Button id="profile-memory-separate" Column="1" Content="Separate" Action="ProfileMemorySeparate" Selected="{Binding profile.memorySeparate, fallback=false}" MinHeight="34" />
+                <Button id="profile-memory-off" Column="2" Content="Off" Action="ProfileMemoryOff" Selected="{Binding profile.memoryOff, fallback=false}" MinHeight="34" />
+              </Container>
+              <Text id="profile-memory-explanation" Text="{Binding profile.memoryExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Personality" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-personality" Type="Text" Text="{Binding profile.personality}" PlaceholderText="Describe the tone and style for this profile" AccessibleName="Personality settings" />
+              <Text Text="Custom instructions" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-instructions" Type="Text" Text="{Binding profile.instructions}" PlaceholderText="Add profile-specific instructions" AccessibleName="Custom instructions" />
+              <Text id="profile-response-explanation" Text="{Binding profile.responseExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-status" Text="{Binding profile.responseStatus}" IsVisible="{Binding profile.hasResponseStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Button id="profile-response-save" Content="Save response preferences" Action="SaveProfileResponse" IsEnabled="{Binding profile.canSaveResponse, fallback=false}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+            </Container>
           </Container>
           <Container id="profile-section-model-profile" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-model-profile" Text="Model Profile" FontSize="17" FontWeight="750" />
