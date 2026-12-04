@@ -33,6 +33,42 @@
     <Action name="SaveProfileContext" command="models.profile-context-save" />
     <Action name="EditProfileContext" command="models.profile-context-edit" />
     <Action name="CancelProfileContext" command="models.profile-context-cancel" />
+    <Action name="ToggleProfileAdvancedRoleSettings" command="models.profile-advanced-role-settings" />
+    <Action name="ToggleProfileRoleEnabled" command="models.profile-role-enabled" />
+    <Action name="ToggleProfileRoleAssignment" command="models.profile-role-assignment" />
+    <Action name="ToggleProfileRolePreemption" command="models.profile-role-preemption" />
+    <Action name="ToggleProfileRoleBackground" command="models.profile-role-background" />
+    <Action name="ProfileRoleTypeDefault" command="models.profile-role-type" parameter="Default" />
+    <Action name="ProfileRoleTypeMentor" command="models.profile-role-type" parameter="Mentor" />
+    <Action name="ProfileRoleTypeCoordinator" command="models.profile-role-type" parameter="Coordinator" />
+    <Action name="ProfileRoleTypeWorker" command="models.profile-role-type" parameter="Worker" />
+    <Action name="ProfileRoleTypeSwarmWorker" command="models.profile-role-type" parameter="SwarmWorker" />
+    <Action name="ProfileRoleTypeReview" command="models.profile-role-type" parameter="Review" />
+    <Action name="ProfileRoleTypeSafety" command="models.profile-role-type" parameter="Safety" />
+    <Action name="ProfileRoleLoadAutomatically" command="models.profile-role-load" parameter="Automatically" />
+    <Action name="ProfileRoleLoadOnDemand" command="models.profile-role-load" parameter="OnDemand" />
+    <Action name="ProfileRoleLoadOnStartup" command="models.profile-role-load" parameter="OnStartup" />
+    <Action name="ProfileRoleLoadWhenIdle" command="models.profile-role-load" parameter="WhenIdle" />
+    <Action name="ProfileRoleLoadWhenAssigned" command="models.profile-role-load" parameter="WhenAssigned" />
+    <Action name="ProfileRoleLoadOnFailover" command="models.profile-role-load" parameter="OnFailover" />
+    <Action name="ProfileRoleLoadManually" command="models.profile-role-load" parameter="Manually" />
+    <Action name="ProfileRoleLoadPlanRequirement" command="models.profile-role-load" parameter="PlanRequirement" />
+    <Action name="ProfileRoleLoadCustom" command="models.profile-role-load" parameter="Custom" />
+    <Action name="ProfileRoleUnloadAutomatically" command="models.profile-role-unload" parameter="Automatically" />
+    <Action name="ProfileRoleUnloadAfterTask" command="models.profile-role-unload" parameter="AfterTaskCompletion" />
+    <Action name="ProfileRoleUnloadAfterInactivity" command="models.profile-role-unload" parameter="AfterInactivity" />
+    <Action name="ProfileRoleUnloadResources" command="models.profile-role-unload" parameter="WhenResourcesNeeded" />
+    <Action name="ProfileRoleUnloadNever" command="models.profile-role-unload" parameter="Never" />
+    <Action name="ProfileRoleReviewAutomatically" command="models.profile-role-review" parameter="Automatically" />
+    <Action name="ProfileRoleReviewAlways" command="models.profile-role-review" parameter="AlwaysReview" />
+    <Action name="ProfileRoleReviewConsequential" command="models.profile-role-review" parameter="ConsequentialActions" />
+    <Action name="ProfileRoleReviewFinal" command="models.profile-role-review" parameter="FinalOutput" />
+    <Action name="ProfileRoleReviewNone" command="models.profile-role-review" parameter="None" />
+    <Action name="ProfileRoleMentorAuto" command="models.profile-role-mentor" parameter="Automatic" />
+    <Action name="ProfileRoleMentorNone" command="models.profile-role-mentor" parameter="None" />
+    <Action name="ProfileRoleCoordinatorAuto" command="models.profile-role-coordinator" parameter="Automatic" />
+    <Action name="ProfileRoleCoordinatorNone" command="models.profile-role-coordinator" parameter="None" />
+    <Action name="SaveProfileRoleSettings" command="models.profile-role-save" />
     <Action name="FilterAllModels" command="models.filter" parameter="all" />
     <Action name="FilterChatModels" command="models.filter" parameter="chat" />
     <Action name="FilterCodeModels" command="models.filter" parameter="code" />
@@ -357,9 +393,96 @@
             <Text id="profile-nickname-explanation" Text="{Binding profile.nicknameExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Default Assistant and Default Specialist are not exposed in this build; selecting them requires the real eligible assistant and specialist catalogue owner." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Container id="profile-section-advanced-role-settings" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-advanced-role-settings" Text="Advanced Role Settings" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-advanced-role-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-advanced-role-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-advanced-role-settings" Action="ToggleProfileAdvancedRoleSettings" AccessibleName="Toggle Advanced Role Settings" IsEnabled="{Binding profile.roleAvailable, fallback=false}" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Advanced Role Settings" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.advancedRoleChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="profile-role-unavailable" Text="{Binding profile.roleUnavailableReason}" IsVisible="{Binding profile.roleUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-advanced-role-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.roleBodyVisible, fallback=false}">
+              <Button id="profile-role-enabled" Content="Role enabled" Action="ToggleProfileRoleEnabled" Selected="{Binding profile.roleEnabled, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text Text="Disabling the role stops it participating in orchestration. It does not delete the role or the profile." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Type" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr 1fr 1fr" CellGap="6">
+                <Button id="profile-role-type-default" Content="Default" Action="ProfileRoleTypeDefault" Selected="{Binding profile.roleTypeDefault, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-mentor" Column="1" Content="Mentor" Action="ProfileRoleTypeMentor" Selected="{Binding profile.roleTypeMentor, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-coordinator" Column="2" Content="Coordinator" Action="ProfileRoleTypeCoordinator" Selected="{Binding profile.roleTypeCoordinator, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-worker" Column="3" Content="Worker" Action="ProfileRoleTypeWorker" Selected="{Binding profile.roleTypeWorker, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-swarm-worker" Row="1" Content="Swarm Worker" Action="ProfileRoleTypeSwarmWorker" Selected="{Binding profile.roleTypeSwarmWorker, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-review" Column="1" Row="1" Content="Review" Action="ProfileRoleTypeReview" Selected="{Binding profile.roleTypeReview, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-type-safety" Column="2" Row="1" Content="Safety" Action="ProfileRoleTypeSafety" Selected="{Binding profile.roleTypeSafety, fallback=false}" MinHeight="32" />
+              </Container>
+              <Text Text="Custom role instructions" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-role-instructions" Type="Text" Text="{Binding profile.roleInstructions}" PlaceholderText="Add role-specific instructions" AccessibleName="Custom role instructions" />
+              <Text Text="When to load" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Vertical Stack" CellGap="4">
+                <Button id="profile-role-load-automatically" Content="Automatically — the scheduler decides from role, work and resources" Action="ProfileRoleLoadAutomatically" Selected="{Binding profile.roleLoadAutomatically, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-on-demand" Content="On demand" Action="ProfileRoleLoadOnDemand" Selected="{Binding profile.roleLoadOnDemand, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-on-startup" Content="On startup — Dulche service startup" Action="ProfileRoleLoadOnStartup" Selected="{Binding profile.roleLoadOnStartup, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-when-idle" Content="When idle — spare resources" Action="ProfileRoleLoadWhenIdle" Selected="{Binding profile.roleLoadWhenIdle, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-when-assigned" Content="When assigned" Action="ProfileRoleLoadWhenAssigned" Selected="{Binding profile.roleLoadWhenAssigned, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-on-failover" Content="On failover" Action="ProfileRoleLoadOnFailover" Selected="{Binding profile.roleLoadOnFailover, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-manually" Content="Manually" Action="ProfileRoleLoadManually" Selected="{Binding profile.roleLoadManually, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-plan-requirement" Content="Plan Requirement — the admitted Plan Implementation Procedure requires it" Action="ProfileRoleLoadPlanRequirement" Selected="{Binding profile.roleLoadPlanRequirement, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-load-custom" Content="Custom — natural-language condition" Action="ProfileRoleLoadCustom" Selected="{Binding profile.roleLoadCustom, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.roleLoadCustomVisible, fallback=false}">
+                <Text Text="Custom load condition" FontSize="13" FontWeight="650" />
+                <Input id="profile-role-load-condition" Type="Text" Text="{Binding profile.roleLoadCondition}" PlaceholderText="Describe when this profile should load" AccessibleName="Custom load condition" />
+              </Container>
+              <Text Text="A load trigger does not bypass capability, residency, headroom, entitlement, permission or scheduler admission checks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Button id="profile-role-assignment" Content="Allow Model Assignment" Action="ToggleProfileRoleAssignment" Selected="{Binding profile.roleAssignment, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text Text="Permits models and agents to spawn workers of this profile when memory is free, subject to actual scheduler admission, role eligibility, resource headroom, concurrency and existing permission boundaries. It is not proof that a worker loaded." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Preferred Mentor" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                <Button id="profile-role-mentor-auto" Content="Auto" Action="ProfileRoleMentorAuto" Selected="{Binding profile.roleMentorAuto, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-mentor-none" Column="1" Content="None" Action="ProfileRoleMentorNone" Selected="{Binding profile.roleMentorNone, fallback=false}" MinHeight="32" />
+              </Container>
+              <Text Text="Preferred Coordinator" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                <Button id="profile-role-coordinator-auto" Content="Auto" Action="ProfileRoleCoordinatorAuto" Selected="{Binding profile.roleCoordinatorAuto, fallback=false}" MinHeight="32" />
+                <Button id="profile-role-coordinator-none" Column="1" Content="None" Action="ProfileRoleCoordinatorNone" Selected="{Binding profile.roleCoordinatorNone, fallback=false}" MinHeight="32" />
+              </Container>
+              <Text Text="Selecting a specific eligible mentor or coordinator requires the eligible profile catalogue owner, which this build does not have; no profile identity is invented here." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Independence (0–100 supervision preference)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-role-independence" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.roleIndependence}" AccessibleName="Role independence" />
+              <Text Text="Review requirements" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Vertical Stack" CellGap="4">
+                <Button id="profile-role-review-automatically" Content="Automatically" Action="ProfileRoleReviewAutomatically" Selected="{Binding profile.roleReviewAutomatically, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-review-always" Content="Always review" Action="ProfileRoleReviewAlways" Selected="{Binding profile.roleReviewAlways, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-review-consequential" Content="Review consequential actions" Action="ProfileRoleReviewConsequential" Selected="{Binding profile.roleReviewConsequential, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-review-final" Content="Review final output" Action="ProfileRoleReviewFinal" Selected="{Binding profile.roleReviewFinal, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-review-none" Content="No additional role review" Action="ProfileRoleReviewNone" Selected="{Binding profile.roleReviewNone, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+              </Container>
+              <Text Text="No review choice removes mandatory review, permissions or provider and account boundaries." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Escalation conditions" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-role-escalation" Type="Text" Text="{Binding profile.roleEscalation}" PlaceholderText="Describe when assistance is needed" AccessibleName="Escalation conditions" />
+              <Text Text="When to unload" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Container Type="Vertical Stack" CellGap="4">
+                <Button id="profile-role-unload-automatically" Content="Automatically" Action="ProfileRoleUnloadAutomatically" Selected="{Binding profile.roleUnloadAutomatically, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-unload-after-task" Content="After task completion" Action="ProfileRoleUnloadAfterTask" Selected="{Binding profile.roleUnloadAfterTask, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-unload-after-inactivity" Content="After inactivity" Action="ProfileRoleUnloadAfterInactivity" Selected="{Binding profile.roleUnloadAfterInactivity, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-unload-resources" Content="When resources are needed" Action="ProfileRoleUnloadResources" Selected="{Binding profile.roleUnloadResources, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+                <Button id="profile-role-unload-never" Content="Never automatically, subject to necessary safety and recovery operations" Action="ProfileRoleUnloadNever" Selected="{Binding profile.roleUnloadNever, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.roleInactivityVisible, fallback=false}">
+                <Text Text="Inactivity interval (minutes)" FontSize="13" FontWeight="650" />
+                <Input id="profile-role-inactivity" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.roleInactivity}" AccessibleName="Inactivity interval in minutes" />
+              </Container>
+              <Text Text="Role priority (0–100 scheduling preference)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-role-priority" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.rolePriority}" AccessibleName="Role priority" />
+              <Button id="profile-role-preemption" Content="Allow resource preemption" Action="ToggleProfileRolePreemption" Selected="{Binding profile.rolePreemption, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Button id="profile-role-background" Content="Allow background execution" Action="ToggleProfileRoleBackground" Selected="{Binding profile.roleBackground, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text Text="Background execution is eligibility for authorised background work, not permission to start arbitrary tasks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Maximum instances" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-role-max-instances" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.roleMaxInstances}" AccessibleName="Maximum instances" />
+              <Text Text="Loading and residency remain separate policies with the existing Dulche lifecycle owner. Preemption stays within safety and resource constraints, and compatible resident weights may be shared rather than duplicated." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-role-validation" Text="{Binding profile.roleValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-role-status" Text="{Binding profile.roleStatus}" IsVisible="{Binding profile.hasRoleStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Button id="profile-role-save" Content="Save advanced role settings" Action="SaveProfileRoleSettings" IsEnabled="{Binding profile.canSaveRole, fallback=false}" Tooltip="{Binding profile.roleSaveReason}" AccessibleDescription="{Binding profile.roleSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
+            </Container>
           </Container>
           <Container id="profile-section-inference-settings" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-inference-settings" Text="Inference Settings" FontSize="17" FontWeight="750" />

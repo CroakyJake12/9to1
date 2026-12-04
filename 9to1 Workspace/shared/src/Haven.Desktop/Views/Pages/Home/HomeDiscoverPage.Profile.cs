@@ -18,6 +18,7 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelContextPolicyRepository? _contextPolicies;
     private readonly IHomeModelMeshPreferenceRepository? _meshPreferences;
     private readonly IHomeModelResponsePreferenceRepository? _responsePreferences;
+    private readonly IHomeModelRoleSettingsRepository? _roleSettings;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -47,6 +48,26 @@ public sealed partial class HomeDiscoverPage
     private string _profilePersonality = string.Empty;
     private string _profileInstructions = string.Empty;
     private string? _profileResponseStatus;
+    private bool _profileAdvancedRoleOpen;
+    private HomeModelRoleSettingsRecord? _profileRoleSettings;
+    private bool _profileRoleEnabled;
+    private HomeModelRoleType _profileRoleType = HomeModelRoleType.Default;
+    private string _profileRoleInstructions = string.Empty;
+    private HomeModelRoleLoadTrigger _profileRoleLoadTrigger = HomeModelRoleLoadTrigger.Automatically;
+    private string _profileRoleLoadCondition = string.Empty;
+    private bool _profileRoleAssignment;
+    private HomeModelCoordinationChoice _profileMentor = HomeModelCoordinationChoice.None;
+    private HomeModelCoordinationChoice _profileCoordinator = HomeModelCoordinationChoice.None;
+    private int _profileIndependence = 50;
+    private HomeModelRoleReviewRequirement _profileReview = HomeModelRoleReviewRequirement.Automatically;
+    private string _profileEscalation = string.Empty;
+    private HomeModelRoleUnloadTrigger _profileUnloadTrigger = HomeModelRoleUnloadTrigger.Automatically;
+    private int _profileInactivityMinutes = 15;
+    private int _profileRolePriority = 50;
+    private bool _profileResourcePreemption;
+    private bool _profileBackgroundExecution;
+    private int _profileMaximumInstances = 1;
+    private string? _profileRoleStatus;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -81,8 +102,18 @@ public sealed partial class HomeDiscoverPage
             ProfileModelCurrent && _meshPreferences is not null && !_profileBusy,
         "models.profile-memory" or "models.profile-response-save" => IsProfileView &&
             ProfileModelCurrent && _responsePreferences is not null && !_profileBusy,
+        "models.profile-advanced-role-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-role-enabled" or "models.profile-role-assignment" or
+            "models.profile-role-preemption" or "models.profile-role-background" or
+            "models.profile-role-type" or "models.profile-role-load" or "models.profile-role-unload" or
+            "models.profile-role-review" or "models.profile-role-mentor" or
+            "models.profile-role-coordinator" => ProfileRoleSettingsAvailable,
+        "models.profile-role-save" => ProfileRoleSettingsAvailable && EvaluateRoleSettings().Succeeded,
         _ => null,
     };
+
+    private bool ProfileRoleSettingsAvailable => IsProfileView && ProfileModelCurrent &&
+        _roleSettings is not null && !_profileBusy;
 
     private bool ProfileContextChoiceAvailable => IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
         !_profileBusy && _profileModel?.ContextLimit is > 0;
@@ -190,6 +221,92 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-response-save":
                     await SaveProfileResponseAsync(cancellation);
                     break;
+                case "models.profile-advanced-role-settings":
+                    _profileAdvancedRoleOpen = !_profileAdvancedRoleOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-role-enabled":
+                    _profileRoleEnabled = !_profileRoleEnabled;
+                    _profileRoleStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-role-assignment":
+                    _profileRoleAssignment = !_profileRoleAssignment;
+                    _profileRoleStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-role-preemption":
+                    _profileResourcePreemption = !_profileResourcePreemption;
+                    _profileRoleStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-role-background":
+                    _profileBackgroundExecution = !_profileBackgroundExecution;
+                    _profileRoleStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-role-type":
+                    if (parameter is string typeName && Enum.TryParse<HomeModelRoleType>(typeName, out var roleType) &&
+                        Enum.IsDefined(roleType))
+                    {
+                        _profileRoleType = roleType;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-load":
+                    if (parameter is string loadName &&
+                        Enum.TryParse<HomeModelRoleLoadTrigger>(loadName, out var loadTrigger) &&
+                        Enum.IsDefined(loadTrigger))
+                    {
+                        _profileRoleLoadTrigger = loadTrigger;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-unload":
+                    if (parameter is string unloadName &&
+                        Enum.TryParse<HomeModelRoleUnloadTrigger>(unloadName, out var unloadTrigger) &&
+                        Enum.IsDefined(unloadTrigger))
+                    {
+                        _profileUnloadTrigger = unloadTrigger;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-review":
+                    if (parameter is string reviewName &&
+                        Enum.TryParse<HomeModelRoleReviewRequirement>(reviewName, out var review) &&
+                        Enum.IsDefined(review))
+                    {
+                        _profileReview = review;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-mentor":
+                    if (parameter is string mentorName &&
+                        Enum.TryParse<HomeModelCoordinationChoice>(mentorName, out var mentor) &&
+                        Enum.IsDefined(mentor))
+                    {
+                        _profileMentor = mentor;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-coordinator":
+                    if (parameter is string coordinatorName &&
+                        Enum.TryParse<HomeModelCoordinationChoice>(coordinatorName, out var coordinator) &&
+                        Enum.IsDefined(coordinator))
+                    {
+                        _profileCoordinator = coordinator;
+                        _profileRoleStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-role-save":
+                    await SaveProfileRoleSettingsAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -219,6 +336,26 @@ public sealed partial class HomeDiscoverPage
         _profilePersonality = string.Empty;
         _profileInstructions = string.Empty;
         _profileResponseStatus = null;
+        _profileAdvancedRoleOpen = false;
+        _profileRoleSettings = null;
+        _profileRoleEnabled = false;
+        _profileRoleType = HomeModelRoleType.Default;
+        _profileRoleInstructions = string.Empty;
+        _profileRoleLoadTrigger = HomeModelRoleLoadTrigger.Automatically;
+        _profileRoleLoadCondition = string.Empty;
+        _profileRoleAssignment = false;
+        _profileMentor = HomeModelCoordinationChoice.None;
+        _profileCoordinator = HomeModelCoordinationChoice.None;
+        _profileIndependence = 50;
+        _profileReview = HomeModelRoleReviewRequirement.Automatically;
+        _profileEscalation = string.Empty;
+        _profileUnloadTrigger = HomeModelRoleUnloadTrigger.Automatically;
+        _profileInactivityMinutes = 15;
+        _profileRolePriority = 50;
+        _profileResourcePreemption = false;
+        _profileBackgroundExecution = false;
+        _profileMaximumInstances = 1;
+        _profileRoleStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -265,6 +402,16 @@ public sealed partial class HomeDiscoverPage
                 if (epoch != _profileEpoch || !_active) return;
             }
             ApplyProfileResponse();
+            if (_roleSettings is not null)
+            {
+                var roleKey = HomeModelRoleSettingsRepository.ProfileKey(profileId, modelKey);
+                try { _profileRoleSettings = await AwaitDiscoverSourceAsync(_roleSettings.GetAsync(roleKey, token)); }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException) { _profileRoleSettings = null; _profileRoleStatus = "The saved role settings are invalid and were left unchanged."; }
+                catch (InvalidOperationException) { _profileRoleSettings = null; _profileRoleStatus = "Role-settings state is unavailable right now."; }
+                if (epoch != _profileEpoch || !_active) return;
+            }
+            ApplyProfileRoleSettings();
             if (model.ContextLimit is > 0)
             {
                 var contextKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
@@ -324,6 +471,83 @@ public sealed partial class HomeDiscoverPage
         _profileMemory = _profileResponse?.Memory ?? HomeModelMemoryMode.On;
         _profilePersonality = _profileResponse?.Personality ?? string.Empty;
         _profileInstructions = _profileResponse?.CustomInstructions ?? string.Empty;
+    }
+
+    private void ApplyProfileRoleSettings()
+    {
+        var saved = _profileRoleSettings;
+        _profileRoleEnabled = saved?.RoleEnabled ?? false;
+        _profileRoleType = saved?.RoleType ?? HomeModelRoleType.Default;
+        _profileRoleInstructions = saved?.CustomRoleInstructions ?? string.Empty;
+        _profileRoleLoadTrigger = saved?.LoadTrigger ?? HomeModelRoleLoadTrigger.Automatically;
+        _profileRoleLoadCondition = saved?.CustomLoadCondition ?? string.Empty;
+        _profileRoleAssignment = saved?.AllowModelAssignment ?? false;
+        _profileMentor = saved?.PreferredMentor ?? HomeModelCoordinationChoice.None;
+        _profileCoordinator = saved?.PreferredCoordinator ?? HomeModelCoordinationChoice.None;
+        _profileIndependence = saved?.Independence ?? 50;
+        _profileReview = saved?.ReviewRequirements ?? HomeModelRoleReviewRequirement.Automatically;
+        _profileEscalation = saved?.EscalationConditions ?? string.Empty;
+        _profileUnloadTrigger = saved?.UnloadTrigger ?? HomeModelRoleUnloadTrigger.Automatically;
+        _profileInactivityMinutes = saved?.InactivityMinutes ?? 15;
+        _profileRolePriority = saved?.RolePriority ?? 50;
+        _profileResourcePreemption = saved?.AllowResourcePreemption ?? false;
+        _profileBackgroundExecution = saved?.AllowBackgroundExecution ?? false;
+        _profileMaximumInstances = saved?.MaximumInstances ?? 1;
+    }
+
+    private HomeModelRoleSettingsRecord BuildProfileRoleSettings(string profileId, string modelKey, long revision) =>
+        new(HomeModelRoleSettingsRepository.ProfileKey(profileId, modelKey), profileId, modelKey,
+            _profileRoleEnabled, _profileRoleType, _profileRoleInstructions, _profileRoleLoadTrigger,
+            _profileRoleLoadCondition, _profileRoleAssignment, _profileMentor, _profileCoordinator,
+            _profileIndependence, _profileReview, _profileEscalation, _profileUnloadTrigger,
+            _profileInactivityMinutes, _profileRolePriority, _profileResourcePreemption,
+            _profileBackgroundExecution, _profileMaximumInstances, revision);
+
+    private HomeModelRoleSettingsValidation EvaluateRoleSettings()
+    {
+        var saved = _profileRoleSettings;
+        return HomeModelRoleSettingsEditor.Validate(BuildProfileRoleSettings(
+            saved?.ProfileId ?? string.Empty, saved?.ModelStableKey ?? string.Empty, saved?.Revision ?? 1));
+    }
+
+    private async Task SaveProfileRoleSettingsAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _roleSettings is null || _profileBusy) return;
+        var draft = EvaluateRoleSettings();
+        if (!draft.Succeeded) { _profileRoleStatus = draft.Explanation; RefreshModelProfile(); return; }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileRoleStatus = "Sign in to a local profile before saving advanced role settings."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var expected = _profileRoleSettings?.Revision ?? 0;
+            var settings = BuildProfileRoleSettings(profileId, modelKey, expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(_roleSettings.SaveAsync(settings, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileRoleStatus = "The role settings changed elsewhere. Reopen the profile editor and try again.";
+                ApplyProfileRoleSettings();
+                return;
+            }
+            _profileRoleSettings = saved;
+            ApplyProfileRoleSettings();
+            _profileAdvancedRoleOpen = true;
+            _profileRoleStatus = "Advanced role settings saved for this local profile. " +
+                "Assignment and execution remain with the scheduler and runtime owners.";
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException) { _profileRoleStatus = "The saved role settings are invalid and were left unchanged."; }
+        catch (InvalidOperationException) { _profileRoleStatus = "Role-settings state is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
     }
 
     private void ApplyProfileMesh()
@@ -591,22 +815,37 @@ public sealed partial class HomeDiscoverPage
                 _profileResponseStatus = null; break;
             case "profile.instructions": _profileInstructions = value?.ToString() ?? string.Empty;
                 _profileResponseStatus = null; break;
+            case "profile.roleInstructions": _profileRoleInstructions = value?.ToString() ?? string.Empty;
+                _profileRoleStatus = null; break;
+            case "profile.roleLoadCondition": _profileRoleLoadCondition = value?.ToString() ?? string.Empty;
+                _profileRoleStatus = null; break;
+            case "profile.roleEscalation": _profileEscalation = value?.ToString() ?? string.Empty;
+                _profileRoleStatus = null; break;
+            case "profile.roleIndependence": _profileIndependence = ReadWholeNumber(value);
+                _profileRoleStatus = null; break;
+            case "profile.rolePriority": _profileRolePriority = ReadWholeNumber(value);
+                _profileRoleStatus = null; break;
+            case "profile.roleMaxInstances": _profileMaximumInstances = ReadWholeNumber(value);
+                _profileRoleStatus = null; break;
+            case "profile.roleInactivity": _profileInactivityMinutes = ReadWholeNumber(value);
+                _profileRoleStatus = null; break;
             case "profile.contextTokens":
-                var tokens = value switch
-                {
-                    int number => number,
-                    long number => (int)Math.Clamp(number, 0, int.MaxValue),
-                    decimal number => (int)Math.Clamp(number, 0, int.MaxValue),
-                    string text when int.TryParse(text, out var parsed) => parsed,
-                    _ => 0,
-                };
-                SetProfileContextTokens(tokens);
+                SetProfileContextTokens(ReadWholeNumber(value));
                 return true;
             default: return false;
         }
         RefreshModelProfile();
         return true;
     }
+
+    private static int ReadWholeNumber(object? value) => value switch
+    {
+        int number => number,
+        long number => (int)Math.Clamp(number, 0, int.MaxValue),
+        decimal number => (int)Math.Clamp(number, 0, int.MaxValue),
+        string text when int.TryParse(text, out var parsed) => parsed,
+        _ => 0,
+    };
 
     private void RefreshModelProfile()
     {
@@ -711,5 +950,66 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.responseUnavailableVisible", _responsePreferences is null);
         _bindings.Set("profile.canSaveResponse", IsProfileView && ProfileModelCurrent &&
             _responsePreferences is not null && !_profileBusy && responseValidation.Succeeded);
+        var roleValidation = EvaluateRoleSettings();
+        _bindings.Set("profile.advancedRoleOpen", _profileAdvancedRoleOpen);
+        _bindings.Set("profile.roleBodyVisible", _profileAdvancedRoleOpen && _roleSettings is not null);
+        _bindings.Set("profile.advancedRoleChevron", _profileAdvancedRoleOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.roleAvailable", _roleSettings is not null);
+        _bindings.Set("profile.roleUnavailableVisible", _roleSettings is null);
+        _bindings.Set("profile.roleUnavailableReason", _roleSettings is null
+            ? "Advanced role settings are unavailable in this view."
+            : "");
+        _bindings.Set("profile.roleEnabled", _profileRoleEnabled);
+        _bindings.Set("profile.roleTypeDefault", _profileRoleType == HomeModelRoleType.Default);
+        _bindings.Set("profile.roleTypeMentor", _profileRoleType == HomeModelRoleType.Mentor);
+        _bindings.Set("profile.roleTypeCoordinator", _profileRoleType == HomeModelRoleType.Coordinator);
+        _bindings.Set("profile.roleTypeWorker", _profileRoleType == HomeModelRoleType.Worker);
+        _bindings.Set("profile.roleTypeSwarmWorker", _profileRoleType == HomeModelRoleType.SwarmWorker);
+        _bindings.Set("profile.roleTypeReview", _profileRoleType == HomeModelRoleType.Review);
+        _bindings.Set("profile.roleTypeSafety", _profileRoleType == HomeModelRoleType.Safety);
+        _bindings.Set("profile.roleInstructions", _profileRoleInstructions);
+        _bindings.Set("profile.roleLoadAutomatically", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.Automatically);
+        _bindings.Set("profile.roleLoadOnDemand", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.OnDemand);
+        _bindings.Set("profile.roleLoadOnStartup", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.OnStartup);
+        _bindings.Set("profile.roleLoadWhenIdle", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.WhenIdle);
+        _bindings.Set("profile.roleLoadWhenAssigned", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.WhenAssigned);
+        _bindings.Set("profile.roleLoadOnFailover", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.OnFailover);
+        _bindings.Set("profile.roleLoadManually", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.Manually);
+        _bindings.Set("profile.roleLoadPlanRequirement", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.PlanRequirement);
+        _bindings.Set("profile.roleLoadCustom", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.Custom);
+        _bindings.Set("profile.roleLoadCustomVisible", _profileRoleLoadTrigger == HomeModelRoleLoadTrigger.Custom);
+        _bindings.Set("profile.roleLoadCondition", _profileRoleLoadCondition);
+        _bindings.Set("profile.roleAssignment", _profileRoleAssignment);
+        _bindings.Set("profile.roleMentorAuto", _profileMentor == HomeModelCoordinationChoice.Automatic);
+        _bindings.Set("profile.roleMentorNone", _profileMentor == HomeModelCoordinationChoice.None);
+        _bindings.Set("profile.roleCoordinatorAuto", _profileCoordinator == HomeModelCoordinationChoice.Automatic);
+        _bindings.Set("profile.roleCoordinatorNone", _profileCoordinator == HomeModelCoordinationChoice.None);
+        _bindings.Set("profile.roleIndependence", _profileIndependence);
+        _bindings.Set("profile.roleReviewAutomatically", _profileReview == HomeModelRoleReviewRequirement.Automatically);
+        _bindings.Set("profile.roleReviewAlways", _profileReview == HomeModelRoleReviewRequirement.AlwaysReview);
+        _bindings.Set("profile.roleReviewConsequential", _profileReview == HomeModelRoleReviewRequirement.ConsequentialActions);
+        _bindings.Set("profile.roleReviewFinal", _profileReview == HomeModelRoleReviewRequirement.FinalOutput);
+        _bindings.Set("profile.roleReviewNone", _profileReview == HomeModelRoleReviewRequirement.None);
+        _bindings.Set("profile.roleEscalation", _profileEscalation);
+        _bindings.Set("profile.roleUnloadAutomatically", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.Automatically);
+        _bindings.Set("profile.roleUnloadAfterTask", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.AfterTaskCompletion);
+        _bindings.Set("profile.roleUnloadAfterInactivity", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.AfterInactivity);
+        _bindings.Set("profile.roleUnloadResources", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.WhenResourcesNeeded);
+        _bindings.Set("profile.roleUnloadNever", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.Never);
+        _bindings.Set("profile.roleInactivityVisible", _profileUnloadTrigger == HomeModelRoleUnloadTrigger.AfterInactivity);
+        _bindings.Set("profile.roleInactivity", _profileInactivityMinutes);
+        _bindings.Set("profile.rolePriority", _profileRolePriority);
+        _bindings.Set("profile.rolePreemption", _profileResourcePreemption);
+        _bindings.Set("profile.roleBackground", _profileBackgroundExecution);
+        _bindings.Set("profile.roleMaxInstances", _profileMaximumInstances);
+        _bindings.Set("profile.roleValidation", roleValidation.Explanation);
+        _bindings.Set("profile.roleStatus", _profileRoleStatus ?? string.Empty);
+        _bindings.Set("profile.hasRoleStatus", !string.IsNullOrWhiteSpace(_profileRoleStatus));
+        _bindings.Set("profile.canSaveRole", ProfileRoleSettingsAvailable && roleValidation.Succeeded);
+        _bindings.Set("profile.roleSaveReason", !ProfileRoleSettingsAvailable
+            ? "Advanced role settings are unavailable in this view."
+            : _profileBusy ? "Wait for the current profile action."
+            : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+            : roleValidation.Explanation);
     }
 }

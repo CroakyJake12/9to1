@@ -137,6 +137,7 @@
     <Compile Include="HomeModelProviderSetupEditorTests.cs" />
     <Compile Include="HomeModelMeshPreferenceEditorTests.cs" />
     <Compile Include="HomeModelResponsePreferenceEditorTests.cs" />
+    <Compile Include="HomeModelAdvancedRoleSettingsTests.cs" />
     <Compile Include="ModelPickerFailureSinkTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />
