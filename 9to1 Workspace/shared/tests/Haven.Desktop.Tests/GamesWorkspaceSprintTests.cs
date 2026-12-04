@@ -512,6 +512,72 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contents_renames_and_moves_real_files_only_when_no_saved_reference_remains()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "art"));
+        Directory.CreateDirectory(Path.Combine(rig.Project, "archive"));
+        File.WriteAllText(Path.Combine(rig.Project, "art", "free.gd"), "extends Node\n# keep these exact bytes\n");
+        File.WriteAllText(Path.Combine(rig.Project, "art", "readme.gd"), "extends Node\n# referenced\n");
+        File.WriteAllText(Path.Combine(rig.Project, "art", "user.gd"),
+            "const README = preload(\"res://art/readme.gd\")\n");
+        File.WriteAllText(Path.Combine(rig.Project, "art", "taken.gd"), "extends Node\n# occupied\n");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+        var folders = Control<SelectingItemsControl>(page, "contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "art");
+        mount.Refresh();
+
+        // A saved project file that names the old path stops the rename before
+        // any file moves; the reference itself is never rewritten by Games.
+        ChooseFile(page, "art/readme.gd"); mount.Refresh();
+        await page.ActAsync("contents-rename"); mount.Refresh();
+        Assert.True(Control<Button>(page, "contents-relocate").IsEffectivelyVisible);
+        Assert.Equal("art/readme.gd", Control<TextBox>(page, "new-path").Text);
+        Control<TextBox>(page, "new-path").Text = "art/readme2.gd";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("still reference", Control<TextBlock>(page, "status").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "art", "readme.gd")));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "art", "readme2.gd")));
+        Assert.Contains("res://art/readme.gd",
+            File.ReadAllText(Path.Combine(rig.Project, "art", "user.gd")));
+        await page.ActAsync("contents-create-close"); mount.Refresh();
+
+        // An unreferenced file keeps its exact bytes under the new name; a bare
+        // name stays in the selected folder.
+        ChooseFile(page, "art/free.gd"); mount.Refresh();
+        var bytes = File.ReadAllBytes(Path.Combine(rig.Project, "art", "free.gd"));
+        await page.ActAsync("contents-rename"); mount.Refresh();
+        Control<TextBox>(page, "new-path").Text = "renamed.gd";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("Renamed art/free.gd to art/renamed.gd", Control<TextBlock>(page, "status").Text);
+        Assert.False(File.Exists(Path.Combine(rig.Project, "art", "free.gd")));
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "art", "renamed.gd")));
+
+        // A collision is refused without overwriting either file, and a later
+        // move into another existing folder preserves the same bytes.
+        ChooseFile(page, "art/renamed.gd"); mount.Refresh();
+        await page.ActAsync("contents-rename"); mount.Refresh();
+        Control<TextBox>(page, "new-path").Text = "art/taken.gd";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("already exists", Control<TextBlock>(page, "status").Text);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "art", "renamed.gd")));
+        Assert.Contains("occupied", File.ReadAllText(Path.Combine(rig.Project, "art", "taken.gd")));
+
+        await page.ActAsync("contents-create-close"); mount.Refresh();
+        ChooseFile(page, "art/renamed.gd"); mount.Refresh();
+        await page.ActAsync("contents-move"); mount.Refresh();
+        Control<TextBox>(page, "new-path").Text = "archive/renamed.gd";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("Moved art/renamed.gd to archive/renamed.gd", Control<TextBlock>(page, "status").Text);
+        Assert.False(File.Exists(Path.Combine(rig.Project, "art", "renamed.gd")));
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(rig.Project, "archive", "renamed.gd")));
+    }
+
+    [AvaloniaFact]
     public async Task Contents_context_menu_offers_real_import_and_creation_in_the_shown_folder()
     {
         var token = TestContext.Current.CancellationToken;

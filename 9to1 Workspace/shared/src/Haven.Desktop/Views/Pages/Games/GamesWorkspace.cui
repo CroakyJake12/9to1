@@ -661,6 +661,7 @@
               </Container>
               <Text id="games-contents-create-folder" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
               <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.gd" MinHeight="30" />
+              <Button id="games-contents-relocate" Content="Rename" FontWeight="650" Padding="11 5" MinHeight="30" AccessibleName="Apply the new project path" Tooltip="Keep the existing bytes and relocate this item after checking saved references" IsVisible="{Binding Games.ContentsRelocate}" />
               <Container Type="Wrap" CellGap="6" id="games-auto-412">
                 <Button id="games-new-folder" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
                 <Button id="games-new-scene-from-contents" Content="New scene…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />

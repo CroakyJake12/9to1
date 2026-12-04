@@ -252,9 +252,15 @@ internal sealed partial class GamesWorkspacePage
             await ActAsync("open-file");
             if (_contentsBrowser?.SelectedPath == relative) await ActAsync("set-main-level");
         };
+        // Relocation is a real file-browser action. It refuses while a saved
+        // project file still names the old path rather than rewriting references.
+        var rename = new MenuItem { Header = "Rename…" };
+        rename.Click += async (_, _) => await ActAsync("contents-rename");
+        var move = new MenuItem { Header = "Move to folder…" };
+        move.Click += async (_, _) => await ActAsync("contents-move");
         menu.ItemsSource = new Control[]
         {
-            open, mainLevel, new Separator(), importFiles, create, new Separator(),
+            open, mainLevel, new Separator(), rename, move, new Separator(), importFiles, create, new Separator(),
             copy, copyAbsolute, reveal
         };
         menu.Opening += (_, _) =>
@@ -279,6 +285,10 @@ internal sealed partial class GamesWorkspacePage
                 && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations;
             importFiles.IsEnabled = writable;
             create.IsEnabled = writable;
+            var relocatable = selected && writable && _workspace is IGodotProjectFileRelocation
+                && _project is { Truncated: false };
+            rename.IsVisible = selected; move.IsVisible = selected;
+            rename.IsEnabled = relocatable; move.IsEnabled = relocatable;
             newScene.IsEnabled = _initialized && !_busy && !_loadingProject && !_retiring
                 && _project is not null && !HasDirtySource;
         };
@@ -323,9 +333,11 @@ internal sealed partial class GamesWorkspacePage
                 : project.Name + " / " + _contentsFolder.Replace("/", " / ", StringComparison.Ordinal);
         }
         Label("contents-path", label);
-        Label("contents-create-folder", _contentsFolder is { Length: > 0 } target
-            ? "Creating inside " + target + "."
-            : "Creating at the project root.");
+        Label("contents-create-folder", _contentsRelocation is { } relocation
+            ? "Relocating " + relocation.Source + "."
+            : _contentsFolder is { Length: > 0 } target
+                ? "Creating inside " + target + "."
+                : "Creating at the project root.");
     }
 
     /// <summary>Contents lists folders at every depth. A long relative path is

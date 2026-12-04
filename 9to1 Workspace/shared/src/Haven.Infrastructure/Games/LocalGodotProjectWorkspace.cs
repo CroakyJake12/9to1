@@ -7,7 +7,7 @@ namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -456,6 +456,129 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             try { if (temporary is not null) Directory.Delete(temporary); }
             finally { Writes.Release(); }
         }
+    }
+
+    public async Task<IReadOnlyList<string>> FindReferencesAsync(string root, string relativePath,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        await Writes.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var source = Resolve(root, relativePath);
+            var sourceIsDirectory = (File.GetAttributes(source) & FileAttributes.Directory) != 0;
+            var normalized = relativePath.Replace('\\', '/');
+            var references = new List<string>();
+            var pending = new Stack<string>();
+            pending.Push(Path.GetFullPath(root));
+            var inspected = 0;
+            while (pending.Count > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var directory = pending.Pop();
+                if (sourceIsDirectory && IsWithin(source, directory)) continue;
+                foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0
+                        || entry.Name.StartsWith(".9to1-save-", StringComparison.Ordinal)) continue;
+                    if ((entry.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (!IgnoredDirectories.Contains(entry.Name)
+                            && !File.Exists(Path.Combine(entry.FullName, ".gdignore")))
+                            pending.Push(entry.FullName);
+                        continue;
+                    }
+                    if (!TextExtensions.Contains(entry.Extension)
+                        || entry is not FileInfo { Length: <= MaximumSourceBytes }) continue;
+                    if (++inspected > MaximumFiles)
+                        throw new IOException("This project is too large to check every saved reference in Games. Rename or move the file in the engine.");
+                    var relative = Path.GetRelativePath(Path.GetFullPath(root), entry.FullName)
+                        .Replace(Path.DirectorySeparatorChar, '/');
+                    if (!sourceIsDirectory && string.Equals(relative, normalized, StringComparison.Ordinal))
+                        continue;
+                    string text;
+                    try
+                    {
+                        await using var stream = new FileStream(entry.FullName, FileMode.Open, FileAccess.Read,
+                            FileShare.ReadWrite, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                        if (stream.Length > MaximumSourceBytes) continue;
+                        var bytes = new byte[checked((int)stream.Length)];
+                        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+                        text = Utf8.GetString(bytes);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        throw new IOException("Games could not check " + relative +
+                            " for saved references. Close the engine, refresh the project and try again.", error);
+                    }
+                    if (text.Contains('\0')) continue;
+                    if (NamesPath(text, normalized, sourceIsDirectory))
+                    {
+                        references.Add(relative);
+                        if (references.Count >= 40) return references;
+                    }
+                }
+            }
+            return references;
+        }
+        finally { Writes.Release(); }
+    }
+
+    public async Task<GodotProjectFileRelocation> MoveAsync(string root, string relativePath,
+        string destinationRelativePath, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        ArgumentNullException.ThrowIfNull(destinationRelativePath);
+        await Writes.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            // Recheck the project identity and both endpoints under the same writer that
+            // publishes changes, so a stale selection never moves a different file.
+            if (!File.Exists(Resolve(root, "project.godot")))
+                throw new IOException("The selected folder no longer contains project.godot. Refresh the project before relocating content.");
+            var source = Resolve(root, relativePath);
+            var destination = ResolveNewPath(root, destinationRelativePath);
+            var sourceIsDirectory = (File.GetAttributes(source) & FileAttributes.Directory) != 0;
+            if (sourceIsDirectory && IsWithin(source, destination))
+                throw new InvalidDataException("A folder cannot be moved inside itself. Choose a destination outside " +
+                    relativePath.Replace('\\', '/') + ".");
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (sourceIsDirectory) Directory.Move(source, destination);
+                else File.Move(source, destination, overwrite: false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException("The rename or move did not complete; existing content was preserved. " +
+                    error.Message, error);
+            }
+            var moved = Path.GetRelativePath(Path.GetFullPath(root), destination)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            return new(relativePath.Replace('\\', '/'), moved);
+        }
+        finally { Writes.Release(); }
+    }
+
+    /// <summary>True when saved project text names the path or, for a folder, a path
+    /// inside it. Generated engine files keep UIDs, so an unreferenced rename still
+    /// warns the owner rather than rewriting their files.</summary>
+    private static bool NamesPath(string text, string relative, bool directory)
+    {
+        if (text.Contains("res://" + relative, StringComparison.Ordinal)) return true;
+        if (text.Contains("\"" + relative + "\"", StringComparison.Ordinal)) return true;
+        if (!directory) return false;
+        return text.Contains("res://" + relative + "/", StringComparison.Ordinal)
+            || text.Contains("\"" + relative + "/", StringComparison.Ordinal);
+    }
+
+    /// <summary>True when child is the same as, or contained by, parent. Both paths
+    /// are already fully resolved inside the admitted project.</summary>
+    private static bool IsWithin(string parent, string child)
+    {
+        var relative = Path.GetRelativePath(Path.GetFullPath(parent), Path.GetFullPath(child));
+        return relative == "." || !Path.IsPathRooted(relative) && !relative.StartsWith("..", StringComparison.Ordinal);
     }
 
     public async Task<GodotProjectFile> ImportAssetAsync(string root, string sourcePath, string relativePath, CancellationToken token = default)

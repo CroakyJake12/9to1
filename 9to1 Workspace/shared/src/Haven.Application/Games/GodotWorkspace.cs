@@ -33,6 +33,21 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
+/// <summary>The result of an approved project-file relocation. The old path no longer
+/// exists and the bytes were not rewritten; saved references must already be settled.</summary>
+public sealed record GodotProjectFileRelocation(string OldRelativePath, string NewRelativePath);
+
+/// <summary>Rename and move inside one admitted project. A relocation never
+/// overwrites another file or folder and is refused while a saved project file
+/// still names the old path, because Games does not rewrite owner references.</summary>
+public interface IGodotProjectFileRelocation
+{
+    /// <summary>Saved text project files that name the path (or anything inside it
+    /// for a folder). Throws when the project cannot be checked completely.</summary>
+    Task<IReadOnlyList<string>> FindReferencesAsync(string root, string relativePath, CancellationToken token = default);
+    Task<GodotProjectFileRelocation> MoveAsync(string root, string relativePath, string destinationRelativePath, CancellationToken token = default);
+}
+
 /// <summary>Bootstrap of a new game project inside a user-selected empty local
 /// folder: the engine project and the 9to1 manifest are published together, then
 /// the caller adds the initial scene through IGodotProjectFileOperations, because

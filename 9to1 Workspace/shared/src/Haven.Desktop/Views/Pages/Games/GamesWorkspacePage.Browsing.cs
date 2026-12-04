@@ -79,6 +79,8 @@ internal sealed partial class GamesWorkspacePage
     private bool _presentingContentsBrowser;
     private bool _showContentsCreate;
     internal bool IsContentsCreateOpen => _showContentsCreate;
+    private sealed record ContentsRelocation(string Mode, string Source);
+    private ContentsRelocation? _contentsRelocation;
 
     private sealed record SortChoice(string Label, FileBrowserSortKey Key, bool Descending)
     { public override string ToString() => Label; }
@@ -457,7 +459,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void ShowContentsCreate()
     {
-        _showContentsCreate = true;
+        BeginContentsDialog(null);
         Input("new-path").Text = _contentsFolder is { Length: > 0 } folder ? folder + "/" : "";
         Present();
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -469,10 +471,106 @@ internal sealed partial class GamesWorkspacePage
         Label("status", "Add a folder or a real source file in Contents. Imported files keep their originals and are never overwritten.");
     }
 
+    /// <summary>Opens the same contextual dialog for a rename or move, so the
+    /// owner types one path instead of facing a permanent form. The selected
+    /// item keeps its real bytes; saved references are checked before it moves.</summary>
+    private void BeginContentsRelocation(string mode)
+    {
+        if (_contentsBrowser?.SelectedPath is not { } source) return;
+        BeginContentsDialog(new ContentsRelocation(mode, source));
+        Input("new-path").Text = source;
+        Present();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_contentsRelocation?.Source != source) return;
+            var input = Input("new-path");
+            input.Focus();
+            // Rename starts with the last name selected so typing replaces it;
+            // Move keeps the whole path for a folder change.
+            var slash = mode == "rename" ? source.LastIndexOf('/') : -1;
+            input.SelectionStart = slash + 1;
+            input.SelectionEnd = source.Length;
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+        Label("status", (mode == "rename"
+                ? "Type the new name or path for " + source + "."
+                : "Type the destination path for " + source + ".")
+            + " Content is never overwritten and saved references are checked first.");
+    }
+
+    private void BeginContentsDialog(ContentsRelocation? relocation)
+    {
+        _contentsRelocation = relocation;
+        _showContentsCreate = true;
+        _bindings.Set("Games.ContentsRelocate", relocation is not null);
+        Label("contents-create-title", relocation is null ? "Add to Contents"
+            : relocation.Mode == "rename" ? "Rename in Contents" : "Move in Contents");
+        Label("contents-create-folder", relocation is null
+            ? (_contentsFolder is { Length: > 0 } target ? "Creating inside " + target + "." : "Creating at the project root.")
+            : "Relocating " + relocation.Source + ".");
+        foreach (var key in new[] { "new-folder", "new-script", "new-material", "new-scene-from-contents",
+            "new-interface-from-contents", "contents-import-files", "import-asset", "graph-new" })
+            if (_controls.TryGetValue(key, out var creation)) creation.IsVisible = relocation is null;
+        if (_controls.TryGetValue("contents-relocate", out var relocate) && relocate is Button button)
+        {
+            button.Content = relocation?.Mode == "move" ? "Move" : "Rename";
+            ToolTip.SetTip(button, relocation?.Mode == "move"
+                ? "Move this item without overwriting content"
+                : "Rename this item without changing its bytes");
+        }
+    }
+
     private void CloseContentsCreate()
     {
         _showContentsCreate = false;
+        _contentsRelocation = null;
+        _bindings.Set("Games.ContentsRelocate", false);
         Present();
+    }
+
+    /// <summary>Renames or moves one project item without overwriting. A saved
+    /// project file that still names the old path stops the operation, because
+    /// Games does not rewrite owner references and a partial rewrite would corrupt
+    /// a real project. The old bytes move unchanged; nothing is re-encoded.</summary>
+    private async Task RelocateContentsAsync(CancellationToken token)
+    {
+        var relocation = _contentsRelocation
+            ?? throw new InvalidOperationException("Choose Rename or Move from the Contents context menu first.");
+        var project = Project();
+        var source = relocation.Source;
+        var typed = Input("new-path").Text?.Trim() ?? "";
+        if (typed.Length == 0) throw new InvalidDataException("Enter the new name or project path.");
+        // A typed bare name stays in the selected folder; a path uses its own folders.
+        var currentFolder = AssetFolder(source);
+        var destination = typed.Contains('/') ? typed
+            : currentFolder != "/" ? currentFolder + "/" + typed : typed;
+        if (string.Equals(destination, source, StringComparison.Ordinal))
+            throw new InvalidDataException("Enter a different path; the selected item would not change.");
+        if (_workspace is not IGodotProjectFileRelocation operations)
+            throw new InvalidOperationException("This project provider cannot rename or move content.");
+        if (project.Truncated)
+            throw new InvalidOperationException("The project file list is incomplete, so Games cannot check every saved reference. Rename or move the item in the engine.");
+        DemandSaved();
+        var references = await operations.FindReferencesAsync(project.Root, source, token);
+        if (references.Count > 0)
+        {
+            var shown = references.Count <= 5 ? string.Join(", ", references)
+                : string.Join(", ", references.Take(5)) + " and " + (references.Count - 5) + " more";
+            throw new InvalidDataException("Games refused to " + (relocation.Mode == "rename" ? "rename " : "move ") +
+                source + " because saved project files still reference it: " + shown +
+                ". Update those references first, or " + (relocation.Mode == "rename" ? "rename it" : "move it") + " in the engine.");
+        }
+        var result = await operations.MoveAsync(project.Root, source, destination, token);
+        _contentsRelocation = null; _showContentsCreate = false;
+        await RefreshFilesAsync(token);
+        var target = AssetFolder(result.NewRelativePath);
+        try { _contentsBrowser?.Navigate(target == "/" ? "" : target); }
+        catch (InvalidDataException) { }
+        PresentContentsFolders(); PresentContentsBrowser();
+        SetContentsSelection(result.NewRelativePath);
+        _bindings.Set("Games.ContentsRelocate", false);
+        Present();
+        Label("status", (relocation.Mode == "rename" ? "Renamed " : "Moved ") + result.OldRelativePath +
+            " to " + result.NewRelativePath + ". Existing bytes were kept, nothing was overwritten, and no saved project file references the old path.");
     }
 
     private async Task ActBrowsingAsync(string action, CancellationToken token)
@@ -643,6 +741,21 @@ internal sealed partial class GamesWorkspacePage
             case "contents-create-close":
             {
                 CloseContentsCreate();
+                break;
+            }
+            case "contents-rename":
+            {
+                BeginContentsRelocation("rename");
+                break;
+            }
+            case "contents-move":
+            {
+                BeginContentsRelocation("move");
+                break;
+            }
+            case "contents-relocate":
+            {
+                await RelocateContentsAsync(token);
                 break;
             }
             case "contents-generated":
@@ -1067,6 +1180,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.HasContentsPreview", false);
         _sceneLevels.Clear();
         _showContentsCreate = false;
+        _contentsRelocation = null;
+        _bindings.Set("Games.ContentsRelocate", false);
         _presentingContentsBrowser = true;
         try
         {

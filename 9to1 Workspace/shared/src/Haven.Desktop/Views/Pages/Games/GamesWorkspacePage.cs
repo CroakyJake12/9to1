@@ -77,7 +77,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-folder contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
@@ -95,7 +95,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -231,6 +231,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "new-scene-from-contents": case "new-interface-from-contents": case "new-material":
                 case "contents-new-folder": case "contents-new-script": case "contents-new-material":
                 case "contents-new-graph": case "contents-new-scene":
+                case "contents-rename": case "contents-move": case "contents-relocate":
                 case "contents-add": case "contents-import": case "contents-up":
                 case "contents-create-close": case "contents-import-files": case "asset-add": case "asset-import":
                 case "contents-generated": case "asset-generated":
@@ -796,6 +797,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Enabled("card-art", _initialized && !_busy && !_loadingProject && !_retiring && Select("recent").SelectedItem is ProjectChoice && !HasDirtySource);
         Enabled("check", _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && !HasDirtySource);
         Enabled("stop", _ownedRunCancellation is not null || _receivingRunOutput || _runner.IsRunning);
+        Enabled("contents-relocate", _contentsRelocation is not null && _initialized && !_busy && !_loadingProject && !_retiring);
         if (string.IsNullOrEmpty(_settingsSummary))
             _settingsSummary = _project is null
                 ? "Open a project to read its saved input, rendering, physics, dependency and export settings."
