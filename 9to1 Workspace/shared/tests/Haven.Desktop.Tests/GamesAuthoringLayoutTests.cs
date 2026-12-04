@@ -172,4 +172,23 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal(width, viewport.Bounds.Width);
         Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
     }
+
+    [AvaloniaFact]
+    public async Task Hierarchy_rows_show_type_icons_and_a_quiet_type_label()
+    {
+        using var rig = new Rig();
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig); await host.Select("Player");
+        host.Refresh();
+        var hierarchy = host.Get<ListBox>("authoring-nodes");
+        // Each visible authored row carries a real type icon and a separate
+        // type label, rather than one undifferentiated string.
+        var icons = hierarchy.GetVisualDescendants().OfType<Image>()
+            .Where(image => image.Source is not null).ToArray();
+        Assert.NotEmpty(icons);
+        var labels = hierarchy.GetVisualDescendants().OfType<TextBlock>()
+            .Select(text => text.Text).ToArray();
+        Assert.Contains("Player", labels);
+        Assert.Contains("Actor / Scene Component", labels);
+    }
 }

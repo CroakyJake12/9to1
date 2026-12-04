@@ -625,6 +625,52 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contents_create_level_row_and_submit_are_reachable_by_real_pointer_input()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The shared Add to Contents dialog names its level creator honestly.
+        mount.Click(Control<Button>(page, "contents-add"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Equal("New level…", Control<Button>(page, "new-scene-from-contents").Content);
+        mount.Click(Control<Button>(page, "contents-create-close"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsContentsCreateOpen);
+
+        // The owner saw the Create level row painted but reported a possible
+        // painted-vs-hit-test offset. Walk the rendered input tree instead of
+        // calling the action directly.
+        var create = Control<Button>(page, "contents-create-level");
+        Assert.True(create.IsEffectivelyVisible && create.IsEffectivelyEnabled);
+        var createHit = mount.Hit(mount.Center(create));
+        Assert.True(createHit is not null && (ReferenceEquals(createHit, create) || create.IsVisualAncestorOf(createHit)),
+            "The Create level control is not reachable at its own centre; hit " + Describe(createHit));
+        mount.Click(create);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsSceneCreationOpen);
+        var submit = Control<Button>(page, "create-scene");
+        Assert.True(submit.IsEffectivelyVisible && submit.IsEffectivelyEnabled);
+
+        Control<TextBox>(page, "scene-create-path").Text = "pointer_level";
+        var submitHit = mount.Hit(mount.Center(submit));
+        Assert.True(submitHit is not null && (ReferenceEquals(submitHit, submit) || submit.IsVisualAncestorOf(submitHit)),
+            "The Create level submit control is not reachable at its own centre; hit " + Describe(submitHit));
+        mount.Click(submit);
+        await SettleActionsAsync(page, mount, token);
+
+        var created = Path.Combine(rig.Project, "pointer_level.tscn");
+        Assert.True(File.Exists(created));
+        Assert.Contains("metadata/_9to1_level = true", File.ReadAllText(created));
+        Assert.False(page.IsSceneCreationOpen);
+    }
+
+    [AvaloniaFact]
     public async Task Add_to_contents_accepts_a_bare_script_name_and_reports_a_refusal_inside_the_dialog()
     {
         var token = TestContext.Current.CancellationToken;

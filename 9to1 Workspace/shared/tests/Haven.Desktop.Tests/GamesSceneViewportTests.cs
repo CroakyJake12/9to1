@@ -288,5 +288,29 @@ public sealed class GamesSceneViewportTests
                 offSurface++;
         Assert.True(offSurface >= 100, "The grid reached only " + offSurface
             + " pixels at the drawing area's far edge; it does not fill the viewport.");
+
+        // Keyboard focus is a compact rule under the view title, not a box
+        // around the drawing area. The box looked like an unexplained camera
+        // frame; use a known accent and a plain surface so the check is about
+        // geometry rather than the current theme.
+        host.Viewport.Accent = Brushes.Red;
+        host.Viewport.GridBrush = Brushes.Transparent;
+        host.Viewport.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B));
+        Assert.True(host.Viewport.Focus());
+        host.Pump();
+        var third = Capture(out _, out _, out _);
+        static bool Red((byte R, byte G, byte B) colour) => colour.R > 160 && colour.G < 90 && colour.B < 90;
+        var edgeRed = 0;
+        for (var y = top + 4; y < bottom - 4; y++)
+        for (var x = right - 5; x < right; x++)
+            if (Red(At(third, x, y))) edgeRed++;
+        Assert.Equal(0, edgeRed);
+        var indicator = 0;
+        var indicatorTop = (int)origin.Y + 33;
+        for (var y = indicatorTop; y < indicatorTop + 2; y++)
+        for (var x = (int)origin.X + 14; x < (int)origin.X + 44; x++)
+            if (Red(At(third, x, y))) indicator++;
+        Assert.True(indicator >= 40, "The focused viewport shows only " + indicator
+            + " accent pixels in its compact title rule; focus is not visible.");
     }
 }

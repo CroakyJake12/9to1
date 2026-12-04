@@ -396,7 +396,7 @@
                     </Container>
                     <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
                     <Container Type="Wrap" CellGap="6" id="games-auto-357">
-                      <Input id="games-scene-create-path" Type="Text" AccessibleName="New level path inside the open project" PlaceholderText="new_scene.tscn" MinWidth="200" MinHeight="28" />
+                      <Input id="games-scene-create-path" Type="Text" AccessibleName="New level path inside the open project" PlaceholderText="new_level.tscn" MinWidth="200" MinHeight="28" />
                       <Input id="games-scene-create-type" Type="Select" AccessibleName="New level dimensionality" MinWidth="140" MinHeight="28" />
                       <Input id="games-scene-create-lighting" Type="Select" AccessibleName="New level lighting style" MinWidth="112" MinHeight="28" />
                       <Button id="games-create-scene" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" />
@@ -681,7 +681,7 @@
               <Button id="games-contents-relocate" Content="Rename" FontWeight="650" Padding="11 5" MinHeight="30" AccessibleName="Apply the new project path" Tooltip="Keep the existing bytes and relocate this item after checking saved references" IsVisible="{Binding Games.ContentsRelocate}" />
               <Container Type="Wrap" CellGap="6" id="games-auto-412">
                 <Button id="games-new-folder" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
-                <Button id="games-new-scene-from-contents" Content="New scene…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
+                <Button id="games-new-scene-from-contents" Content="New level…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
                 <Button id="games-new-interface-from-contents" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
                 <Button id="games-new-script" Content="New script" Padding="11 5" MinHeight="30" />
                 <Button id="games-new-material" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
@@ -689,7 +689,7 @@
                 <Button id="games-import-asset" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
                 <Button id="games-contents-import-files" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
               </Container>
-              <Text Text="New scene and interface create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
+              <Text Text="New levels and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>
           </Container>
 

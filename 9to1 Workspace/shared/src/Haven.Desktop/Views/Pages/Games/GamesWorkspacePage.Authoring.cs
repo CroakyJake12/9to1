@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -109,7 +110,8 @@ internal sealed partial class GamesWorkspacePage
         foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
         foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
-        foreach (var key in "authoring-nodes scene-assets".Split(' ')) Mount(key, new ListBox());
+        Mount("authoring-nodes", CreateSceneHierarchyList());
+        Mount("scene-assets", new ListBox());
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
         {
             var number = new NumericUpDown
@@ -147,6 +149,89 @@ internal sealed partial class GamesWorkspacePage
         Mount("play-host", _embeddedHostBorder);
         MountUiAuthoringControls();
     }
+
+    /// <summary>Scene hierarchy rows keep the authored parent/child depth, a
+    /// disclosure glyph for a branch, a type icon and a quieter type label.
+    /// Indentation comes from a real inset rather than padding inside the text,
+    /// so selection, hit-testing and truncated long names stay aligned.</summary>
+    private ListBox CreateSceneHierarchyList()
+    {
+        ListBox? list = null;
+        list = new ListBox
+        {
+            Name = "games-authoring-nodes",
+            ItemTemplate = new FuncDataTemplate<AuthoringNodeChoice>((choice, _) =>
+            {
+                var node = choice?.Node;
+                var depth = Math.Clamp(choice?.Depth ?? 0, 0, 10);
+                var type = SceneGraphType(node?.Type);
+                var icon = new Image
+                {
+                    Width = 15, Height = 15, Stretch = Stretch.Uniform,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    Source = node is null ? null
+                        : ResolveGamesAtlasIcon("icon:" + SceneNodeIcon(node.Type), list!)
+                };
+                var disclosure = new TextBlock
+                {
+                    Text = choice?.HasChildren == true ? (choice.Collapsed ? "▸" : "▾") : "",
+                    Width = 12, FontSize = 10, Opacity = .72,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                };
+                var name = new TextBlock
+                {
+                    Text = node?.Name ?? "", FontSize = 12, FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                };
+                var kind = new TextBlock
+                {
+                    Text = type, FontSize = 10, Opacity = .62, MaxWidth = 112,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    Margin = new Thickness(7, 0, 0, 0)
+                };
+                var grid = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
+                    Height = 25,
+                    Margin = new Thickness(4 + depth * 11, 0, 4, 0)
+                };
+                Grid.SetColumn(disclosure, 0);
+                Grid.SetColumn(icon, 1);
+                Grid.SetColumn(name, 2);
+                Grid.SetColumn(kind, 3);
+                icon.Margin = new Thickness(4, 0, 0, 0);
+                grid.Children.Add(disclosure); grid.Children.Add(icon);
+                grid.Children.Add(name); grid.Children.Add(kind);
+                AutomationProperties.SetName(grid,
+                    (node?.Name ?? "") + (type.Length > 0 ? ", " + type : ""));
+                ToolTip.SetTip(grid, (node?.NodePath ?? "") + " · " + (node?.Type ?? "Scene instance"));
+                return grid;
+            })
+        };
+        return list;
+    }
+
+    private static string SceneNodeIcon(string? type) => type switch
+    {
+        "Node3D" or "Node2D" => "layers",
+        "CharacterBody3D" or "CharacterBody2D" => "move",
+        "RigidBody3D" or "RigidBody2D" => "scale",
+        "StaticBody3D" or "StaticBody2D" or "CollisionShape3D" or "CollisionShape2D" => "shield-check",
+        "Area3D" or "Area2D" => "target",
+        "MeshInstance3D" => "shape",
+        "Camera3D" or "Camera2D" => "vision",
+        "DirectionalLight3D" or "OmniLight3D" or "SpotLight3D" => "sparkles",
+        "Marker3D" or "Marker2D" => "pin",
+        "SpringArm3D" => "swap-vertical",
+        "Sprite2D" or "TextureRect" => "image",
+        "AudioStreamPlayer3D" or "AudioStreamPlayer2D" => "volume",
+        "AnimationPlayer" => "play",
+        "Label" => "text",
+        "Control" or "Button" or "Panel" => "rectangle",
+        _ => "file"
+    };
 
     private void InitializeAuthoring()
     {

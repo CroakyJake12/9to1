@@ -403,12 +403,11 @@ internal sealed class GamesSceneViewport : Control
                 DrawText(context, ViewKind == GamesSceneViewKind.Hud ? "No resolved UI bounds in this scene." :
                     "No visible spatial nodes in this scene.", new(area.X + 20, area.Center.Y), ink, 14, Math.Max(0, area.Width - 40));
         }
-        // The scene surface has no permanent frame; only keyboard focus draws a
-        // ring, so the viewport edge is not mistaken for a camera or crop
-        // boundary and the drawing area is not visually boxed in.
+        // Keyboard focus is a compact accent rule under the view title, never a
+        // box around the drawing area. A full-area outline reads as a camera or
+        // crop frame and hides the actual editing surface.
         if (IsFocused)
-            context.DrawRectangle(null, new Pen(accent, 2), new Rect(area.X + 1, area.Y + 1,
-                Math.Max(0, area.Width - 2), Math.Max(0, area.Height - 2)));
+            context.DrawRectangle(accent, null, new Rect(14, 33, 30, 2));
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         var hint = _interactionStatus ?? (Tool switch
         {
