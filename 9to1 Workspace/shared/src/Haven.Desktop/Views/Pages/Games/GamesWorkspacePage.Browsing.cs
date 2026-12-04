@@ -693,6 +693,7 @@ internal sealed partial class GamesWorkspacePage
                         Input("scene-create-path").Text = folder +
                             (action == "new-interface-from-contents" ? "new_interface.tscn" : "new_level.tscn");
                     }
+                    SceneCreateNotice("");
                     _showSceneCreation = true; _showContentsCreate = false;
                     ShowSceneDestination();
                     Present();
@@ -710,6 +711,7 @@ internal sealed partial class GamesWorkspacePage
                     if (string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
                         Input("scene-create-path").Text = UniqueContentsPath("new_level", ".tscn", underscore: true);
                     Select("scene-create-type").SelectedIndex = 0;
+                    SceneCreateNotice("");
                     _showSceneCreation = true; _showContentsCreate = false;
                     ShowSceneDestination();
                     Present();

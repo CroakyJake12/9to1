@@ -299,8 +299,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
                     break;
                 case "open-scene-creation": case "contents-create-level":
+                    SceneCreateNotice("");
                     _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "new-scene":
+                    if (!_showSceneCreation) SceneCreateNotice("");
                     if (_showSceneCreation) CloseSceneCreation(); else _showSceneCreation = true;
                     ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "open":
@@ -494,6 +496,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // button. Both places carry the same honest message.
                 Label("status", e.Message);
                 if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
+                else if (_showSceneCreation) { SceneCreateNotice(e.Message); FocusSceneCreatePath(); }
             }
         }
         finally

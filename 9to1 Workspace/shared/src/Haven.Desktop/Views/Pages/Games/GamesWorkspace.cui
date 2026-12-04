@@ -401,6 +401,7 @@
                       <Input id="games-scene-create-lighting" Type="Select" AccessibleName="New level lighting style" MinWidth="112" MinHeight="28" />
                       <Button id="games-create-scene" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" />
                     </Container>
+                    <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create level status" />
                     <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
                   </Container>
                 </Container>

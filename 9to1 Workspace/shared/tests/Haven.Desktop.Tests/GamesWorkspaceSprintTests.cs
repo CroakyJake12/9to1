@@ -648,6 +648,41 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Create_level_accepts_a_bare_name_and_reports_a_refusal_in_its_panel()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
+
+        // A bare level name gains .tscn and publishes real level metadata with
+        // the chosen lighting choice instead of refusing silently.
+        var path = Control<TextBox>(page, "scene-create-path");
+        path.Text = "meadow";
+        await page.ActAsync("create-scene"); mount.Refresh();
+        var created = Path.Combine(rig.Project, "meadow.tscn");
+        Assert.True(File.Exists(created));
+        var text = File.ReadAllText(created);
+        Assert.Contains("metadata/_9to1_level = true", text);
+        Assert.Contains("metadata/_9to1_lighting_style = \"in_world\"", text);
+        Assert.False(page.IsSceneCreationOpen);
+
+        // A refused extension is explained in the panel, not only in the page
+        // status bar behind it, and the typed path is retained.
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        path = Control<TextBox>(page, "scene-create-path");
+        path.Text = "meadow.txt";
+        await page.ActAsync("create-scene"); mount.Refresh();
+        Assert.True(page.IsSceneCreationOpen);
+        Assert.Equal("meadow.txt", path.Text);
+        Assert.Contains("must end in .tscn", Control<TextBlock>(page, "scene-create-notice").Text);
+        Assert.False(File.Exists(Path.Combine(rig.Project, "meadow.txt")));
+    }
+
+    [AvaloniaFact]
     public async Task Add_scene_object_dialog_receives_real_pointer_input_without_covering_the_hierarchy()
     {
         var token = TestContext.Current.CancellationToken;

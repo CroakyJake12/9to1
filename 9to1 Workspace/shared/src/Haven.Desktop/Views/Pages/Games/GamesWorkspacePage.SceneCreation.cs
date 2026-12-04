@@ -30,6 +30,7 @@ internal sealed partial class GamesWorkspacePage
             ItemsSource = new[] { "In World", "Lit" }, SelectedIndex = 0
         });
         Mount("scene-create-project", new TextBlock()); Mount("scene-create-help", new TextBlock());
+        Mount("scene-create-notice", new TextBlock());
         var button = new Button(); Mount("create-scene", button);
         button.Click += async (_, _) => await ActAsync("create-scene");
     }
@@ -55,7 +56,25 @@ internal sealed partial class GamesWorkspacePage
         Label("scene-create-project", _project is null ? "Open a game project to create its first scene."
             : "Save in " + _project.Name + " · " + _project.Root);
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
-            : "Use a .tscn path in an existing project folder. Creates and opens one scene; the project's main scene setting stays as authored.");
+            : "Use a .tscn path or a bare level name in an existing project folder; a bare name gains .tscn. Creates and opens one scene; the project's main scene setting stays as authored.");
+    }
+
+    /// <summary>One refusal or confirmation line inside the Create level panel, so
+    /// a rejected path is visible at the panel instead of only in the page
+    /// status bar. The line has a stable height so toggling it cannot move the
+    /// panel's buttons under the pointer.</summary>
+    private void SceneCreateNotice(string message) => Label("scene-create-notice", message);
+
+    private void FocusSceneCreatePath()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || !_showSceneCreation) return;
+            var input = Input("scene-create-path");
+            if (!input.IsEffectivelyVisible) return;
+            input.Focus();
+            input.CaretIndex = input.Text?.Length ?? 0;
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     // Capture before authorization and renderer shutdown can yield. A delayed action
@@ -84,10 +103,14 @@ internal sealed partial class GamesWorkspacePage
         if (request.FromPreview || IsPreview) throw new InvalidOperationException("Return to scene authoring before creating a scene.");
         var project = request.Project ?? throw new InvalidOperationException("Open a game project before creating a scene.");
         DemandSceneCreationContext(project, request.Source, request.Revision);
-        var relative = GodotDiagnostics.SafeProjectRelativePath(request.Path.Trim())
+        var typed = request.Path.Trim();
+        if (typed.Length == 0) throw new InvalidDataException("Enter a level name or a .tscn path inside the open project.");
+        // A bare level name is a level name, not a refused extensionless file.
+        var named = Path.GetExtension(typed).Length == 0 && !typed.EndsWith('/') ? typed + ".tscn" : typed;
+        var relative = GodotDiagnostics.SafeProjectRelativePath(named)
             ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");
         if (!relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("A new scene path must end in .tscn.");
+            throw new InvalidDataException("A new level path must end in .tscn. Enter a level name or a .tscn path.");
         var template = request.Template is { } selected && SceneTemplates.Contains(selected) ? selected
             : throw new InvalidOperationException("Choose a 2D, UI or 3D scene root.");
         // A Lit level depends on the trusted runtime to honour its saved style in
@@ -126,6 +149,7 @@ internal sealed partial class GamesWorkspacePage
             ValidateAdmission();
             await ShowSceneViewAsync(template.View, token, validateContext: ValidateAdmission);
             if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
+            SceneCreateNotice("");
             Label("status", "Created and opened " + relative + ". Lighting: " + GodotLevelStyle.Label(request.Lighting)
                 + ". Add scene objects, then save your changes explicitly.");
             _showSceneCreation = false;
