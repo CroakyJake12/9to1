@@ -39,6 +39,7 @@ public sealed class GamesWorkspaceSprintTests
             Paths = new(Path.Combine(Root, "profile"));
             File.WriteAllText(Path.Combine(Project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Disposable Games workflow\"\n");
             File.WriteAllText(Path.Combine(Project, "main.gd"), "extends Node\n# inspect this second line\n# third line\n");
+            File.WriteAllText(Path.Combine(Project, "notes.txt"), "extends Node\n# inspect this second line\n# third line\n");
             if (withScene)
                 File.WriteAllText(Path.Combine(Project, "main.tscn"), "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_main\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1_main\")\n");
             File.WriteAllBytes(Path.Combine(Project, "sprite.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
@@ -282,7 +283,13 @@ public sealed class GamesWorkspaceSprintTests
         Task? preparing = null;
         try
         {
-            await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); await page.ActAsync("open-file"); mount.Refresh();
+            await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+            // A script is its own code document now; the help handoff uses an
+            // ordinary editable project text file that stays in Manage Game.
+            var files = Control<SelectingItemsControl>(page, "files");
+            files.SelectedItem = files.Items.Cast<object>().Single(item =>
+                item.ToString()!.Contains("notes.txt", StringComparison.Ordinal));
+            await page.ActAsync("open-file"); mount.Refresh();
             var input = Control<TextBox>(page, "source");
             input.Text += "# unsaved explanation context\n";
             var captured = page.CaptureHelpRequest();
@@ -295,7 +302,7 @@ public sealed class GamesWorkspaceSprintTests
             release.TrySetResult("9to1://spaces"); await preparing;
             Assert.Empty(navigations);
             Assert.True(page.HasDirtySource);
-            Assert.DoesNotContain("unsaved explanation context", File.ReadAllText(Path.Combine(rig.Project, "main.gd")));
+            Assert.DoesNotContain("unsaved explanation context", File.ReadAllText(Path.Combine(rig.Project, "notes.txt")));
             Assert.Contains("source changed", Control<TextBlock>(page, "status").Text, StringComparison.OrdinalIgnoreCase);
         }
         finally
@@ -304,7 +311,7 @@ public sealed class GamesWorkspaceSprintTests
             if (preparing is not null) await preparing.WaitAsync(TimeSpan.FromSeconds(5), token);
             // Explicit disposable-fixture cleanup must not mask an earlier assertion
             // with the production refusal to retire a dirty or active editor.
-            if (page.HasDirtySource) Control<TextBox>(page, "source").Text = File.ReadAllText(Path.Combine(rig.Project, "main.gd"));
+            if (page.HasDirtySource) Control<TextBox>(page, "source").Text = File.ReadAllText(Path.Combine(rig.Project, "notes.txt"));
             page.PersistDraftNow();
         }
     }

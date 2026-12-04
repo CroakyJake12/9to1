@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Haven.Application.Games;
+using Haven.Desktop.Services;
 using HavenOS.Files.Browsing;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -659,7 +660,9 @@ internal sealed partial class GamesWorkspacePage
                 };
                 await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
                 await RefreshFilesAsync(token);
-                await OpenSourceAsync(relative, token);
+                if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
+                    TryOpenCodeDocument(relative);
+                else await OpenSourceAsync(relative, token);
                 Input("new-path").Text = "";
                 ContentsNotice("Created " + relative + " and opened it. Existing files were preserved.");
                 FocusContentsPath();
@@ -741,7 +744,9 @@ internal sealed partial class GamesWorkspacePage
                 var relative = UniqueContentsPath("new_script", ".gd", underscore: true);
                 await FileOperations().CreateSourceAsync(project.Root, relative, "extends Node\n", token);
                 await RefreshFilesAsync(token);
-                await OpenSourceAsync(relative, token);
+                if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
+                    TryOpenCodeDocument(relative);
+                else await OpenSourceAsync(relative, token);
                 Label("status", "Created " + relative + " in " + project.Name
                     + " and opened it. Existing files were preserved.");
                 break;
@@ -866,7 +871,13 @@ internal sealed partial class GamesWorkspacePage
             case "open-node-script":
             {
                 if (Select("scene-nodes").SelectedItem is not NodeChoice { Node.ScriptPath: { } relative }) break;
-                DemandSaved(); await OpenSourceAsync(relative, token); break;
+                DemandSaved();
+                // The node's script is a code document of its own; the level
+                // document keeps its scene rather than becoming that script.
+                if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
+                    TryOpenCodeDocument(relative);
+                else await OpenSourceAsync(relative, token);
+                break;
             }
             case "view-scene":
             {
@@ -1122,6 +1133,13 @@ internal sealed partial class GamesWorkspacePage
             TryOpenLevelDocument(relative);
             return;
         }
+        // A remembered project script or shader belongs in its own Code
+        // document too; it must not be loaded in place over this tab.
+        if (RoutesLevelsToDocuments && GamesCodeDocumentRoute.IsCodePath(relative))
+        {
+            TryOpenCodeDocument(relative);
+            return;
+        }
         var file = Project().Files.FirstOrDefault(x => x.RelativePath == relative);
         if (file is not null) await OpenFileAsync(file, token);
         else await OpenSourceAsync(relative, token);
@@ -1130,6 +1148,13 @@ internal sealed partial class GamesWorkspacePage
     private async Task OpenFileAsync(GodotProjectFile file, CancellationToken token)
     {
         if (file.Kind == GodotFileKind.Scene && TryOpenLevelDocument(file.RelativePath)) return;
+        // Code is its own document. A navigation-capable host opens it there;
+        // a test or host without navigation keeps the in-place fallback.
+        if (file.CanEdit && _navigate is not null && GamesCodeDocumentRoute.IsCodePath(file.RelativePath))
+        {
+            TryOpenCodeDocument(file.RelativePath);
+            return;
+        }
         if (file.CanEdit) { await OpenSourceAsync(file.RelativePath, token); return; }
         DemandSaved();
         var revision = _sourceRevision;

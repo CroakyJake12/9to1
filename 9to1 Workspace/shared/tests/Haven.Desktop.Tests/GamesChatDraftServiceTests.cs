@@ -27,7 +27,9 @@ public sealed class GamesChatDraftServiceTests
         const string saved = "extends Node\n";
         const string unsaved = "extends Node\n# Exact unsaved explanation context: λ\n";
         await File.WriteAllTextAsync(Path.Combine(project, "project.godot"), "config_version=5\n", token);
-        var sourcePath = Path.Combine(project, "main.gd");
+        // A script is its own code document now, so this help flow uses an
+        // ordinary editable project text file that stays in Manage Game.
+        var sourcePath = Path.Combine(project, "notes.txt");
         await File.WriteAllTextAsync(sourcePath, saved, token);
         var origin = new BrowseAppContentRequest(Guid.NewGuid(), AppContentAddress.Parse("9to1://games"),
             "test", BrowserTabPrivacy.Standard);
@@ -50,6 +52,9 @@ public sealed class GamesChatDraftServiceTests
             window = new Window { Content = page, Width = 1180, Height = 800 };
             window.Show(); window.UpdateLayout();
             await page.OpenProjectAsync(project, token);
+            var files = page.GetVisualDescendants().OfType<ListBox>().Single(c => c.Name == "games-files");
+            files.SelectedItem = files.Items.Cast<object>().Single(item =>
+                item.ToString()!.Contains("notes.txt", StringComparison.Ordinal));
             await page.ActAsync("open-file");
             var input = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source");
             Assert.Equal(saved, input.Text);

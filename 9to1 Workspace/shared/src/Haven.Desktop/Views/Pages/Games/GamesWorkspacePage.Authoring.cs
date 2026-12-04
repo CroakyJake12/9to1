@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Haven.Application.Games;
+using Haven.Desktop.Services;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 
@@ -409,7 +410,14 @@ internal sealed partial class GamesWorkspacePage
             case "scene-source": SetWorkspaceView("development"); break;
             case "entity-source":
                 if (_sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode)?.ScriptPath is { } script)
-                { DemandSaved(); await OpenSourceAsync(script, token); SetWorkspaceView("development"); }
+                {
+                    DemandSaved();
+                    // The entity's script is its own code document. Opening it
+                    // here would replace the level's scene with the script.
+                    if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(script))
+                        TryOpenCodeDocument(script);
+                    else { await OpenSourceAsync(script, token); SetWorkspaceView("development"); }
+                }
                 else
                 { SetWorkspaceView("development"); if (SelectedSceneNode() is { } node && IsSceneSource) SelectSourceLine(node.Declaration.SourceLine); }
                 break;

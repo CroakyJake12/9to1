@@ -38,6 +38,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly Func<string, Task, bool>? _navigate;
     private readonly Func<GodotHelpRequest, CancellationToken, Task<string>>? _prepareHelp;
     private readonly GamesLevelDocumentRoute? _levelDocument;
+    private readonly GamesCodeDocumentRoute? _codeDocument;
     private readonly CancellationTokenSource _lifetime;
     private readonly CuiControlLoader _loader = new(CreateGamesAtlasRegistry());
     private readonly CuiViewModel _bindings = new();
@@ -68,14 +69,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         GodotProcessRunner? runner = null,
         Func<GodotHelpRequest, CancellationToken, Task<string>>? prepareHelp = null,
         IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
-        GamesLevelDocumentRoute? levelDocument = null)
+        GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp;
         _levelDocument = levelDocument;
+        _codeDocument = codeDocument;
         // A level document is an editor tab, not Manage Game. Hide the Manage Game
         // destination header and start on the scene editor; the project opens below.
         if (levelDocument is not null) _activeView = "scene";
+        // A code document is the same project-bound identity under the Code
+        // surface: start in the source editor with the project library behind it.
+        if (codeDocument is not null) _activeView = "development";
         _projectTasks = projectTasks;
         _projectTasksUnavailable = projectTasksUnavailable ?? "Project agents are not configured in this native host. Saved help drafts remain available separately.";
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -162,6 +167,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         if (_levelDocument is not null)
         {
             await OpenLevelDocumentAsync(token);
+            return;
+        }
+        if (_codeDocument is not null)
+        {
+            await OpenCodeDocumentAsync(token);
             return;
         }
         if (_preferences.SelectedRoot is { } root)
@@ -350,6 +360,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         if (choice.File.Kind == GodotFileKind.Scene && TryOpenLevelDocument(choice.File.RelativePath))
                         { await RememberSceneSelectionAsync(); break; }
+                        // A script or shader is its own Code document. Opening it
+                        // in place here would replace this project-bound tab.
+                        if (choice.File.CanEdit && _navigate is not null
+                            && GamesCodeDocumentRoute.IsCodePath(choice.File.RelativePath))
+                        {
+                            TryOpenCodeDocument(choice.File.RelativePath);
+                            await RememberSceneSelectionAsync();
+                            break;
+                        }
                         await OpenFileAsync(choice.File, token);
                         SetWorkspaceView("development");
                         await RememberSceneSelectionAsync();
@@ -625,6 +644,61 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         return true;
     }
 
+    private async Task OpenCodeDocumentAsync(CancellationToken token)
+    {
+        var route = _codeDocument ?? throw new InvalidOperationException("This tab is not a code document.");
+        var root = SavedProjectRoot(route.ProjectIdentity)
+            ?? throw new InvalidDataException("This code file's project is not in your saved game projects. Open the project from Projects, then open the file again.");
+        await OpenProjectAsync(root, token);
+        _loadingProject = true; Present();
+        try
+        {
+            var project = Project();
+            var file = project.Files.FirstOrDefault(item =>
+                string.Equals(item.RelativePath, route.RelativePath, StringComparison.Ordinal));
+            if (file is null || !file.CanEdit || !GamesCodeDocumentRoute.IsCodePath(file.RelativePath))
+                throw new InvalidDataException("This file is no longer an editable project script. It was not opened.");
+            await OpenSourceAsync(file.RelativePath, token);
+            SetWorkspaceView("development");
+            Label("status", "Editing " + file.RelativePath + " as its own code document. Save applies to the project file, not a copy.");
+        }
+        finally { _loadingProject = false; Present(); }
+    }
+
+    private string? SavedProjectRoot(string identity) => (_preferences.Projects ?? [])
+        .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
+            identity, StringComparison.Ordinal))?.Root;
+
+    /// <summary>Opening a project script or shader keeps its canonical Code
+    /// document tab rather than replacing a level or Manage Game. Hosts without
+    /// navigation keep the in-place editor fallback.</summary>
+    private bool TryOpenCodeDocument(string relative)
+    {
+        if (_navigate is null || _project is null || !GamesCodeDocumentRoute.IsCodePath(relative)) return false;
+        // The current code document already owns this file. Opening it again is
+        // a no-op, not a reason to replace the tab with another document.
+        if (_codeDocument is not null
+            && string.Equals(_codeDocument.RelativePath, relative, StringComparison.Ordinal)) return true;
+        var address = GamesCodeDocumentRoute.For(_project.Root, relative);
+        // Restoring saved tabs has no current action; the host still owns the
+        // tab lifetime, and the document's own session publishes when ready.
+        if (!_navigate(address.Value, _action ?? Task.CompletedTask))
+        {
+            if (_action is null)
+            {
+                // The host may hold the saved code file's own tab already. The
+                // current level or Manage Game tab must stay useful, so report
+                // the existing tab instead of opening a second editor.
+                Label("status", "Manage Game stays on Contents. " + relative
+                    + " keeps its own saved code tab; open it from Contents.");
+                return false;
+            }
+            throw new InvalidOperationException("The code file could not open in its own document tab. Manage Game remains on Contents.");
+        }
+        Label("status", "Opened " + relative + " in its own code document tab. Manage Game stays on Contents.");
+        return true;
+    }
+
     private string? LevelForCard(GodotProjectSnapshot project, ProjectChoice card)
     {
         foreach (var candidate in new[] { card.Scene,
@@ -887,7 +961,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
-        _bindings.Set("Games.ManageGameHeader", _levelDocument is null);
+        _bindings.Set("Games.ManageGameHeader", _levelDocument is null && _codeDocument is null);
         _bindings.Set("Games.Projects", destination == "projects");
         _bindings.Set("Games.Scene", destination == "scene");
         _bindings.Set("Games.ContentsView", destination == "assets");

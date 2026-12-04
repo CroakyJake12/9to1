@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Application.Games;
+using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
 
@@ -73,7 +74,8 @@ public sealed class GamesLevelMediaTests
             item.ToString()!.Contains(relativePath, StringComparison.Ordinal));
     }
 
-    private static async Task<GamesWorkspacePage> OpenLevelAsync(Rig rig, CancellationToken token)
+    private static async Task<GamesWorkspacePage> OpenLevelAsync(Rig rig, CancellationToken token,
+        Func<string, Task, bool>? navigate = null)
     {
         using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
         {
@@ -82,11 +84,40 @@ public sealed class GamesLevelMediaTests
             await manager.OpenProjectAsync(rig.Project, token);
         }
         var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, "levels/main.tscn"));
-        return new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token, levelDocument: route);
+        return new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: navigate, levelDocument: route);
     }
 
     [AvaloniaFact]
-    public async Task Opening_a_script_from_a_level_document_shows_the_actual_source_editor()
+    public async Task Opening_a_script_from_a_level_document_keeps_the_level_and_opens_its_code_document()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = await OpenLevelAsync(rig, token, Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        SelectTile(page, "hello.gd");
+        await page.OpenSelectedAssetAsync(); mount.Refresh();
+        var route = GamesCodeDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("hello.gd", route.RelativePath);
+        Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(rig.Project), route.ProjectIdentity);
+        // The level document keeps its own level; the script gets its own Code tab.
+        Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
+            control => control.Name == "games-source" && control.IsEffectivelyVisible);
+        Assert.Contains("own code document tab", Control<TextBlock>(page, "status").Text);
+        Assert.False(page.HasDirtySource);
+    }
+
+    [AvaloniaFact]
+    public async Task Hosts_without_navigation_keep_the_in_place_script_editor()
     {
         var token = TestContext.Current.CancellationToken;
         using var rig = new Rig();

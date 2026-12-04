@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Desktop.Services;
 using HavenOS.Files.Browsing;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -498,6 +499,13 @@ internal sealed partial class GamesWorkspacePage
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
             { Label("status", error.Message); }
+            return;
+        }
+        // A script or shader opened from the level's own drawer keeps its
+        // canonical Code document. It must not replace this level's source.
+        if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(tile.RelativePath))
+        {
+            TryOpenCodeDocument(tile.RelativePath);
             return;
         }
         if (extension is ".png" or ".jpg" or ".jpeg" or ".webp" or ".wav" or ".ogg" or ".mp3")

@@ -46,10 +46,20 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
             throw new NotSupportedException("The persistent local Games workspace is unavailable in a private tab.");
         if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "games")
             throw new NotSupportedException("Open 9to1://games and select an existing project.");
-        // A zero-segment route is the Manage Game destination. A level route names
-        // one project-bound scene document and is parsed as identity only; the page
-        // still needs the project in this profile's saved projects to open it.
-        var level = request.Address.ResourceSegments.Count == 0 ? null : GamesLevelDocumentRoute.Parse(request.Address);
+        // A zero-segment route is the Manage Game destination. A level or code
+        // route names one project-bound document and is parsed as identity only;
+        // the page still needs the project in this profile's saved projects to
+        // open it.
+        GamesLevelDocumentRoute? level = null;
+        GamesCodeDocumentRoute? code = null;
+        if (request.Address.ResourceSegments.Count > 0)
+        {
+            if (GamesLevelDocumentRoute.IsLevelAddress(request.Address))
+                level = GamesLevelDocumentRoute.Parse(request.Address);
+            else if (GamesCodeDocumentRoute.IsCodeAddress(request.Address))
+                code = GamesCodeDocumentRoute.Parse(request.Address);
+            else throw new NotSupportedException("Open 9to1://games for Manage Game or one of its project-bound level or code documents.");
+        }
         var paths = _services.GetRequiredService<IAppPaths>();
         var projectTasks = GamesOriginalProjectTaskOwners.Inspect(_services, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
@@ -57,7 +67,7 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
         {
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
-                projectTasks.Owners, projectTasks.Message, level: level);
+                projectTasks.Owners, projectTasks.Message, level: level, code: code);
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
@@ -79,6 +89,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private IGamesProjectTaskSession? _projectTasks;
     private readonly IGodotProjectWorkspace? _workspace;
     private readonly GamesLevelDocumentRoute? _level;
+    private readonly GamesCodeDocumentRoute? _code;
     private readonly object _gate = new();
     private IBuildBorrowedResources? _borrowed;
     private GamesWorkspacePage? _page;
@@ -90,11 +101,12 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         Func<BrowseNavigationIntent, Task, bool>? navigate,
         IConversationProductionRepository? conversations = null, SpaceRegistry? spaces = null,
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
-        IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null)
+        IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
+        GamesCodeDocumentRoute? code = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace; _level = level;
+        _workspace = workspace; _level = level; _code = code;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
@@ -130,8 +142,8 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;
     private IBuildBorrowedResources Borrowed => _borrowed ?? throw new InvalidOperationException("Games Home admission is unavailable.");
     public AppContentAddress Address => _request.Address;
-    public string Title => _level?.Title ?? "Manage Game";
-    public string IconKey => _level is null ? "gamepad" : "layers";
+    public string Title => _level?.Title ?? _code?.Title ?? "Manage Game";
+    public string IconKey => _level is not null ? "layers" : _code is not null ? "code" : "gamepad";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
     public Task? OriginalClose { get { lock (_gate) return _close; } }
@@ -186,12 +198,12 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 { projectTaskMessage = "Project agents are unavailable in this native host: " + error.Message; }
             }
             _page = new GamesWorkspacePage(_paths, _request.ProfileId, AuthorizeAsync, _lifetime.Token, _theme,
-                (address, settlement) => _navigate?.Invoke(new BrowseNavigationIntent(_request.TabId,
+                _navigate is null ? null : (address, settlement) => _navigate(new BrowseNavigationIntent(_request.TabId,
                     AppContentAddress.Parse(address), OpenInNewTab: true), settlement) == true,
                 workspace: _workspace,
                 prepareHelp: _helpDrafts?.IsAvailable == true ? _helpDrafts.PrepareAsync : null,
                 projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage,
-                levelDocument: _level);
+                levelDocument: _level, codeDocument: _code);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;
