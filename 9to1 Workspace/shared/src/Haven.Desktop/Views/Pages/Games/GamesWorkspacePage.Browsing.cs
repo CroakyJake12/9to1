@@ -545,6 +545,17 @@ internal sealed partial class GamesWorkspacePage
             : currentFolder != "/" ? currentFolder + "/" + typed : typed;
         if (string.Equals(destination, source, StringComparison.Ordinal))
             throw new InvalidDataException("Enter a different path; the selected item would not change.");
+        // The engine and 9to1 open the project through these files. Moving either
+        // one leaves a folder that can no longer be opened, so it is refused here
+        // as well as in the project writer.
+        if (IsProjectEntryPoint(source) || IsProjectEntryPoint(destination))
+            throw new InvalidDataException("Games cannot rename or move " +
+                (IsProjectEntryPoint(source) ? source : destination) +
+                " because the engine and 9to1 open the project through that file. Relocate other project content.");
+        // The embedded engine reads the saved file by path; moving it mid-run would
+        // leave a stale world. Stop the owned run first.
+        if (_runner.IsRunning || _previewDocument is not null)
+            throw new InvalidOperationException("Stop the scene preview and its engine before renaming or moving project content.");
         if (_workspace is not IGodotProjectFileRelocation operations)
             throw new InvalidOperationException("This project provider cannot rename or move content.");
         if (project.Truncated)
@@ -562,6 +573,11 @@ internal sealed partial class GamesWorkspacePage
         var result = await operations.MoveAsync(project.Root, source, destination, token);
         _contentsRelocation = null; _showContentsCreate = false;
         await RefreshFilesAsync(token);
+        // Renaming the open file keeps the editor on the same asset at its new
+        // path, so a later Save cannot recreate the old path. DemandSaved above
+        // means the moved bytes are exactly the saved version.
+        var followed = FollowRelocatedSource(result.OldRelativePath, result.NewRelativePath);
+        if (followed) await SavePreferencesAsync(token);
         var target = AssetFolder(result.NewRelativePath);
         try { _contentsBrowser?.Navigate(target == "/" ? "" : target); }
         catch (InvalidDataException) { }
@@ -570,7 +586,47 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ContentsRelocate", false);
         Present();
         Label("status", (relocation.Mode == "rename" ? "Renamed " : "Moved ") + result.OldRelativePath +
-            " to " + result.NewRelativePath + ". Existing bytes were kept, nothing was overwritten, and no saved project file references the old path.");
+            " to " + result.NewRelativePath + ". Existing bytes were kept, nothing was overwritten, and no saved project file references the old path." +
+            (followed ? " The editor followed the open file to its new path." : ""));
+    }
+
+    /// <summary>The two files through which one project is opened. Relocating either
+    /// would leave a folder that can no longer be opened, so Games refuses it.</summary>
+    private static bool IsProjectEntryPoint(string relativePath)
+    {
+        var normalized = relativePath.Replace('\\', '/');
+        return string.Equals(normalized, "project.godot", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "project.9to1game", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Keeps the open editor on the same asset when its file or containing
+    /// folder is relocated: the source path, recovery journal, level classification
+    /// and remembered scene follow the new path. The bytes are unchanged.</summary>
+    private bool FollowRelocatedSource(string oldPath, string newPath)
+    {
+        if (_source is not { } open) return false;
+        var followed = open.RelativePath == oldPath ? newPath
+            : open.RelativePath.StartsWith(oldPath + "/", StringComparison.Ordinal)
+                ? newPath + open.RelativePath[oldPath.Length..] : null;
+        if (followed is null) return false;
+        var root = Project().Root;
+        ReleaseCleanDraft();
+        _source = open with { RelativePath = followed };
+        _draftStore = new GamesDraftStore(_statePath, root, followed);
+        foreach (var known in _sceneLevels.Where(pair => pair.Key == oldPath
+            || pair.Key.StartsWith(oldPath + "/", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            _sceneLevels.Remove(known.Key);
+            _sceneLevels[followed + known.Key[oldPath.Length..]] = known.Value;
+        }
+        _preferences = _preferences with { SelectedFile = followed,
+            Projects = (_preferences.Projects ?? []).Select(choice => choice.Root == root
+                && (choice.Scene == oldPath
+                    || choice.Scene?.StartsWith(oldPath + "/", StringComparison.Ordinal) == true)
+                ? choice with { Scene = followed + choice.Scene![oldPath.Length..] } : choice).ToArray() };
+        AssignSource();
+        UpdateAuthoringDocument();
+        return true;
     }
 
     private async Task ActBrowsingAsync(string action, CancellationToken token)

@@ -578,6 +578,51 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contents_refuses_entry_points_and_follows_the_open_source_to_its_new_path()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "art"));
+        File.WriteAllText(Path.Combine(rig.Project, "art", "note.gd"), "extends Node\n# keep this source\n");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The engine and 9to1 open the project through project.godot. The rename is
+        // refused before the file changes, so the project still opens afterwards.
+        ChooseFile(page, "project.godot"); mount.Refresh();
+        await page.ActAsync("contents-rename"); mount.Refresh();
+        Control<TextBox>(page, "new-path").Text = "engine.godot";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("open the project through that file", Control<TextBlock>(page, "status").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "project.godot")));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "engine.godot")));
+        await page.ActAsync("contents-create-close"); mount.Refresh();
+        await page.OpenProjectAsync(rig.Project, token); mount.Refresh();
+
+        // Renaming the open source keeps the same asset in the editor, so a later
+        // Save writes the new path instead of recreating the old file.
+        await page.ActAsync("contents"); mount.Refresh();
+        ChooseFile(page, "art/note.gd"); await page.ActAsync("open-file"); mount.Refresh();
+        Assert.Equal("art/note.gd", Control<TextBlock>(page, "file-heading").Text);
+        await page.ActAsync("contents"); mount.Refresh();
+        ChooseFile(page, "art/note.gd"); mount.Refresh();
+        await page.ActAsync("contents-rename"); mount.Refresh();
+        Control<TextBox>(page, "new-path").Text = "art/entry.gd";
+        await page.ActAsync("contents-relocate"); mount.Refresh();
+        Assert.Contains("followed the open file", Control<TextBlock>(page, "status").Text);
+        await page.ActAsync("development"); mount.Refresh();
+        Assert.Equal("art/entry.gd", Control<TextBlock>(page, "file-heading").Text);
+        Assert.False(File.Exists(Path.Combine(rig.Project, "art", "note.gd")));
+        Control<TextBox>(page, "source").Text += "# saved under the new name\n";
+        await page.ActAsync("save"); mount.Refresh();
+        Assert.Contains("saved under the new name", File.ReadAllText(Path.Combine(rig.Project, "art", "entry.gd")));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "art", "note.gd")));
+        Assert.Equal("art/entry.gd", Control<TextBlock>(page, "file-heading").Text);
+    }
+
+    [AvaloniaFact]
     public async Task Contents_context_menu_offers_real_import_and_creation_in_the_shown_folder()
     {
         var token = TestContext.Current.CancellationToken;

@@ -390,4 +390,36 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         Assert.DoesNotContain(project.Files, x => x.RelativePath == "linked.gd");
         Assert.StartsWith("[gd_scene", File.ReadAllText(target));
     }
+
+    [Fact]
+    public async Task Relocation_refuses_the_project_entry_points_and_folder_self_references()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Root, "levels"));
+        File.WriteAllText(Path.Combine(rig.Root, "levels", "door.gd"), "extends Node\n");
+        File.WriteAllText(Path.Combine(rig.Root, "levels", "room.gd"),
+            "const DOOR = preload(\"res://levels/door.gd\")\n");
+        File.WriteAllText(Path.Combine(rig.Root, "project.9to1game"), "{}");
+        var engineProject = File.ReadAllBytes(Path.Combine(rig.Root, "project.godot"));
+
+        // The engine and 9to1 open the project through these two files. Renaming
+        // either one would leave a folder that cannot be reopened, so the writer
+        // refuses before anything changes.
+        var engineEntry = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.MoveAsync(rig.Root, "project.godot", "engine.godot", token));
+        Assert.Contains("open the project through that file", engineEntry.Message);
+        var nativeEntry = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.MoveAsync(rig.Root, "project.9to1game", "project.json", token));
+        Assert.Contains("open the project through that file", nativeEntry.Message);
+        Assert.Equal(engineProject, File.ReadAllBytes(Path.Combine(rig.Root, "project.godot")));
+        Assert.True(File.Exists(Path.Combine(rig.Root, "project.9to1game")));
+
+        // Saved text inside a folder still names that folder's old res:// path, so
+        // moving the folder would leave a dangling preload. The check reports the
+        // inner file instead of the folder moving silently.
+        var references = await rig.Workspace.FindReferencesAsync(rig.Root, "levels", token);
+        Assert.Contains("levels/room.gd", references);
+        Assert.True(File.Exists(Path.Combine(rig.Root, "levels", "room.gd")));
+    }
 }

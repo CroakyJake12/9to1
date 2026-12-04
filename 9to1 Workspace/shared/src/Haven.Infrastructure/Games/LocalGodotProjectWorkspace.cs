@@ -476,7 +476,9 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             {
                 token.ThrowIfCancellationRequested();
                 var directory = pending.Pop();
-                if (sourceIsDirectory && IsWithin(source, directory)) continue;
+                // A folder carries its own files, but saved text inside it still names
+                // the old res:// path. Those references break after the move too, so
+                // they are reported instead of moving the folder silently.
                 foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                 {
                     token.ThrowIfCancellationRequested();
@@ -540,6 +542,13 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             var source = Resolve(root, relativePath);
             var destination = ResolveNewPath(root, destinationRelativePath);
             var sourceIsDirectory = (File.GetAttributes(source) & FileAttributes.Directory) != 0;
+            // The engine and 9to1 open the project through these two files. Moving or
+            // renaming either of them leaves a project that can no longer be reopened,
+            // so the relocation is refused before anything changes.
+            if (IsProjectEntryPoint(relativePath) || IsProjectEntryPoint(destinationRelativePath))
+                throw new InvalidDataException("Games cannot rename or move " +
+                    (IsProjectEntryPoint(relativePath) ? relativePath.Replace('\\', '/') : destinationRelativePath.Replace('\\', '/')) +
+                    " because the engine and 9to1 open the project through that file. Relocate other project content.");
             if (sourceIsDirectory && IsWithin(source, destination))
                 throw new InvalidDataException("A folder cannot be moved inside itself. Choose a destination outside " +
                     relativePath.Replace('\\', '/') + ".");
@@ -559,6 +568,16 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             return new(relativePath.Replace('\\', '/'), moved);
         }
         finally { Writes.Release(); }
+    }
+
+    /// <summary>The two files through which the same project is opened. Neither can
+    /// be renamed or moved without leaving a project that cannot be reopened, so
+    /// the relocation is refused rather than breaking the canonical root.</summary>
+    private static bool IsProjectEntryPoint(string relativePath)
+    {
+        var normalized = relativePath.Replace('\\', '/');
+        return string.Equals(normalized, "project.godot", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "project.9to1game", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>True when saved project text names the path or, for a folder, a path

@@ -39,11 +39,13 @@ public sealed record GodotProjectFileRelocation(string OldRelativePath, string N
 
 /// <summary>Rename and move inside one admitted project. A relocation never
 /// overwrites another file or folder and is refused while a saved project file
-/// still names the old path, because Games does not rewrite owner references.</summary>
+/// still names the old path, because Games does not rewrite owner references.
+/// The project.godot and project.9to1game entry points themselves cannot move.</summary>
 public interface IGodotProjectFileRelocation
 {
     /// <summary>Saved text project files that name the path (or anything inside it
-    /// for a folder). Throws when the project cannot be checked completely.</summary>
+    /// for a folder, including text saved inside that folder). Throws when the
+    /// project cannot be checked completely.</summary>
     Task<IReadOnlyList<string>> FindReferencesAsync(string root, string relativePath, CancellationToken token = default);
     Task<GodotProjectFileRelocation> MoveAsync(string root, string relativePath, string destinationRelativePath, CancellationToken token = default);
 }
