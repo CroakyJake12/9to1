@@ -322,9 +322,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private async void OnAddressShortcut(object? sender, KeyEventArgs args)
     {
         var focusAddress = args.Key == Key.L && args.KeyModifiers == KeyModifiers.Control;
+        var switchMode = args.KeyModifiers == KeyModifiers.Alt ? args.Key switch
+        {
+            Key.D1 => "9to1.Browse.SearchHome",
+            Key.D2 => "9to1.Browse.SearchWeb",
+            Key.D3 => "9to1.Browse.SearchFiles",
+            _ => null
+        } : null;
         var discardDraft = args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
             args.Source is TextBox { Name: "BrowseAddressBox", IsFocused: true };
-        if (args.Handled || !(focusAddress || discardDraft) || !_workspace.IsReady ||
+        if (args.Handled || !(focusAddress || discardDraft || switchMode is not null) || !_workspace.IsReady ||
             _workspace.HasOpenTransientMenu || _findKeyScope is not { } scope ||
             args.Source is not Control source || !scope.IsVisualAncestorOf(source) ||
             TopLevel.GetTopLevel(scope)?.FocusManager?.GetFocusedElement() != source) return;
@@ -337,6 +344,14 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var address = toolbar?.GetVisualDescendants().OfType<TextBox>()
             .FirstOrDefault(control => control.Name == "BrowseAddressBox");
         if (address is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsReadOnly: false }) return;
+        if (switchMode is not null)
+        {
+            if (_workspace.IsActionAvailable(switchMode) != true) return;
+            args.Handled = true;
+            try { await _workspace.DispatchAsync(switchMode, null); }
+            catch (Exception failure) { System.Diagnostics.Trace.TraceError("Browse could not switch address mode: {0}", failure); }
+            return;
+        }
         if (discardDraft)
         {
             const string discard = "9to1.Browse.DiscardAddress";

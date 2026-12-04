@@ -164,7 +164,7 @@ public sealed partial class BrowseNativeUiTests
     }
 
     [AvaloniaFact]
-    public async Task Omnibox_selects_Files_and_9to1_search_with_real_canonical_query_routes()
+    public async Task Omnibox_selects_Files_and_Explore_with_real_canonical_query_routes()
     {
         var chrome = await BrowseChrome.CreateAsync(new Paths(), internalContentFactory: new TabSurfaceInternalFixtureFactory(), homeProfileId: "fixture-profile");
         var workspace = new BrowseNativeWorkspace(chrome, _ => true, sharedContext: new SharedControlsFakeContext(null));
@@ -174,6 +174,22 @@ public sealed partial class BrowseNativeUiTests
             window.Show(); await Observe(window.InitializeAsync(), window);
             var selector = Assert.Single(window.GetLogicalDescendants().OfType<CuiMenuItem>(), item => item.Name == "BrowseSearchModeButton");
             Assert.True(selector.IsEnabled);
+            Assert.True(workspace.TryGetValue("SearchModeShortLabel", out var mode)); Assert.Equal("Explore", mode);
+            Assert.Equal(new[] { "BrowseSearchHomeMode", "BrowseSearchWebMode", "BrowseSearchFilesMode" },
+                selector.Items.OfType<CuiMenuItem>().Select(item => item.Name));
+            var initialAddress = chrome.State.SelectedTab.Address;
+            var input = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "BrowseAddressBox");
+            Assert.True(input.Focus(NavigationMethod.Tab));
+            Assert.True(workspace.TrySetValue("Address", "Keep this draft"));
+            foreach (var (key, expected) in new[] { (Key.D2, "Web"), (Key.D3, "Files"), (Key.D1, "Explore") })
+            {
+                window.KeyPress(key, RawInputModifiers.Alt, PhysicalKey.None, null);
+                window.KeyRelease(key, RawInputModifiers.Alt, PhysicalKey.None, null);
+                Settle(window);
+                Assert.True(workspace.TryGetValue("SearchModeShortLabel", out mode)); Assert.Equal(expected, mode);
+                Assert.True(workspace.TryGetValue("Address", out var draft)); Assert.Equal("Keep this draft", draft);
+                Assert.Equal(initialAddress, chrome.State.SelectedTab.Address);
+            }
             foreach (var filesOnly in new[] { true, false })
             {
                 await workspace.DispatchAsync(filesOnly ? "9to1.Browse.SearchFiles" : "9to1.Browse.SearchHome", null);
@@ -184,12 +200,43 @@ public sealed partial class BrowseNativeUiTests
                 Assert.True(workspace.TryGetValue("Address", out var displayed)); Assert.Equal(text, displayed);
             }
             await chrome.NewTabAsync(true); await Task.WhenAll(workspace.OriginalNotifications);
+            Assert.True(workspace.TryGetValue("SearchModeShortLabel", out mode)); Assert.Equal("Web", mode);
             Assert.False(workspace.IsActionAvailable("9to1.Browse.SearchFiles"));
             Assert.False(workspace.IsActionAvailable("9to1.Browse.SearchHome"));
             Assert.True(workspace.IsActionAvailable("9to1.Browse.SearchWeb"));
             await CloseAppWindow(window);
         }
         catch (Exception failure) { RetainedFailedOwners.Add((window, failure)); throw; }
+    }
+
+    [AvaloniaFact]
+    public async Task Omnibox_Explore_routes_exact_game_intent_to_native_owner_not_related_file_search()
+    {
+        var factory = new AppUiFixtureFactory();
+        var chrome = await BrowseChrome.CreateAsync(new Paths(), internalContentFactory: new TabSurfaceInternalFixtureFactory(),
+            appContentFactory: factory, homeProfileId: "fixture-profile");
+        var workspace = new BrowseNativeWorkspace(chrome, _ => true, sharedContext: new SharedControlsFakeContext(null));
+        var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        try
+        {
+            window.Show(); await Observe(window.InitializeAsync(), window);
+            await Submit("I want to build a game notes");
+            Assert.True(BrowseOmniboxSearchRoute.TryParse(chrome.State.SelectedTab.Address, out var query, out var filesOnly));
+            Assert.Equal("I want to build a game notes", query);
+            Assert.False(filesOnly); Assert.Empty(factory.Sessions);
+            await Submit("I want to build a game");
+            var games = AppContentAddress.Parse("9to1://games");
+            Assert.Equal(games, chrome.State.SelectedTab.Address);
+            Assert.Equal(games, Assert.Single(factory.Sessions).Address);
+            await CloseAppWindow(window);
+        }
+        catch (Exception failure) { RetainedFailedOwners.Add((window, failure)); throw; }
+
+        async Task Submit(string query)
+        {
+            Assert.True(workspace.TrySetValue("Address", query));
+            await Click(window, workspace, Find(window, "BrowseNavigateButton"));
+        }
     }
 
     [AvaloniaFact]

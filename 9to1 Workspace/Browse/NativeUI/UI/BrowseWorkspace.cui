@@ -125,9 +125,9 @@
           <Container id="BrowseOmnibox" Type="Grid" Column="3" ColumnSizes="Auto 1fr Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
             <Container Type="Menu" id="BrowseSearchModeMenu" Background="Transparent" VerticalAlignment="Center">
               <Button Type="Menu Item" id="BrowseSearchModeButton" Content="{Binding SearchModeShortLabel}" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/search-mode.svg" IconOnly="False" IconSize="18" Height="28" MinHeight="28" MinWidth="72" Margin="4 0 4 0" Padding="8 0" FontSize="12" FontWeight="650" Background="{Resource CuiAccentSoftBrush}" BorderWidth="0" CornerRadius="14" AccessibleName="{Binding SearchModeLabel}" Tooltip="{Binding SearchModeLabel}">
-                <Button Type="Menu Item" id="BrowseSearchHomeMode" Content="9to1" Tooltip="Search saved items across 9to1" action="9to1.Browse.SearchHome" Interactive="{Binding Can.SearchHome}" />
-                <Button Type="Menu Item" id="BrowseSearchFilesMode" Content="Files" Tooltip="Search your files" action="9to1.Browse.SearchFiles" Interactive="{Binding Can.SearchFiles}" />
-                <Button Type="Menu Item" id="BrowseSearchWebMode" Content="Web" action="9to1.Browse.SearchWeb" Interactive="{Binding Can.SearchWeb}" />
+                <Button Type="Menu Item" id="BrowseSearchHomeMode" Content="{Binding ExploreModeOption}" Tooltip="Find apps and saved items · Alt+1" action="9to1.Browse.SearchHome" Interactive="{Binding Can.SearchHome}" />
+                <Button Type="Menu Item" id="BrowseSearchWebMode" Content="{Binding WebModeOption}" Tooltip="Search the web · Alt+2" action="9to1.Browse.SearchWeb" Interactive="{Binding Can.SearchWeb}" />
+                <Button Type="Menu Item" id="BrowseSearchFilesMode" Content="{Binding FilesModeOption}" Tooltip="Search your files · Alt+3" action="9to1.Browse.SearchFiles" Interactive="{Binding Can.SearchFiles}" />
               </Button>
             </Container>
             <Input Type="Text" id="BrowseAddressBox" Column="1" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="0 4" FontSize="12" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="17" />
