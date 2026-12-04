@@ -4,9 +4,9 @@ using Avalonia.Input;
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
-using Haven.Infrastructure;
 using Haven.Desktop.Views.Pages.Home;
 using HavenOS.Apps.Browse;
 
