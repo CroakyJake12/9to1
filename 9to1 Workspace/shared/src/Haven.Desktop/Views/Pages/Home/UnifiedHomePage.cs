@@ -95,13 +95,14 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         CuiThemePreferenceContext? interfaceTheme = null, IPinRepository? appPins = null,
         HomeAppHubPreferences? appHubs = null, Func<CancellationToken, Task>? admitAppChange = null,
         Func<HomeExploreDestinationPage>? createExplore = null, Func<HomeSpecialistsDestinationPage>? createSpecialists = null,
-        HomeSavedModelPreferences? savedModels = null)
+        HomeSavedModelPreferences? savedModels = null, HomeSidebarPreferences? homeSidebar = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _request = request; _modes = modes; _createDashboard = createDashboard;
         _createDiscover = createDiscover; _queue = queue; _createEvents = createEvents; _createSettings = createSettings; _createLibrary = createLibrary; _prepareAiDraft = prepareAiDraft; _aiAvailable = aiAvailable;
         _createExplore = createExplore; _createSpecialists = createSpecialists;
         _savedModels = savedModels;
+        _homeSidebar = homeSidebar;
         _section = request.Address.Authority switch
         {
             "newtab" => "newtab",
@@ -131,6 +132,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _shortcutAppAvailable = shortcutAppAvailable;
         _railBindings = new(() => _section, _createSettings is not null, _createLibrary is not null, _assistantsAvailable,
             _createExplore is not null, _createSpecialists is not null);
+        PublishHomeSidebar();
         using var stream = typeof(UnifiedHomePage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Unified.cui")
             ?? throw new InvalidDataException("The shared Home document is missing.");
         using var reader = new StreamReader(stream);
@@ -199,6 +201,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         Dispatcher.UIThread.VerifyAccess();
         return _initialization ?? _work.RunAsync(async original =>
         {
+            await LoadHomeSidebarAsync(original, cancellationToken);
+            if (!original.IsAcceptedPublicationCurrent) return;
             await SelectAsync(_section, original, cancellationToken);
             if (original.IsAcceptedPublicationCurrent && HomeSettingsCatalog.IsNewTabCustomisationAddress(_request.Address) &&
                 NewTabCustomisationActionAvailable(NewTabCustomisationPrefix + "open"))
@@ -207,6 +211,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     }
 
     public bool? IsActionAvailable(string command) => IsAlive && (
+        command.StartsWith(HomeSidebarPrefix, StringComparison.Ordinal) ? HomeSidebarActionAvailable(command) :
         command.StartsWith(NewTabCustomisationPrefix, StringComparison.Ordinal) ? NewTabCustomisationActionAvailable(command) :
         command.StartsWith(NewTabShortcutPrefix, StringComparison.Ordinal) ? NewTabShortcutActionAvailable(command) :
         command.StartsWith(widgetActionPrefix, StringComparison.Ordinal) ? IsNewTabWidgetActionAvailable(command) :
@@ -235,6 +240,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
             switch (command)
             {
+                case var _ when command.StartsWith(HomeSidebarPrefix, StringComparison.Ordinal):
+                    await DispatchHomeSidebarAsync(command, parameter, original, linked.Token); break;
                 case var _ when command.StartsWith(NewTabCustomisationPrefix, StringComparison.Ordinal):
                     await DispatchNewTabCustomisationAsync(command, parameter, original, linked.Token); break;
                 case var _ when command.StartsWith(NewTabShortcutPrefix, StringComparison.Ordinal):
@@ -422,6 +429,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _section = section;
         if (section != "newtab")
         {
+            if (_homeSidebarOpen) { _homeSidebarOpen = false; PublishHomeSidebar(); }
             EndNewTabShortcutDrag();
             _shortcutContextMenu?.Close();
         }

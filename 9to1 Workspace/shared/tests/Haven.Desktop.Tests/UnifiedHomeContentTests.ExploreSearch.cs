@@ -15,6 +15,84 @@ namespace Haven.Desktop.Tests;
 public sealed partial class UnifiedHomeContentTests
 {
     [AvaloniaFact]
+    public async Task Home_sidebar_persists_optional_placements_and_restores_defaults_without_touching_other_settings()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = new LayoutPaths();
+        var request = Request("browse://newtab");
+        var store = new VersionedAtomicSettingsStore(paths);
+        var appearances = new NewTabLayoutPreferences(store, request.ProfileId, _ => Task.CompletedTask);
+        var sidebar = new HomeSidebarPreferences(store, request.ProfileId, _ => Task.CompletedTask);
+        var appearanceBefore = await appearances.ReadAsync(token);
+        UnifiedHomePage Create() => new(request, new Registry(),
+            () => throw new InvalidOperationException("Removing a placement must not open its app."),
+            () => throw new InvalidOperationException("Editing the sidebar must not load a model."),
+            (_, _) => throw new InvalidOperationException("Editing the sidebar must not navigate."),
+            (_, _) => throw new InvalidOperationException("Editing the sidebar must not create a draft."),
+            createLibrary: () => throw new InvalidOperationException("Adding Files must not open it."),
+            newTabLayout: appearances, homeSidebar: sidebar);
+        var page = Create();
+        var window = Show(page);
+        try
+        {
+            await page.InitializeAsync(token);
+            SettleFixtureLayout(window);
+            bool Visible(string id) => page.GetVisualDescendants().OfType<Button>().Any(b => b.Name == id && b.IsEffectivelyVisible);
+            async Task Click(string id, bool repeated = false)
+            {
+                var button = page.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible &&
+                    (repeated ? AutomationProperties.GetAutomationId(b) == id : b.Name == id));
+                button.BringIntoView();
+                SettleFixtureLayout(window);
+                ClickSettingsButton(window, button);
+                await page.WhenActionsIdleAsync();
+                SettleFixtureLayout(window);
+            }
+
+            Assert.True(Visible("home-dashboard"));
+            Assert.False(Visible("home-library"));
+            await Click("home-sidebar-edit-open");
+            await Click("home-sidebar-toggle-dashboard", repeated: true);
+            await Click("home-sidebar-toggle-files", repeated: true);
+            Assert.False(Visible("home-dashboard"));
+            Assert.True(Visible("home-library"));
+            Assert.True(Visible("home-newtab") && Visible("home-apps") && Visible("home-settings") && Visible("home-account"));
+            var reopened = new HomeSidebarPreferences(new VersionedAtomicSettingsStore(paths), request.ProfileId, _ => Task.CompletedTask);
+            var persisted = (await reopened.ReadAsync(token)).Preference;
+            Assert.False(persisted.Placements.HasFlag(HomeSidebarPlacement.Dashboard));
+            Assert.True(persisted.Placements.HasFlag(HomeSidebarPlacement.Files));
+            var otherProfile = new HomeSidebarPreferences(store, request.ProfileId + "-other", _ => Task.CompletedTask);
+            Assert.Equal(HomeSidebarPreference.Default, (await otherProfile.ReadAsync(token)).Preference);
+
+            var newTab = Create();
+            var newWindow = Show(newTab);
+            try
+            {
+                await newTab.InitializeAsync(token);
+                SettleFixtureLayout(newWindow);
+                Assert.DoesNotContain(newTab.GetVisualDescendants().OfType<Button>(), b => b.Name == "home-dashboard" && b.IsEffectivelyVisible);
+                Assert.Contains(newTab.GetVisualDescendants().OfType<Button>(), b => b.Name == "home-library" && b.IsEffectivelyVisible);
+            }
+            finally
+            {
+                newWindow.Close();
+                await newTab.CloseAndDrainAsync();
+            }
+            await Click("home-sidebar-reset");
+            Assert.True(Visible("home-dashboard"));
+            Assert.False(Visible("home-library"));
+            Assert.Equal(HomeSidebarPreference.Default.Placements, (await reopened.ReadAsync(token)).Preference.Placements);
+            Assert.Equal(appearanceBefore.Serialized, (await appearances.ReadAsync(token)).Serialized);
+        }
+        finally
+        {
+            window.Close();
+            await page.CloseAndDrainAsync();
+            if (Directory.Exists(paths.DataDirectory)) Directory.Delete(paths.DataDirectory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Explore_appearance_keeps_background_and_shortcuts_without_mounting_legacy_widgets()
     {
         var token = TestContext.Current.CancellationToken;

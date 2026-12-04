@@ -92,6 +92,8 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 
     internal void SetNewTabShortcut(string key, object? value) => _values.Set("newTab.shortcut." + key, value);
 
+    internal void SetSidebar(string key, object? value) => _values.Set("rail.sidebar." + key, value);
+
     internal void SetExploreSearch(string key, object? value) => _values.Set("newTab.search." + key, value);
 
     private static readonly object Unresolved = new();

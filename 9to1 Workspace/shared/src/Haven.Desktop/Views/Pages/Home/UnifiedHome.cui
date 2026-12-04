@@ -1,6 +1,6 @@
 <Cui id="home.unified" version="1">
   <Actions>
-    <Action name="OpenCustomiseWidgetPicker" command="home.newtab-widget-picker" parameter="header" />
+    <Action name="ToggleHomeSidebarPlacement" command="home.sidebar-toggle" parameter="{Binding placement.key}" />
     <Action name="OpenNewTabShortcut" command="home.newtab-shortcut-open" parameter="{Binding shortcut.Id}" />
     <Action name="EditNewTabShortcut" command="home.newtab-shortcut-edit" parameter="{Binding shortcut.Id}" />
     <Action name="OpenNewTabShortcutOptions" command="home.newtab-shortcut-options" parameter="{Binding shortcut.Id}" />
@@ -34,7 +34,7 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Button id="home-dashboard" Action="home.dashboard" AccessibleName="Dashboard" Tooltip="Dashboard" Selected="{Binding rail.dashboardSelected}"
+            <Button id="home-dashboard" IsVisible="{Binding rail.sidebar.dashboard, fallback=false}" Action="home.dashboard" AccessibleName="Dashboard" Tooltip="Dashboard" Selected="{Binding rail.dashboardSelected}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
@@ -44,40 +44,7 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Text id="home-rail-workspace" Text="Workspace" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
-                  Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
-            <Button id="home-library" Action="home.library" AccessibleName="Files" Tooltip="Files" Selected="{Binding rail.librarySelected}" IsEnabled="{Binding rail.libraryAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
-              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-library-icon" Source="home-nav:library-shelves" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Files" FontSize="13" FontRole="{Binding rail.libraryFontRole, fallback=Navigation}"
-                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
-              </Container>
-            </Button>
-            <Button id="home-assistants" Action="home.assistants" AccessibleName="Assistants" Tooltip="Assistants" Selected="{Binding rail.assistantsSelected}" IsEnabled="{Binding rail.assistantsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
-              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-assistants-icon" Source="home-nav:assistant-bot" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Assistants" FontSize="13" FontRole="{Binding rail.assistantsFontRole, fallback=Navigation}"
-                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
-              </Container>
-            </Button>
-            <Button id="home-specialists" Action="home.specialists" AccessibleName="Specialists" Tooltip="{Binding rail.specialistsTooltip}" Selected="{Binding rail.specialistsSelected}" IsEnabled="{Binding rail.specialistsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
-              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-specialists-icon" Source="home-nav:user-check" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Specialists" FontSize="13" FontRole="{Binding rail.specialistsFontRole, fallback=Navigation}"
-                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
-              </Container>
-            </Button>
-            <Text id="home-rail-discover" Text="Discover" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
-                  Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
+            <Container Type="Overlay" Height="1" Margin="14 12 14 8" Background="{Resource CuiLineBrush}" />
             <Button id="home-apps" Action="home.apps" AccessibleName="9to1 Apps" Tooltip="9to1 Apps" Selected="{Binding rail.appsSelected}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
@@ -88,7 +55,7 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Button id="home-models" Action="home.models" AccessibleName="Models" Tooltip="Models" Selected="{Binding rail.modelsSelected}"
+            <Button id="home-models" IsVisible="{Binding rail.sidebar.models, fallback=false}" Action="home.models" AccessibleName="Models" Tooltip="Models" Selected="{Binding rail.modelsSelected}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
@@ -98,28 +65,48 @@
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
-            <Button id="home-mesh" Action="home.mesh" AccessibleName="Mesh" Tooltip="Mesh"
+            <Button id="home-assistants" IsVisible="{Binding rail.sidebar.assistants, fallback=false}" Action="home.assistants" AccessibleName="Assistants" Tooltip="Assistants" Selected="{Binding rail.assistantsSelected}" IsEnabled="{Binding rail.assistantsAvailable, fallback=false}"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
+              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
+                <Image id="home-assistants-icon" Source="home-nav:assistant-bot" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text Text="Assistants" FontSize="13" FontRole="{Binding rail.assistantsFontRole, fallback=Navigation}"
+                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              </Container>
+            </Button>
+            <Button id="home-mesh" IsVisible="{Binding rail.sidebar.devices, fallback=false}" Action="home.mesh" AccessibleName="Your Devices" Tooltip="Your Devices"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-mesh-icon" Source="home-nav:devices-network" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Mesh" FontSize="13" FontRole="{Binding rail.meshFontRole, fallback=Navigation}"
+                <Text Text="Your Devices" FontSize="13" FontRole="{Binding rail.meshFontRole, fallback=Navigation}"
+                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              </Container>
+            </Button>
+            <Button id="home-library" IsVisible="{Binding rail.sidebar.files, fallback=false}" Action="home.library" AccessibleName="Files" Tooltip="Files" Selected="{Binding rail.librarySelected}" IsEnabled="{Binding rail.libraryAvailable, fallback=false}"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
+              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
+                <Image id="home-library-icon" Source="home-nav:library-shelves" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text Text="Files" FontSize="13" FontRole="{Binding rail.libraryFontRole, fallback=Navigation}"
+                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              </Container>
+            </Button>
+            <Button id="home-specialists" IsVisible="{Binding rail.sidebar.specialists, fallback=false}" Action="home.specialists" AccessibleName="Specialists" Tooltip="{Binding rail.specialistsTooltip}" Selected="{Binding rail.specialistsSelected}" IsEnabled="{Binding rail.specialistsAvailable, fallback=false}"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
+              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
+                <Image id="home-specialists-icon" Source="home-nav:user-check" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text Text="Specialists" FontSize="13" FontRole="{Binding rail.specialistsFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
           </Container>
           <Container id="home-rail-footer" Row="2" Type="Vertical Stack" CellGap="0" Padding="0 14 0 0">
-            <Button id="home-account" Action="home.account" AccessibleName="Account" Tooltip="Account" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
-              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
-                <Image id="home-account-icon" Source="home-nav:account-user" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Account" FontSize="13" FontRole="{Binding rail.accountFontRole, fallback=Navigation}"
-                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
-              </Container>
-            </Button>
             <Button id="home-settings" Action="home.settings" AccessibleName="Settings" Tooltip="Settings" Selected="{Binding rail.settingsSelected}" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
@@ -127,6 +114,16 @@
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-settings-icon" Source="home-nav:settings" Width="19" Height="19" VerticalAlignment="Center" />
                 <Text Text="Settings" FontSize="13" FontRole="{Binding rail.settingsFontRole, fallback=Navigation}"
+                      VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
+              </Container>
+            </Button>
+            <Button id="home-account" Action="home.account" AccessibleName="Account" Tooltip="Account" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
+                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
+              <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
+                <Image id="home-account-icon" Source="home-nav:account-user" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text Text="Account" FontSize="13" FontRole="{Binding rail.accountFontRole, fallback=Navigation}"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
@@ -146,6 +143,26 @@
                       VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
               <Button id="home-newtab-customise-done" Column="2" Action="home.newtab-customise-done" Content="Done" AccentRole="Primary"
                       IsVisible="False" VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
+            </Container>
+            <Button id="home-sidebar-edit-open" Action="home.sidebar-open" Content="Control your New Tab"
+                    IsVisible="{Binding rail.sidebar.canOpen, fallback=false}" HorizontalAlignment="Left" Margin="0 4 0 10" />
+            <Container id="home-sidebar-editor" Type="Vertical Stack" IsVisible="{Binding rail.sidebar.open, fallback=false}"
+                       Padding="18" CellGap="10" Margin="0 0 0 12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+              <Text Text="Sidebar destinations" FontRole="SectionTitle" />
+              <Text Text="Explore, Apps, Settings and Account stay in the sidebar. Removing a placement does not delete anything."
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat Source="{Binding rail.sidebar.options}" As="placement" Key="{Binding placement.key}" Panel="Vertical Stack">
+                <Button Action="ToggleHomeSidebarPlacement" Content="{Binding placement.label}" AutomationId="{Binding placement.automationId}"
+                        AccessibleName="{Binding placement.description}" Selected="{Binding placement.shown}"
+                        IsEnabled="{Binding rail.sidebar.canEdit, fallback=false}" HorizontalContentAlignment="Left" MinHeight="40" />
+              </Repeat>
+              <Text Text="{Binding rail.sidebar.status}" IsVisible="{Binding rail.sidebar.hasStatus, fallback=false}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="8">
+                <Button id="home-sidebar-reset" Action="home.sidebar-reset" Content="Restore defaults"
+                        IsEnabled="{Binding rail.sidebar.canEdit, fallback=false}" />
+                <Button id="home-sidebar-edit-done" Action="home.sidebar-close" Content="Done" AccentRole="Primary"
+                        IsEnabled="{Binding rail.sidebar.canEdit, fallback=false}" />
+              </Container>
             </Container>
             <Container id="home-newtab-customise-mount" Type="Overlay" IsVisible="False" />
             <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="780" HorizontalAlignment="Stretch" CellGap="15" Margin="0 24 0 26">

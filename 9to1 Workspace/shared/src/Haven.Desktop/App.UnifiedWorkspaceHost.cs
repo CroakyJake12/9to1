@@ -501,6 +501,9 @@ public sealed partial class App
                     }
                 },
                 library: request => CreateHomeLibraryPage(request, actualTheme.Context),
+                homeSidebar: request => new HomeSidebarPreferences(
+                    _services.GetRequiredService<IVersionedSettingsStore>(), request.ProfileId,
+                    token => AdmitHomeAsync(request, token)),
                 newTabLayout: request => new NewTabLayoutPreferences(
                     _services.GetRequiredService<IVersionedSettingsStore>(), request.ProfileId,
                     token => AdmitHomeAsync(request, token),

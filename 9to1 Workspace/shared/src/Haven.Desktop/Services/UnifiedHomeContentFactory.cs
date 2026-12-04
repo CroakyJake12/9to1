@@ -31,6 +31,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly Func<BrowseAppContentRequest, HomeExploreDestinationPage>? _explore;
     private readonly Func<BrowseAppContentRequest, HomeSpecialistsDestinationPage>? _specialists;
     private readonly Func<BrowseAppContentRequest, NewTabLayoutPreferences>? _newTabLayout;
+    private readonly Func<BrowseAppContentRequest, HomeSidebarPreferences>? _homeSidebar;
     private readonly Func<BrowseAppContentRequest, NewTabWidgetSources>? _newTabWidgets;
     private readonly IPinRepository? _appPins;
     private readonly Func<BrowseAppContentRequest, HomeAppHubPreferences>? _appHubs;
@@ -51,7 +52,8 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         Func<BrowseAppContentRequest, HomeAppHubPreferences>? appHubs = null,
         Func<BrowseAppContentRequest, HomeExploreDestinationPage>? explore = null,
         Func<BrowseAppContentRequest, HomeSpecialistsDestinationPage>? specialists = null,
-        Func<BrowseAppContentRequest, HomeSavedModelPreferences>? savedModels = null)
+        Func<BrowseAppContentRequest, HomeSavedModelPreferences>? savedModels = null,
+        Func<BrowseAppContentRequest, HomeSidebarPreferences>? homeSidebar = null)
     {
         _modes = modes ?? throw new ArgumentNullException(nameof(modes));
         _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
@@ -63,6 +65,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         if (!hostLifetime.CanBeCanceled) throw new ArgumentException("Retain the original host lifetime.", nameof(hostLifetime));
         _hostLifetime = hostLifetime; _aiAvailable = aiAvailable; _events = events; _settings = settings; _library = library;
         _newTabLayout = newTabLayout;
+        _homeSidebar = homeSidebar;
         _newTabWidgets = newTabWidgets;
         _assistantsAvailable = assistantsAvailable;
         _shortcutAppAvailable = shortcutAppAvailable;
@@ -204,7 +207,8 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                                 appHubs: _owner._appHubs?.Invoke(_request), admitAppChange: token => _owner._admit(_request, token),
                                 createExplore: _owner._explore is null ? null : () => _owner._explore(_request),
                                 createSpecialists: _owner._specialists is null ? null : () => _owner._specialists(_request),
-                                savedModels: _owner._savedModels?.Invoke(_request)));
+                                savedModels: _owner._savedModels?.Invoke(_request),
+                                homeSidebar: _owner._homeSidebar?.Invoke(_request)));
                         DemandCurrent();
                         var page = _page ?? throw new InvalidOperationException("The original Home page was not acquired.");
                         await original.AwaitAsync(page.InitializeAsync(linked.Token));
