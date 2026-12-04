@@ -25,6 +25,15 @@
     <Action name="SaveProfileResponse" command="models.profile-response-save" />
     <Action name="ToggleProfileShowInPicker" command="models.profile-show-in-picker" />
     <Action name="ToggleProfileRoleSettings" command="models.profile-role-settings" />
+    <Action name="ToggleProfileInferenceSettings" command="models.profile-inference-settings" />
+    <Action name="ProfileInferenceEngineThunder" command="models.profile-inference-engine" parameter="Thunder" />
+    <Action name="ProfileInferenceEngineLightning" command="models.profile-inference-engine" parameter="Lightning" />
+    <Action name="ProfileInferenceEngineGalileo" command="models.profile-inference-engine" parameter="Galileo" />
+    <Action name="ProfileInferenceEngineSilhouetto" command="models.profile-inference-engine" parameter="Silhouetto" />
+    <Action name="ProfileInferenceEngineFandango" command="models.profile-inference-engine" parameter="Fandango" />
+    <Action name="ToggleProfileInferenceInherit" command="models.profile-inference-inherit" />
+    <Action name="SaveProfileInference" command="models.profile-inference-save" />
+    <Action name="SaveProfileInferenceDefaults" command="models.profile-inference-save-defaults" />
     <Action name="SaveModelProfile" command="models.profile-save" />
     <Action name="ProfileContextAuto" command="models.profile-context-auto" />
     <Action name="ProfileContextManual" command="models.profile-context-manual" />
@@ -484,9 +493,47 @@
               <Button id="profile-role-save" Content="Save advanced role settings" Action="SaveProfileRoleSettings" IsEnabled="{Binding profile.canSaveRole, fallback=false}" Tooltip="{Binding profile.roleSaveReason}" AccessibleDescription="{Binding profile.roleSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
           </Container>
-          <Container id="profile-section-inference-settings" Type="Vertical Stack" CellGap="4">
-            <Text id="profile-heading-inference-settings" Text="Inference Settings" FontSize="17" FontWeight="750" />
-            <Text id="profile-note-inference-settings" Text="No settings are exposed here in this pass." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="profile-section-inference-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+            <Button id="profile-inference-settings" Action="ToggleProfileInferenceSettings" AccessibleName="Toggle Inference Settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="Inference Settings" FontSize="19" FontWeight="750" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding profile.inferenceChevron}" FontSize="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="profile-inference-unavailable" Text="{Binding profile.inferenceUnavailableReason}" IsVisible="{Binding profile.inferenceUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="profile-inference-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.inferenceBodyVisible, fallback=false}">
+              <Text Text="Model Inference Engine" FontSize="13" FontWeight="650" />
+              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                <Button id="profile-inference-engine-thunder" Content="Thunder — MoEs" Action="ProfileInferenceEngineThunder" Selected="{Binding profile.inferenceEngineThunder, fallback=false}" MinHeight="32" />
+                <Button id="profile-inference-engine-lightning" Column="1" Content="Lightning — Dense" Action="ProfileInferenceEngineLightning" Selected="{Binding profile.inferenceEngineLightning, fallback=false}" MinHeight="32" />
+                <Button id="profile-inference-engine-galileo" Row="1" Content="Galileo — Decision" Action="ProfileInferenceEngineGalileo" Selected="{Binding profile.inferenceEngineGalileo, fallback=false}" MinHeight="32" />
+                <Button id="profile-inference-engine-silhouetto" Column="1" Row="1" Content="Silhouetto — Vision" Action="ProfileInferenceEngineSilhouetto" Selected="{Binding profile.inferenceEngineSilhouetto, fallback=false}" MinHeight="32" />
+                <Button id="profile-inference-engine-fandango" Row="2" Content="Fandango — Voice" Action="ProfileInferenceEngineFandango" Selected="{Binding profile.inferenceEngineFandango, fallback=false}" MinHeight="32" />
+              </Container>
+              <Text id="profile-inference-engine-explanation" Text="{Binding profile.inferenceEngineExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Eligible device pool" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Text id="profile-inference-pool" Text="{Binding profile.inferencePool}" FontSize="12" TextWrapping="Wrap" />
+              <Text id="profile-inference-system-memory" Text="{Binding profile.inferenceSystemMemory}" FontSize="12" TextWrapping="Wrap" />
+              <Input id="profile-inference-devices" Type="List" Height="140" AccessibleName="Eligible GPUs; select the allocations for this profile" />
+              <Text id="profile-inference-devices-explanation" Text="{Binding profile.inferenceDevicesExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-pool-boundary" Text="{Binding profile.inferencePoolBoundary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Profile VRAM limit (GiB, blank for no profile limit)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-inference-vram-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceVramLimit}" AccessibleName="Profile VRAM limit in GiB" />
+              <Text Text="System RAM limit (GiB, blank for no profile limit)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-inference-ram-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceRamLimit}" AccessibleName="System RAM limit in GiB" />
+              <Text Text="Minimum RAM headroom for other processes (GiB)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-inference-ram-headroom" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceRamHeadroom}" AccessibleName="Minimum RAM headroom in GiB" />
+              <Text Text="Minimum VRAM headroom for other processes (GiB)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+              <Input id="profile-inference-vram-headroom" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceVramHeadroom}" AccessibleName="Minimum VRAM headroom in GiB" />
+              <Button id="profile-inference-inherit" Content="Inherit 9to1 global defaults" Action="ToggleProfileInferenceInherit" Selected="{Binding profile.inferenceInherit, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
+              <Text id="profile-inference-inheritance" Text="{Binding profile.inferenceInheritance}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-validation" Text="{Binding profile.inferenceValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-status" Text="{Binding profile.inferenceStatus}" IsVisible="{Binding profile.hasInferenceStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+              <Container Type="Wrap" CellGap="8">
+                <Button id="profile-inference-save" Content="Save inference settings" Action="SaveProfileInference" IsEnabled="{Binding profile.canSaveInference, fallback=false}" Tooltip="{Binding profile.inferenceSaveReason}" AccessibleDescription="{Binding profile.inferenceSaveReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+                <Button id="profile-inference-save-defaults" Content="Save as 9to1 global defaults" Action="SaveProfileInferenceDefaults" IsEnabled="{Binding profile.canSaveInferenceDefaults, fallback=false}" Tooltip="{Binding profile.inferenceSaveReason}" AccessibleDescription="{Binding profile.inferenceSaveReason}" MinHeight="34" Padding="14 8" />
+              </Container>
+            </Container>
           </Container>
           <Container id="profile-section-advanced-response-settings" Type="Vertical Stack" CellGap="4">
             <Text id="profile-heading-advanced-response-settings" Text="Advanced Response Settings" FontSize="17" FontWeight="750" />

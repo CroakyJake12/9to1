@@ -958,7 +958,10 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path),
                 meshPreferences: homeState is null ? null : new HomeModelMeshPreferenceRepository(homeState),
                 responsePreferences: homeState is null ? null : new HomeModelResponsePreferenceRepository(homeState),
-                roleSettings: homeState is null ? null : new HomeModelRoleSettingsRepository(homeState));
+                roleSettings: homeState is null ? null : new HomeModelRoleSettingsRepository(homeState),
+                inferenceSettings: homeState is null ? null : new HomeModelInferenceSettingsRepository(homeState),
+                inferenceDevicePool: async token => Haven.Desktop.Services.HomeInferenceDevicePoolSource.Read(
+                    await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(token)));
             _homeDiscoverPage.ManageProvidersRequested += (_, _) => StartOriginalShellEvent(original =>
             {
                 AcquireOriginalShellSynchronous(original, () => { OpenApplicationSettings(); return true; });

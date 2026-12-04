@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Threading;
 using Dulche.Runtime;
 using Haven.Application;
@@ -19,6 +20,8 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelMeshPreferenceRepository? _meshPreferences;
     private readonly IHomeModelResponsePreferenceRepository? _responsePreferences;
     private readonly IHomeModelRoleSettingsRepository? _roleSettings;
+    private readonly IHomeModelInferenceSettingsRepository? _inferenceSettings;
+    private readonly Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? _inferenceDevicePool;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
 
     private HomeDiscoverModel? _profileModel;
@@ -68,6 +71,19 @@ public sealed partial class HomeDiscoverPage
     private bool _profileBackgroundExecution;
     private int _profileMaximumInstances = 1;
     private string? _profileRoleStatus;
+    private bool _profileInferenceOpen;
+    private HomeModelInferenceSettingsRecord? _profileInferenceSettings;
+    private HomeModelInferenceDefaultsRecord? _profileInferenceDefaults;
+    private HomeModelInferenceDevicePool? _profileInferencePool;
+    private bool _profileInferenceInherit = true;
+    private HomeModelInferenceEngine? _profileInferenceEngine;
+    private string[] _profileInferenceDevices = [];
+    private long? _profileInferenceVramLimit;
+    private long? _profileInferenceRamLimit;
+    private long _profileInferenceRamHeadroom;
+    private long _profileInferenceVramHeadroom;
+    private string? _profileInferenceStatus;
+    private bool _profileInferenceUpdatingDevices;
     private long _profileEpoch;
 
     private bool IsProfileView => _view == "profile";
@@ -109,8 +125,19 @@ public sealed partial class HomeDiscoverPage
             "models.profile-role-review" or "models.profile-role-mentor" or
             "models.profile-role-coordinator" => ProfileRoleSettingsAvailable,
         "models.profile-role-save" => ProfileRoleSettingsAvailable && EvaluateRoleSettings().Succeeded,
+        "models.profile-inference-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
+        "models.profile-inference-engine" or "models.profile-inference-inherit" => ProfileInferenceAvailable,
+        "models.profile-inference-save" => ProfileInferenceAvailable &&
+            EvaluateInferenceSettings().Succeeded && EvaluateInferenceEngineSupport().Support !=
+            HomeModelEngineSupport.Unsupported,
+        "models.profile-inference-save-defaults" => ProfileInferenceAvailable &&
+            EvaluateInferenceSettings().Succeeded && EvaluateInferenceEngineSupport().Support !=
+            HomeModelEngineSupport.Unsupported,
         _ => null,
     };
+
+    private bool ProfileInferenceAvailable => IsProfileView && ProfileModelCurrent &&
+        _inferenceSettings is not null && !_profileBusy;
 
     private bool ProfileRoleSettingsAvailable => IsProfileView && ProfileModelCurrent &&
         _roleSettings is not null && !_profileBusy;
@@ -307,6 +334,31 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-role-save":
                     await SaveProfileRoleSettingsAsync(cancellation);
                     break;
+                case "models.profile-inference-settings":
+                    _profileInferenceOpen = !_profileInferenceOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-inference-engine":
+                    if (parameter is string engineName &&
+                        Enum.TryParse<HomeModelInferenceEngine>(engineName, out var engine) &&
+                        Enum.IsDefined(engine))
+                    {
+                        _profileInferenceEngine = engine;
+                        _profileInferenceStatus = null;
+                        RefreshModelProfile();
+                    }
+                    break;
+                case "models.profile-inference-inherit":
+                    _profileInferenceInherit = !_profileInferenceInherit;
+                    _profileInferenceStatus = null;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-inference-save":
+                    await SaveProfileInferenceAsync(cancellation);
+                    break;
+                case "models.profile-inference-save-defaults":
+                    await SaveProfileInferenceDefaultsAsync(cancellation);
+                    break;
             }
         }, token));
 
@@ -356,6 +408,18 @@ public sealed partial class HomeDiscoverPage
         _profileBackgroundExecution = false;
         _profileMaximumInstances = 1;
         _profileRoleStatus = null;
+        _profileInferenceOpen = false;
+        _profileInferenceSettings = null;
+        _profileInferenceDefaults = null;
+        _profileInferencePool = null;
+        _profileInferenceInherit = true;
+        _profileInferenceEngine = null;
+        _profileInferenceDevices = [];
+        _profileInferenceVramLimit = null;
+        _profileInferenceRamLimit = null;
+        _profileInferenceRamHeadroom = 0;
+        _profileInferenceVramHeadroom = 0;
+        _profileInferenceStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -412,6 +476,70 @@ public sealed partial class HomeDiscoverPage
                 if (epoch != _profileEpoch || !_active) return;
             }
             ApplyProfileRoleSettings();
+            if (_inferenceSettings is not null)
+            {
+                var inferenceSettingsKey =
+                    HomeModelInferenceSettingsRepository.ProfileKey(profileId, modelKey);
+                var inferenceDefaultsKey =
+                    HomeModelInferenceSettingsRepository.DefaultsKey(profileId);
+                try
+                {
+                    _profileInferenceDefaults = await AwaitDiscoverSourceAsync(
+                        _inferenceSettings.GetDefaultsAsync(inferenceDefaultsKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileInferenceDefaults = null;
+                    _profileInferenceStatus =
+                        "The saved global inference defaults are invalid and were left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileInferenceDefaults = null;
+                    _profileInferenceStatus = "Global inference-default state is unavailable right now.";
+                }
+                try
+                {
+                    _profileInferenceSettings = await AwaitDiscoverSourceAsync(
+                        _inferenceSettings.GetAsync(inferenceSettingsKey, token));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileInferenceSettings = null;
+                    _profileInferenceStatus =
+                        "The saved inference settings are invalid and were left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileInferenceSettings = null;
+                    _profileInferenceStatus = "Inference-settings state is unavailable right now.";
+                }
+                if (_inferenceDevicePool is not null)
+                {
+                    try
+                    {
+                        _profileInferencePool = await AwaitDiscoverSourceAsync(
+                            _inferenceDevicePool(token));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (InvalidOperationException)
+                    {
+                        _profileInferencePool = null;
+                        _profileInferenceStatus =
+                            "The eligible device pool could not be observed; no capacity is claimed.";
+                    }
+                    catch (IOException)
+                    {
+                        _profileInferencePool = null;
+                        _profileInferenceStatus =
+                            "The eligible device pool could not be observed; no capacity is claimed.";
+                    }
+                }
+                if (epoch != _profileEpoch || !_active) return;
+                ApplyProfileInference();
+            }
             if (model.ContextLimit is > 0)
             {
                 var contextKey = HomeModelContextPolicyRepository.ProfileKey(profileId, modelKey);
@@ -543,6 +671,158 @@ public sealed partial class HomeDiscoverPage
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException) { _profileRoleStatus = "The saved role settings are invalid and were left unchanged."; }
         catch (InvalidOperationException) { _profileRoleStatus = "Role-settings state is unavailable right now."; }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private void ApplyProfileInference()
+    {
+        var effective = HomeModelInferenceSettingsEditor.Resolve(
+            _profileInferenceSettings, _profileInferenceDefaults);
+        _profileInferenceInherit = effective.Inherited;
+        var preferences = effective.Preferences;
+        _profileInferenceEngine = preferences.Engine;
+        _profileInferenceDevices = preferences.IncludedDeviceIds ?? [];
+        _profileInferenceVramLimit = preferences.VramLimitBytes;
+        _profileInferenceRamLimit = preferences.SystemRamLimitBytes;
+        _profileInferenceRamHeadroom = preferences.MinimumRamHeadroomBytes;
+        _profileInferenceVramHeadroom = preferences.MinimumVramHeadroomBytes;
+        if (_profileInferenceSettings is null && _profileInferenceDefaults is null &&
+            _profileInferenceDevices.Length == 0 && _profileInferencePool is { } pool)
+            _profileInferenceDevices = pool.Gpus.Select(gpu => gpu.DeviceId).ToArray();
+        _profileInferenceOpen = false;
+    }
+
+    private HomeModelInferencePreferences BuildProfileInferencePreferences() =>
+        new(_profileInferenceEngine, _profileInferenceDevices, _profileInferenceVramLimit,
+            _profileInferenceRamLimit, _profileInferenceRamHeadroom, _profileInferenceVramHeadroom);
+
+    private HomeModelInferenceSettingsValidation EvaluateInferenceSettings() =>
+        HomeModelInferenceSettingsEditor.Validate(BuildProfileInferencePreferences(),
+            _profileInferencePool);
+
+    private HomeModelEngineDecision EvaluateInferenceEngineSupport() =>
+        _profileInferenceEngine is { } engine
+            ? HomeModelInferenceSettingsEditor.EvaluateEngine(engine,
+                new HomeModelInferenceCapability(null,
+                    "No model or backend engine capability is reported in this build."))
+            : new(HomeModelEngineSupport.Unknown, "No inference engine is chosen yet.");
+
+    private async Task SaveProfileInferenceAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _inferenceSettings is null || _profileBusy) return;
+        var validation = EvaluateInferenceSettings();
+        var engine = EvaluateInferenceEngineSupport();
+        if (!validation.Succeeded || engine.Support == HomeModelEngineSupport.Unsupported)
+        {
+            _profileInferenceStatus = !validation.Succeeded ? validation.Explanation : engine.Explanation;
+            RefreshModelProfile();
+            return;
+        }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profileInferenceStatus = "Sign in to a local profile before saving inference settings.";
+                return;
+            }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var key = HomeModelInferenceSettingsRepository.ProfileKey(profileId, modelKey);
+            var expected = _profileInferenceSettings?.Revision ?? 0;
+            var record = new HomeModelInferenceSettingsRecord(key, profileId, modelKey,
+                _profileInferenceInherit, BuildProfileInferencePreferences(), expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _inferenceSettings.SaveAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileInferenceStatus =
+                    "The inference settings changed elsewhere. Reopen the profile editor and try again.";
+                ApplyProfileInference();
+                return;
+            }
+            _profileInferenceSettings = saved;
+            ApplyProfileInference();
+            _profileInferenceOpen = true;
+            _profileInferenceStatus = "Inference settings saved for this local profile. " +
+                HomeModelInferenceSettingsEditor.PoolBoundary + " " +
+                HomeModelInferenceSettingsEditor.EngineBoundary;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _profileInferenceStatus =
+                "The saved inference settings are invalid and were left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            _profileInferenceStatus = "Inference-settings state is unavailable right now.";
+        }
+        finally
+        {
+            _profileBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private async Task SaveProfileInferenceDefaultsAsync(CancellationToken token)
+    {
+        if (_inferenceSettings is null || _profileBusy) return;
+        var validation = EvaluateInferenceSettings();
+        var engine = EvaluateInferenceEngineSupport();
+        if (!validation.Succeeded || engine.Support == HomeModelEngineSupport.Unsupported)
+        {
+            _profileInferenceStatus = !validation.Succeeded ? validation.Explanation : engine.Explanation;
+            RefreshModelProfile();
+            return;
+        }
+        _profileBusy = true;
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            {
+                _profileInferenceStatus = "Sign in to a local profile before saving inference defaults.";
+                return;
+            }
+            var key = HomeModelInferenceSettingsRepository.DefaultsKey(profileId);
+            var expected = _profileInferenceDefaults?.Revision ?? 0;
+            var record = new HomeModelInferenceDefaultsRecord(key, profileId,
+                BuildProfileInferencePreferences(), expected + 1);
+            var saved = await AwaitDiscoverSourceAsync(
+                _inferenceSettings.SaveDefaultsAsync(record, expected, token));
+            if (!_active) return;
+            if (saved is null)
+            {
+                _profileInferenceStatus =
+                    "The global inference defaults changed elsewhere. Try again at a safe boundary.";
+                ApplyProfileInference();
+                return;
+            }
+            _profileInferenceDefaults = saved;
+            ApplyProfileInference();
+            _profileInferenceOpen = true;
+            _profileInferenceStatus = "9to1 global inference defaults saved for this profile. " +
+                HomeModelInferenceSettingsEditor.InheritanceExplanation;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            _profileInferenceStatus =
+                "The saved global inference defaults are invalid and were left unchanged.";
+        }
+        catch (InvalidOperationException)
+        {
+            _profileInferenceStatus = "Global inference-default state is unavailable right now.";
+        }
         finally
         {
             _profileBusy = false;
@@ -829,6 +1109,18 @@ public sealed partial class HomeDiscoverPage
                 _profileRoleStatus = null; break;
             case "profile.roleInactivity": _profileInactivityMinutes = ReadWholeNumber(value);
                 _profileRoleStatus = null; break;
+            case "profile.inferenceVramLimit":
+                _profileInferenceVramLimit = ReadOptionalGigabytes(value);
+                _profileInferenceStatus = null; break;
+            case "profile.inferenceRamLimit":
+                _profileInferenceRamLimit = ReadOptionalGigabytes(value);
+                _profileInferenceStatus = null; break;
+            case "profile.inferenceRamHeadroom":
+                _profileInferenceRamHeadroom = ReadHeadroomGigabytes(value);
+                _profileInferenceStatus = null; break;
+            case "profile.inferenceVramHeadroom":
+                _profileInferenceVramHeadroom = ReadHeadroomGigabytes(value);
+                _profileInferenceStatus = null; break;
             case "profile.contextTokens":
                 SetProfileContextTokens(ReadWholeNumber(value));
                 return true;
@@ -846,6 +1138,21 @@ public sealed partial class HomeDiscoverPage
         string text when int.TryParse(text, out var parsed) => parsed,
         _ => 0,
     };
+
+    private static long? ReadOptionalGigabytes(object? value)
+    {
+        var text = value?.ToString();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ||
+            number <= 0) return null;
+        var bytes = number * HomeModelInferenceSettingsEditor.GiB;
+        return bytes >= HomeModelInferenceSettingsEditor.MaximumOptionalLimitBytes
+            ? HomeModelInferenceSettingsEditor.MaximumOptionalLimitBytes
+            : (long)bytes;
+    }
+
+    private static long ReadHeadroomGigabytes(object? value) =>
+        ReadOptionalGigabytes(value) ?? 0;
 
     private void RefreshModelProfile()
     {
@@ -1011,5 +1318,71 @@ public sealed partial class HomeDiscoverPage
             : _profileBusy ? "Wait for the current profile action."
             : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
             : roleValidation.Explanation);
+        var inferenceValidation = EvaluateInferenceSettings();
+        var engineDecision = EvaluateInferenceEngineSupport();
+        var engineBlocked = engineDecision.Support == HomeModelEngineSupport.Unsupported;
+        var effectiveInference = HomeModelInferenceSettingsEditor.Resolve(
+            _profileInferenceSettings, _profileInferenceDefaults);
+        var deviceChoices = HomeModelInferenceSettingsEditor.ProjectDevices(
+            _profileInferencePool, _profileInferenceDevices);
+        _bindings.Set("profile.inferenceOpen", _profileInferenceOpen);
+        _bindings.Set("profile.inferenceBodyVisible", _profileInferenceOpen && _inferenceSettings is not null);
+        _bindings.Set("profile.inferenceChevron", _profileInferenceOpen ? "\u2303" : "\u2304");
+        _bindings.Set("profile.inferenceAvailable", _inferenceSettings is not null);
+        _bindings.Set("profile.inferenceUnavailableVisible", _inferenceSettings is null);
+        _bindings.Set("profile.inferenceUnavailableReason", _inferenceSettings is null
+            ? "Inference settings are unavailable in this view."
+            : "");
+        _bindings.Set("profile.inferenceEngineThunder", _profileInferenceEngine == HomeModelInferenceEngine.Thunder);
+        _bindings.Set("profile.inferenceEngineLightning", _profileInferenceEngine == HomeModelInferenceEngine.Lightning);
+        _bindings.Set("profile.inferenceEngineGalileo", _profileInferenceEngine == HomeModelInferenceEngine.Galileo);
+        _bindings.Set("profile.inferenceEngineSilhouetto", _profileInferenceEngine == HomeModelInferenceEngine.Silhouetto);
+        _bindings.Set("profile.inferenceEngineFandango", _profileInferenceEngine == HomeModelInferenceEngine.Fandango);
+        _bindings.Set("profile.inferenceEngineExplanation", engineDecision.Explanation + " " +
+            HomeModelInferenceSettingsEditor.EngineBoundary);
+        _bindings.Set("profile.inferencePool", HomeModelInferenceSettingsEditor.DescribePool(_profileInferencePool));
+        _bindings.Set("profile.inferenceSystemMemory",
+            HomeModelInferenceSettingsEditor.DescribeSystemMemory(_profileInferencePool));
+        _bindings.Set("profile.inferencePoolUnavailableVisible",
+            _profileInferencePool is null || !_profileInferencePool.HasObservation);
+        _bindings.Set("profile.inferencePoolBoundary", HomeModelInferenceSettingsEditor.PoolBoundary);
+        _bindings.Set("profile.inferenceDevicesExplanation",
+            HomeModelInferenceSettingsEditor.DeviceExplanation(deviceChoices));
+        _bindings.Set("profile.inferenceInherit", _profileInferenceInherit);
+        _bindings.Set("profile.inferenceInheritance", effectiveInference.Explanation);
+        _bindings.Set("profile.inferenceVramLimit", _profileInferenceVramLimit is { } vramLimit
+            ? (vramLimit / HomeModelInferenceSettingsEditor.GiB).ToString(CultureInfo.InvariantCulture)
+            : string.Empty);
+        _bindings.Set("profile.inferenceRamLimit", _profileInferenceRamLimit is { } ramLimit
+            ? (ramLimit / HomeModelInferenceSettingsEditor.GiB).ToString(CultureInfo.InvariantCulture)
+            : string.Empty);
+        _bindings.Set("profile.inferenceRamHeadroom",
+            (_profileInferenceRamHeadroom / HomeModelInferenceSettingsEditor.GiB)
+                .ToString(CultureInfo.InvariantCulture));
+        _bindings.Set("profile.inferenceVramHeadroom",
+            (_profileInferenceVramHeadroom / HomeModelInferenceSettingsEditor.GiB)
+                .ToString(CultureInfo.InvariantCulture));
+        _bindings.Set("profile.inferenceValidation", inferenceValidation.Explanation);
+        _bindings.Set("profile.canSaveInference", ProfileInferenceAvailable &&
+            inferenceValidation.Succeeded && !engineBlocked);
+        _bindings.Set("profile.inferenceSaveReason", !ProfileInferenceAvailable
+            ? "Inference settings are unavailable in this view."
+            : _profileBusy ? "Wait for the current profile action."
+            : !ProfileModelCurrent ? "Refresh the catalogue before saving this model."
+            : engineBlocked ? engineDecision.Explanation
+            : inferenceValidation.Explanation);
+        _bindings.Set("profile.canSaveInferenceDefaults", ProfileInferenceAvailable &&
+            inferenceValidation.Succeeded && !engineBlocked);
+        _bindings.Set("profile.inferenceStatus", _profileInferenceStatus ?? string.Empty);
+        _bindings.Set("profile.hasInferenceStatus", !string.IsNullOrWhiteSpace(_profileInferenceStatus));
+        _profileInferenceUpdatingDevices = true;
+        try
+        {
+            _inferenceDevices.ItemsSource = deviceChoices;
+            _inferenceDevices.SelectedItems?.Clear();
+            foreach (var choice in deviceChoices.Where(choice => choice.Included))
+                _inferenceDevices.SelectedItems?.Add(choice);
+        }
+        finally { _profileInferenceUpdatingDevices = false; }
     }
 }

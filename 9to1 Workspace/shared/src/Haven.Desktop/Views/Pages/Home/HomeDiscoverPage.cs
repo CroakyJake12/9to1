@@ -32,6 +32,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     private readonly ComboBox _category = new() { ItemsSource = new[] { "All categories", "Chat", "Image", "Voice", "Audio (advanced)", "Video (advanced)" }, SelectedIndex = 0 };
     private readonly ComboBox _locality = new() { ItemsSource = new[] { "All locations", "Local", "Cloud", "Remote" }, SelectedIndex = 0 };
     private readonly ListBox _models = new() { SelectionMode = SelectionMode.Multiple };
+    private readonly ListBox _inferenceDevices = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _status = new();
     private readonly TextBlock _details = new();
     private readonly Button _refresh = new();
@@ -54,7 +55,9 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         Func<string, bool>? localArtifactValidator = null,
         IHomeModelMeshPreferenceRepository? meshPreferences = null,
         IHomeModelResponsePreferenceRepository? responsePreferences = null,
-        IHomeModelRoleSettingsRepository? roleSettings = null)
+        IHomeModelRoleSettingsRepository? roleSettings = null,
+        IHomeModelInferenceSettingsRepository? inferenceSettings = null,
+        Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? inferenceDevicePool = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
@@ -66,6 +69,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _meshPreferences = meshPreferences;
         _responsePreferences = responsePreferences;
         _roleSettings = roleSettings;
+        _inferenceSettings = inferenceSettings;
+        _inferenceDevicePool = inferenceDevicePool;
         _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
@@ -89,6 +94,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _loader.BindAuthoredControl("discover-category", _ => _category);
         _loader.BindAuthoredControl("discover-locality", _ => _locality);
         _loader.BindAuthoredControl("discover-models", _ => _models);
+        _loader.BindAuthoredControl("profile-inference-devices", _ => _inferenceDevices);
         _loader.BindAuthoredControl("discover-status", _ => _status);
         _loader.BindAuthoredControl("discover-details", _ => _details);
         _loader.BindAuthoredControl("discover-refresh", _ => _refresh);
@@ -121,6 +127,20 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             SetDiscoverValue(_compare, "IsEnabled", selected.Length is > 0 and <= 20);
             SetDiscoverValue(_details, "Text", selected.Length > 0 ? string.Join("\n\n", selected.Select(Describe)) : "Select a model to inspect its reported metadata.");
             RefreshPresentation();
+        };
+        _inferenceDevices.ItemTemplate = new FuncDataTemplate<HomeModelInferenceDeviceChoice>(
+            (device, _) => new TextBlock
+            {
+                Text = device is null ? string.Empty : device.Label,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        _inferenceDevices.SelectionChanged += (_, _) =>
+        {
+            if (_profileInferenceUpdatingDevices || !IsProfileView) return;
+            _profileInferenceDevices = _inferenceDevices.SelectedItems?
+                .OfType<HomeModelInferenceDeviceChoice>().Select(choice => choice.DeviceId).ToArray() ?? [];
+            _profileInferenceStatus = null;
+            RefreshModelProfile();
         };
         _browse.Click += async (_, _) => await RunDiscoverEventAsync(OpenCatalogueAsync);
         _refresh.Click += async (_, _) => await RunDiscoverEventAsync(() => ActivateAsync(CancellationToken.None));
