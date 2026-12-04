@@ -7,6 +7,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Desktop.Services;
+using HavenOS.Home;
 using HavenOS.Home.Discover;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -83,6 +84,20 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         if (TryGetSavedProfileValue(item, path, out value)) return true;
         if (TryGetSavedModelValue(item, path, out value)) return true;
+        if (item is HomeModelApplicationSession session)
+        {
+            value = path.ToLowerInvariant() switch
+            {
+                "key" => session.SessionId,
+                "name" => session.Name,
+                "state" => HomeModelApplicationEditor.StateLabel(session.State),
+                "allocation" => session.ConfirmedTokens is { } tokens
+                    ? $"{tokens:N0} tokens" : "Allocation unknown",
+                "confirmed" => session.ConfirmedTokens is > 0,
+                _ => null
+            };
+            return value is not null;
+        }
         value = null;
         if (item is not HomeDiscoverModel model) return false;
         value = path.ToLowerInvariant() switch

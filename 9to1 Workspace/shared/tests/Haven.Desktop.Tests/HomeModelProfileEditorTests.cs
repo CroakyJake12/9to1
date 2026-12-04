@@ -110,6 +110,90 @@ public sealed class HomeModelProfileEditorTests
     private static T Find<T>(Control page, string name) where T : Control =>
         Assert.Single(AuthoredCuiControls.Enumerate(page).OfType<T>(), control => control.Name == name);
 
+    [AvaloniaFact]
+    public async Task Application_state_shows_no_pending_then_individually_resolved_sessions()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(Path.GetTempPath(), $"home-application-editor-{Guid.NewGuid():N}.json");
+        var store = new FileHomeCoreStateStore(path);
+        var profiles = new HomeLocalProfileIdentity(store, new OperatingSystemPrincipalSource());
+        var actor = await profiles.GetCurrentAsync(token);
+        Assert.NotNull(actor);
+        var modelKey = new ModelIdentity("Provider", "profile-model").StableKey;
+        var sessions = new SessionSource();
+        using var page = new DiscoverPage(new HomeDiscoverCatalog([new Source()]), huggingFace: null,
+            homeProfiles: profiles, dulche: null, modelProfiles: new HomeModelProfileRepository(store),
+            contextPolicies: new HomeModelContextPolicyRepository(store),
+            modelApplications: new HomeModelApplicationRepository(store), applicationSessions: sessions);
+        var window = new Window { Content = page, Width = 1000, Height = 1600 };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync(token);
+            window.Measure(new Size(1000, 1600));
+            window.Arrange(new Rect(0, 0, 1000, 1600));
+            window.UpdateLayout();
+            Find<Button>(page, "discover-model-details").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await page.TryPrepareToCloseAsync(token);
+            Find<Button>(page, "discover-edit-profile").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await page.TryPrepareToCloseAsync(token);
+            window.UpdateLayout();
+
+            Assert.Equal("No pending application", Find<TextBlock>(page, "profile-application-badge").Text);
+            Assert.DoesNotContain(AuthoredCuiControls.Enumerate(page).OfType<Button>(),
+                button => button.Name == "profile-application-session-rows" && button.IsEffectivelyVisible);
+            Assert.True(Find<Button>(page, "profile-application-apply").IsEnabled);
+
+            await page.DispatchAsync("models.profile-apply", null, token);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("Partial result", Find<TextBlock>(page, "profile-application-badge").Text);
+            Assert.Contains("Some affected sessions confirmed", Find<TextBlock>(page, "profile-application-explanation").Text);
+            var rows = AuthoredCuiControls.Enumerate(page).OfType<Control>()
+                .Where(container => container.Name == "profile-application-session-row").ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.Contains(rows, row => AuthoredCuiControls.Enumerate(row).OfType<TextBlock>()
+                .Any(text => text.Text == "Allocation unknown"));
+            Assert.Contains(rows, row => AuthoredCuiControls.Enumerate(row).OfType<TextBlock>()
+                .Any(text => text.Text == "16,000 tokens"));
+
+            var repository = new HomeModelApplicationRepository(new FileHomeCoreStateStore(path));
+            var attempt = Assert.Single(await repository.ListAsync(actor!.ProfileId!, modelKey, token));
+            Assert.Equal(HomeModelApplicationPhase.Partial, attempt.Phase);
+            Assert.Null(attempt.Sessions.Single(session => session.SessionId == "session-2").ConfirmedTokens);
+            Assert.Equal(16_000, attempt.Sessions.Single(session => session.SessionId == "session-1").ConfirmedTokens);
+            Assert.True(Find<Button>(page, "profile-application-retry").IsEffectivelyVisible);
+        }
+        finally
+        {
+            await page.CloseAndDrainAsync();
+            window.Content = null;
+            window.Close();
+            page.Dispose();
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private sealed class SessionSource : IHomeModelApplicationSessionSource
+    {
+        public Task<IReadOnlyList<HomeModelApplicationSession>> ReadAffectedAsync(string modelStableKey,
+            string role, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<HomeModelApplicationSession>>(
+            [
+                new("session-1", "Design chat", HomeModelApplicationSessionState.Applying, 8_192),
+                new("session-2", "Review chat", HomeModelApplicationSessionState.Applying, null)
+            ]);
+
+        public Task<IReadOnlyList<HomeModelApplicationSessionResult>> ApplyAsync(
+            HomeModelApplicationAttempt attempt, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<HomeModelApplicationSessionResult>>(attempt.Sessions.Select(
+                session => session.SessionId == "session-1"
+                    ? new HomeModelApplicationSessionResult(session.SessionId, true, 16_000, "Applied", "Applied.")
+                    : new HomeModelApplicationSessionResult(session.SessionId, false, null, "Unresolved",
+                        "No acknowledgement was reported.")).ToArray());
+    }
+
     private sealed class Source : IHomeDiscoverCatalogueSource
     {
         public string ProviderId => "Provider";

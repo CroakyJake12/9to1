@@ -61,6 +61,8 @@
     <Action name="StepProfileContextUp" command="models.profile-context-step" parameter="1" />
     <Action name="StepProfileContextDown" command="models.profile-context-step" parameter="-1" />
     <Action name="SaveProfileContext" command="models.profile-context-save" />
+    <Action name="ApplyProfileApplication" command="models.profile-apply" />
+    <Action name="RetryProfileApplication" command="models.profile-application-retry" />
     <Action name="EditProfileContext" command="models.profile-context-edit" />
     <Action name="CancelProfileContext" command="models.profile-context-cancel" />
     <Action name="ToggleProfileAdvancedRoleSettings" command="models.profile-advanced-role-settings" />
@@ -376,6 +378,31 @@
               <Button id="profile-context-edit" Action="EditProfileContext" Content="Edit context policy" IsVisible="{Binding profile.canEditContext, fallback=false}" MinHeight="34" Padding="12 7" />
               <Button id="profile-context-cancel" Action="CancelProfileContext" Content="Cancel" IsVisible="{Binding profile.contextCanCancel, fallback=false}" MinHeight="34" Padding="12 7" />
             </Container>
+          </Container>
+          <Container Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />
+          <Container id="profile-application-state" Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" AccessibleName="Application state">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+              <Text Text="Application state" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
+              <Text id="profile-application-badge" Column="1" Text="{Binding profile.applicationBadge}" FontSize="11" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Container>
+            <Text id="profile-application-explanation" Text="{Binding profile.applicationExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-application-request" Text="{Binding profile.applicationRequest}" IsVisible="{Binding profile.applicationHasRequest, fallback=false}" FontSize="11" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-application-unavailable" Text="{Binding profile.applicationUnavailableReason}" IsVisible="{Binding profile.applicationUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Repeat id="profile-application-session-rows" Source="{Binding profile.applicationSessions}" As="session" Key="{Binding session.key}" IsVisible="{Binding profile.applicationHasSessions, fallback=false}">
+              <Container id="profile-application-session-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10" CornerRadius="10" Background="{Resource CuiPanel2Brush}">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="{Binding session.name}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="{Binding session.state}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Text Column="1" Text="{Binding session.allocation}" FontSize="11" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </Container>
+            </Repeat>
+            <Text id="profile-application-history" Text="{Binding profile.applicationHistory}" IsVisible="{Binding profile.applicationHasHistory, fallback=false}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="profile-application-apply" Action="ApplyProfileApplication" Content="Apply retained request" IsEnabled="{Binding profile.applicationCanApply, fallback=false}" Tooltip="{Binding profile.applicationApplyReason}" AccessibleDescription="{Binding profile.applicationApplyReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+              <Button id="profile-application-retry" Action="RetryProfileApplication" Content="Retry unresolved scope" IsVisible="{Binding profile.applicationCanRetry, fallback=false}" MinHeight="34" Padding="12 7" />
+            </Container>
+            <Text id="profile-application-status" Text="{Binding profile.applicationStatus}" IsVisible="{Binding profile.hasApplicationStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
           </Container>
           <Container id="profile-section-basic-role-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Button id="profile-role-settings" Action="ToggleProfileRoleSettings" AccessibleName="Toggle Basic Role Settings" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">

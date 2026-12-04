@@ -26,6 +26,8 @@ public sealed partial class HomeDiscoverPage
     private readonly IHomeModelAdvancedInferenceSettingsRepository? _advancedInferenceSettings;
     private readonly IHomeModelPermissionSettingsRepository? _permissionSettings;
     private readonly Func<CancellationToken, Task<AuthenticatedResourceActor?>>? _currentProfile;
+    private readonly IHomeModelApplicationRepository? _modelApplications;
+    private readonly IHomeModelApplicationSessionSource? _applicationSessions;
 
     private HomeDiscoverModel? _profileModel;
     private HomeModelProfileRecord? _profileRecord;
@@ -117,6 +119,12 @@ public sealed partial class HomeDiscoverPage
     private bool _profilePermissionGateVisible;
     private string? _profilePermissionStatus;
     private long _profileEpoch;
+    private HomeModelApplicationAttempt? _profileApplication;
+    private IReadOnlyList<HomeModelApplicationAttempt> _profileApplicationHistory = [];
+    private IReadOnlyList<HomeModelApplicationSession> _profileApplicationSessions = [];
+    private bool _profileApplicationAvailable;
+    private bool _profileApplicationBusy;
+    private string? _profileApplicationStatus;
 
     private bool IsProfileView => _view == "profile";
     private bool HasProfileRepositories => _modelProfiles is not null && _contextPolicies is not null && _currentProfile is not null;
@@ -136,6 +144,15 @@ public sealed partial class HomeDiscoverPage
         "models.profile-show-in-picker" => ProfileSaveAvailable,
         "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded &&
             EvaluateProfileNicknames().Succeeded,
+        "models.profile-apply" => IsProfileView && ProfileModelCurrent && !_profileBusy &&
+            !_profileApplicationBusy && _modelApplications is not null && _applicationSessions is not null &&
+            _profileApplicationAvailable && _profileApplication?.Phase is not
+                (HomeModelApplicationPhase.Validating or HomeModelApplicationPhase.Applying),
+        "models.profile-application-retry" => IsProfileView && ProfileModelCurrent && !_profileBusy &&
+            !_profileApplicationBusy && _modelApplications is not null && _applicationSessions is not null &&
+            _profileApplicationAvailable && _profileApplication is
+                { Phase: HomeModelApplicationPhase.Failed or HomeModelApplicationPhase.Partial } retry &&
+            retry.HasUnresolved,
         "models.profile-context-auto" or "models.profile-context-manual" => ProfileContextChoiceAvailable,
         "models.profile-context-tokens" => ProfileContextTokensAvailable,
         "models.profile-context-step" => ProfileContextTokensAvailable && _profileModel?.ContextLimit is { } stepCapacity &&
@@ -285,6 +302,12 @@ public sealed partial class HomeDiscoverPage
                     break;
                 case "models.profile-context-cancel":
                     CancelProfileContextEdit();
+                    break;
+                case "models.profile-apply":
+                    await StartProfileApplicationAsync(cancellation);
+                    break;
+                case "models.profile-application-retry":
+                    await RetryProfileApplicationAsync(cancellation);
                     break;
                 case "models.profile-mesh-settings":
                     _profileMeshOpen = !_profileMeshOpen;
@@ -590,6 +613,12 @@ public sealed partial class HomeDiscoverPage
         _profilePermissionCurrentResult = null;
         _profilePermissionGateVisible = false;
         _profilePermissionStatus = null;
+        _profileApplication = null;
+        _profileApplicationHistory = [];
+        _profileApplicationSessions = [];
+        _profileApplicationAvailable = false;
+        _profileApplicationBusy = false;
+        _profileApplicationStatus = null;
     }
 
     private async Task ReadModelProfileAsync(long epoch, CancellationToken token)
@@ -805,6 +834,67 @@ public sealed partial class HomeDiscoverPage
                 }
                 if (epoch != _profileEpoch || !_active) return;
                 ApplyProfileContext(model);
+            }
+            if (_modelApplications is not null)
+            {
+                try
+                {
+                    _profileApplicationHistory = await AwaitDiscoverSourceAsync(
+                        _modelApplications.ListAsync(profileId, modelKey, token));
+                    _profileApplication = _profileApplicationHistory.FirstOrDefault(item =>
+                            item.Phase is HomeModelApplicationPhase.Validating or HomeModelApplicationPhase.Applying)
+                        ?? _profileApplicationHistory.FirstOrDefault();
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileApplicationHistory = [];
+                    _profileApplication = null;
+                    _profileApplicationStatus =
+                        "The saved application history is invalid and was left unchanged.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileApplicationHistory = [];
+                    _profileApplication = null;
+                    _profileApplicationStatus = "Application history is unavailable right now.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
+            }
+            if (_applicationSessions is null)
+            {
+                _profileApplicationSessions = [];
+                _profileApplicationAvailable = false;
+                _profileApplicationStatus ??=
+                    "No connected inference runtime reports affected sessions; nothing can be applied.";
+            }
+            else
+            {
+                try
+                {
+                    _profileApplicationSessions = await AwaitDiscoverSourceAsync(
+                        _applicationSessions.ReadAffectedAsync(modelKey, "chat", token));
+                    _profileApplicationAvailable = _profileApplicationSessions.Count > 0;
+                    if (!_profileApplicationAvailable)
+                        _profileApplicationStatus ??=
+                            "No connected inference runtime reports affected sessions; nothing can be applied.";
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (InvalidDataException)
+                {
+                    _profileApplicationSessions = [];
+                    _profileApplicationAvailable = false;
+                    _profileApplicationStatus =
+                        "The connected runtime reported an invalid affected scope; nothing was applied.";
+                }
+                catch (InvalidOperationException)
+                {
+                    _profileApplicationSessions = [];
+                    _profileApplicationAvailable = false;
+                    _profileApplicationStatus =
+                        "The inference runtime is unavailable; no affected session was reported.";
+                }
+                if (epoch != _profileEpoch || !_active) return;
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -2150,5 +2240,181 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.permissionStatus", _profilePermissionStatus ?? string.Empty);
         _bindings.Set("profile.hasPermissionStatus",
             !string.IsNullOrWhiteSpace(_profilePermissionStatus));
+        RefreshProfileApplication();
     }
+
+    private void RefreshProfileApplication()
+    {
+        var attempt = _profileApplication;
+        var phase = attempt?.Phase ?? HomeModelApplicationPhase.NoPending;
+        var available = _modelApplications is not null && _applicationSessions is not null &&
+            ProfileModelCurrent && _profileApplicationAvailable && !_profileBusy && !_profileApplicationBusy;
+        _bindings.Set("profile.applicationBadge", HomeModelApplicationEditor.PhaseLabel(phase));
+        _bindings.Set("profile.applicationWarning", phase is HomeModelApplicationPhase.Failed
+            or HomeModelApplicationPhase.Partial);
+        _bindings.Set("profile.applicationExplanation", attempt?.Outcome ??
+            (_applicationSessions is null
+                ? "No connected inference runtime reports affected sessions; nothing can be applied."
+                : _profileApplicationAvailable
+                    ? "No application has been attempted for this profile. Apply captures the requested value and names every affected session."
+                    : "No affected inference session is reported; nothing can be applied."));
+        _bindings.Set("profile.applicationRequest", attempt is null ? string.Empty
+            : $"Attempt {attempt.Request.AttemptNumber:N0} · {attempt.Request.RequestedTokens:N0} tokens · " +
+              $"{attempt.Request.Role} · {attempt.Request.Scope}");
+        _bindings.Set("profile.applicationHasRequest", attempt is not null);
+        var sessions = attempt?.Sessions ?? [];
+        _bindings.Set("profile.applicationSessions", sessions);
+        _bindings.Set("profile.applicationHasSessions", sessions.Count > 0);
+        _bindings.Set("profile.applicationHistory",
+            $"{(attempt is null ? 0 : _profileApplicationHistory.Count):N0} recorded attempt(s) retained.");
+        _bindings.Set("profile.applicationHasHistory", _profileApplicationHistory.Count > 1);
+        _bindings.Set("profile.applicationCanApply", available &&
+            phase is not (HomeModelApplicationPhase.Validating or HomeModelApplicationPhase.Applying));
+        _bindings.Set("profile.applicationApplyReason", _modelApplications is null || _applicationSessions is null
+            ? "No connected inference runtime reports affected sessions; nothing can be applied."
+            : _profileApplicationBusy ? "Wait for the current application attempt."
+            : !ProfileModelCurrent ? "Refresh the catalogue before applying this model."
+            : !_profileApplicationAvailable ? "No affected inference session is reported; nothing can be applied."
+            : phase is HomeModelApplicationPhase.Validating or HomeModelApplicationPhase.Applying
+                ? "The retained request cannot be submitted twice."
+                : "Apply the retained requested value to every reported session.");
+        _bindings.Set("profile.applicationCanRetry", available && attempt is
+        { Phase: HomeModelApplicationPhase.Failed or HomeModelApplicationPhase.Partial } && attempt.HasUnresolved);
+        _bindings.Set("profile.applicationStatus", _profileApplicationStatus ?? string.Empty);
+        _bindings.Set("profile.hasApplicationStatus",
+            !string.IsNullOrWhiteSpace(_profileApplicationStatus));
+        _bindings.Set("profile.applicationUnavailableVisible",
+            _modelApplications is null || _applicationSessions is null);
+        _bindings.Set("profile.applicationUnavailableReason", _modelApplications is null
+            ? "Application state is unavailable in this view."
+            : _applicationSessions is null
+                ? "No connected inference runtime reports affected sessions. Connect a runtime before applying an allocation."
+                : string.Empty);
+    }
+
+    private async Task StartProfileApplicationAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        if (model is null || _modelApplications is null || _applicationSessions is null ||
+            !ProfileModelCurrent || _profileBusy || _profileApplicationBusy) return;
+        _profileApplicationBusy = true;
+        _profileApplicationStatus = "Reading the affected sessions…";
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileApplicationStatus = "Sign in to a local profile before applying a model setting."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var affected = await AwaitDiscoverSourceAsync(
+                _applicationSessions.ReadAffectedAsync(modelKey, "chat", token));
+            if (!_active) return;
+            _profileApplicationSessions = affected;
+            _profileApplicationAvailable = affected.Count > 0;
+            var attemptNumber = _profileApplicationHistory.Count == 0 ? 1
+                : _profileApplicationHistory.Max(item => item.Request.AttemptNumber) + 1;
+            var begun = HomeModelApplicationEditor.Begin(new(profileId, modelKey, "chat",
+                ProfileRequestedTokensValue(), "scope:" + modelKey, attemptNumber), affected, DateTimeOffset.UtcNow);
+            if (!begun.Succeeded || begun.Attempt is null)
+            { _profileApplicationStatus = begun.Explanation; return; }
+            var applying = HomeModelApplicationEditor.Advance(begun.Attempt);
+            if (!applying.Succeeded || applying.Attempt is null)
+            { _profileApplicationStatus = applying.Explanation; return; }
+            _profileApplication = applying.Attempt;
+            _profileApplicationStatus = applying.Explanation;
+            RefreshModelProfile();
+            await _modelApplications.AppendAsync(profileId, modelKey, applying.Attempt, token);
+            if (!_active) return;
+            var results = await AwaitDiscoverSourceAsync(_applicationSessions.ApplyAsync(applying.Attempt, token));
+            if (!_active) return;
+            var tracked = applying.Attempt;
+            foreach (var result in results)
+            {
+                var acknowledged = HomeModelApplicationEditor.Acknowledge(tracked, result.SessionId,
+                    result.Succeeded, result.ConfirmedTokens, result.Explanation);
+                if (acknowledged.Attempt is { } next) tracked = next;
+            }
+            var completed = HomeModelApplicationEditor.Complete(tracked,
+                results.Count == 0 ? "No session acknowledged the retained request; it remains unresolved." : null);
+            if (completed.Attempt is not { } finished)
+            { _profileApplicationStatus = completed.Explanation; return; }
+            _profileApplication = finished;
+            _profileApplicationStatus = completed.Explanation;
+            await _modelApplications.AppendAsync(profileId, modelKey, finished, token);
+            if (!_active) return;
+            _profileApplicationHistory = await AwaitDiscoverSourceAsync(
+                _modelApplications.ListAsync(profileId, modelKey, token));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        { _profileApplicationStatus = "The runtime reported an invalid outcome; the last confirmed allocation is retained."; }
+        catch (InvalidOperationException)
+        { _profileApplicationStatus = "The inference runtime or application store is unavailable right now."; }
+        finally
+        {
+            _profileApplicationBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private int ProfileRequestedTokensValue() =>
+        _profileContext?.EffectiveTokens
+        ?? HomeModelContextPolicy.InitialManualTokens(_profileModel?.ContextLimit ?? 0)
+        ?? 4_000;
+
+    private async Task RetryProfileApplicationAsync(CancellationToken token)
+    {
+        var model = _profileModel;
+        var previous = _profileApplication;
+        if (model is null || previous is null || _modelApplications is null || _applicationSessions is null ||
+            !ProfileModelCurrent || _profileBusy || _profileApplicationBusy) return;
+        _profileApplicationBusy = true;
+        _profileApplicationStatus = "Retrying only the unresolved sessions…";
+        RefreshModelProfile();
+        try
+        {
+            var actor = await AwaitDiscoverSourceAsync(_currentProfile!(token));
+            if (!_active || actor?.ProfileId is not { Length: > 0 } profileId)
+            { _profileApplicationStatus = "Sign in to a local profile before retrying an application."; return; }
+            var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+            var retry = HomeModelApplicationEditor.RetryUnresolved(previous, DateTimeOffset.UtcNow);
+            if (!retry.Succeeded || retry.Attempt is not { } retrying)
+            { _profileApplicationStatus = retry.Explanation; return; }
+            _profileApplication = retrying;
+            _profileApplicationStatus = retry.Explanation;
+            RefreshModelProfile();
+            await _modelApplications.AppendAsync(profileId, modelKey, retrying, token);
+            if (!_active) return;
+            var results = await AwaitDiscoverSourceAsync(_applicationSessions.ApplyAsync(retrying, token));
+            if (!_active) return;
+            var tracked = retrying;
+            foreach (var result in results)
+            {
+                var acknowledged = HomeModelApplicationEditor.Acknowledge(tracked, result.SessionId,
+                    result.Succeeded, result.ConfirmedTokens, result.Explanation);
+                if (acknowledged.Attempt is { } next) tracked = next;
+            }
+            var completed = HomeModelApplicationEditor.Complete(tracked);
+            if (completed.Attempt is not { } finished)
+            { _profileApplicationStatus = completed.Explanation; return; }
+            _profileApplication = finished;
+            _profileApplicationStatus = completed.Explanation;
+            await _modelApplications.AppendAsync(profileId, modelKey, finished, token);
+            if (!_active) return;
+            _profileApplicationHistory = await AwaitDiscoverSourceAsync(
+                _modelApplications.ListAsync(profileId, modelKey, token));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        { _profileApplicationStatus = "The runtime reported an invalid recovery outcome; confirmed allocations are retained."; }
+        catch (InvalidOperationException)
+        { _profileApplicationStatus = "The inference runtime or application store is unavailable right now."; }
+        finally
+        {
+            _profileApplicationBusy = false;
+            RefreshModelProfile();
+        }
+    }
+
+    private bool TrySetProfileApplicationValue(string path, object? value) => false;
 }
