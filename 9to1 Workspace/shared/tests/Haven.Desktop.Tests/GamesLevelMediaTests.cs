@@ -112,7 +112,7 @@ public sealed class GamesLevelMediaTests
         await page.InitializeAsync(token); mount.Refresh();
         SelectTile(page, "sprite.png");
         await page.OpenSelectedAssetAsync(); mount.Refresh();
-        Assert.Equal("sprite.png", Control<TextBlock>(page, "file-heading").Text);
+        Assert.Contains("sprite.png", Control<TextBlock>(page, "asset-info").Text);
         Assert.NotNull(Control<Image>(page, "asset-preview").Source);
         Assert.Contains("Showing sprite.png in Assets.", Control<TextBlock>(page, "status").Text);
         Assert.False(page.HasDirtySource);
