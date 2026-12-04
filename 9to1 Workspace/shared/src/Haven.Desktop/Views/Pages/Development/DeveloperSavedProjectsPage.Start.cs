@@ -235,7 +235,7 @@ public sealed partial class DeveloperSavedProjectsPage
             Dispatcher.UIThread.Post(() =>
             {
                 if (!IsCurrent(generation) || _startSurface != "new" ||
-                    _setupNavigationRevision != focusNavigationRevision || !IsAttachedToVisualTree()) return;
+                    _setupNavigationRevision != focusNavigationRevision || !this.IsAttachedToVisualTree()) return;
                 this.GetVisualDescendants().OfType<TextBox>()
                     .FirstOrDefault(control => control.Name == "dev-project-name" && control.IsEffectivelyVisible)
                     ?.Focus(NavigationMethod.Tab);
