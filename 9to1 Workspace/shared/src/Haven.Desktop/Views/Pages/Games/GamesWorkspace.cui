@@ -667,8 +667,8 @@
           </Container>
 
           <!-- Contextual Contents creation dialog; never a permanent form. -->
-          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ContentsCreate}" Background="#66000000" id="games-contents-create-layer">
-            <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-contents-create-dialog">
+          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ContentsCreate}" Padding="12" Background="#66000000" id="games-contents-create-layer">
+            <Container Type="Vertical Stack" CellGap="7" Padding="14" MaxWidth="430" HorizontalAlignment="Stretch" VerticalAlignment="Center" VerticalScrolling="True" HorizontalScrolling="False" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-contents-create-dialog">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-contents-create-heading">
                 <Text Text="Add to Contents" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-contents-create-title" />
                 <Button id="games-contents-create-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add contents dialog">

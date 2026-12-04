@@ -32,6 +32,32 @@ public sealed partial class GamesNativeAuthoringTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Narrow_manage_game_add_dialog_keeps_real_creation_actions_reachable()
+    {
+        using var rig = EmptySceneCreationRig();
+        await using var host = new Mounted(rig, 395);
+        await OpenEmptySceneProjectAsync(host, rig);
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Refresh();
+
+        var layer = host.Get<Control>("contents-create-layer");
+        var dialog = host.Get<Control>("contents-create-dialog");
+        Assert.True(dialog.IsEffectivelyVisible);
+        Assert.InRange(dialog.Bounds.Width, 200, layer.Bounds.Width - 20);
+        foreach (var id in new[] { "contents-create-close", "new-folder", "new-scene-from-contents",
+                     "new-interface-from-contents", "new-script", "new-material", "contents-import-files" })
+        {
+            var action = host.Get<Button>(id);
+            Assert.True(action.IsEffectivelyVisible);
+            var start = action.TranslatePoint(default(Point), layer)!.Value;
+            Assert.InRange(start.X, 0, layer.Bounds.Width - action.Bounds.Width + .5);
+        }
+        await ClickUiButtonAsync(host, host.Get<Button>("contents-create-close"));
+        Assert.False(host.Page.IsContentsCreateOpen);
+    }
+
     [AvaloniaTheory]
     [InlineData(849, true)]
     [InlineData(850, false)]
