@@ -33,13 +33,14 @@ public sealed class GamesWorkspaceSprintTests
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "9to1-games-sprint-" + Guid.NewGuid().ToString("N"));
         public string Project => Path.Combine(Root, "project");
         public Paths Paths { get; }
-        public Rig()
+        public Rig(bool withScene = true)
         {
             Directory.CreateDirectory(Project);
             Paths = new(Path.Combine(Root, "profile"));
             File.WriteAllText(Path.Combine(Project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Disposable Games workflow\"\n");
             File.WriteAllText(Path.Combine(Project, "main.gd"), "extends Node\n# inspect this second line\n# third line\n");
-            File.WriteAllText(Path.Combine(Project, "main.tscn"), "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_main\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1_main\")\n");
+            if (withScene)
+                File.WriteAllText(Path.Combine(Project, "main.tscn"), "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_main\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1_main\")\n");
             File.WriteAllBytes(Path.Combine(Project, "sprite.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
         }
         public void SaveRuntime(string executable)
@@ -94,6 +95,16 @@ public sealed class GamesWorkspaceSprintTests
             _window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
             _window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
             Refresh();
+        }
+        /// <summary>Types through the window's text input, as a keyboard does,
+        /// rather than assigning a control's Text property.</summary>
+        internal void Type(string text)
+        {
+            foreach (var character in text)
+            {
+                _window.KeyTextInput(character.ToString());
+                Refresh();
+            }
         }
         public void Dispose() => _window.Close();
     }
@@ -761,6 +772,85 @@ public sealed class GamesWorkspaceSprintTests
         await SettleActionsAsync(page, mount, token);
         Assert.False(page.IsSceneCreationOpen);
         Assert.True(opener.IsFocused, "Closing the Create level panel must focus its opener.");
+    }
+
+    [AvaloniaFact]
+    public async Task Create_level_row_takes_real_pointer_focus_and_publishes_the_level()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        Assert.True(page.IsSceneCreationOpen);
+
+        // The panel's name field, its two pickers and its Create level action
+        // must accept the same real pointer input as the header's Close button.
+        // Hit-testing the wrapper and invoking the action is not enough: the
+        // row is what the owner found dead.
+        var path = Control<TextBox>(page, "scene-create-path");
+        Assert.True(path.IsEffectivelyEnabled, "The level name field is present but disabled.");
+        mount.Click(path);
+        Assert.True(path.IsFocused, "Real pointer input on the level path must focus it.");
+        mount.Type("pointer_level");
+        Assert.Equal("pointer_level", path.Text);
+
+        // A picker opens from a real pointer click, and its drop-down is
+        // dismissed by Escape without losing the panel.
+        var type = Control<ComboBox>(page, "scene-create-type");
+        Assert.True(type.IsEffectivelyEnabled, "The level type picker is present but disabled.");
+        mount.Click(type);
+        Assert.True(type.IsDropDownOpen, "A real click on the level type picker must open its list.");
+        mount.PressEscape();
+        Assert.False(type.IsDropDownOpen);
+        Assert.True(page.IsSceneCreationOpen);
+
+        var lighting = Control<ComboBox>(page, "scene-create-lighting");
+        Assert.True(lighting.IsEffectivelyEnabled, "The lighting picker is present but disabled.");
+        mount.Click(lighting);
+        Assert.True(lighting.IsDropDownOpen, "A real click on the lighting picker must open its list.");
+        mount.PressEscape();
+        Assert.False(lighting.IsDropDownOpen);
+
+        var create = Control<Button>(page, "create-scene");
+        Assert.True(create.IsEffectivelyEnabled, "The Create level action is present but disabled.");
+        Assert.Equal("pointer_level", path.Text);
+        mount.Click(create);
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsSceneCreationOpen, "A real click on Create level must complete creation.");
+        Assert.True(File.Exists(Path.Combine(rig.Project, "pointer_level.tscn")));
+    }
+
+    [AvaloniaFact]
+    public async Task First_launch_create_level_panel_is_usable_without_another_action()
+    {
+        var token = TestContext.Current.CancellationToken;
+        // A project with no scene shows its first level panel straight after
+        // opening. Its row still has to accept pointer input then, not only
+        // after a later selection happens to present the page again.
+        using var rig = new Rig(withScene: false);
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page, 1600, 1000);
+        await page.InitializeAsync(token);
+        await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("scene"); mount.Refresh();
+        var visible = Control<Button>(page, "create-scene");
+        Assert.True(visible.IsEffectivelyVisible, "A project with no scene must show its first level panel.");
+
+        var path = Control<TextBox>(page, "scene-create-path");
+        Assert.True(path.IsEffectivelyVisible && path.IsEffectivelyEnabled,
+            "The first-launch level name field is visible but not usable.");
+        mount.Click(path);
+        Assert.True(path.IsFocused, "The first-launch level path must take pointer focus.");
+        mount.Type("first_level");
+        Assert.Equal("first_level", path.Text);
+        var create = Control<Button>(page, "create-scene");
+        Assert.True(create.IsEffectivelyEnabled, "The first-launch Create level action is disabled.");
+        mount.Click(create);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "first_level.tscn")));
     }
 
     [AvaloniaFact]

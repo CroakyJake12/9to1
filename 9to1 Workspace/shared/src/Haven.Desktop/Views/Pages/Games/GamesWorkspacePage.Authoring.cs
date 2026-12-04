@@ -261,7 +261,21 @@ internal sealed partial class GamesWorkspacePage
             if (scene is null || !scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
                 || !project.Files.Any(x => x.RelativePath == scene))
                 scene = project.Files.FirstOrDefault(x => x.Kind == GodotFileKind.Scene && x.CanEdit && x.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))?.RelativePath;
-            if (scene is null) throw new InvalidOperationException("This project has no text scene to open. Create or import a .tscn scene in Development.");
+            if (scene is null)
+            {
+                // A new game can have no text scene yet. The Scene workspace
+                // presents its Create level panel as the editor instead of
+                // refusing the destination: a level is never invented on the
+                // owner's behalf, and creating one opens its own document tab.
+                _showSceneCreation = true;
+                SetWorkspaceView(view);
+                _lastSceneView = view == "ui" ? GamesSceneViewKind.Hud
+                    : view == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+                PresentAuthoring();
+                await RememberSceneSelectionAsync();
+                validateContext?.Invoke();
+                return;
+            }
             await OpenSourceAsync(scene, token);
             validateContext?.Invoke();
         }
