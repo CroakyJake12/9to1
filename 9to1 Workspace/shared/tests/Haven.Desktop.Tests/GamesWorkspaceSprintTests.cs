@@ -4,7 +4,9 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
@@ -53,8 +55,46 @@ public sealed class GamesWorkspaceSprintTests
     {
         private readonly Window _window;
         public Mount(Control page, int width = 1180, int height = 900)
-        { _window = new Window { Content = page, Width = width, Height = height }; _window.Show(); _window.UpdateLayout(); }
-        public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
+        {
+            _window = new Window { Content = page, Width = width, Height = height };
+            _window.Show();
+            // Hit testing follows the active headless window. Earlier tests in the
+            // assembly may have left another window active, which would make this
+            // window's rendered tree unreachable even though it is visible.
+            _window.Activate();
+            Refresh();
+        }
+        public void Refresh()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+            // Paint this window's frame, then run the jobs it queued, so hit
+            // testing sees the layout the action just produced rather than the
+            // frame before it. Capture is per window, unlike a global render tick.
+            _window.CaptureRenderedFrame()?.Dispose();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+        }
+        /// <summary>The actual rendered window, for input hit testing and pointer input.</summary>
+        internal Visual? Hit(Point point) => _window.InputHitTest(point) as Visual;
+        /// <summary>The control's centre in window coordinates after the last layout pass.</summary>
+        internal Point Center(Control control) => control.TranslatePoint(new Rect(control.Bounds.Size).Center, _window)
+            ?? throw new InvalidOperationException("The control is not attached to the test window.");
+        /// <summary>Dispatches real pointer input through the window rather than invoking a handler.</summary>
+        internal void Click(Control control)
+        {
+            var point = Center(control);
+            _window.MouseMove(point);
+            _window.MouseDown(point, MouseButton.Left);
+            _window.MouseUp(point, MouseButton.Left);
+            Refresh();
+        }
+        internal void PressEscape()
+        {
+            _window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            _window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+            Refresh();
+        }
         public void Dispose() => _window.Close();
     }
     private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
@@ -449,6 +489,121 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("second.gd", Control<TextBlock>(page, "file-heading").Text);
         Assert.Contains("second project identity", Control<TextBox>(page, "source").Text);
         Assert.Equal(corrupt, File.ReadAllText(preferences));
+    }
+
+    [AvaloniaFact]
+    public async Task Contents_without_a_project_offers_a_truthful_empty_state_and_no_dead_file_actions()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The project-scoped browser is reachable, but with no project it explains
+        // what Contents is for and offers the two real ways to establish one.
+        var empty = Control<Control>(page, "contents-empty");
+        Assert.True(empty.IsEffectivelyVisible);
+        Assert.True(Control<TextBlock>(page, "contents-empty-title").IsEffectivelyVisible);
+        Assert.Equal("Open or create a game project", Control<TextBlock>(page, "contents-empty-title").Text);
+        Assert.True(Control<Button>(page, "contents-new-project").IsEffectivelyEnabled);
+        Assert.True(Control<Button>(page, "contents-open-project").IsEffectivelyEnabled);
+        foreach (var key in new[] { "contents-add", "contents-import", "contents-create-level", "contents-generated", "contents-up" })
+            Assert.False(Control<Button>(page, key).IsEffectivelyEnabled, key + " must stay disabled without a project");
+
+        // Opening a real project replaces the empty state and restores the actions.
+        await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+        Assert.False(page.IsContentsEmpty);
+        Assert.False(empty.IsEffectivelyVisible);
+        Assert.True(Control<Button>(page, "contents-add").IsEffectivelyEnabled);
+        Assert.True(Control<Button>(page, "contents-import").IsEffectivelyEnabled);
+        Assert.True(Control<Button>(page, "contents-create-level").IsEffectivelyEnabled);
+    }
+
+    /// <summary>Waits for the action started by real pointer input, exactly as a
+    /// person would let the dialog settle before their next click.</summary>
+    private static async Task SettleActionsAsync(GamesWorkspacePage page, Mount mount, CancellationToken token)
+    {
+        for (var pass = 0; pass < 200 && page.HasActiveWork; pass++)
+        {
+            mount.Refresh();
+            await Task.Delay(5, token);
+        }
+        mount.Refresh();
+    }
+
+    private static string Describe(Visual? hit) => hit is Control { Name: { } name } ? name
+        : hit?.GetType().Name ?? "nothing";
+
+    [AvaloniaFact]
+    public async Task Add_to_contents_dialog_receives_real_pointer_input_and_blocks_click_through()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // Owner regression: the + Add control must open its dialog through the
+        // rendered input tree, not only through a direct handler call.
+        var add = Control<Button>(page, "contents-add");
+        Assert.True(add.IsEffectivelyVisible && add.IsEffectivelyEnabled);
+        var addPoint = mount.Center(add);
+        var addHit = mount.Hit(addPoint);
+        Assert.True(addHit is not null && (ReferenceEquals(addHit, add) || add.IsVisualAncestorOf(addHit)),
+            "The + Add control is not reachable at its own centre; hit " + Describe(addHit));
+        mount.Click(add);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+
+        // The overlay must stay hit-test visible: a non-hit-test-visible
+        // ancestor excluded the whole dialog subtree, so the name field typed
+        // but the dialog's buttons could not receive real clicks. Hit-test and
+        // click a real button rather than raising its event directly.
+        var close = Control<Button>(page, "contents-create-close");
+        var layer = Control<Control>(page, "contents-create-layer");
+        var closeHit = mount.Hit(mount.Center(close));
+        Assert.True(closeHit is not null && (ReferenceEquals(closeHit, close) || close.IsVisualAncestorOf(closeHit)),
+            "The dialog close button is not reachable; hit " + Describe(closeHit));
+        Assert.True(ReferenceEquals(closeHit, layer) || layer.IsVisualAncestorOf(closeHit));
+
+        // The modal layer blocks click-through to the page underneath: hit-test a
+        // real toolbar control that the overlay covers and require the modal
+        // layer, not that control, to receive the point.
+        var underneath = Control<Button>(page, "contents-import");
+        var outside = mount.Hit(mount.Center(underneath));
+        Assert.True(outside is not null && !ReferenceEquals(outside, underneath) && !underneath.IsVisualAncestorOf(outside),
+            "A click outside the dialog reached " + Describe(underneath) + " beneath it; hit " + Describe(outside));
+        Assert.True(ReferenceEquals(outside, layer) || layer.IsVisualAncestorOf(outside),
+            "The modal layer did not own the click outside the dialog; hit " + Describe(outside));
+
+        mount.Click(close);
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsContentsCreateOpen);
+        Assert.True(add.IsFocused, "Closing the dialog must return keyboard focus to its opener.");
+    }
+
+    [AvaloniaFact]
+    public async Task Add_to_contents_dialog_dismisses_with_escape_and_returns_focus()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        var add = Control<Button>(page, "contents-add");
+        mount.Click(add);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsContentsCreateOpen);
+
+        mount.PressEscape();
+        Assert.False(page.IsContentsCreateOpen);
+        Assert.True(add.IsFocused, "Escape must return keyboard focus to the dialog opener.");
     }
 
     [AvaloniaFact]

@@ -54,6 +54,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private string _statusMessage = "";
     private Task? _action;
     internal bool HasDirtySource => _source is not null && Input("source").Text != _source.Text;
+    internal bool IsContentsEmpty => _project is null;
     internal bool IsRetiring => _retiring;
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
@@ -95,7 +96,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate contents-new-project contents-open-project".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -291,6 +292,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
                 case "new-project": await CreateProjectFromPickerAsync(token); break;
+                case "contents-new-project": await CreateProjectFromPickerAsync(token); break;
+                case "contents-open-project":
+                    DemandSaved();
+                    await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
+                    break;
                 case "open-scene-creation": case "contents-create-level":
                     _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
                 case "new-scene": _showSceneCreation = !_showSceneCreation; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
@@ -784,6 +790,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && !_statusMessage.StartsWith("Opening a project reads its files.", StringComparison.Ordinal);
         _bindings.Set("Games.ProjectNotice", notice ? _statusMessage : "");
         _bindings.Set("Games.ProjectNoticeVisible", notice);
+        // Contents is a project-scoped browser. When no project is open it shows a
+        // short empty state and keeps file creation/import actions disabled rather
+        // than presenting a blank grid that looks like an empty project.
+        _bindings.Set("Games.ContentsReady", _project is not null);
+        _bindings.Set("Games.ContentsEmpty", _project is null);
         _bindings.Set("Games.CanSaveNative", _initialized && !_busy && !_loadingProject && !_retiring
             && _project is not null
             && !_project.Files.Any(file => file.RelativePath == "project.9to1game"));
@@ -798,6 +809,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Enabled("check", _initialized && !_busy && !_loadingProject && !_retiring && _project is not null && !HasDirtySource);
         Enabled("stop", _ownedRunCancellation is not null || _receivingRunOutput || _runner.IsRunning);
         Enabled("contents-relocate", _contentsRelocation is not null && _initialized && !_busy && !_loadingProject && !_retiring);
+        var projectScopedActions = _project is not null && _initialized && !_busy && !_loadingProject && !_retiring;
+        foreach (var key in "contents-add contents-import contents-create-level contents-create-folder contents-import-files contents-up contents-generated asset-add asset-import asset-generated new-folder new-script new-material new-scene-from-contents new-interface-from-contents".Split(' '))
+            Enabled(key, projectScopedActions);
         if (string.IsNullOrEmpty(_settingsSummary))
             _settingsSummary = _project is null
                 ? "Open a project to read its saved input, rendering, physics, dependency and export settings."

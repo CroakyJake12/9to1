@@ -525,6 +525,18 @@ internal sealed partial class GamesWorkspacePage
         _contentsRelocation = null;
         _bindings.Set("Games.ContentsRelocate", false);
         Present();
+        // The dialog's name field owns keyboard focus while it is open. Hiding
+        // the dialog must return focus to the visible control that opens it,
+        // not leave focus on a now-invisible text field. Closing is itself an
+        // action, so wait until the action clears its busy state and re-enables
+        // the opener rather than trying to focus a transiently disabled button.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || _showContentsCreate) return;
+            if (_controls.TryGetValue("contents-add", out var opener) && opener is Button button
+                && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)
+                button.Focus();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Renames or moves one project item without overwriting. A saved
