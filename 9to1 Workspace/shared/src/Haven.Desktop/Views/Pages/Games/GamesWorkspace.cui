@@ -166,7 +166,7 @@
               <Container Row="1" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
                 <Container Row="0" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" ClipToBounds="True" id="games-auto-164">
                   <!-- Hierarchy -->
-                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="8 8 8 6" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="True" id="games-auto-166">
+                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="8 8 8 6" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-auto-166">
                     <Container Row="0" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="3" id="games-auto-167">
                       <Container Type="Vertical Stack" CellGap="1" VerticalAlignment="Center" id="games-auto-168">
                         <Text id="games-hierarchy-title" Text="Hierarchy" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />

@@ -38,6 +38,19 @@ internal sealed partial class GamesWorkspacePage
         public override string ToString() => new string(' ', Math.Min(12, Depth) * 2) +
             (HasChildren ? Collapsed ? "▸ " : "▾ " : "  ") + Node.Name + " · " + SceneGraphType(Node.Type);
     }
+    /// <summary>Two hierarchy presentations show the same row when they carry the
+    /// same parsed node and disclosure state. Reusing the realized list then does
+    /// not reset a list that a context menu or the add dialog is still using.</summary>
+    private sealed class AuthoringRowComparer : IEqualityComparer<AuthoringNodeChoice>
+    {
+        internal static readonly AuthoringRowComparer Instance = new();
+        public bool Equals(AuthoringNodeChoice? left, AuthoringNodeChoice? right) =>
+            left is not null && right is not null && ReferenceEquals(left.Node, right.Node)
+            && left.Depth == right.Depth && left.HasChildren == right.HasChildren
+            && left.Collapsed == right.Collapsed;
+        public int GetHashCode(AuthoringNodeChoice row) =>
+            HashCode.Combine(row.Node, row.Depth, row.HasChildren, row.Collapsed);
+    }
     private readonly HashSet<string> _collapsedSceneNodes = new(StringComparer.Ordinal);
     private string? _sceneGraphIdentity;
     private sealed record PropertyChoice(GodotSceneDocumentProperty Property)
@@ -1003,8 +1016,19 @@ internal sealed partial class GamesWorkspacePage
             foreach (var root in children.GetValueOrDefault("\0") ?? []) Visit(root, 0);
             foreach (var node in sourceNodes) if (!visited.Contains(node.NodePath)) Visit(node, 0);
             var nodes = rows.ToArray();
-            Select("authoring-nodes").ItemsSource = nodes;
-            Select("authoring-nodes").SelectedItem = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
+            var hierarchy = Select("authoring-nodes");
+            // Replacing the source of a realized list resets its virtualized rows.
+            // A host can still be showing the hierarchy menu while the add dialog
+            // is presented, and Avalonia then removes realized rows whose count no
+            // longer matches. Replace the source only when the visible rows
+            // actually changed, and reuse the existing row for the selection.
+            if (hierarchy.ItemsSource is not IEnumerable<AuthoringNodeChoice> shownRows
+                || !shownRows.SequenceEqual(nodes, AuthoringRowComparer.Instance))
+                hierarchy.ItemsSource = nodes;
+            var selectedRow = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
+            if (hierarchy.SelectedItem as AuthoringNodeChoice is not { } shown
+                || !ReferenceEquals(shown.Node, selectedRow?.Node))
+                hierarchy.SelectedItem = selectedRow;
             var selected = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
             ToolTip.SetTip(_controls["toggle-branch"], selected?.Collapsed == true
                 ? "Expand the selected branch" : "Collapse the selected branch");
