@@ -18,8 +18,12 @@ internal sealed partial class GamesWorkspacePage
     ];
 
     private sealed record SceneCreationRequest(GodotProjectSnapshot? Project, GodotSourceSnapshot? Source,
-        long Revision, string Path, SceneTemplate? Template, bool FromPreview, GodotLevelLightingStyle Lighting);
+        long Revision, string Path, string? Folder, SceneTemplate? Template, bool FromPreview,
+        GodotLevelLightingStyle Lighting);
     private string? _sceneCreationRoot;
+    // The folder the dialog was opened from, not the browser's later folder. A
+    // bare level name belongs here; a path typed by the owner stays project-relative.
+    private string? _sceneCreationFolder;
 
     private void MountSceneCreationControls()
     {
@@ -43,6 +47,7 @@ internal sealed partial class GamesWorkspacePage
     private bool OpenSceneCreationPanel(bool prefill)
     {
         if (_project is null) return false;
+        _sceneCreationFolder = prefill ? _contentsFolder : null;
         if (prefill && _contentsFolder is { Length: > 0 } folder
             && string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
             Input("scene-create-path").Text = folder + "/new_level.tscn";
@@ -65,6 +70,7 @@ internal sealed partial class GamesWorkspacePage
         if (_sceneCreationRoot != _project?.Root)
         {
             _sceneCreationRoot = _project?.Root;
+            _sceneCreationFolder = null;
             Input("scene-create-path").Text = "";
             Select("scene-create-type").SelectedIndex = 0;
             Select("scene-create-lighting").SelectedIndex = 0;
@@ -76,9 +82,12 @@ internal sealed partial class GamesWorkspacePage
         Enabled("scene-create-lighting", ready);
         Enabled("create-scene", ready && !HasDirtySource);
         Label("scene-create-project", _project is null ? "Open a game project to create its first scene."
-            : "Save in " + _project.Name + " · " + _project.Root);
+            : "Save in " + _project.Name + " · "
+                + (_sceneCreationFolder is { Length: > 0 } folder ? folder : "Project root"));
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
-            : "Use a .tscn path or a bare level name in an existing project folder; a bare name gains .tscn. Creates and opens one scene; the project's main scene setting stays as authored.");
+            : "Use a .tscn path, or a bare level name to save in "
+                + (_sceneCreationFolder is { Length: > 0 } ? "the current Contents folder" : "the project root")
+                + "; a bare name gains .tscn. Creates and opens one scene; the project's main scene setting stays as authored.");
     }
 
     /// <summary>One refusal or confirmation line inside the Create level panel, so
@@ -102,7 +111,7 @@ internal sealed partial class GamesWorkspacePage
     // Capture before authorization and renderer shutdown can yield. A delayed action
     // must never combine a previous project's typed path with a newly opened root.
     private SceneCreationRequest CaptureSceneCreation() => new(_project, _source, _sourceRevision,
-        Input("scene-create-path").Text ?? "", Select("scene-create-type").SelectedItem as SceneTemplate, IsPreview,
+        Input("scene-create-path").Text ?? "", _sceneCreationFolder, Select("scene-create-type").SelectedItem as SceneTemplate, IsPreview,
         LevelLightingChoice(Select("scene-create-lighting").SelectedItem as string));
 
     private static GodotLevelLightingStyle LevelLightingChoice(string? label) =>
@@ -128,7 +137,15 @@ internal sealed partial class GamesWorkspacePage
         var typed = request.Path.Trim();
         if (typed.Length == 0) throw new InvalidDataException("Enter a level name or a .tscn path inside the open project.");
         // A bare level name is a level name, not a refused extensionless file.
-        var named = Path.GetExtension(typed).Length == 0 && !typed.EndsWith('/') ? typed + ".tscn" : typed;
+        var bare = Path.GetExtension(typed).Length == 0 && !typed.EndsWith('/');
+        var named = bare ? typed + ".tscn" : typed;
+        // A bare name typed after opening the dialog from Contents belongs to the
+        // folder being browsed; the suggestion prefilled that folder, and replacing
+        // it with another bare name must not silently create at the project root.
+        // An explicit project-relative path stays exactly where the owner typed it.
+        if (bare && !typed.Contains('/') && !typed.Contains('\\')
+            && request.Folder is { Length: > 0 } folder)
+            named = folder.TrimEnd('/') + "/" + named;
         var relative = GodotDiagnostics.SafeProjectRelativePath(named)
             ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");
         if (!relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))

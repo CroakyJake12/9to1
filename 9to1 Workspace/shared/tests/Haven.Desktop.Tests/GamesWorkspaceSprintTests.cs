@@ -46,12 +46,12 @@ public sealed class GamesWorkspaceSprintTests
                 File.WriteAllText(Path.Combine(Project, "main.tscn"), "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_main\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1_main\")\n");
             File.WriteAllBytes(Path.Combine(Project, "sprite.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
         }
-        public void SaveRuntime(string executable)
+        public void SaveRuntime(string executable, string? selectedFile = null)
         {
             var directory = Path.Combine(Paths.DataDirectory, "Games"); Directory.CreateDirectory(directory);
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("test"))).ToLowerInvariant();
             File.WriteAllText(Path.Combine(directory, "workspace-" + hash + ".json"),
-                JsonSerializer.Serialize(new { Schema = 1, Executable = executable, SelectedRoot = Project }));
+                JsonSerializer.Serialize(new { Schema = 1, Executable = executable, SelectedRoot = Project, SelectedFile = selectedFile }));
         }
         public void Dispose() => Directory.Delete(Root, true);
     }
@@ -782,6 +782,32 @@ public sealed class GamesWorkspaceSprintTests
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
         Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_level.tscn")));
+
+        // The suggestion is only a prefill: replacing it with another bare name
+        // must still create in the folder the owner is browsing, not at the root.
+        await page.ActAsync("contents");
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        Control<TextBox>(page, "scene-create-path").Text = "meadow";
+        await page.ActAsync("create-scene");
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "meadow.tscn")));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "meadow.tscn")));
+    }
+
+    [AvaloniaFact]
+    public async Task Reopening_a_project_selects_the_remembered_level_in_contents()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        rig.SaveRuntime("/bin/true", "main.tscn");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token);
+        await page.ActAsync("contents"); mount.Refresh();
+        // The remembered file must not be replaced by the first project file in
+        // the grid and details. The saved level is the selected Contents item.
+        Assert.Equal("main.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
+        Assert.Equal("res://main.tscn", Control<TextBlock>(page, "contents-detail-path").Text);
     }
 
     [AvaloniaFact]

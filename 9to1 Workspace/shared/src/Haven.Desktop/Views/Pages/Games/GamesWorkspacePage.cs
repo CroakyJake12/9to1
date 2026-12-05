@@ -625,6 +625,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             SetWorkspaceView("assets");
             Label("project", project.Name); Label("location", project.Root);
             PresentProjects(project.Root); PresentFiles(); PresentContentsFolders();
+            // The remembered file is the one the owner last worked in. It must be
+            // the selected Contents item too, so the grid, details and Open action
+            // do not silently point at the first file in the project.
+            if (restoreFile is not null) SetContentsSelection(restoreFile);
             await SavePreferencesAsync(token);
             PresentProjects(project.Root);
             await RefreshSettingsAsync(token);
