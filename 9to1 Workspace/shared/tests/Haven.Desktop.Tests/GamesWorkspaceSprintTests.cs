@@ -12,6 +12,8 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Application.Games;
+using Haven.Core;
+using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
@@ -706,6 +708,48 @@ public sealed class GamesWorkspaceSprintTests
         Assert.True(File.Exists(created));
         Assert.Contains("metadata/_9to1_level = true", File.ReadAllText(created));
         Assert.False(page.IsSceneCreationOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task Create_level_from_Contents_keeps_Manage_Game_on_Contents()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var requested = new List<string>();
+        bool Navigate(string address, Task settlement)
+        {
+            Assert.False(settlement.IsFaulted);
+            requested.Add(address);
+            return true;
+        }
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            navigate: Navigate);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The Create level action belongs to Manage Game > Contents. Opening its
+        // dialog must not replace Contents with the Scene destination.
+        var create = Control<Button>(page, "contents-create-level");
+        mount.Click(create);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(page.IsSceneCreationOpen);
+        Assert.True(Control<Control>(page, "contents-body").IsEffectivelyVisible);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+            control => control.Name == "games-new-scene" && control.IsEffectivelyVisible);
+
+        Control<TextBox>(page, "scene-create-path").Text = "native_from_contents";
+        await page.ActAsync("create-scene");
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(page.IsSceneCreationOpen);
+        var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(Assert.Single(requested)));
+        Assert.Equal("native_from_contents.tscn", route.RelativePath);
+        Assert.True(Control<Control>(page, "contents-body").IsEffectivelyVisible);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+            control => control.Name == "games-new-scene" && control.IsEffectivelyVisible);
+        var created = Path.Combine(rig.Project, "native_from_contents.tscn");
+        Assert.True(File.Exists(created));
+        Assert.Contains("metadata/_9to1_level = true", File.ReadAllText(created));
     }
 
     [AvaloniaFact]

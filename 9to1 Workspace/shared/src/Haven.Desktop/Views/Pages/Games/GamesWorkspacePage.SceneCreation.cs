@@ -38,7 +38,8 @@ internal sealed partial class GamesWorkspacePage
     private void PresentSceneCreation()
     {
         _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview
-            && (!_project.Files.Any(file => file.Kind == GodotFileKind.Scene) || _showSceneCreation));
+            && (_showSceneCreation
+                || (_activeView == "scene" && !_project.Files.Any(file => file.Kind == GodotFileKind.Scene))));
         _bindings.Set("Games.NewSceneForm", _showSceneCreation);
         if (_sceneCreationRoot != _project?.Root)
         {

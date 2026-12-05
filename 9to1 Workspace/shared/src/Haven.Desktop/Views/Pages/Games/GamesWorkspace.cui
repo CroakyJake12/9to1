@@ -38,7 +38,7 @@
                     <Container Type="Wrap" CellGap="8" Margin="0 6 0 0" id="games-auto-38">
                       <Button id="games-reopen" Content="Open project" AccentRole="Primary" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="650" />
                       <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save a 9to1 project manifest beside project.godot without changing the engine project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
-                      <Button id="games-open-scene-creation" Content="Create the first level" AccessibleName="Open the Scene destination to create this project's first level" IsVisible="{Binding Games.SceneCreation}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
+                      <Button id="games-open-scene-creation" Content="Create level" AccessibleName="Create this project's first 2D or 3D level" IsVisible="{Binding Games.SceneCreation}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
                     </Container>
                   </Container>
                   <Container Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-44">
@@ -383,28 +383,8 @@
                   </Container>
                 </Container>
 
-                <!-- Scene creation; appears only when requested or when the project has no scene.
-                     The layer is sized to the panel so the rest of the editor stays
-                     reachable and its controls receive real pointer input. -->
-                <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" id="games-scene-create-layer">
-                  <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-scene-create-panel">
-                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-350">
-                      <Text Text="Create level" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
-                      <Button id="games-scene-create-close" Column="1" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close" AccessibleName="Close the create level panel">
-                        <Image Source="icon:close" Width="13" Height="13" id="games-auto-353" />
-                      </Button>
-                    </Container>
-                    <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
-                    <Container Type="Wrap" CellGap="6" id="games-auto-357">
-                      <Input id="games-scene-create-path" Type="Text" AccessibleName="New level path inside the open project" PlaceholderText="new_level.tscn" MinWidth="200" MinHeight="28" />
-                      <Input id="games-scene-create-type" Type="Select" AccessibleName="New level dimensionality" MinWidth="140" MinHeight="28" />
-                      <Input id="games-scene-create-lighting" Type="Select" AccessibleName="New level lighting style" MinWidth="112" MinHeight="28" />
-                      <Button id="games-create-scene" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" />
-                    </Container>
-                    <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create level status" />
-                    <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
-                  </Container>
-                </Container>
+                <!-- Scene creation is a page-level dialog: it can be opened from
+                     Contents or Projects without changing the Manage Game view. -->
               </Container>
             </Container>
 
@@ -741,6 +721,28 @@
           <Text id="games-scene-support-status" Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" MaxWidth="360" VerticalAlignment="Center" IsVisible="False" />
           <Button id="games-run-engine" Column="2" Content="Run" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" Tooltip="Run the saved scene with the embedded engine" AccessibleName="Run the saved scene" />
           <Button id="games-stop" Column="3" Content="Stop engine" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" AccessibleName="Stop the running engine" />
+        </Container>
+
+        <!-- Create level is a page-level dialog, so Contents and Projects can
+             open it without switching the Manage Game view to Scene. -->
+        <Container Row="1" Type="Overlay" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" id="games-scene-create-layer">
+          <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-scene-create-panel">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-350">
+              <Text Text="Create level" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
+              <Button id="games-scene-create-close" Column="1" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close" AccessibleName="Close the create level panel">
+                <Image Source="icon:close" Width="13" Height="13" id="games-auto-353" />
+              </Button>
+            </Container>
+            <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
+            <Container Type="Wrap" CellGap="6" id="games-auto-357">
+              <Input id="games-scene-create-path" Type="Text" AccessibleName="New level path inside the open project" PlaceholderText="new_level.tscn" MinWidth="200" MinHeight="28" />
+              <Input id="games-scene-create-type" Type="Select" AccessibleName="New level dimensionality" MinWidth="140" MinHeight="28" />
+              <Input id="games-scene-create-lighting" Type="Select" AccessibleName="New level lighting style" MinWidth="112" MinHeight="28" />
+              <Button id="games-create-scene" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" />
+            </Container>
+            <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create level status" />
+            <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
+          </Container>
         </Container>
       </Container>
     </Page>

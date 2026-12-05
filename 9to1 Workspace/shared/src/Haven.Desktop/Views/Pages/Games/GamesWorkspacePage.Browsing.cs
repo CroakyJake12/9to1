@@ -182,7 +182,7 @@ internal sealed partial class GamesWorkspacePage
             {
                 if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
-                else if (_showSceneCreation) { CloseSceneCreation(); ShowSceneDestination(); Present(); e.Handled = true; }
+                else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
                 else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
                 else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
                 return;
@@ -701,7 +701,6 @@ internal sealed partial class GamesWorkspacePage
                     }
                     SceneCreateNotice("");
                     _showSceneCreation = true; _showContentsCreate = false;
-                    ShowSceneDestination();
                     Present();
                     Label("status", "Choose the scene root and create it in the project. Games never leaves a placeholder scene.");
                 }
@@ -719,7 +718,6 @@ internal sealed partial class GamesWorkspacePage
                     Select("scene-create-type").SelectedIndex = 0;
                     SceneCreateNotice("");
                     _showSceneCreation = true; _showContentsCreate = false;
-                    ShowSceneDestination();
                     Present();
                     Label("status", "Choose the new level's dimensionality and lighting, then create it.");
                 }

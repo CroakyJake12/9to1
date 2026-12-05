@@ -365,11 +365,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "open-scene-creation": case "contents-create-level":
                     SceneCreateNotice("");
-                    _showSceneCreation = true; ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                    _showSceneCreation = true; await RememberSceneSelectionAsync(); break;
                 case "new-scene":
                     if (!_showSceneCreation) SceneCreateNotice("");
                     if (_showSceneCreation) CloseSceneCreation(); else _showSceneCreation = true;
-                    ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                    await RememberSceneSelectionAsync(); break;
                 case "open":
                     DemandSaved();
                     await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
