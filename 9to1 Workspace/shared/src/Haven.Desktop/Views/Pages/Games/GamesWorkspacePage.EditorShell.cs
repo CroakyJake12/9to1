@@ -182,12 +182,12 @@ internal sealed partial class GamesWorkspacePage
                 var file = choice?.File;
                 var image = new Image
                 {
-                    Width = 48, Height = 36, Stretch = Stretch.Uniform,
+                    Width = 44, Height = 32, Stretch = Stretch.Uniform,
                     Source = file is null ? null : ResolveGamesAtlasIcon("icon:" + AssetIcon(file), list!)
                 };
                 var name = new TextBlock
                 {
-                    Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 10.5, MaxWidth = 104,
+                    Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 10.5, MaxWidth = 94,
                     TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
@@ -196,8 +196,10 @@ internal sealed partial class GamesWorkspacePage
                     Text = file is null ? "" : ContentsKindLabel(file), FontSize = 9, Opacity = .68,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
-                var stack = new StackPanel { Spacing = 2, Children = { image, name, kind } };
-                var border = new Border { Width = 112, Padding = new Thickness(5), Child = stack };
+                // The full-page grid keeps the same compact rhythm as the docked
+                // drawer, so scanning a large game project needs less scrolling.
+                var stack = new StackPanel { Spacing = 1, Children = { image, name, kind } };
+                var border = new Border { Width = 102, Padding = new Thickness(4, 3), Child = stack };
                 ToolTip.SetTip(border, file?.RelativePath ?? "");
                 return border;
             })
@@ -439,10 +441,10 @@ internal sealed partial class GamesWorkspacePage
         ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
         ItemTemplate = new FuncDataTemplate<AssetTile>((tile, _) =>
         {
-            var image = new Image { Width = 52, Height = 38, Stretch = Stretch.Uniform, Source = tile?.Preview };
+            var image = new Image { Width = 46, Height = 34, Stretch = Stretch.Uniform, Source = tile?.Preview };
             var name = new TextBlock
             {
-                Text = tile?.Name ?? "", FontSize = 10.5, MaxWidth = 92, TextAlignment = TextAlignment.Center,
+                Text = tile?.Name ?? "", FontSize = 10.5, MaxWidth = 84, TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
             };
             var kind = new TextBlock
@@ -450,8 +452,10 @@ internal sealed partial class GamesWorkspacePage
                 Text = tile?.Kind ?? "", FontSize = 9, Opacity = .68,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            var stack = new StackPanel { Spacing = 2, Children = { image, name, kind } };
-            var border = new Border { Width = 98, Padding = new Thickness(4), Child = stack };
+            // A docked browser fits more real projects per row without shrinking
+            // the label below legibility. The tile stays a comfortable drop target.
+            var stack = new StackPanel { Spacing = 1, Children = { image, name, kind } };
+            var border = new Border { Width = 90, Padding = new Thickness(4, 3), Child = stack };
             ToolTip.SetTip(border, tile?.Detail ?? "");
             return border;
         })
@@ -852,7 +856,7 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             _hierarchyWidth = Math.Clamp(_preferences.HierarchyWidth ?? _hierarchyWidth, 170, 460);
-            _inspectorWidth = Math.Clamp(_preferences.InspectorWidth ?? _inspectorWidth, 250, 520);
+            _inspectorWidth = Math.Clamp(_preferences.InspectorWidth ?? _inspectorWidth, 300, 520);
             _assetDrawerHeight = Math.Clamp(_preferences.AssetDrawerHeight ?? _assetDrawerHeight, 120, 400);
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
             ((GamesPanelSplitter)_controls["hierarchy-resize"]).SetValue(_hierarchyWidth);

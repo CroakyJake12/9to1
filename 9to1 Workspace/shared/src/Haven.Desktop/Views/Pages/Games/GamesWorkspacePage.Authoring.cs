@@ -152,8 +152,11 @@ internal sealed partial class GamesWorkspacePage
         }
         Mount("hierarchy-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: false)
         { Minimum = 170, Maximum = 460, Value = _hierarchyWidth });
+        // A full 3D transform row labels Position/Rotation/Scale beside three
+        // 62 px axis fields. A narrower inspector would clip the Z value, so the
+        // panel keeps a minimum that still fits the dense editor layout.
         Mount("inspector-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: true)
-        { Minimum = 250, Maximum = 520, Value = _inspectorWidth });
+        { Minimum = 300, Maximum = 520, Value = _inspectorWidth });
         Mount("asset-drawer-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Vertical, invert: true)
         { Minimum = 120, Maximum = 400, Value = _assetDrawerHeight });
         _sceneViewportHost.Child = _sceneViewport;
@@ -1417,7 +1420,7 @@ internal sealed partial class GamesWorkspacePage
         else
         {
             var hierarchy = _showOutliner ? Math.Clamp((int)_hierarchyWidth, 170, 460) + " 4 " : "0 0 ";
-            var inspector = _showDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 250, 520) : " 0 0";
+            var inspector = _showDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 300, 520) : " 0 0";
             _bindings.Set("Games.SceneColumns", hierarchy + "1fr" + inspector);
             _bindings.Set("Games.SceneRows", "1fr");
             _bindings.Set("Games.HierarchyRow", 0); _bindings.Set("Games.HierarchyColumn", 0);
