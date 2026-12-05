@@ -1084,6 +1084,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // picture view is shown, never a Manage Game destination behind it.
         var pictureDocument = _pictureDocument is not null && _activeView == "picture";
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
+        // Run and Stop act on a scene. A Picture document has no scene to run,
+        // so its status row keeps the status text but not inert run controls.
+        _bindings.Set("Games.RunControls", !pictureDocument);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
         _bindings.Set("Games.ManageGameHeader", !pictureDocument

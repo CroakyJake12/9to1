@@ -739,8 +739,8 @@
             <Text id="games-graph-attachment-status" Column="1" MaxWidth="360" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="{Binding Games.Scene}" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
           </Container>
           <Text id="games-scene-support-status" Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" MaxWidth="360" VerticalAlignment="Center" IsVisible="False" />
-          <Button id="games-run-engine" Column="2" Content="Run" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" Tooltip="Run the saved scene with the embedded engine" AccessibleName="Run the saved scene" />
-          <Button id="games-stop" Column="3" Content="Stop engine" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" AccessibleName="Stop the running engine" />
+          <Button id="games-run-engine" Column="2" Content="Run" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" IsVisible="{Binding Games.RunControls}" Tooltip="Run the saved scene with the embedded engine" AccessibleName="Run the saved scene" />
+          <Button id="games-stop" Column="3" Content="Stop engine" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" IsVisible="{Binding Games.RunControls}" AccessibleName="Stop the running engine" />
         </Container>
       </Container>
     </Page>

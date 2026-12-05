@@ -151,6 +151,10 @@ public sealed class GamesPictureDocumentTests
             control => control.Name == "games-asset-preview" && control.Source is not null);
         Assert.Contains("own picture document tab", Control<TextBlock>(page, "status").Text);
         Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+        // Manage Game keeps its scene run controls; only the Picture document
+        // removes them.
+        Assert.True(Control<Button>(page, "run-engine").IsEffectivelyVisible);
+        Assert.True(Control<Button>(page, "stop").IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -176,6 +180,12 @@ public sealed class GamesPictureDocumentTests
         Assert.NotNull(Control<Image>(page, "picture-preview").Source);
         Assert.Contains("own picture document", Control<TextBlock>(page, "status").Text);
         Assert.False(page.HasDirtySource);
+        // Run and Stop belong to a scene. A Picture document has no scene to
+        // start, so they must not sit in its status row as inert controls.
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+            control => control.Name is "games-run-engine" or "games-stop");
+        // The status text itself remains visible in the Picture document.
+        Assert.True(Control<TextBlock>(page, "status").IsEffectivelyVisible);
         // The Manage Game header and its project library belong to the manager tab.
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(),
             control => control.Name == "games-project" && control.IsEffectivelyVisible);
