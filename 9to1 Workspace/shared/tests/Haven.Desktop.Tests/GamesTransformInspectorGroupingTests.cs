@@ -1,12 +1,41 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
+using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
 
 public sealed partial class GamesNativeAuthoringTests
 {
+    [AvaloniaFact]
+    public async Task Level_metadata_is_not_offered_as_a_generic_component_property()
+    {
+        using var rig = new Rig();
+        // A real level root carries 9to1's saved metadata. The Level section owns
+        // those controls; they must not also appear as developer-shaped generic
+        // properties beside it.
+        var scene = File.ReadAllText(rig.Scene).Replace("[node name=\"Level\" type=\"Node3D\"]\n",
+            "[node name=\"Level\" type=\"Node3D\"]\nmetadata/_9to1_level = true\n"
+            + "metadata/_9to1_lighting_style = \"in_world\"\nmetadata/team = \"blue\"\n");
+        File.WriteAllText(rig.Scene, scene);
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig);
+        await host.Select(".");
+        // The panel can be collapsed when no ordinary property remains, so read
+        // the authored property chooser rather than requiring it to materialize.
+        var controls = (Dictionary<string, Control>)typeof(GamesWorkspacePage)
+            .GetField("_controls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host.Page)!;
+        var properties = (SelectingItemsControl)controls["component-property"];
+        var offered = properties.Items.Cast<object>().Select(item => item.ToString() ?? "").ToArray();
+        Assert.Contains("metadata/team", offered);
+        Assert.DoesNotContain("metadata/_9to1_level", offered);
+        Assert.DoesNotContain("metadata/_9to1_lighting_style", offered);
+        Assert.True(host.Get<Control>("level-lighting").IsEffectivelyVisible);
+    }
+
     [AvaloniaFact]
     public async Task Transform_rows_name_position_rotation_and_scale_beside_their_axis_fields()
     {

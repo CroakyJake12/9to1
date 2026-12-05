@@ -27,6 +27,12 @@ public static class GodotLevelStyle
     public static bool IsLegacyProperty(string name) =>
         name is LegacyLightingProperty or LegacyLevelProperty;
 
+    /// <summary>9to1's own level metadata drives the Level section rather than the
+    /// generic component property chooser. Keeping it out of that chooser avoids a
+    /// duplicate, developer-shaped field beside the real level controls.</summary>
+    public static bool IsLevelProperty(string name) =>
+        name is LightingProperty or LevelProperty or LegacyLightingProperty or LegacyLevelProperty;
+
     public static string Value(GodotLevelLightingStyle style) =>
         style == GodotLevelLightingStyle.Lit ? LitValue : InWorldValue;
 

@@ -1080,6 +1080,7 @@ internal sealed partial class GamesWorkspacePage
             var propertyName = (Select("component-property").SelectedItem as PropertyChoice)?.Property.Name;
             var properties = (selected?.Properties ?? []).Where(x => x.IsEditable
                 && (x.Kind is GodotSceneValueKind.Number or GodotSceneValueKind.Boolean or GodotSceneValueKind.String)
+                && !GodotLevelStyle.IsLevelProperty(x.Name)
                 && x.Name is not ("text" or "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or "offset_left" or "offset_top" or "offset_right" or "offset_bottom"))
                 .Select(x => new PropertyChoice(x)).ToArray();
             Select("component-property").ItemsSource = properties;
