@@ -314,7 +314,13 @@ public static class GamesNativeWorkflowProbe
                     && Find<TextBlock>(page, "status").Text?.Contains("stopped", StringComparison.Ordinal) == true,
                     "Stop did not observe the actual owned run ending.");
                 Require(!embeddedHost.HasRunLease, "The embedded game lease remained active after Stop settled.");
-                RequirePreviewStatus("Stopped", "Authored layout preview", "Paused · authored scene", "actual scripts and physics");
+                var stoppedMode = Find<TextBlock>(page, "viewport-mode").Text ?? "";
+                previewStatuses.Add(new { Checkpoint = "Stopped", Support = Find<TextBlock>(page, "scene-support").Text ?? "",
+                    Mode = stoppedMode, Info = Find<TextBlock>(page, "preview-info").Text ?? "" });
+                Require(stoppedMode is "2D · top view" or "3D" or "3D · perspective" or "3D · orthographic" or "UI · HUD",
+                    "Stop did not hand the scene back to authoring: " + stoppedMode);
+                Require(Find<SelectingItemsControl>(page, "authoring-nodes").IsEffectivelyEnabled,
+                    "The scene hierarchy stayed inert after Stop.");
                 await GamesEmbeddedWindowEvidence.VerifyStoppedAsync(embeddedEvidence, token);
                 await File.WriteAllTextAsync(Path.Combine(root, "godot-play.log"), Find<TextBox>(page, "output").Text, token);
 

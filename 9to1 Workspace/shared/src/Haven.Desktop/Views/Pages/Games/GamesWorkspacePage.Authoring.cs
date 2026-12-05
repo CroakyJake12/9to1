@@ -310,6 +310,16 @@ internal sealed partial class GamesWorkspacePage
         PresentAuthoring();
     }
 
+    /// <summary>Leave the read-only game preview and present the editable scene
+    /// again, so Stop does not strand the hierarchy in its inert preview state.</summary>
+    private void ReturnToAuthoringAfterRun()
+    {
+        _leavePreviewAfterEngine = false;
+        SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
+            : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d");
+        PresentAuthoring();
+    }
+
     private void SetWorkspaceView(string view)
     {
         if (_activeView != view)

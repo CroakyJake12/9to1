@@ -148,6 +148,25 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal(original, File.ReadAllBytes(rig.Scene));
     }
 
+    [AvaloniaFact]
+    public async Task Stop_returns_the_authored_preview_to_editable_authoring()
+    {
+        using var rig = new Rig(); await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("play-scene");
+        Assert.Contains("Paused", host.Get<TextBlock>("viewport-mode").Text);
+        var nodes = host.Get<SelectingItemsControl>("authoring-nodes");
+        Assert.False(nodes.IsEffectivelyEnabled, "The preview hierarchy is expected to be read-only.");
+
+        // Stop is the ordinary end of a run. Without an owned process here the
+        // action itself must still leave the preview and re-enable authoring; the
+        // native probe asserts the same transition after a real engine run.
+        await host.Act("stop");
+        Assert.Equal("3D · perspective", host.Get<TextBlock>("viewport-mode").Text);
+        Assert.True(nodes.IsEffectivelyEnabled, "Stop left the scene hierarchy inert.");
+        Assert.False(host.Get<Button>("stop").IsEffectivelyEnabled, "Stop stayed enabled after it returned to authoring.");
+    }
+
     private static async Task OpenSourceFromFileListAsync(Mounted host, string relative)
     {
         await host.Act("assets");

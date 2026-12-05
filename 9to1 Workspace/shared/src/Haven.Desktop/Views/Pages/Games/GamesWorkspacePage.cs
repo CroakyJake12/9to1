@@ -225,7 +225,19 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             Label("status", "Stopping the engine and waiting for its actual exit.");
             return Task.CompletedTask;
         }
-        if (action == "stop") { _ownedRunCancellation?.Cancel(); _runner.Stop(); Label("status", "Stopping the game run; waiting for its actual exit."); return Task.CompletedTask; }
+        if (action == "stop")
+        {
+            // Stop ends the preview, whether or not the owned run has already
+            // finished. Returning to the editable view keeps the hierarchy and
+            // inspector usable instead of leaving them inert in the preview.
+            _leavePreviewAfterEngine = IsPreview;
+            _ownedRunCancellation?.Cancel(); _runner.Stop();
+            Label("status", "Stopping the game run; waiting for its actual exit.");
+            // Without an owned run there is no completing action to do the
+            // switch, so leave the preview here.
+            if (_ownedRunCancellation is null) ReturnToAuthoringAfterRun();
+            return Task.CompletedTask;
+        }
         if (_busy || _loadingProject) return Task.CompletedTask;
         var sceneCreation = action == "create-scene" ? CaptureSceneCreation() : null;
         var graphAttachment = CaptureGraphAttachmentAction(action);
@@ -482,7 +494,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         engineLease?.Dispose();
                         _enginePreview = false; _receivingRunOutput = false; _ownedRunCancellation = null;
-                        if (_leavePreviewAfterEngine) SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d");
+                        if (_leavePreviewAfterEngine) ReturnToAuthoringAfterRun();
                         else if (IsPreview) ResetScenePreview();
                     }
                     break;
