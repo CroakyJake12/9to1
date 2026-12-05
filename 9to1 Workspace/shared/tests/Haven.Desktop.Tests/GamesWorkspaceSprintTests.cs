@@ -782,6 +782,8 @@ public sealed class GamesWorkspaceSprintTests
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
         Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_level.tscn")));
+        await page.ActAsync("contents"); mount.Refresh();
+        Assert.Equal("new_level.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
 
         // The suggestion is only a prefill: replacing it with another bare name
         // must still create in the folder the owner is browsing, not at the root.

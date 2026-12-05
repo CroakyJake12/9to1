@@ -175,6 +175,10 @@ internal sealed partial class GamesWorkspacePage
                     && file.Kind == GodotFileKind.Scene && file.CanEdit))
                 throw new InvalidDataException("The refreshed project could not admit the created scene into its editable file listing.");
             _project = refreshed; PresentFiles();
+            // The new level is now the project item the owner just created. Select
+            // it in Contents before opening its own tab, so the grid, details and
+            // Open action in Manage Game agree with the level document that opens.
+            SetContentsSelection(relative);
             RememberSceneLevel(_project, relative, text);
             // A created level opens as its own project-bound document tab. The
             // file is already published on disk; this tab keeps Contents.
