@@ -1160,6 +1160,37 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Contextual_project_commands_name_their_action_with_an_icon()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+
+        static IEnumerable<MenuItem> Items(Control surface) =>
+            surface.ContextMenu?.Items.Cast<object>().OfType<MenuItem>() ?? [];
+        static MenuItem Named(IEnumerable<MenuItem> items, string header) =>
+            Assert.Single(items, item => (item.Header as string) == header);
+
+        // The full-page Contents browser, the docked drawer and the scene
+        // hierarchy share one contextual command set. Every real command names
+        // itself with the same outline glyph as the matching toolbar action, so
+        // the menu's icon column is never an empty gutter.
+        await page.ActAsync("contents"); mount.Refresh();
+        var contents = Items(Control<SelectingItemsControl>(page, "files")).ToArray();
+        Assert.NotEmpty(contents);
+        foreach (var item in contents)
+        {
+            Assert.NotNull(item.Icon);
+            Assert.IsType<Image>(item.Icon);
+        }
+        var creation = Named(contents, "New").ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
+        Assert.Equal(5, creation.Length);
+        foreach (var item in creation) Assert.IsType<Image>(item.Icon);
+    }
+
+    [AvaloniaFact]
     public async Task Contents_context_menu_offers_real_import_and_creation_in_the_shown_folder()
     {
         var token = TestContext.Current.CancellationToken;

@@ -188,7 +188,10 @@ public sealed partial class GamesNativeAuthoringTests
         using var rig = new Rig(); await using var host = new Mounted(rig);
         await host.Open(rig); await host.Select("Player");
         var list = host.Get<ListBox>("authoring-nodes");
-        var menu = Assert.IsType<ContextMenu>(list.ContextMenu);
+        // The hierarchy uses the canonical desktop menu component rather than a
+        // private copy, so its surface, spacing and roles stay shared.
+        Assert.IsType<Haven.Desktop.HavenUI.Components.HavenContextMenu>(list.ContextMenu);
+        var menu = Assert.IsAssignableFrom<ContextMenu>(list.ContextMenu);
         static MenuItem[] Items(ContextMenu surface) => surface.Items.Cast<object>().OfType<MenuItem>().ToArray();
 
         // The menu offers real commands for the selected object; it is not a
@@ -200,6 +203,14 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(add.IsEnabled);
         var branch = Assert.Single(Items(menu), item => (item.Header as string) == "Collapse branch");
         Assert.True(branch.IsEnabled);
+        // Each command names itself with the same outline glyph as the matching
+        // toolbar action, so the menu's icon column is not an empty gutter.
+        Assert.IsType<Image>(add.Icon);
+        Assert.IsType<Image>(branch.Icon);
+        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").Icon);
+        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").Icon);
+        // The empty-selection hint is not a command and stays without an icon.
+        Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").Icon);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").IsEnabled);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").IsEnabled);
         Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").IsVisible,

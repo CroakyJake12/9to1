@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Desktop.HavenUI.Components;
 using Haven.Desktop.Services;
 using HavenOS.Files.Browsing;
 
@@ -210,22 +211,32 @@ internal sealed partial class GamesWorkspacePage
     private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
         _hierarchyMenuCopy, _hierarchyMenuEmpty;
 
+    /// <summary>One contextual command's outline icon, drawn from the same
+    /// canonical catalog as the toolbar and the hierarchy rows. Without it the
+    /// menu reserves an empty icon column and the action stays unnamed for a
+    /// scanning eye, so every real command carries its own glyph.</summary>
+    private static Control? GamesMenuIcon(string key, Control target) =>
+        ResolveGamesAtlasIcon("icon:" + key, target) is { } source
+            ? new Image { Width = 14, Height = 14, Source = source } : null;
+
     private void AttachHierarchyContextMenu(SelectingItemsControl list)
     {
-        var menu = new ContextMenu();
-        var empty = new MenuItem { Header = "Select an object in the hierarchy", IsEnabled = false };
-        var add = new MenuItem { Header = "Add child object…" };
+        var menu = new HavenContextMenu();
+        var empty = new HavenMenuItem { Header = "Select an object in the hierarchy", IsEnabled = false };
+        var add = new HavenMenuItem { Header = "Add child object…", Icon = GamesMenuIcon("square-plus", list) };
         add.Click += (_, _) =>
         {
             if (!IsSceneSource || IsPreview || SelectedSceneNode()?.IsEditable != true)
             { Label("status", "Select an editable object in the scene first."); return; }
             ShowComponentDialog();
         };
-        var branch = new MenuItem { Header = "Collapse branch" };
+        var branch = new HavenMenuItem
+        { Header = "Collapse branch", Icon = GamesMenuIcon("chevron-down", list) };
         branch.Click += async (_, _) => await ActAsync("toggle-branch");
-        var source = new MenuItem { Header = "Open script or source" };
+        var source = new HavenMenuItem
+        { Header = "Open script or source", Icon = GamesMenuIcon("code", list) };
         source.Click += async (_, _) => await ActAsync("entity-source");
-        var copy = new MenuItem { Header = "Copy node path" };
+        var copy = new HavenMenuItem { Header = "Copy node path", Icon = GamesMenuIcon("copy", list) };
         copy.Click += async (_, _) =>
         {
             var path = SelectedSceneNode()?.NodePath;
@@ -269,13 +280,21 @@ internal sealed partial class GamesWorkspacePage
         add.IsVisible = selected is not null;
         add.IsEnabled = editable;
         branch.IsVisible = hasChildren;
-        branch.Header = selected is not null && _collapsedSceneNodes.Contains(selected.NodePath)
-            ? "Expand branch" : "Collapse branch";
+        var expanding = selected is not null && _collapsedSceneNodes.Contains(selected.NodePath);
+        branch.Header = expanding ? "Expand branch" : "Collapse branch";
         branch.IsEnabled = ready;
         source.IsVisible = selected is not null;
         source.IsEnabled = ready;
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
+        // The canonical glyphs are resolved here as well as at construction: the
+        // hierarchy control only lives in the attached scene surface, so this is
+        // the point where the shared icon catalog is actually reachable.
+        var target = _controls["authoring-nodes"];
+        add.Icon = GamesMenuIcon("square-plus", target);
+        branch.Icon = GamesMenuIcon(expanding ? "chevron-right" : "chevron-down", target);
+        source.Icon = GamesMenuIcon("code", target);
+        copy.Icon = GamesMenuIcon("copy", target);
     }
 
     /// <summary>The shared browser foundation supplies contextual command identity;
@@ -284,14 +303,17 @@ internal sealed partial class GamesWorkspacePage
     /// when the presentation changes.</summary>
     private void AttachContentsContextMenu(SelectingItemsControl list)
     {
-        var menu = new ContextMenu();
-        var open = new MenuItem { Header = "Open" };
+        var menu = new HavenContextMenu();
+        var open = new HavenMenuItem { Header = "Open", Icon = GamesMenuIcon("folder-open", list) };
         open.Click += async (_, _) => await ActAsync("open-file");
-        var copy = new MenuItem { Header = "Copy project path" };
+        var copy = new HavenMenuItem
+        { Header = "Copy project path", Icon = GamesMenuIcon("copy", list) };
         copy.Click += async (_, _) => await CopySelectedContentsPathAsync(absolute: false);
-        var copyAbsolute = new MenuItem { Header = "Copy absolute path" };
+        var copyAbsolute = new HavenMenuItem
+        { Header = "Copy absolute path", Icon = GamesMenuIcon("copy", list) };
         copyAbsolute.Click += async (_, _) => await CopySelectedContentsPathAsync(absolute: true);
-        var reveal = new MenuItem { Header = "Show in folder" };
+        var reveal = new HavenMenuItem
+        { Header = "Show in folder", Icon = GamesMenuIcon("folder", list) };
         reveal.Click += (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;
@@ -304,21 +326,23 @@ internal sealed partial class GamesWorkspacePage
         // never has to hunt another destination for the way to add content. Each
         // command routes to the same real writer and canonical editor as the
         // visible + Add dialog; nothing is a placeholder.
-        var importFiles = new MenuItem { Header = "Import files…" };
+        var importFiles = new HavenMenuItem
+        { Header = "Import files…", Icon = GamesMenuIcon("plus", list) };
         importFiles.Click += async (_, _) => await ActAsync("contents-import-files");
-        var newFolder = new MenuItem { Header = "Folder" };
+        var newFolder = new HavenMenuItem { Header = "Folder", Icon = GamesMenuIcon("folder", list) };
         newFolder.Click += async (_, _) => await ActAsync("contents-new-folder");
-        var newScript = new MenuItem { Header = "Script" };
+        var newScript = new HavenMenuItem { Header = "Script", Icon = GamesMenuIcon("code", list) };
         newScript.Click += async (_, _) => await ActAsync("contents-new-script");
-        var newMaterial = new MenuItem { Header = "Material" };
+        var newMaterial = new HavenMenuItem { Header = "Material", Icon = GamesMenuIcon("palette", list) };
         newMaterial.Click += async (_, _) => await ActAsync("contents-new-material");
-        var newGraph = new MenuItem { Header = "Visual script" };
+        var newGraph = new HavenMenuItem { Header = "Visual script", Icon = GamesMenuIcon("puzzle", list) };
         newGraph.Click += async (_, _) => await ActAsync("contents-new-graph");
-        var newScene = new MenuItem { Header = "Level or scene…" };
+        var newScene = new HavenMenuItem { Header = "Level or scene…", Icon = GamesMenuIcon("layers", list) };
         newScene.Click += async (_, _) => await ActAsync("contents-new-scene");
-        var create = new MenuItem { Header = "New" };
+        var create = new HavenMenuItem { Header = "New", Icon = GamesMenuIcon("plus", list) };
         create.ItemsSource = new Control[] { newFolder, newScript, newMaterial, newGraph, new Separator(), newScene };
-        var mainLevel = new MenuItem { Header = "Set as main level" };
+        var mainLevel = new HavenMenuItem
+        { Header = "Set as main level", Icon = GamesMenuIcon("pin", list) };
         mainLevel.Click += async (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;
@@ -328,9 +352,10 @@ internal sealed partial class GamesWorkspacePage
         };
         // Relocation is a real file-browser action. It refuses while a saved
         // project file still names the old path rather than rewriting references.
-        var rename = new MenuItem { Header = "Rename…" };
+        var rename = new HavenMenuItem { Header = "Rename…", Icon = GamesMenuIcon("pen", list) };
         rename.Click += async (_, _) => await ActAsync("contents-rename");
-        var move = new MenuItem { Header = "Move to folder…" };
+        var move = new HavenMenuItem
+        { Header = "Move to folder…", Icon = GamesMenuIcon("move", list) };
         move.Click += async (_, _) => await ActAsync("contents-move");
         menu.ItemsSource = new Control[]
         {
