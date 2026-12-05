@@ -753,6 +753,38 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Create_level_from_Contents_starts_in_the_browsed_folder_and_its_action_is_clickable()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "levels"));
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh();
+
+        // The owner browses into a folder, then asks for a new level. The
+        // suggestion names that folder instead of silently creating at the root.
+        var folders = Control<SelectingItemsControl>(page, "contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "levels");
+        mount.Refresh();
+        await page.ActAsync("contents-create-level"); mount.Refresh();
+        Assert.True(page.IsSceneCreationOpen);
+        var path = Control<TextBox>(page, "scene-create-path");
+        Assert.Equal("levels/new_level.tscn", path.Text);
+
+        // The Create level action shares the panel's second row with lighting.
+        // Hit-test it as a real pointer target rather than invoking the action.
+        var create = Control<Button>(page, "create-scene");
+        var hit = mount.Hit(mount.Center(create));
+        Assert.True(hit is not null && (ReferenceEquals(hit, create) || create.IsVisualAncestorOf(hit)),
+            "The Create level action is painted but not reachable; hit " + Describe(hit));
+        mount.Click(create);
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_level.tscn")));
+    }
+
+    [AvaloniaFact]
     public async Task Add_to_contents_accepts_a_bare_script_name_and_reports_a_refusal_inside_the_dialog()
     {
         var token = TestContext.Current.CancellationToken;

@@ -35,6 +35,27 @@ internal sealed partial class GamesWorkspacePage
         button.Click += async (_, _) => await ActAsync("create-scene");
     }
 
+    /// <summary>Reveals the contextual Create level dialog. From Contents the
+    /// suggestion stays inside the folder the owner is browsing, so a bare level
+    /// name does not silently fall back to the project root. The scene toolbar
+    /// keeps an empty field so its existing type-to-name flow is unchanged; the
+    /// owner can still type any project-relative path.</summary>
+    private bool OpenSceneCreationPanel(bool prefill)
+    {
+        if (_project is null) return false;
+        if (prefill && _contentsFolder is { Length: > 0 } folder
+            && string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
+            Input("scene-create-path").Text = folder + "/new_level.tscn";
+        Select("scene-create-type").SelectedIndex = 0;
+        SceneCreateNotice("");
+        _showSceneCreation = true;
+        Present();
+        Label("status", HasDirtySource
+            ? "Save the current source before creating a level."
+            : "Choose the new level's name, folder, dimensionality and lighting, then create it.");
+        return true;
+    }
+
     private void PresentSceneCreation()
     {
         _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview

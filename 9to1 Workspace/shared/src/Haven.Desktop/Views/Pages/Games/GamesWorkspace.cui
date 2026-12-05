@@ -747,11 +747,15 @@
               </Button>
             </Container>
             <Text id="games-scene-create-project" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
-            <Container Type="Wrap" CellGap="6" id="games-auto-357">
-              <Input id="games-scene-create-path" Type="Text" AccessibleName="New level path inside the open project" PlaceholderText="new_level.tscn" MinWidth="200" MinHeight="28" />
-              <Input id="games-scene-create-type" Type="Select" AccessibleName="New level dimensionality" MinWidth="140" MinHeight="28" />
-              <Input id="games-scene-create-lighting" Type="Select" AccessibleName="New level lighting style" MinWidth="112" MinHeight="28" />
-              <Button id="games-create-scene" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" />
+            <!-- Explicit rows, not a wrapped row: the panel's painted height must
+                 match its pointer hit areas. The scene name, dimensionality and
+                 lighting are each reachable, and the Create level action is a real
+                 pointer target on the second row. -->
+            <Container Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6" id="games-auto-357">
+              <Input id="games-scene-create-path" Type="Text" AccessibleName="New level name or project path" PlaceholderText="new_level.tscn" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Input id="games-scene-create-type" Column="1" Type="Select" AccessibleName="New level dimensionality" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Input id="games-scene-create-lighting" Row="1" Type="Select" AccessibleName="New level lighting style" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Button id="games-create-scene" Row="1" Column="1" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" HorizontalAlignment="Left" Tooltip="Create and open the level in the chosen folder and lighting style" AccessibleName="Create the new level in the open game project" />
             </Container>
             <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create level status" />
             <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
