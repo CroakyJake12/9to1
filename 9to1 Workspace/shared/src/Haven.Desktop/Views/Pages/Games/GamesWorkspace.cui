@@ -408,6 +408,23 @@
               </Container>
             </Container>
 
+            <!-- PICTURE DOCUMENT -->
+            <Container Type="Grid" RowSizes="Auto 1fr" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.PictureDocument}" ClipToBounds="True" id="games-picture-document">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-picture-heading-row">
+                <Container Type="Vertical Stack" CellGap="2" id="games-picture-heading-copy">
+                  <Text Text="Picture" FontSize="17" FontRole="SectionTitle" id="games-picture-title" />
+                  <Text id="games-picture-heading" FontWeight="650" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="520" />
+                  <Text id="games-picture-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+                </Container>
+                <Container Column="1" Type="Wrap" CellGap="6" VerticalAlignment="Center" id="games-picture-actions">
+                  <Button id="games-picture-refresh" Content="Refresh" AccessibleName="Read this picture from the project file again" MinHeight="30" Padding="11 5" FontSize="12" />
+                </Container>
+              </Container>
+              <Container Row="1" Type="Grid" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-picture-surface">
+                <Image id="games-picture-preview" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Project picture" />
+              </Container>
+            </Container>
+
             <!-- CONTENTS DESTINATION -->
             <Container Type="Grid" RowSizes="Auto 1fr" CellGap="10" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.ContentsView}" ClipToBounds="True" id="games-auto-369">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-370">

@@ -508,6 +508,9 @@ internal sealed partial class GamesWorkspacePage
             TryOpenCodeDocument(tile.RelativePath);
             return;
         }
+        // An image keeps its canonical Picture document instead of replacing
+        // this level or Manage Game tab with an in-place Contents preview.
+        if (TryOpenPictureDocument(tile.RelativePath)) return;
         if (extension is ".png" or ".jpg" or ".jpeg" or ".webp" or ".wav" or ".ogg" or ".mp3")
         {
             var file = _project?.Files.FirstOrDefault(candidate => candidate.RelativePath == tile.RelativePath);

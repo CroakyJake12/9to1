@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CakeOS.Cui;
@@ -39,6 +40,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly Func<GodotHelpRequest, CancellationToken, Task<string>>? _prepareHelp;
     private readonly GamesLevelDocumentRoute? _levelDocument;
     private readonly GamesCodeDocumentRoute? _codeDocument;
+    private readonly GamesPictureDocumentRoute? _pictureDocument;
     private readonly CancellationTokenSource _lifetime;
     private readonly CuiControlLoader _loader = new(CreateGamesAtlasRegistry());
     private readonly CuiViewModel _bindings = new();
@@ -70,18 +72,23 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         GodotProcessRunner? runner = null,
         Func<GodotHelpRequest, CancellationToken, Task<string>>? prepareHelp = null,
         IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
-        GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null)
+        GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
+        GamesPictureDocumentRoute? pictureDocument = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
+        _pictureDocument = pictureDocument;
         // A level document is an editor tab, not Manage Game. Hide the Manage Game
         // destination header and start on the scene editor; the project opens below.
         if (levelDocument is not null) _activeView = "scene";
         // A code document is the same project-bound identity under the Code
         // surface: start in the source editor with the project library behind it.
         if (codeDocument is not null) _activeView = "development";
+        // A picture document is the same project-bound identity under the
+        // Picture surface: start on the picture view, not Manage Game.
+        if (pictureDocument is not null) _activeView = "picture";
         _projectTasks = projectTasks;
         _projectTasksUnavailable = projectTasksUnavailable ?? "Project agents are not configured in this native host. Saved help drafts remain available separately.";
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -101,11 +108,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("contents-icon", new Image { Width = 18, Height = 18 });
         Mount("contents-detail-icon", new Image { Width = 20, Height = 20 });
         Mount("contents-detail-preview", new Image { Stretch = Stretch.Uniform, MaxHeight = 180 });
+        Mount("picture-preview", new Image
+        {
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        });
+        foreach (var key in "picture-heading picture-info".Split(' ')) Mount(key, new TextBlock());
         Mount("contents-folders", CreateFolderChoiceList());
         Mount("asset-tiles", CreateAssetTileList());
         MountSettingsControls();
         foreach (var key in ("build create-project new-project projects 3d 2d ui development play open reopen pin save reload refresh editor check stop " +
-            "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play contents-view-list contents-view-grid").Split(' '))
+            "open-file choose-runtime copy-help open-chat prepare-help new-script new-folder import-asset open-diagnostic open-node-script view-scene go-to-line clear-search card-development card-3d card-2d card-ui card-dev card-play contents-view-list contents-view-grid picture-refresh").Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -173,6 +187,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         if (_codeDocument is not null)
         {
             await OpenCodeDocumentAsync(token);
+            return;
+        }
+        if (_pictureDocument is not null)
+        {
+            await OpenPictureDocumentAsync(token);
             return;
         }
         if (_preferences.SelectedRoot is { } root)
@@ -289,6 +308,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "toggle-output": _showOutput = !_showOutput; break;
                 case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
                 case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;
+                case "picture-refresh":
+                {
+                    var project = Project();
+                    var file = _pictureDocument is null ? null : project.Files.FirstOrDefault(item =>
+                        string.Equals(item.RelativePath, _pictureDocument.RelativePath, StringComparison.Ordinal));
+                    if (file is null)
+                        throw new InvalidDataException("This picture is no longer in its project. Open it again from Contents.");
+                    await ShowPictureAsync(project, file, token);
+                    Label("status", "Read " + file.RelativePath + " again from the project. The file was not modified.");
+                    break;
+                }
                 case "assets-refresh":
                     DemandSaved(); if (_project is not null) await RefreshFilesAsync(token); break;
                 case "settings-refresh": await RefreshSettingsAsync(token); break;
@@ -372,6 +402,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (_project is not null && Select("files").SelectedItem is FileChoice choice)
                     {
                         if (choice.File.Kind == GodotFileKind.Scene && TryOpenLevelDocument(choice.File.RelativePath))
+                        { await RememberSceneSelectionAsync(); break; }
+                        // An image is its own project-bound Picture document,
+                        // not a Contents preview that replaces this tab.
+                        if (TryOpenPictureDocument(choice.File.RelativePath))
                         { await RememberSceneSelectionAsync(); break; }
                         // A script or shader is its own Code document. Opening it
                         // in place here would replace this project-bound tab.
@@ -678,6 +712,81 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         finally { _loadingProject = false; Present(); }
     }
 
+    private async Task OpenPictureDocumentAsync(CancellationToken token)
+    {
+        var route = _pictureDocument ?? throw new InvalidOperationException("This tab is not a picture document.");
+        var root = SavedProjectRoot(route.ProjectIdentity)
+            ?? throw new InvalidDataException("This picture's project is not in your saved game projects. Open the project from Projects, then open the picture again.");
+        await OpenProjectAsync(root, token);
+        _loadingProject = true; Present();
+        try
+        {
+            var project = Project();
+            var file = project.Files.FirstOrDefault(item =>
+                string.Equals(item.RelativePath, route.RelativePath, StringComparison.Ordinal));
+            if (file is null || !GamesPictureDocumentRoute.IsPicturePath(file.RelativePath))
+                throw new InvalidDataException("This picture is no longer a supported image in its project. It was not opened.");
+            await ShowPictureAsync(project, file, token);
+            SetWorkspaceView("picture");
+            Label("status", "Viewing " + file.RelativePath + " as its own picture document. The project file is unchanged.");
+        }
+        finally { _loadingProject = false; Present(); }
+    }
+
+    /// <summary>Reads the picture's real bytes through the project file owner
+    /// and presents the decoded pixels plus their measured metadata. A format
+    /// the decoder refuses is reported honestly instead of shown blank.</summary>
+    private async Task ShowPictureAsync(GodotProjectSnapshot project, GodotProjectFile file, CancellationToken token)
+    {
+        var preview = await FileOperations().ReadAssetPreviewAsync(project.Root, file.RelativePath, token);
+        token.ThrowIfCancellationRequested();
+        Bitmap bitmap;
+        try
+        {
+            using var stream = new MemoryStream(preview.Bytes, writable: false);
+            bitmap = Bitmap.DecodeToWidth(stream, Math.Min(2048, Math.Max(1, preview.Width)));
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            throw new InvalidDataException("The picture could not be decoded: " + error.Message, error);
+        }
+        _pictureBitmap?.Dispose();
+        _pictureBitmap = bitmap;
+        _assetFile = file;
+        Label("picture-heading", file.RelativePath);
+        Label("picture-info", $"{preview.Width} × {preview.Height} · {preview.MimeType} · {file.Bytes:N0} bytes in the project");
+        PicturePreview().Source = _pictureBitmap;
+        Label("file-heading", file.RelativePath);
+        Label("asset-info", $"Image · {preview.Width} × {preview.Height} · {preview.MimeType}");
+    }
+
+    private Image PicturePreview() => (Image)_controls["picture-preview"];
+
+    /// <summary>Opening a project image keeps its canonical Picture document
+    /// tab rather than replacing a level, code or Manage Game tab with an
+    /// in-place Contents preview. Hosts without navigation keep that fallback.</summary>
+    private bool TryOpenPictureDocument(string relative)
+    {
+        if (_navigate is null || _project is null || !GamesPictureDocumentRoute.IsPicturePath(relative)) return false;
+        if (_pictureDocument is not null
+            && string.Equals(_pictureDocument.RelativePath, relative, StringComparison.Ordinal)) return true;
+        var address = GamesPictureDocumentRoute.For(_project.Root, relative);
+        if (!_navigate(address.Value, _action ?? Task.CompletedTask))
+        {
+            if (_action is null)
+            {
+                // The host may already hold this picture's own tab. The
+                // current tab must stay useful, so say where the picture lives.
+                Label("status", "Manage Game stays on Contents. " + relative
+                    + " keeps its own saved picture tab; open it from Contents.");
+                return false;
+            }
+            throw new InvalidOperationException("The picture could not open in its own document tab. Manage Game remains on Contents.");
+        }
+        Label("status", "Opened " + relative + " in its own picture document tab. Manage Game stays on Contents.");
+        return true;
+    }
+
     private string? SavedProjectRoot(string identity) => (_preferences.Projects ?? [])
         .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
             identity, StringComparison.Ordinal))?.Root;
@@ -971,14 +1080,19 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private void Present()
     {
         var destination = _activeView is "assets" or "settings" ? _activeView : _activeView == "projects" ? "projects" : "scene";
+        // The picture document is a project-bound document tab: only its own
+        // picture view is shown, never a Manage Game destination behind it.
+        var pictureDocument = _pictureDocument is not null && _activeView == "picture";
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
-        _bindings.Set("Games.ManageGameHeader", _levelDocument is null && _codeDocument is null);
-        _bindings.Set("Games.Projects", destination == "projects");
-        _bindings.Set("Games.Scene", destination == "scene");
-        _bindings.Set("Games.ContentsView", destination == "assets");
-        _bindings.Set("Games.SettingsView", destination == "settings");
+        _bindings.Set("Games.ManageGameHeader", !pictureDocument
+            && _levelDocument is null && _codeDocument is null);
+        _bindings.Set("Games.PictureDocument", pictureDocument);
+        _bindings.Set("Games.Projects", !pictureDocument && destination == "projects");
+        _bindings.Set("Games.Scene", !pictureDocument && destination == "scene");
+        _bindings.Set("Games.ContentsView", !pictureDocument && destination == "assets");
+        _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         // The native engine surface is a raised child window, not page content.
         // A CUI modal cannot cover it, so remove the surface while one is open
@@ -1058,6 +1172,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _liveTimer.Stop(); _layoutSaveTimer.Stop();
         ClearAssetTiles();
         ClearAssetPreview();
+        ClearPicturePreview();
         _runner.StateChanged -= OnEngineStateChanged;
         _embeddedHost.Dispose();
         _graphCanvas.SetGraph(null, null, new());

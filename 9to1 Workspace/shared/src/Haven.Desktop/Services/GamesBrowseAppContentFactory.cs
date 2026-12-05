@@ -52,13 +52,16 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
         // open it.
         GamesLevelDocumentRoute? level = null;
         GamesCodeDocumentRoute? code = null;
+        GamesPictureDocumentRoute? picture = null;
         if (request.Address.ResourceSegments.Count > 0)
         {
             if (GamesLevelDocumentRoute.IsLevelAddress(request.Address))
                 level = GamesLevelDocumentRoute.Parse(request.Address);
             else if (GamesCodeDocumentRoute.IsCodeAddress(request.Address))
                 code = GamesCodeDocumentRoute.Parse(request.Address);
-            else throw new NotSupportedException("Open 9to1://games for Manage Game or one of its project-bound level or code documents.");
+            else if (GamesPictureDocumentRoute.IsPictureAddress(request.Address))
+                picture = GamesPictureDocumentRoute.Parse(request.Address);
+            else throw new NotSupportedException("Open 9to1://games for Manage Game or one of its project-bound level, code or picture documents.");
         }
         var paths = _services.GetRequiredService<IAppPaths>();
         var projectTasks = GamesOriginalProjectTaskOwners.Inspect(_services, _home);
@@ -67,7 +70,7 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
         {
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
-                projectTasks.Owners, projectTasks.Message, level: level, code: code);
+                projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture);
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
@@ -90,6 +93,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly IGodotProjectWorkspace? _workspace;
     private readonly GamesLevelDocumentRoute? _level;
     private readonly GamesCodeDocumentRoute? _code;
+    private readonly GamesPictureDocumentRoute? _picture;
     private readonly object _gate = new();
     private IBuildBorrowedResources? _borrowed;
     private GamesWorkspacePage? _page;
@@ -102,11 +106,11 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         IConversationProductionRepository? conversations = null, SpaceRegistry? spaces = null,
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
         IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
-        GamesCodeDocumentRoute? code = null)
+        GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace; _level = level; _code = code;
+        _workspace = workspace; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
@@ -142,8 +146,9 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;
     private IBuildBorrowedResources Borrowed => _borrowed ?? throw new InvalidOperationException("Games Home admission is unavailable.");
     public AppContentAddress Address => _request.Address;
-    public string Title => _level?.Title ?? _code?.Title ?? "Manage Game";
-    public string IconKey => _level is not null ? "layers" : _code is not null ? "code" : "gamepad";
+    public string Title => _level?.Title ?? _code?.Title ?? _picture?.Title ?? "Manage Game";
+    public string IconKey => _level is not null ? "layers" : _code is not null ? "code"
+        : _picture is not null ? "image" : "gamepad";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
     public Task? OriginalClose { get { lock (_gate) return _close; } }
@@ -203,7 +208,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 workspace: _workspace,
                 prepareHelp: _helpDrafts?.IsAvailable == true ? _helpDrafts.PrepareAsync : null,
                 projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage,
-                levelDocument: _level, codeDocument: _code);
+                levelDocument: _level, codeDocument: _code, pictureDocument: _picture);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;

@@ -57,6 +57,9 @@ internal sealed partial class GamesWorkspacePage
 
     private readonly Image _assetImage = new() { Stretch = Stretch.Uniform, MaxHeight = 420 };
     private Bitmap? _assetBitmap;
+    // The picture document tab shows its own decoded image, separate from the
+    // Contents preview so closing either one never clears the other's pixels.
+    private Bitmap? _pictureBitmap;
     private GodotProjectFile? _assetFile;
     private string? _sceneRelative;
     private long _runGeneration;
@@ -1310,6 +1313,12 @@ internal sealed partial class GamesWorkspacePage
     {
         _assetImage.Source = null;
         _assetBitmap?.Dispose(); _assetBitmap = null; _assetFile = null;
+    }
+
+    private void ClearPicturePreview()
+    {
+        PicturePreview().Source = null;
+        _pictureBitmap?.Dispose(); _pictureBitmap = null;
     }
 
     private void ResetBrowsing()
