@@ -36,7 +36,7 @@
                     <Text id="games-card-scene" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     <Text id="games-location" FontSize="11" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <Container Type="Wrap" CellGap="8" Margin="0 6 0 0" id="games-auto-38">
-                      <Button id="games-reopen" Content="Open project" AccentRole="Primary" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="650" />
+                      <Button id="games-reopen" Content="Open project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="650" />
                       <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save a 9to1 project manifest beside project.godot without changing the engine project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
                       <Button id="games-open-scene-creation" Content="Create level" AccessibleName="Create this project's first 2D or 3D level" IsVisible="{Binding Games.SceneCreation}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
                     </Container>
@@ -551,7 +551,7 @@
                     <Text id="games-settings-value-hint" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Container Row="3" Type="Wrap" CellGap="8" id="games-auto-434">
-                    <Button id="games-settings-apply" Content="Save setting" AccentRole="Primary" FontWeight="650" MinHeight="30" Padding="12 5" IsVisible="{Binding Games.SettingEditable}" />
+                    <Button id="games-settings-apply" Content="Save setting" FontWeight="650" MinHeight="30" Padding="12 5" IsVisible="{Binding Games.SettingEditable}" />
                     <Button id="games-settings-revert" Content="Revert field" IsVisible="{Binding Games.SettingEditable}" />
                     <Button id="games-settings-open-preset-source" Content="Open preset source" IsVisible="{Binding Games.SettingPreset}" />
                   </Container>

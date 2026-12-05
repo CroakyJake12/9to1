@@ -34,7 +34,10 @@ TOOLBAR_REQUIRED = {"games-new-scene", "games-open-scene", "games-save-scene",
                     "games-fit-scene", "games-asset-drawer-toggle", "games-outliner-toggle",
                     "games-details-toggle", "games-output-toggle", "games-scene-picker"}
 FORBIDDEN_DESTINATIONS = {"games-development", "games-play"}
-SCENE_UTILITY = {"games-scene-create-path"}
+# Create level is a page-level contextual dialog, opened from Contents or Scene,
+# so it can create without changing the Manage Game destination. Its entry point
+# belongs to Contents body; the dialog itself must not be a permanent overlay.
+CREATE_DIALOG = {"games-scene-create-panel", "games-scene-create-path"}
 ICON_FIRST = {"games-new-scene", "games-open-scene", "games-save-scene", "games-history-undo",
               "games-history-redo", "games-preview-toggle", "games-preview-restart",
               "games-stop-preview", "games-tool-select", "games-tool-move", "games-tool-rotate",
@@ -257,20 +260,60 @@ def main() -> int:
         ancestor = parents.get(ancestor)
     if scene_destination is None:
         failures.append("the Scene destination body is missing")
+
+    contents_destination = None
+    contents_button = by_id.get("games-contents-create-level")
+    contents_probe = by_id.get("games-contents-add")
+    ancestor = parents.get(contents_probe) if contents_probe is not None else None
+    while ancestor is not None:
+        if ancestor.get("IsVisible") == "{Binding Games.ContentsView}":
+            contents_destination = ancestor
+            break
+        ancestor = parents.get(ancestor)
+    if contents_destination is None:
+        failures.append("the Contents destination body is missing")
+    elif contents_button is None:
+        failures.append("Contents has no Create level action")
     else:
-        for identifier in sorted(SCENE_UTILITY):
-            element = by_id.get(identifier)
-            if element is None:
-                failures.append("missing scene utility control " + identifier)
-                continue
+        ancestor, inside = parents.get(contents_button), False
+        while ancestor is not None:
+            if ancestor is contents_destination:
+                inside = True
+                break
+            ancestor = parents.get(ancestor)
+        if not inside:
+            failures.append("games-contents-create-level does not live in the Contents body")
+
+    # The Create level dialog is contextual: it is opened from Contents or the
+    # Scene toolbar, stays out of the destination bodies and disappears when
+    # Games.SceneCreation is false. A page-level overlay is the shared dialog,
+    # not a permanent form covering another destination.
+    layer = by_id.get("games-scene-create-layer")
+    if layer is None:
+        failures.append("the Create level dialog layer is missing")
+    elif layer.get("IsVisible") != "{Binding Games.SceneCreation}":
+        failures.append("the Create level dialog is not bound to Games.SceneCreation")
+    else:
+        for identifier in sorted(CREATE_DIALOG - by_id.keys()):
+            failures.append("missing Create level dialog control " + identifier)
+        ancestor, inside_scene = parents.get(layer), False
+        while ancestor is not None:
+            if ancestor is scene_destination:
+                inside_scene = True
+                break
+            ancestor = parents.get(ancestor)
+        if inside_scene:
+            failures.append("the Create level dialog is trapped in the Scene body instead of being shared")
+        for identifier in sorted(CREATE_DIALOG & by_id.keys()):
+            element = by_id[identifier]
             ancestor, inside = parents.get(element), False
             while ancestor is not None:
-                if ancestor is scene_destination:
+                if ancestor is layer:
                     inside = True
                     break
                 ancestor = parents.get(ancestor)
             if not inside:
-                failures.append(identifier + " overlays other destinations instead of living in the Scene body")
+                failures.append(identifier + " is outside the Create level dialog")
 
     accents = text.count('AccentRole="Primary"')
     if accents > 4:
