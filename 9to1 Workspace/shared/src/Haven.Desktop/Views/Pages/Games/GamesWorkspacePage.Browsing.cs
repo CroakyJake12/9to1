@@ -267,6 +267,10 @@ internal sealed partial class GamesWorkspacePage
                     .FirstOrDefault(choice => choice.File.RelativePath == relative);
         }
         finally { _presentingContentsBrowser = false; }
+        // The grid/list selection moved without a PresentFiles pass (for example
+        // when reopening a project). Refresh the details so the selected tile and
+        // the details surface never name different files.
+        PresentContentsDetails();
     }
 
     private void PresentContentsBrowser()
