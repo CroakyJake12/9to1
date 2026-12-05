@@ -111,6 +111,7 @@ internal sealed partial class GamesWorkspacePage
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
         foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
         Mount("authoring-nodes", CreateSceneHierarchyList());
+        AttachHierarchyContextMenu(Select("authoring-nodes"));
         Mount("scene-assets", new ListBox());
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
         {
@@ -1015,7 +1016,8 @@ internal sealed partial class GamesWorkspacePage
         var selected = SelectedSceneNode();
         PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
-        Label("entity-type", selected is null ? "" : (selected.Type ?? "Linked scene instance") + " · " + selected.NodePath);
+        Label("entity-type", selected is null ? "" : (selected.Type ?? "Linked scene instance")
+            + (selected.NodePath is "." or "" ? "" : " · " + selected.NodePath));
         Label("entity-role", selected is null ? "" : SceneGraphType(selected.Type));
         var identity = selected is null ? null : _sceneDocument!.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath + "\0" + _sceneDocument.SourceSha256 + "\0" + selected.NodePath;
         var newIdentity = identity != _inspectorIdentity;
@@ -1094,6 +1096,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("apply-hud", editable && (_hudBaseline?.CanEditLayout == true || _hudBaseline?.CanEditText == true));
         Enabled("apply-property", editable && hasProperties);
         Enabled("entity-source", ready && selected is not null);
+        UpdateHierarchyContextMenu();
         PresentAssetAssignment();
     }
     /// <summary>The transform axes belong to the selected object, not to the viewport
@@ -1128,6 +1131,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
         _bindings.Set("Games.ComponentDialog", _showComponentDialog);
         _bindings.Set("Games.EngineRunning", _enginePreview || _authoringVisible || _ownedRunCancellation is not null || _runner.IsRunning);
+        UpdateHierarchyContextMenu();
         _bindings.Set("Games.EnginePreview", _enginePreview);
         _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);

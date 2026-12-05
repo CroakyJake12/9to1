@@ -205,6 +205,77 @@ internal sealed partial class GamesWorkspacePage
         return list;
     }
 
+    private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
+        _hierarchyMenuCopy, _hierarchyMenuEmpty;
+
+    private void AttachHierarchyContextMenu(SelectingItemsControl list)
+    {
+        var menu = new ContextMenu();
+        var empty = new MenuItem { Header = "Select an object in the hierarchy", IsEnabled = false };
+        var add = new MenuItem { Header = "Add child object…" };
+        add.Click += (_, _) =>
+        {
+            if (!IsSceneSource || IsPreview || SelectedSceneNode()?.IsEditable != true)
+            { Label("status", "Select an editable object in the scene first."); return; }
+            ShowComponentDialog();
+        };
+        var branch = new MenuItem { Header = "Collapse branch" };
+        branch.Click += async (_, _) => await ActAsync("toggle-branch");
+        var source = new MenuItem { Header = "Open script or source" };
+        source.Click += async (_, _) => await ActAsync("entity-source");
+        var copy = new MenuItem { Header = "Copy node path" };
+        copy.Click += async (_, _) =>
+        {
+            var path = SelectedSceneNode()?.NodePath;
+            if (string.IsNullOrEmpty(path)) return;
+            // A node path is project-relative identity, not a machine path. The
+            // clipboard is a convenience only; a host without one stays honest.
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { Label("status", "This host has no clipboard for the node path."); return; }
+            try
+            {
+                await clipboard.SetTextAsync(path);
+                Label("status", "Copied " + path + " to the clipboard.");
+            }
+            catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ObjectDisposedException)
+            { Label("status", "The node path could not be copied: " + error.Message); }
+        };
+        _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
+        _hierarchyMenuSource = source; _hierarchyMenuCopy = copy;
+        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), copy };
+        menu.Opening += (_, _) => UpdateHierarchyContextMenu();
+        list.ContextMenu = menu;
+        UpdateHierarchyContextMenu();
+    }
+
+    /// <summary>Keeps the hierarchy commands in step with the real selection,
+    /// including when a host opens the menu without raising its Opening event.
+    /// A linked scene instance is not presented as an editable object, and a
+    /// leaf has no branch command rather than a dead control.</summary>
+    private void UpdateHierarchyContextMenu()
+    {
+        if (_hierarchyMenuAdd is not { } add || _hierarchyMenuEmpty is not { } empty
+            || _hierarchyMenuBranch is not { } branch || _hierarchyMenuSource is not { } source
+            || _hierarchyMenuCopy is not { } copy) return;
+        var selected = SelectedSceneNode();
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
+            && IsSceneSource && _sceneDocument is not null;
+        var editable = ready && selected?.IsEditable == true;
+        var hasChildren = selected is not null
+            && _sceneDocument!.Nodes.Any(node => node.Parent == selected.NodePath);
+        empty.IsVisible = selected is null;
+        add.IsVisible = selected is not null;
+        add.IsEnabled = editable;
+        branch.IsVisible = hasChildren;
+        branch.Header = selected is not null && _collapsedSceneNodes.Contains(selected.NodePath)
+            ? "Expand branch" : "Collapse branch";
+        branch.IsEnabled = ready;
+        source.IsVisible = selected is not null;
+        source.IsEnabled = ready;
+        copy.IsVisible = selected is not null;
+        copy.IsEnabled = selected is not null;
+    }
+
     /// <summary>The shared browser foundation supplies contextual command identity;
     /// Games binds only commands it can actually perform. No placeholder item is shown.
     /// The same menu serves the list, grid and drawer so an action never disappears
