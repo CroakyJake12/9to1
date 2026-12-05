@@ -951,6 +951,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         if (key == "status") { _statusRevision++; _statusMessage = text; }
     }
     private void Enabled(string key, bool value) => CuiPropertyPresentation.Set(_controls[key], "IsEnabled", value, CuiPropertyLevel.Instance, "Games", order: 2);
+    // Run and Stop are host-mounted buttons. Their picture gate is applied
+    // through the CUI property store, which owns the moved native control.
+    private void Visible(string key, bool value)
+    {
+        var control = _controls[key];
+        if (value) CuiPropertyPresentation.Remove(control, "IsVisible", CuiPropertyLevel.Overlay, "Games picture document");
+        else CuiPropertyPresentation.Set(control, "IsVisible", false, CuiPropertyLevel.Overlay, "Games picture document", order: 2);
+    }
     private void AssignSource()
     {
         CancelUiPaletteDrag(); _pendingUiDrop = null;
@@ -1086,7 +1094,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EngineStatus", _project is not null || _ownedRunCancellation is not null || _runner.IsRunning);
         // Run and Stop act on a scene. A Picture document has no scene to run,
         // so its status row keeps the status text but not inert run controls.
-        _bindings.Set("Games.RunControls", !pictureDocument);
+        Visible("run-engine", !pictureDocument);
+        Visible("stop", !pictureDocument);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
         _bindings.Set("Games.ManageGameHeader", !pictureDocument
