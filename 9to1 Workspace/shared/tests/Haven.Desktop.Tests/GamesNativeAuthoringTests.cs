@@ -220,11 +220,15 @@ public sealed partial class GamesNativeAuthoringTests
         menu.Close();
 
         // The contextual command opens the same real add dialog and names the
-        // object that will receive the new child.
+        // object that will receive the new child. Presenting that dialog must not
+        // reset the realized hierarchy list beneath it.
+        var rows = list.ItemsSource;
         leafAdd.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         host.Refresh();
         Assert.True(host.Page.IsComponentDialogOpen);
         Assert.Contains("Mesh", host.Get<TextBlock>("component-dialog-help").Text);
+        Assert.Same(rows, list.ItemsSource);
+        Assert.NotNull(list.SelectedItem);
     }
 
     [AvaloniaFact]
