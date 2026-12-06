@@ -31,6 +31,21 @@ public sealed class GamesAssetImportTests
     }
 
     [Fact]
+    public void A_copied_scene_with_a_sidecar_rebuilds_when_generated_cache_is_missing_or_empty()
+    {
+        using var project = new Fixture();
+        project.Write("smoke.png", [1, 2, 3]);
+        project.Write("smoke.png.import", "[remap]\nimporter=\"texture\"\n");
+        project.Write("level.tscn", Scene(("Texture2D", "smoke.png", "2_tex")));
+        Assert.Equal(["smoke.png"], GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+
+        var imported = Directory.CreateDirectory(Path.Combine(project.Root, ".godot", "imported"));
+        Assert.Equal(["smoke.png"], GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+        File.WriteAllBytes(Path.Combine(imported.FullName, "smoke.png-check.ctex"), [1]);
+        Assert.Empty(GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+    }
+
+    [Fact]
     public void An_asset_outside_the_project_or_a_missing_scene_is_never_reported()
     {
         using var project = new Fixture();

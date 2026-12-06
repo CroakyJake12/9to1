@@ -6,7 +6,8 @@ namespace Haven.Infrastructure.Games;
 /// <summary>
 /// Read-only detection of the project assets that the engine still has to process
 /// before they can draw. An imported texture or audio file gets its own
-/// <c>.import</c> sidecar the first time the engine imports the project; a scene
+/// <c>.import</c> sidecar the first time the engine imports the project. A copied project may retain
+/// the sidecar but not its generated cache; a scene
 /// that references one of those files without the sidecar is a valid scene that
 /// draws nothing on its first Play. Only the saved scene's own
 /// <c>ext_resource</c> headers are read, so a repeat Play after a successful
@@ -27,8 +28,8 @@ public static class GodotAssetImports
         ".wav", ".ogg", ".mp3", ".glb", ".gltf", ".fbx", ".obj", ".dae", ".ttf", ".otf", ".woff", ".woff2"
     };
 
-    /// <summary>Project-relative assets this scene references that have no
-    /// <c>.import</c> sidecar. Empty when the scene is unreadable, malformed or
+    /// <summary>Project-relative assets this scene references without an import sidecar
+    /// or without a populated local engine cache. Empty when the scene is unreadable, malformed or
     /// already prepared, so an inspection problem never blocks a normal Play.</summary>
     public static IReadOnlyList<string> Outstanding(string projectRoot, string sceneRelativePath)
     {
@@ -46,6 +47,7 @@ public static class GodotAssetImports
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or DecoderFallbackException) { return []; }
+        var cacheNeedsRebuild = EngineImportCacheNeedsRebuild(root);
         var outstanding = new SortedSet<string>(StringComparer.Ordinal);
         var references = 0;
         foreach (var line in text.Split('\n'))
@@ -59,11 +61,34 @@ public static class GodotAssetImports
             string asset;
             try { asset = LocalGodotProjectWorkspace.Resolve(root, safe); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { continue; }
-            if (File.Exists(asset + ".import")) continue;
+            if (!cacheNeedsRebuild && File.Exists(asset + ".import")) continue;
             outstanding.Add(safe);
             if (outstanding.Count == MaximumReported) break;
         }
         return outstanding.ToArray();
+    }
+
+    // A fresh checkout can retain .import sidecars without the generated
+    // .godot/imported tree. Inspect only the fixed engine directory names.
+    // Never read sidecar-provided paths or traverse a linked cache directory.
+    private static bool EngineImportCacheNeedsRebuild(string root)
+    {
+        var generated = Path.Combine(root, ".godot");
+        var cache = Path.Combine(generated, "imported");
+        try
+        {
+            foreach (var directory in new[] { generated, cache })
+            {
+                var attributes = File.GetAttributes(directory);
+                if ((attributes & FileAttributes.ReparsePoint) != 0
+                    || (attributes & FileAttributes.Directory) == 0) return false;
+            }
+            return !Directory.EnumerateFiles(cache).Any();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return false; }
     }
 
     /// <summary>The project-relative path of the <c>res://</c> path attribute on

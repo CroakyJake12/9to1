@@ -1227,8 +1227,8 @@ internal sealed partial class GamesWorkspacePage
     /// <summary>A scene that references a file the engine has not imported still
     /// launches, but draws nothing. Run the existing headless import once so the
     /// first Play shows the saved scene; a repeat Play does no work because the
-    /// sidecar then exists, and a failed import reports its own error instead of
-    /// leaving a blank viewport.</summary>
+    /// sidecar and the generated cache then exist, and a failed import reports
+    /// its own error instead of leaving a blank viewport.</summary>
     private async Task PrepareImportedAssetsAsync(string sceneRelativePath, CancellationToken token)
     {
         var outstanding = GodotAssetImports.Outstanding(Project().Root, sceneRelativePath);
