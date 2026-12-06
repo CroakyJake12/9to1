@@ -701,7 +701,8 @@ internal sealed partial class GamesWorkspacePage
                 {
                     OpenSceneCreationFromContents(
                         action == "new-interface-from-contents" ? "new_interface.tscn" : "new_level.tscn",
-                        action == "new-interface-from-contents" ? 1 : 0);
+                        action == "new-interface-from-contents" ? 1 : 0,
+                        returnFocus: "contents-add");
                     Label("status", "Choose the scene root and create it in the project. Games never leaves a placeholder scene.");
                 }
                 else Label("status", "Save the current source before creating a scene.");

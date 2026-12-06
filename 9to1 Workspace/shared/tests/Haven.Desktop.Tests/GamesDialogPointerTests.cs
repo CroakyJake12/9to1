@@ -207,6 +207,49 @@ public sealed class GamesDialogPointerTests
     }
 
     [AvaloniaFact]
+    public async Task Closing_the_Contents_create_level_dialog_keeps_Contents_and_focus()
+    {
+        using var rig = new Rig();
+        using var host = new Mount(rig);
+        await OpenContentsAsync(host, rig);
+        SelectFolder(host, "materials");
+
+        // Closing the dialog with a real pointer click on its painted Close
+        // action must return the owner to Contents, not jump to the Scene
+        // destination, and must give focus back to the Create level action.
+        host.Click(host.Get<Button>("contents-create-level"));
+        await SettleAsync(host);
+        Assert.True(host.Page.IsSceneCreationOpen);
+        var close = host.Get<Button>("scene-create-close");
+        AssertPainted(close, host.Hit(host.Center(close)), "Close");
+        host.Click(close);
+        await SettleAsync(host);
+        Assert.False(host.Page.IsSceneCreationOpen);
+        Assert.True(host.Page.IsContentsViewOpen, "Closing the Create level dialog from Contents must keep Contents visible.");
+        Assert.StartsWith("Create level closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
+        var create = host.Get<Button>("contents-create-level");
+        var focused = (TopLevel.GetTopLevel(host.Page)?.FocusManager?.GetFocusedElement() as Control)?.Name;
+        if (!create.IsFocused)
+            Assert.Fail("Closing the dialog must return focus to its Create level action, not a hidden Scene control. Focused: "
+                + (focused ?? "none") + "; visible=" + create.IsEffectivelyVisible + "; enabled=" + create.IsEffectivelyEnabled + ".");
+
+        // Escape dismisses only the temporary dialog and also keeps Contents.
+        // Reopen through the same action rather than a second pointer click in
+        // the just-closed layout, then use a real Escape key press.
+        await host.Page.ActAsync("contents-create-level");
+        await SettleAsync(host);
+        Assert.True(host.Page.IsSceneCreationOpen);
+        // A real click in the dialog's path field, then Escape, mirrors the
+        // owner dismissing the temporary interaction from inside the dialog.
+        host.Click(host.Get<TextBox>("scene-create-path"));
+        host.PressEscape();
+        await SettleAsync(host);
+        Assert.False(host.Page.IsSceneCreationOpen);
+        Assert.True(host.Page.IsContentsViewOpen, "Escape must not navigate away from Contents.");
+        Assert.True(create.IsFocused, "Escape must restore focus to the Create level action.");
+    }
+
+    [AvaloniaFact]
     public async Task Painted_level_controls_accept_real_pointer_input_at_laptop_geometry()
     {
         using var rig = new Rig();

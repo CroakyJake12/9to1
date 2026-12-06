@@ -753,13 +753,23 @@ internal sealed partial class GamesWorkspacePage
         FocusWhenAvailable("hierarchy-add", () => !_showComponentDialog);
     }
 
-    /// <summary>Closes the Create level panel and returns keyboard focus to the
-    /// toolbar action that reopened it, after that action leaves its busy state.</summary>
+    /// <summary>Closes the Create level panel and returns the owner to the
+    /// destination and action that opened it. A dialog opened from Contents
+    /// keeps Contents visible; only a dialog opened from Projects reveals Scene,
+    /// as before.</summary>
     private void CloseSceneCreation()
     {
+        var returnFocus = _sceneCreationReturnFocus;
+        var origin = _sceneCreationOrigin;
+        var fromContents = origin == "assets";
         _showSceneCreation = false;
         ForgetContentsDestination();
-        RestoreSceneCreationFocus();
+        FocusWhenAvailable(returnFocus, () => !_showSceneCreation);
+        if (origin == "projects" && _activeView == "projects") ShowSceneDestination();
+        else if (fromContents)
+            Label("status", "Create level closed. "
+                + (_contentsFolder is { Length: > 0 } folder ? folder : "Project root")
+                + " stays open in Contents.");
     }
 
     /// <summary>Returns keyboard focus to the toolbar action that reopened the

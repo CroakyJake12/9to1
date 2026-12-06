@@ -30,6 +30,11 @@ internal sealed partial class GamesWorkspacePage
     private bool _sceneCreationFollowsContents;
     private string _sceneCreationSuggestionFile = "";
     private string? _sceneCreationSuggestedPath;
+    // The destination and action that opened the dialog. Closing it must return
+    // the owner to the destination they were using (Contents stays Contents)
+    // and give focus back to the control they pressed, not jump to Scene.
+    private string _sceneCreationOrigin = "";
+    private string _sceneCreationReturnFocus = "new-scene";
 
     private void MountSceneCreationControls()
     {
@@ -54,6 +59,8 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_project is null) return false;
         _sceneCreationFollowsContents = prefill;
+        _sceneCreationOrigin = _activeView;
+        _sceneCreationReturnFocus = _activeView == "assets" ? "contents-create-level" : "new-scene";
         _sceneCreationFolder = prefill ? _contentsFolder : null;
         if (prefill) SuggestSceneCreationPath("new_level.tscn");
         else { _sceneCreationSuggestionFile = ""; _sceneCreationSuggestedPath = null; }
@@ -71,9 +78,11 @@ internal sealed partial class GamesWorkspacePage
     /// its destination. The Add dialog's level rows and the contextual Contents
     /// row share this, so reopening never falls back to the project root while
     /// the owner is looking at a folder.</summary>
-    private void OpenSceneCreationFromContents(string file, int templateIndex)
+    private void OpenSceneCreationFromContents(string file, int templateIndex, string returnFocus = "contents-create-level")
     {
         _sceneCreationFollowsContents = true;
+        _sceneCreationOrigin = "assets";
+        _sceneCreationReturnFocus = returnFocus;
         _sceneCreationFolder = _contentsFolder;
         Select("scene-create-type").SelectedIndex = templateIndex;
         SceneCreateNotice("");
@@ -117,6 +126,8 @@ internal sealed partial class GamesWorkspacePage
         _sceneCreationFollowsContents = false;
         _sceneCreationSuggestionFile = "";
         _sceneCreationSuggestedPath = null;
+        _sceneCreationOrigin = "";
+        _sceneCreationReturnFocus = "new-scene";
     }
 
     private void PresentSceneCreation()

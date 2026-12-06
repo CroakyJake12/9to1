@@ -507,7 +507,7 @@ internal sealed partial class GamesWorkspacePage
             case "asset-refresh":
                 DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
             case "scene-create-close":
-                CloseSceneCreation(); ShowSceneDestination(); await RememberSceneSelectionAsync(); break;
+                CloseSceneCreation(); await RememberSceneSelectionAsync(); break;
             case "output-close": _showOutput = false; Present(); break;
             case "place-asset": await PlaceAssetAsync(token); break;
             case "open-scene":
