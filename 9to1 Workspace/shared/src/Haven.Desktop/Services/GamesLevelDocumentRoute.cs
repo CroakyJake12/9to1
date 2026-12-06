@@ -19,7 +19,7 @@ internal sealed record GamesLevelDocumentRoute(string ProjectIdentity, string Re
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     /// <summary>The tab title owner-facing text; the actual file keeps its name.</summary>
-    internal string Title => "Level · " + Path.GetFileNameWithoutExtension(RelativePath);
+    internal string Title => "Scene · " + Path.GetFileNameWithoutExtension(RelativePath);
 
     /// <summary>The stable project identity already stored with the saved project.
     /// It never grants filesystem access; it only lets a saved route find the same

@@ -38,7 +38,7 @@
                     <Container Type="Wrap" CellGap="8" Margin="0 6 0 0" id="games-auto-38">
                       <Button id="games-reopen" Content="Open project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="650" />
                       <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save a 9to1 project manifest beside project.godot without changing the engine project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
-                      <Button id="games-open-scene-creation" Content="Create level" AccessibleName="Create a 2D, UI or 3D level in this project" IsVisible="{Binding Games.CanCreateLevel}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
+                      <Button id="games-open-scene-creation" Content="Create scene" AccessibleName="Create a 2D, UI or 3D scene in this project" IsVisible="{Binding Games.CanCreateLevel}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
                     </Container>
                   </Container>
                   <Container Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-44">
@@ -146,7 +146,7 @@
                     <Button id="games-asset-drawer-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Contents" AccessibleName="Show or collapse the project contents browser" Selected="{Binding Games.AssetDrawer}">
                       <Image Source="icon:library-shelves" Width="16" Height="16" id="games-auto-148" />
                     </Button>
-                    <Button id="games-outliner-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Hierarchy panel" AccessibleName="Show or collapse the scene hierarchy" Selected="{Binding Games.Outliner}">
+                    <Button id="games-outliner-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}">
                       <Image Source="icon:layers" Width="16" Height="16" id="games-auto-151" />
                     </Button>
                     <Button id="games-details-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Properties panel" AccessibleName="Show or collapse the properties inspector" Selected="{Binding Games.Details}">
@@ -317,22 +317,22 @@
                     </Container>
                     <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.Level}" id="games-auto-595">
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-596">
-                        <Text Text="Level" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-597" />
-                        <Button id="games-setup-level-runtime" Column="1" Content="Set up runtime" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Install the level runtime that applies lighting and provides Level.Load" AccessibleName="Install the level runtime in this project" />
+                        <Text Text="Scene" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-597" />
+                        <Button id="games-setup-level-runtime" Column="1" Content="Set up runtime" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Install the scene runtime that applies lighting and provides Level.Load" AccessibleName="Install the scene runtime in this project" />
                       </Container>
-                      <Input id="games-level-lighting" Type="Select" AccessibleName="Level lighting style" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
+                      <Input id="games-level-lighting" Type="Select" AccessibleName="Scene lighting style" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding Games.SceneMarkable}" id="games-auto-599">
                         <Text Text="Reusable engine scene" FontSize="10.5" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" id="games-level-class" />
-                        <Button id="games-mark-level" Column="1" Content="Mark as level" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Classify this engine scene as a playable 9to1 level; its contents and references stay unchanged" AccessibleName="Mark this engine scene as a playable 9to1 level" />
+                        <Button id="games-mark-level" Column="1" Content="Make playable" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Classify this engine scene as a playable 9to1 scene; its contents and references stay unchanged" AccessibleName="Mark this engine scene as a playable 9to1 scene" />
                       </Container>
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4" id="games-auto-598">
                         <Text id="games-level-runtime-state" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                        <Button id="games-apply-level-lighting" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" Tooltip="Save the chosen lighting style on this level and make sure play honours it" AccessibleName="Apply the level lighting style" />
+                        <Button id="games-apply-level-lighting" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" Tooltip="Save the chosen lighting style on this scene and make sure play honours it" AccessibleName="Apply the scene lighting style" />
                       </Container>
                     </Container>
                     <Container Type="Wrap" CellGap="6" id="games-auto-594">
                       <Button id="games-entity-source" Content="Open script or source" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" />
-                      <Button id="games-set-main-level" Content="Set as main level" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" Tooltip="Make the open level the scene the game starts" AccessibleName="Set the open level as the game's main level" />
+                      <Button id="games-set-main-level" Content="Set as main scene" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" Tooltip="Make the open scene the scene the game starts" AccessibleName="Set the open scene as the game's main scene" />
                     </Container>
                   <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphAttachment}" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="8" id="games-auto-531">
                     <Text Text="Attach gameplay script" FontWeight="650" FontSize="11" id="games-auto-532" />
@@ -432,7 +432,7 @@
                     </Button>
                     <Text id="games-contents-path" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxWidth="620" />
                   </Container>
-                  <Text Text="Project files, levels, scripts, textures, audio and other content. Imports keep the original file." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-373" />
+                  <Text Text="Project files, scenes, scripts, textures, audio and other content. Imports keep the original file." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-373" />
                 </Container>
                 <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-376">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-contents-view-switch">
@@ -444,7 +444,7 @@
                     </Button>
                   </Container>
                   <Button id="games-contents-generated" Content="Generated" AccessibleName="Show or hide generated engine files" Tooltip="Show or hide generated engine files" Selected="{Binding Games.Generated}" Padding="11 5" MinHeight="30" />
-                  <Button id="games-contents-create-level" Content="Create level" AccessibleName="Create a new level in this game project" FontWeight="650" Padding="11 5" MinHeight="30" />
+                  <Button id="games-contents-create-level" Content="Create scene" AccessibleName="Create a new scene in this game project" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-add" Content="+ Add" AccessibleName="Add content to the current folder" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-contents-import" Content="Import" AccessibleName="Import files into the current folder" FontWeight="650" Padding="11 5" MinHeight="30" />
                   <Button id="games-assets-refresh-destination" Content="Refresh" AccessibleName="Refresh the project contents" Padding="11 5" MinHeight="30" />
@@ -696,7 +696,7 @@
                    out as explicit rows instead of a Wrap. -->
               <Container Type="Grid" ColumnSizes="Auto Auto Auto" RowSizes="Auto Auto Auto" CellGap="6" HorizontalAlignment="Left" id="games-auto-412">
                 <Button id="games-new-folder" Row="0" Column="0" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
-                <Button id="games-new-scene-from-contents" Row="0" Column="1" Content="New level…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D level in this project" />
+                <Button id="games-new-scene-from-contents" Row="0" Column="1" Content="New scene…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D scene in this project" />
                 <Button id="games-new-interface-from-contents" Row="0" Column="2" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
                 <Button id="games-new-script" Row="1" Column="0" Content="New script" Padding="11 5" MinHeight="30" />
                 <Button id="games-new-material" Row="1" Column="1" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
@@ -704,7 +704,7 @@
                 <Button id="games-import-asset" Row="2" Column="0" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
                 <Button id="games-contents-import-files" Row="2" Column="1" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
               </Container>
-              <Text Text="New levels and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
+              <Text Text="New scenes and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>
           </Container>
 
@@ -743,8 +743,8 @@
         <Container Row="1" Type="Overlay" IsVisible="{Binding Games.SceneCreation}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0 0 0 16" id="games-scene-create-layer">
           <Container Type="Vertical Stack" CellGap="6" Padding="12" Width="420" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-scene-create-panel">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-350">
-              <Text Text="Create level" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
-              <Button id="games-scene-create-close" Column="1" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close" AccessibleName="Close the create level panel">
+              <Text Text="Create scene" FontSize="13" FontWeight="650" VerticalAlignment="Center" id="games-auto-351" />
+              <Button id="games-scene-create-close" Column="1" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close" AccessibleName="Close the create scene panel">
                 <Image Source="icon:close" Width="13" Height="13" id="games-auto-353" />
               </Button>
             </Container>
@@ -754,12 +754,12 @@
                  lighting are each reachable, and the Create level action is a real
                  pointer target on the second row. -->
             <Container Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6" id="games-auto-357">
-              <Input id="games-scene-create-path" Type="Text" AccessibleName="New level name or project path" PlaceholderText="new_level.tscn" HorizontalAlignment="Stretch" MinHeight="28" />
-              <Input id="games-scene-create-type" Column="1" Type="Select" AccessibleName="New level dimensionality" HorizontalAlignment="Stretch" MinHeight="28" />
-              <Input id="games-scene-create-lighting" Row="1" Type="Select" AccessibleName="New level lighting style" HorizontalAlignment="Stretch" MinHeight="28" />
-              <Button id="games-create-scene" Row="1" Column="1" Content="Create level" FontWeight="650" Padding="11 5" MinHeight="28" HorizontalAlignment="Left" Tooltip="Create and open the level in the chosen folder and lighting style" AccessibleName="Create the new level in the open game project" />
+              <Input id="games-scene-create-path" Type="Text" AccessibleName="New scene name or project path" PlaceholderText="new_scene.tscn" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Input id="games-scene-create-type" Column="1" Type="Select" AccessibleName="New scene dimensionality" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Input id="games-scene-create-lighting" Row="1" Type="Select" AccessibleName="New scene lighting style" HorizontalAlignment="Stretch" MinHeight="28" />
+              <Button id="games-create-scene" Row="1" Column="1" Content="Create scene" FontWeight="650" Padding="11 5" MinHeight="28" HorizontalAlignment="Left" Tooltip="Create and open the scene in the chosen folder and lighting style" AccessibleName="Create the new scene in the open game project" />
             </Container>
-            <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create level status" />
+            <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create scene status" />
             <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
           </Container>
         </Container>

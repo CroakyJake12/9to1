@@ -69,8 +69,9 @@ internal sealed partial class GamesWorkspacePage
             && Path.GetExtension(file.RelativePath).Equals(".tscn", StringComparison.OrdinalIgnoreCase))
         {
             if (main is not null && string.Equals(main, file.RelativePath, StringComparison.Ordinal))
-                return "Main level";
-            if (_sceneLevels.TryGetValue(file.RelativePath, out var known) && known.IsLevel) return "Level";
+                return "Main scene";
+            if (_sceneLevels.TryGetValue(file.RelativePath, out var known) && known.IsLevel) return "Scene";
+            return "Reusable scene";
         }
         return FileKindLabel(file);
     }
@@ -390,12 +391,12 @@ internal sealed partial class GamesWorkspacePage
         newMaterial.Click += async (_, _) => await ActAsync("contents-new-material");
         var newGraph = new HavenMenuItem { Header = "Visual script", Icon = GamesMenuIcon("puzzle", list) };
         newGraph.Click += async (_, _) => await ActAsync("contents-new-graph");
-        var newScene = new HavenMenuItem { Header = "Level or scene…", Icon = GamesMenuIcon("layers", list) };
+        var newScene = new HavenMenuItem { Header = "Scene…", Icon = GamesMenuIcon("layers", list) };
         newScene.Click += async (_, _) => await ActAsync("contents-new-scene");
         var create = new HavenMenuItem { Header = "New", Icon = GamesMenuIcon("plus", list) };
         create.ItemsSource = new Control[] { newFolder, newScript, newMaterial, newGraph, new Separator(), newScene };
         var mainLevel = new HavenMenuItem
-        { Header = "Set as main level", Icon = GamesMenuIcon("pin", list) };
+        { Header = "Set as main scene", Icon = GamesMenuIcon("pin", list) };
         mainLevel.Click += async (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;
@@ -850,7 +851,7 @@ internal sealed partial class GamesWorkspacePage
         FocusWhenAvailable(returnFocus, () => !_showSceneCreation);
         if (origin == "projects" && _activeView == "projects") ShowSceneDestination();
         else if (fromContents)
-            Label("status", "Create level closed. "
+            Label("status", "Create scene closed. "
                 + (_contentsFolder is { Length: > 0 } folder ? folder : "Project root")
                 + " stays open in Contents.");
     }

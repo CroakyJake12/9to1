@@ -650,10 +650,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     }
     private async Task OpenLevelDocumentAsync(CancellationToken token)
     {
-        var route = _levelDocument ?? throw new InvalidOperationException("This tab is not a level document.");
+        var route = _levelDocument ?? throw new InvalidOperationException("This tab is not a scene document.");
         var root = (_preferences.Projects ?? []).FirstOrDefault(project =>
                 string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root), route.ProjectIdentity, StringComparison.Ordinal))?.Root
-            ?? throw new InvalidDataException("This level's project is not in your saved game projects. Open the project from Projects, then open the level again.");
+            ?? throw new InvalidDataException("This scene's project is not in your saved game projects. Open the project from Projects, then open the scene again.");
         await OpenProjectAsync(root, token, route.RelativePath);
         _loadingProject = true; Present();
         try
@@ -663,10 +663,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 string.Equals(item.RelativePath, route.RelativePath, StringComparison.Ordinal));
             if (file is null || file.Kind != GodotFileKind.Scene || !file.CanEdit
                 || !file.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("This level is no longer an editable text scene in its project. It was not opened.");
+                throw new InvalidDataException("This scene is no longer an editable text scene in its project. It was not opened.");
             await OpenSourceAsync(file.RelativePath, token);
             await ShowSceneViewAsync("auto", token);
-            Label("status", "Editing " + file.RelativePath + " as its own level document. Save applies to the project file, not a copy.");
+            Label("status", "Editing " + file.RelativePath + " as its own scene document. Save applies to the project file, not a copy.");
         }
         finally { _loadingProject = false; Present(); }
     }
@@ -694,14 +694,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // Game must still publish on Contents instead of failing the
                 // whole saved tab, so the level stays reachable from Contents.
                 Label("status", "Manage Game stays on Contents. " + relative
-                    + " keeps its own saved level tab; open it from Contents.");
+                    + " keeps its own saved scene tab; open it from Contents.");
                 return false;
             }
-            throw new InvalidOperationException("The level could not open in its own document tab. Manage Game remains on Contents.");
+            throw new InvalidOperationException("The scene could not open in its own document tab. Manage Game remains on Contents.");
         }
         var main = _project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
-        var kind = main is not null && string.Equals(main, relative, StringComparison.Ordinal) ? "main level"
-            : _sceneLevels.TryGetValue(relative, out var known) && known.IsLevel ? "level" : "scene";
+        var kind = main is not null && string.Equals(main, relative, StringComparison.Ordinal) ? "main scene"
+            : _sceneLevels.TryGetValue(relative, out var known) && known.IsLevel ? "scene" : "reusable scene";
         Label("status", "Opened " + relative + " (" + kind + ") in its own document tab. Manage Game stays on Contents.");
         return true;
     }

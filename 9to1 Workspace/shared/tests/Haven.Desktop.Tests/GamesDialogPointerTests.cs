@@ -10,7 +10,7 @@ using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
 
-/// <summary>The Create level dialog is reached from Contents and from the shared
+/// <summary>The Create scene dialog is reached from Contents and from the shared
 /// Add dialog. These tests drive it with real pointer input at the owner's laptop
 /// geometry, so a painted control that is outside its own hit area (the owner's
 /// reported painted-vs-hit offset) fails here rather than only in a screenshot.</summary>
@@ -151,7 +151,7 @@ public sealed class GamesDialogPointerTests
         await OpenContentsAsync(host, rig);
         SelectFolder(host, "materials");
 
-        // The Create level toolbar action opens the dialog in the folder the
+        // The Create scene toolbar action opens the dialog in the folder the
         // owner is browsing, not at the project root.
         host.Click(host.Get<Button>("contents-create-level"));
         await SettleAsync(host);
@@ -179,7 +179,7 @@ public sealed class GamesDialogPointerTests
         Assert.Contains("materials", location.Text, StringComparison.Ordinal);
 
         var submit = host.Get<Button>("create-scene");
-        AssertPainted(submit, host.Hit(host.Center(submit)), "Create level");
+        AssertPainted(submit, host.Hit(host.Center(submit)), "Create scene");
         host.Click(submit);
         await SettleAsync(host);
         Assert.False(host.Page.IsSceneCreationOpen);
@@ -194,7 +194,7 @@ public sealed class GamesDialogPointerTests
         await OpenContentsAsync(host, rig);
         SelectFolder(host, "scenes");
 
-        // The Add dialog's shared level row reveals the same Create level panel,
+        // The Add dialog's shared level row reveals the same Create scene panel,
         // holding the folder that was being browsed when it was opened.
         host.Click(host.Get<Button>("contents-add"));
         await SettleAsync(host);
@@ -216,7 +216,7 @@ public sealed class GamesDialogPointerTests
 
         // Closing the dialog with a real pointer click on its painted Close
         // action must return the owner to Contents, not jump to the Scene
-        // destination, and must give focus back to the Create level action.
+        // destination, and must give focus back to the Create scene action.
         host.Click(host.Get<Button>("contents-create-level"));
         await SettleAsync(host);
         Assert.True(host.Page.IsSceneCreationOpen);
@@ -225,12 +225,12 @@ public sealed class GamesDialogPointerTests
         host.Click(close);
         await SettleAsync(host);
         Assert.False(host.Page.IsSceneCreationOpen);
-        Assert.True(host.Page.IsContentsViewOpen, "Closing the Create level dialog from Contents must keep Contents visible.");
-        Assert.StartsWith("Create level closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
+        Assert.True(host.Page.IsContentsViewOpen, "Closing the Create scene dialog from Contents must keep Contents visible.");
+        Assert.StartsWith("Create scene closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
         var create = host.Get<Button>("contents-create-level");
         var focused = (TopLevel.GetTopLevel(host.Page)?.FocusManager?.GetFocusedElement() as Control)?.Name;
         if (!create.IsFocused)
-            Assert.Fail("Closing the dialog must return focus to its Create level action, not a hidden Scene control. Focused: "
+            Assert.Fail("Closing the dialog must return focus to its Create scene action, not a hidden Scene control. Focused: "
                 + (focused ?? "none") + "; visible=" + create.IsEffectivelyVisible + "; enabled=" + create.IsEffectivelyEnabled + ".");
 
         // Escape dismisses only the temporary dialog and also keeps Contents.
@@ -246,7 +246,7 @@ public sealed class GamesDialogPointerTests
         await SettleAsync(host);
         Assert.False(host.Page.IsSceneCreationOpen);
         Assert.True(host.Page.IsContentsViewOpen, "Escape must not navigate away from Contents.");
-        Assert.True(create.IsFocused, "Escape must restore focus to the Create level action.");
+        Assert.True(create.IsFocused, "Escape must restore focus to the Create scene action.");
     }
 
     [AvaloniaFact]
@@ -297,10 +297,10 @@ public sealed class GamesDialogPointerTests
         Assert.True(host.Page.IsSceneCreationOpen);
 
         var submit = host.Get<Button>("create-scene");
-        Assert.True(submit.IsEffectivelyEnabled, "The Create level action is present but disabled.");
+        Assert.True(submit.IsEffectivelyEnabled, "The Create scene action is present but disabled.");
         host.Click(submit);
         await SettleAsync(host);
-        Assert.False(host.Page.IsSceneCreationOpen, "A real click on the painted Create level action must complete creation.");
+        Assert.False(host.Page.IsSceneCreationOpen, "A real click on the painted Create scene action must complete creation.");
         Assert.True(File.Exists(Path.Combine(rig.Project, "materials", "laptop_level.tscn")));
     }
 
@@ -361,11 +361,11 @@ public sealed class GamesDialogPointerTests
         await host.Page.ActAsync("settings");
         await SettleAsync(host);
         Assert.False(host.Page.IsSceneCreationOpen,
-            "Changing Manage Game destination must dismiss the temporary Create level dialog.");
+            "Changing Manage Game destination must dismiss the temporary Create scene dialog.");
         Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
             button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
         // The footer must not keep asking for a form that is no longer painted.
-        Assert.StartsWith("Create level closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
+        Assert.StartsWith("Create scene closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
 
         // Returning to Contents starts from a clean browser, not a resurrected
         // dialog or a stale suggested path.

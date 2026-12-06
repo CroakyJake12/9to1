@@ -683,14 +683,14 @@ public sealed class GamesWorkspaceSprintTests
         await SettleActionsAsync(page, mount, token);
         Assert.False(page.IsContentsCreateOpen);
 
-        // The owner saw the Create level row painted but reported a possible
+        // The owner saw the Create scene row painted but reported a possible
         // painted-vs-hit-test offset. Walk the rendered input tree instead of
         // calling the action directly.
         var create = Control<Button>(page, "contents-create-level");
         Assert.True(create.IsEffectivelyVisible && create.IsEffectivelyEnabled);
         var createHit = mount.Hit(mount.Center(create));
         Assert.True(createHit is not null && (ReferenceEquals(createHit, create) || create.IsVisualAncestorOf(createHit)),
-            "The Create level control is not reachable at its own centre; hit " + Describe(createHit));
+            "The Create scene control is not reachable at its own centre; hit " + Describe(createHit));
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsSceneCreationOpen);
@@ -700,7 +700,7 @@ public sealed class GamesWorkspaceSprintTests
         Control<TextBox>(page, "scene-create-path").Text = "pointer_level";
         var submitHit = mount.Hit(mount.Center(submit));
         Assert.True(submitHit is not null && (ReferenceEquals(submitHit, submit) || submit.IsVisualAncestorOf(submitHit)),
-            "The Create level submit control is not reachable at its own centre; hit " + Describe(submitHit));
+            "The Create scene submit control is not reachable at its own centre; hit " + Describe(submitHit));
         mount.Click(submit);
         await SettleActionsAsync(page, mount, token);
 
@@ -728,7 +728,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh();
 
-        // The Create level action belongs to Manage Game > Contents. Opening its
+        // The Create scene action belongs to Manage Game > Contents. Opening its
         // dialog must not replace Contents with the Scene destination.
         var create = Control<Button>(page, "contents-create-level");
         mount.Click(create);
@@ -773,12 +773,12 @@ public sealed class GamesWorkspaceSprintTests
         var path = Control<TextBox>(page, "scene-create-path");
         Assert.Equal("levels/new_level.tscn", path.Text);
 
-        // The Create level action shares the panel's second row with lighting.
+        // The Create scene action shares the panel's second row with lighting.
         // Hit-test it as a real pointer target rather than invoking the action.
         var create = Control<Button>(page, "create-scene");
         var hit = mount.Hit(mount.Center(create));
         Assert.True(hit is not null && (ReferenceEquals(hit, create) || create.IsVisualAncestorOf(hit)),
-            "The Create level action is painted but not reachable; hit " + Describe(hit));
+            "The Create scene action is painted but not reachable; hit " + Describe(hit));
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
         Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_level.tscn")));
@@ -947,26 +947,26 @@ public sealed class GamesWorkspaceSprintTests
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsSceneCreationOpen);
 
-        // The Create level panel had the same non-hit-test-visible ancestor:
-        // its path field focused but its Create level button could not be
+        // The Create scene panel had the same non-hit-test-visible ancestor:
+        // its path field focused but its Create scene button could not be
         // clicked. Hit-test and click the real controls.
         var layer = Control<Control>(page, "scene-create-layer");
         var create = Control<Button>(page, "create-scene");
         var createHit = mount.Hit(mount.Center(create));
         Assert.True(createHit is not null && (ReferenceEquals(createHit, create) || create.IsVisualAncestorOf(createHit)),
-            "The Create level button is not reachable; hit " + Describe(createHit));
+            "The Create scene button is not reachable; hit " + Describe(createHit));
         Assert.True(ReferenceEquals(createHit, layer) || layer.IsVisualAncestorOf(createHit));
 
         var search = Control<Control>(page, "hierarchy-search");
         var outside = mount.Hit(mount.Center(search));
         Assert.True(outside is not null && !ReferenceEquals(outside, layer) && !layer.IsVisualAncestorOf(outside),
-            "The Create level layer covered the editor; hit " + Describe(outside));
+            "The Create scene layer covered the editor; hit " + Describe(outside));
 
         var close = Control<Button>(page, "scene-create-close");
         mount.Click(close);
         await SettleActionsAsync(page, mount, token);
         Assert.False(page.IsSceneCreationOpen);
-        Assert.True(opener.IsFocused, "Closing the Create level panel must focus its opener.");
+        Assert.True(opener.IsFocused, "Closing the Create scene panel must focus its opener.");
     }
 
     [AvaloniaFact]
@@ -981,7 +981,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents-create-level"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
 
-        // The panel's name field, its two pickers and its Create level action
+        // The panel's name field, its two pickers and its Create scene action
         // must accept the same real pointer input as the header's Close button.
         // Hit-testing the wrapper and invoking the action is not enough: the
         // row is what the owner found dead.
@@ -1013,11 +1013,11 @@ public sealed class GamesWorkspaceSprintTests
         Assert.False(lighting.IsDropDownOpen);
 
         var create = Control<Button>(page, "create-scene");
-        Assert.True(create.IsEffectivelyEnabled, "The Create level action is present but disabled.");
+        Assert.True(create.IsEffectivelyEnabled, "The Create scene action is present but disabled.");
         Assert.Equal("pointer_level", path.Text);
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
-        Assert.False(page.IsSceneCreationOpen, "A real click on Create level must complete creation.");
+        Assert.False(page.IsSceneCreationOpen, "A real click on Create scene must complete creation.");
         Assert.True(File.Exists(Path.Combine(rig.Project, "pointer_level.tscn")));
     }
 
@@ -1045,7 +1045,7 @@ public sealed class GamesWorkspaceSprintTests
         mount.Type("first_level");
         Assert.Equal("first_level", path.Text);
         var create = Control<Button>(page, "create-scene");
-        Assert.True(create.IsEffectivelyEnabled, "The first-launch Create level action is disabled.");
+        Assert.True(create.IsEffectivelyEnabled, "The first-launch Create scene action is disabled.");
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
         Assert.True(File.Exists(Path.Combine(rig.Project, "first_level.tscn")));
@@ -1079,7 +1079,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("matching files in the project root", Control<TextBlock>(page, "file-count").Text);
         Assert.Contains("Project", Control<TextBlock>(page, "contents-path").Text);
 
-        // Create level is visible from Contents, not buried in another destination.
+        // Create scene is visible from Contents, not buried in another destination.
         Assert.True(Control<Button>(page, "contents-create-level").IsEffectivelyVisible);
         await page.ActAsync("contents-create-level"); mount.Refresh();
         Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
@@ -1317,7 +1317,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("SchemaVersion", File.ReadAllText(graphPath));
 
         // A level needs its explicit dimensionality and lighting, so the
-        // contextual route opens the real Create level panel with an unused path.
+        // contextual route opens the real Create scene panel with an unused path.
         await page.ActAsync("contents"); mount.Refresh();
         await page.ActAsync("contents-new-scene"); mount.Refresh();
         Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
@@ -1419,7 +1419,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("Scene", Control<TextBlock>(page, "level-badge").Text);
         var before = File.ReadAllText(Path.Combine(rig.Project, "main.tscn"));
         await page.ActAsync("set-main-level"); mount.Refresh();
-        Assert.Contains("as the main level", Control<TextBlock>(page, "status").Text);
+        Assert.Contains("as the main scene", Control<TextBlock>(page, "status").Text);
         var config = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
         Assert.Contains("run/main_scene=\"res://main.tscn\"", config);
         Assert.Contains("config/name=\"Disposable Games workflow\"", config);
@@ -1437,12 +1437,12 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("Node", Assert.Single(document.Nodes).Type);
         Assert.Contains("script = ExtResource(\"1_main\")", marked);
         Assert.Equal(Lines(before), Lines(marked).Where(line => !line.StartsWith("metadata/", StringComparison.Ordinal)).ToArray());
-        Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
+        Assert.Equal("Main scene", Control<TextBlock>(page, "level-badge").Text);
         Assert.False(Control<Button>(page, "set-main-level").IsEffectivelyEnabled);
-        // Contents names the startup scene as the main level in its grid.
+        // Contents names the startup scene as the main scene in its grid.
         await page.ActAsync("contents"); mount.Refresh();
         Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
-            text => text.Text == "Main level" && text.IsEffectivelyVisible);
+            text => text.Text == "Main scene" && text.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -1494,9 +1494,9 @@ public sealed class GamesWorkspaceSprintTests
                 .Where(text => text.IsEffectivelyVisible && text.Text == kind)
                 .Select(text => text.Text!).ToArray();
         // Before a startup scene is chosen, the marked level is still a level.
-        Assert.Equal(2, TileKinds(page, "Scene").Length);
-        Assert.Single(TileKinds(page, "Level"));
-        Assert.Empty(TileKinds(page, "Main level"));
+        Assert.Equal(2, TileKinds(page, "Reusable scene").Length);
+        Assert.Single(TileKinds(page, "Scene"));
+        Assert.Empty(TileKinds(page, "Main scene"));
 
         ChooseFile(page, "main.tscn");
         await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
@@ -1505,9 +1505,9 @@ public sealed class GamesWorkspaceSprintTests
 
         // The startup scene is the main level, the marked scene stays a level,
         // and the ordinary engine scene stays a scene.
-        Assert.Single(TileKinds(page, "Main level"));
-        Assert.Single(TileKinds(page, "Level"));
+        Assert.Single(TileKinds(page, "Main scene"));
         Assert.Single(TileKinds(page, "Scene"));
+        Assert.Single(TileKinds(page, "Reusable scene"));
     }
 
     [AvaloniaFact]
@@ -1536,7 +1536,7 @@ public sealed class GamesWorkspaceSprintTests
             await page.ActAsync("mark-level"); mount.Refresh();
             Assert.True(page.HasDirtySource);
             Assert.Equal(before, File.ReadAllText(path));
-            Assert.Equal("Level", Control<TextBlock>(page, "level-badge").Text);
+            Assert.Equal("Scene", Control<TextBlock>(page, "level-badge").Text);
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "games-mark-level");
 
@@ -1565,7 +1565,7 @@ public sealed class GamesWorkspaceSprintTests
         await reopened.InitializeAsync(token); await reopened.OpenProjectAsync(rig.Project, token);
         await reopened.ActAsync("contents"); remount.Refresh(); ChooseFile(reopened, "main.tscn");
         await reopened.ActAsync("open-file"); await reopened.ActAsync("3d"); remount.Refresh();
-        Assert.Equal("Level", Control<TextBlock>(reopened, "level-badge").Text);
+        Assert.Equal("Scene", Control<TextBlock>(reopened, "level-badge").Text);
         Assert.DoesNotContain(reopened.GetVisualDescendants().OfType<Button>(),
             button => button.Name == "games-mark-level");
     }

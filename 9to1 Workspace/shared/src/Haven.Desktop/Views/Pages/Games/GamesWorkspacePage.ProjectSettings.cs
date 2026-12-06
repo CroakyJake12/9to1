@@ -381,7 +381,7 @@ internal sealed partial class GamesWorkspacePage
         return setting.Key switch
         {
             "config/name" => "Project name shown by the game engine and 9to1. Other settings stay unchanged.",
-            "run/main_scene" => "Level the game engine starts. The Scene destination can also set the main level.",
+            "run/main_scene" => "Scene the game engine starts. You can also set the main scene in the editor.",
             "window/size/viewport_width" => "Initial viewport width in pixels saved by the game engine.",
             "window/size/viewport_height" => "Initial viewport height in pixels saved by the game engine.",
             "renderer/rendering_method" => "Rendering method for the game engine. Forward+ needs a modern GPU; Compatibility targets older hardware.",

@@ -386,7 +386,7 @@ internal sealed partial class GamesWorkspacePage
         _showSceneCreation = false;
         _pendingFocus = null;
         ForgetContentsDestination();
-        Label("status", "Create level closed. No project file was changed.");
+        Label("status", "Create scene closed. No project file was changed.");
     }
 
     // The Scene destination is not a viewport kind. Showing the creation form must
@@ -1224,7 +1224,7 @@ internal sealed partial class GamesWorkspacePage
         // Distinguish the level the game starts from other levels and from reusable
         // engine scenes, using the saved project setting and the scene's own marker.
         var isLevel = _sceneDocument is not null && GodotLevelStyle.IsLevel(_sceneDocument);
-        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main level" : isLevel ? "Level" : "Scene");
+        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main scene" : isLevel ? "Scene" : "Reusable scene");
         // An imported engine scene can be classified as a level explicitly. Selection
         // alone must not convert it, so the action appears only while it is still an
         // ordinary scene and never during preview.
@@ -1245,10 +1245,10 @@ internal sealed partial class GamesWorkspacePage
         }
         var levelRuntimeReady = _project?.Files.Any(file =>
             string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) == true;
-        Label("level-runtime-state", levelRuntimeReady ? "Level runtime ready" : "Runtime not set up");
+        Label("level-runtime-state", levelRuntimeReady ? "Scene runtime ready" : "Runtime not set up");
         _bindings.Set("Games.SceneDraftStateVisible", IsSceneSource && HasDirtySource);
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved" : "Saved scene source");
-        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Outliner");
+        Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene Tree");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
         foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "projection-perspective" or "projection-orthographic")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
@@ -1304,10 +1304,10 @@ internal sealed partial class GamesWorkspacePage
     {
         var project = Project();
         var scene = _sceneDocument?.SceneRelativePath
-            ?? throw new InvalidOperationException("Open a level before setting it as the main level.");
+            ?? throw new InvalidOperationException("Open a scene before setting it as the main scene.");
         DemandSaved();
         if (!scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Only a text scene can be the main level.");
+            throw new InvalidDataException("Only a text scene can be the main scene.");
         // Install the trusted level runtime before marking or writing the startup
         // setting. Level.Load is the game-facing transition contract, and a
         // conflicting Level autoload must refuse the whole operation before any
@@ -1351,7 +1351,7 @@ internal sealed partial class GamesWorkspacePage
         var refreshed = await _workspace.OpenAsync(project.Root, token);
         _project = refreshed;
         RememberSceneLevel(_project, scene, _source?.Text ?? "");
-        Label("status", "Set " + scene + " as the main level. The game engine now starts this scene; other project settings were preserved.");
+        Label("status", "Set " + scene + " as the main scene. The game engine now starts this scene; other project settings were preserved.");
         PresentFiles(); PresentContentsFolders(); PresentAuthoring(); PresentBrowsing();
     }
 
@@ -1361,22 +1361,22 @@ internal sealed partial class GamesWorkspacePage
     /// and the owner still chooses when to save the scene.</summary>
     private void MarkLevelDraft()
     {
-        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before classifying this scene as a level.");
+        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before making this scene playable.");
         if (!IsSceneSource || _sceneDocument is not { IsEditable: true })
-            throw new InvalidOperationException("Open the scene's source before classifying it as a level.");
+            throw new InvalidOperationException("Open the scene's source before making it playable.");
         var document = GodotSceneDocument.Parse(Project().Root, _sceneDocument.SceneRelativePath, Input("source").Text ?? "");
         if (GodotLevelStyle.IsLevel(document))
-        { Label("status", "The open scene is already a level."); return; }
+        { Label("status", "The open scene is already playable."); return; }
         var previous = Input("source").Text ?? "";
         var marked = document.MarkAsLevel(previous);
         if (string.Equals(marked, previous, StringComparison.Ordinal))
-        { Label("status", "The open scene is already a level."); return; }
+        { Label("status", "The open scene is already playable."); return; }
         PushUndo(previous, "mark-level");
         Input("source").Text = marked;
         UpdateAuthoringDocument();
         PresentAuthoring(); PresentSource();
         Label("status", "Classified " + _sceneDocument.SceneRelativePath
-            + " as a level in the scene draft. Its contents and references are unchanged; save scene to publish it.");
+            + " as playable in the scene draft. Its contents and references are unchanged; save scene to publish it.");
     }
 
     /// <summary>Persists a level's lighting style on the scene root and makes sure the
@@ -1385,7 +1385,7 @@ internal sealed partial class GamesWorkspacePage
     /// drafted, and the owner still saves explicitly.</summary>
     private async Task ApplyLevelLightingAsync(CancellationToken token)
     {
-        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before changing level lighting.");
+        if (IsPreview) throw new InvalidOperationException("Return to scene authoring before changing scene lighting.");
         if (!IsSceneSource || _sceneDocument is not { IsEditable: true })
             throw new InvalidOperationException("Open the level's scene source before changing its lighting style.");
         var requested = LevelLightingChoice(Select("level-lighting").SelectedItem as string);
@@ -1405,8 +1405,8 @@ internal sealed partial class GamesWorkspacePage
         }
         await RefreshFilesAsync(token);
         PresentAuthoring(); PresentSource();
-        Label("status", "Level lighting set to " + GodotLevelStyle.Label(requested)
-            + " in the scene draft. Save scene to publish it; the level runtime applies it in play and export.");
+        Label("status", "Scene lighting set to " + GodotLevelStyle.Label(requested)
+            + " in the scene draft. Save scene to publish it; the scene runtime applies it in play and export.");
     }
 
     /// <summary>Explicit installation of the trusted level runtime. It provides the
@@ -1416,19 +1416,19 @@ internal sealed partial class GamesWorkspacePage
     {
         var project = Project();
         var installer = _workspace as IGodotLevelRuntimeInstaller
-            ?? throw new InvalidOperationException("This project provider cannot install the level runtime.");
+            ?? throw new InvalidOperationException("This project provider cannot install the scene runtime.");
         var result = await installer.EnsureLevelRuntimeAsync(project.Root, token);
         await RefreshFilesAsync(token);
         PresentFiles(); PresentContentsFolders(); PresentAuthoring();
         Label("status", result.ScriptCreated || result.ProjectUpdated
-            ? "Installed the level runtime. Level.Load(\"res://levels/name.tscn\") is available in play and export."
+            ? "Installed the scene runtime. Level.Load(\"res://levels/name.tscn\") is available in play and export."
             : "The level runtime is already installed and up to date.");
     }
 
     private async Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token)
     {
         var installer = _workspace as IGodotLevelRuntimeInstaller
-            ?? throw new InvalidOperationException("This project provider cannot install the level runtime required for Lit levels.");
+            ?? throw new InvalidOperationException("This project provider cannot install the scene runtime required for Lit levels.");
         return await installer.EnsureLevelRuntimeAsync(root, token);
     }
 

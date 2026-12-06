@@ -88,7 +88,7 @@ public sealed class GamesLevelDocumentTests
         var route = GamesLevelDocumentRoute.Parse(address);
         Assert.Equal("levels/space scene.tscn", route.RelativePath);
         Assert.Equal(GamesLevelDocumentRoute.ProjectIdentityOf(root), route.ProjectIdentity);
-        Assert.Equal("Level · space scene", route.Title);
+        Assert.Equal("Scene · space scene", route.Title);
         // The same saved project and level must produce the same tab identity,
         // which is what lets the host focus an already-open level tab.
         Assert.Equal(address, GamesLevelDocumentRoute.For(root + Path.DirectorySeparatorChar, "levels/space scene.tscn"));
@@ -166,7 +166,7 @@ public sealed class GamesLevelDocumentTests
         using var mount = new Mount(page);
         await page.InitializeAsync(token); mount.Refresh();
         Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
-        Assert.Equal("Main level", Control<TextBlock>(page, "level-badge").Text);
+        Assert.Equal("Main scene", Control<TextBlock>(page, "level-badge").Text);
         Assert.Contains("Editing levels/main.tscn as its own level document",
             Control<TextBlock>(page, "status").Text);
         Assert.False(page.HasDirtySource);
