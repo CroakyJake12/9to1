@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Application.Games;
+using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
@@ -73,14 +74,17 @@ public sealed partial class GamesNativeAuthoringTests
     {
         public GamesWorkspacePage Page { get; }
         public CancellationToken TestCancellation { get; }
+        public Window Window => _window;
         private readonly Window _window;
         private bool _disposed;
         private Exception? _primaryFailure;
         public Mounted(Rig rig, int width = 1180, Func<CancellationToken, Task>? authorize = null,
-            CancellationToken? testCancellation = null, int height = 900)
+            CancellationToken? testCancellation = null, int height = 900,
+            GamesLevelDocumentRoute? levelDocument = null)
         {
             TestCancellation = testCancellation ?? rig.TestCancellation;
-            Page = new(rig.Paths, "native-authoring", authorize ?? (_ => Task.CompletedTask), TestCancellation);
+            Page = new(rig.Paths, "native-authoring", authorize ?? (_ => Task.CompletedTask), TestCancellation,
+                levelDocument: levelDocument);
             _window = new Window { Content = Page, Width = width, Height = height };
             _window.Show(); Refresh();
         }
