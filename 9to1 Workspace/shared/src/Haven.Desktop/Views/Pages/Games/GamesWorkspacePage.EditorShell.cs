@@ -974,7 +974,8 @@ internal sealed partial class GamesWorkspacePage
         _preferences = _preferences with
         {
             HierarchyWidth = _hierarchyWidth, InspectorWidth = _inspectorWidth,
-            AssetDrawerHeight = _assetDrawerHeight, AssetDrawer = _showAssetDrawer
+            AssetDrawerHeight = _assetDrawerHeight, AssetDrawer = _showAssetDrawer,
+            TreePinned = _treePinned, TreeSide = _treeSide
         };
         _layoutSaveTimer.Stop(); _layoutSaveTimer.Start();
     }
@@ -988,6 +989,8 @@ internal sealed partial class GamesWorkspacePage
             _inspectorWidth = Math.Clamp(_preferences.InspectorWidth ?? _inspectorWidth, 300, 520);
             _assetDrawerHeight = Math.Clamp(_preferences.AssetDrawerHeight ?? _assetDrawerHeight, 120, 400);
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
+            _treePinned = _preferences.TreePinned ?? _treePinned;
+            _treeSide = _preferences.TreeSide is "right" ? "right" : "left";
             ((GamesPanelSplitter)_controls["hierarchy-resize"]).SetValue(_hierarchyWidth);
             ((GamesPanelSplitter)_controls["inspector-resize"]).SetValue(_inspectorWidth);
             ((GamesPanelSplitter)_controls["asset-drawer-resize"]).SetValue(_assetDrawerHeight);

@@ -31,7 +31,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private sealed record Preferences(int Schema = 1, string? Executable = null,
         ProjectChoice[]? Projects = null, string? SelectedRoot = null, string? SelectedFile = null,
         double? HierarchyWidth = null, double? InspectorWidth = null, double? AssetDrawerHeight = null,
-        bool? AssetDrawer = null);
+        bool? AssetDrawer = null, bool? TreePinned = null, string? TreeSide = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;
@@ -1200,6 +1200,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         ClearAssetPreview();
         ClearPicturePreview();
         _runner.StateChanged -= OnEngineStateChanged;
+        _sceneTreePopup?.Dispose();
+        _sceneTreePopup = null;
         _embeddedHost.Dispose();
         _graphCanvas.SetGraph(null, null, new());
         DisposeProjectTaskPresentation();

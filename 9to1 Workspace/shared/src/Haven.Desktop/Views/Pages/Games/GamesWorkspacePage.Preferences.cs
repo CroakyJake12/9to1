@@ -183,7 +183,11 @@ internal sealed partial class GamesWorkspacePage
             HierarchyWidth = local.HierarchyWidth != baseline.HierarchyWidth ? local.HierarchyWidth : current.HierarchyWidth,
             InspectorWidth = local.InspectorWidth != baseline.InspectorWidth ? local.InspectorWidth : current.InspectorWidth,
             AssetDrawerHeight = local.AssetDrawerHeight != baseline.AssetDrawerHeight ? local.AssetDrawerHeight : current.AssetDrawerHeight,
-            AssetDrawer = local.AssetDrawer != baseline.AssetDrawer ? local.AssetDrawer : current.AssetDrawer
+            AssetDrawer = local.AssetDrawer != baseline.AssetDrawer ? local.AssetDrawer : current.AssetDrawer,
+            // The floating tree's pin and side are page preferences too. A side the owner
+            // snapped this page to is published; otherwise the latest saved side wins.
+            TreePinned = local.TreePinned != baseline.TreePinned ? local.TreePinned : current.TreePinned,
+            TreeSide = local.TreeSide != baseline.TreeSide ? local.TreeSide : current.TreeSide
         };
     }
 
@@ -202,6 +206,8 @@ internal sealed partial class GamesWorkspacePage
         foreach (var size in new[] { preferences.HierarchyWidth, preferences.InspectorWidth, preferences.AssetDrawerHeight })
             if (size is { } value && (!double.IsFinite(value) || value is < 100 or > 800))
                 throw new InvalidDataException("The Games workspace contains an invalid panel size. Its contents were preserved.");
+        if (preferences.TreeSide is { } side && side is not ("left" or "right"))
+            throw new InvalidDataException("The Games workspace contains an invalid floating tree side. Its contents were preserved.");
         var seen = new HashSet<string>(PreferencePathComparer);
         foreach (var project in preferences.Projects ?? [])
         {

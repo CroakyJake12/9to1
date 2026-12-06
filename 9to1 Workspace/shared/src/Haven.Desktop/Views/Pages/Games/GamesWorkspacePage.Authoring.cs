@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application.Games;
 using Haven.Desktop.Services;
 using CakeOS.Cui;
@@ -75,6 +76,9 @@ internal sealed partial class GamesWorkspacePage
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
     private bool _maximisedViewport;
+    private bool _treePinned, _treeFloating;
+    private string _treeSide = "left";
+    private GamesSceneTreePopup? _sceneTreePopup;
     private bool _preMaximiseOutliner = true, _preMaximiseDetails = true, _preMaximiseDrawer = true;
     private string _activeView = "projects";
     private bool _showProjects
@@ -158,6 +162,11 @@ internal sealed partial class GamesWorkspacePage
         }
         Mount("hierarchy-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: false)
         { Minimum = 170, Maximum = 460, Value = _hierarchyWidth });
+        // The floating Scene Tree keeps the authored hierarchy host's own list, search and
+        // add controls. Its own header supplies the drag affordance and the pin that keeps
+        // the panel open over the live engine surface.
+        Mount("scene-tree-pin", new Button());
+        Mount("scene-tree-drag", new Button());
         // A full 3D transform row labels Position/Rotation/Scale beside three
         // 62 px axis fields. A narrower inspector would clip the Z value, so the
         // panel keeps a minimum that still fits the dense editor layout.
@@ -276,7 +285,20 @@ internal sealed partial class GamesWorkspacePage
         Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
         Select("level-lighting").SelectedIndex = 0;
         Input("hierarchy-search").TextChanged += (_, _) => { if (!_presentingAuthoring) PresentAuthoringSelection(); };
-        var tiles = Select("asset-tiles");
+        // The floating Scene Tree is the SAME authored hierarchy host, presented in a real
+        // popup while the embedded engine's raised child owns the viewport area. The pin and
+        // the header drag are independent of the docked layout and never hide the engine.
+        var treeHost = AuthoredControl("games-scene-tree-panel");
+        var treeHeader = AuthoredControl("games-scene-tree-header");
+        if (treeHost is not null && treeHeader is not null)
+            _sceneTreePopup = new GamesSceneTreePopup(treeHost, treeHeader, _sceneViewportHost,
+                () => _treePinned, side => { _treeSide = side; PersistLayoutPreference(); });
+        ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
+        {
+            _treePinned = !_treePinned;
+            PersistLayoutPreference();
+            PresentAuthoring();
+        };        var tiles = Select("asset-tiles");
         tiles.DoubleTapped += async (_, _) => await OpenSelectedAssetAsync();
         tiles.KeyDown += async (_, e) =>
         {
@@ -1298,7 +1320,36 @@ internal sealed partial class GamesWorkspacePage
             : string.Join(" ", notices.Concat(string.IsNullOrEmpty(_authoringNotice) ? [] : new[] { _authoringNotice }));
         Label("scene-support", supportText);
         _bindings.Set("Games.SceneSupportTip", supportText);
+        PresentSceneTree();
     }
+
+    /// <summary>Present the Scene Tree in its live-viewport form: over the embedded engine's
+    /// raised child the authored host is a real popup surface, because page content over that
+    /// region is covered and hiding the engine would hide the game. Everywhere else the same
+    /// host stays in its authored grid cell. The pin is only offered while floating, and the
+    /// docked layout gives the hierarchy column back while the panel floats.</summary>
+    private void PresentSceneTree()
+    {
+        var floating = IsAuthoring && _showOutliner && _sceneTreePopup is not null
+            && (_enginePreview || _authoringVisible);
+        _bindings.Set("Games.SceneTreeFloating", floating);
+        CuiPropertyPresentation.Set(_controls["scene-tree-pin"], "Selected", _treePinned,
+            CuiPropertyLevel.Instance, "Games", order: 2);
+        ToolTip.SetTip(_controls["scene-tree-pin"], _treePinned
+            ? "Unpin the floating Scene Tree" : "Keep the floating Scene Tree open");
+        if (_sceneTreePopup is null) return;
+        if (floating) _sceneTreePopup.Show(_treeSide, _hierarchyWidth, _treePinned);
+        else _sceneTreePopup.Dismiss();
+        if (floating == _treeFloating) return;
+        _treeFloating = floating;
+        LayoutAuthoring(IsNarrowLayout);
+    }
+
+    /// <summary>Find an authored CUI control by its own id. It is the control the authored
+    /// document created, not a copy, so moving it keeps its bindings and handlers.</summary>
+    private Control? AuthoredControl(string name) => Content is not Control root ? null
+        : root.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(control => control.Name == name);
 
     /// <summary>Persists the start-up world through the real project.godot writer,
     /// preserving conflict detection and everything else in the file. This is the
@@ -1450,7 +1501,10 @@ internal sealed partial class GamesWorkspacePage
         // row set.
         _bindings.Set("Games.WideLayout", !narrow);
         _bindings.Set("Games.ViewportColumnSpan", 1);
-        if (narrow && Bounds.Width >= 700 && _showOutliner && _showDetails && !_maximisedViewport)
+        // A floating Scene Tree is no longer docked in the editor grid: its column hands the
+        // space to the live viewport, which is the point of floating it over the game.
+        var showTree = _showOutliner && !_treeFloating;
+        if (narrow && Bounds.Width >= 700 && showTree && _showDetails && !_maximisedViewport)
         {
             // At laptop widths stack the viewport above a single, taller row
             // shared by the tree and inspector. Very narrow windows still stack.
@@ -1466,8 +1520,8 @@ internal sealed partial class GamesWorkspacePage
             // A collapsed pane must hand its row back to the viewport; a static
             // three-row split would otherwise leave an empty band under the viewport.
             var stacked = _maximisedViewport ? "1fr 0 0"
-                : _showOutliner && _showDetails ? "42fr 34fr 24fr"
-                : _showOutliner ? "70fr 30fr 0"
+                : showTree && _showDetails ? "42fr 34fr 24fr"
+                : showTree ? "70fr 30fr 0"
                 : _showDetails ? "70fr 0 30fr"
                 : "1fr 0 0";
             _bindings.Set("Games.SceneColumns", "1fr");
@@ -1478,7 +1532,7 @@ internal sealed partial class GamesWorkspacePage
         }
         else
         {
-            var hierarchy = _showOutliner ? Math.Clamp((int)_hierarchyWidth, 170, 460) + " 4 " : "0 0 ";
+            var hierarchy = showTree ? Math.Clamp((int)_hierarchyWidth, 170, 460) + " 4 " : "0 0 ";
             var inspector = _showDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 300, 520) : " 0 0";
             _bindings.Set("Games.SceneColumns", hierarchy + "1fr" + inspector);
             _bindings.Set("Games.SceneRows", "1fr");

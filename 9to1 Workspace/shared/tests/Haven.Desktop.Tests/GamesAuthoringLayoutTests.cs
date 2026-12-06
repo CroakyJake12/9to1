@@ -155,7 +155,7 @@ public sealed partial class GamesNativeAuthoringTests
         Control Cell(Control child, string name) => child.GetVisualAncestors().OfType<Control>()
             .First(ancestor => ancestor.Name == "games-" + name);
         var viewportCell = Cell(viewport, "auto-185");
-        var hierarchyPane = Cell(hierarchyList, "auto-166");
+        var hierarchyPane = Cell(hierarchyList, "scene-tree-panel");
         var inspectorPane = Cell(inspector, "auto-216");
         Rect BoundsInPane(Control control)
         {

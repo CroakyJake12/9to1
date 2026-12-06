@@ -158,9 +158,12 @@
               <Container Row="2" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
                 <Container Row="0" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" ClipToBounds="True" id="games-auto-164">
                   <!-- Hierarchy -->
-                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="10 9" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-auto-166" Margin="4 0 0 0" CornerRadius="{Resource CuiCardRadius}" >
-                    <Container Row="0" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="3" id="games-auto-167">
-                      <Container Type="Vertical Stack" CellGap="1" VerticalAlignment="Center" id="games-auto-168">
+                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="10 9" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-scene-tree-panel" Margin="4 0 0 0" CornerRadius="{Resource CuiCardRadius}" >
+                    <Container Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto" CellGap="3" id="games-scene-tree-header">
+                      <Button id="games-scene-tree-drag" Column="0" Width="18" Height="26" MinWidth="18" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Drag the Scene Tree; release on either side to snap it there" AccessibleName="Move the floating Scene Tree" IsVisible="{Binding Games.SceneTreeFloating}">
+                        <Image Source="icon:grip" Width="14" Height="14" id="games-scene-tree-drag-icon" />
+                      </Button>
+                      <Container Type="Vertical Stack" CellGap="1" VerticalAlignment="Center" Column="1" id="games-auto-168">
                         <Text id="games-hierarchy-title" Text="Hierarchy" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
                         <Text id="games-scene-heading" FontSize="12" FontWeight="600" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                         <Container Type="Horizontal Stack" CellGap="6" id="games-auto-593">
@@ -168,11 +171,14 @@
                           <Text id="games-level-badge" FontSize="10" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Level}" VerticalAlignment="Center" />
                         </Container>
                       </Container>
-                      <Button id="games-hierarchy-add" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Add a scene object" AccessibleName="Add a scene object">
+                      <Button id="games-hierarchy-add" Column="2" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Add a scene object" AccessibleName="Add a scene object">
                         <Image Source="icon:plus" Width="14" Height="14" id="games-auto-174" />
                       </Button>
-                      <Button id="games-toggle-branch" Column="2" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Collapse or expand the selected branch" AccessibleName="Collapse or expand the selected scene branch">
+                      <Button id="games-toggle-branch" Column="3" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Collapse or expand the selected branch" AccessibleName="Collapse or expand the selected scene branch">
                         <Image Source="icon:chevron-down" Width="14" Height="14" id="games-auto-177" />
+                      </Button>
+                      <Button id="games-scene-tree-pin" Column="4" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Keep the floating Scene Tree open" AccessibleName="Pin the floating Scene Tree open" IsVisible="{Binding Games.SceneTreeFloating}">
+                        <Image Source="icon:pin" Width="14" Height="14" id="games-scene-tree-pin-icon" />
                       </Button>
                     </Container>
                     <Input id="games-hierarchy-search" Row="1" Type="Text" AccessibleName="Search scene objects" PlaceholderText="Search objects" FontSize="11" MinHeight="28" />
