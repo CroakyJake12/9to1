@@ -93,7 +93,7 @@ public sealed class CuiOwnedTemplateTests
             Assert.Equal(palette.TideColour, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiWorkspaceBrush"]).Color);
             Assert.Equal(palette.TideBase, Assert.IsType<SolidColorBrush>(resources["CuiShellBrush"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiChromeMaterial"]).Color);
-            Assert.Equal(palette.Panel, Assert.IsType<CuiMaterialBrush>(resources["CuiSurfaceMaterial"]).Tint);
+            Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiSurfaceMaterial"]).Color);
             Assert.NotEqual(palette.TideBase, palette.TideColour);
             Assert.True(CuiContrast.Ratio(palette.Text, palette.Panel) >= 4.5);
             Assert.True(CuiContrast.Ratio(palette.TextSoft, palette.Panel) >= 4.5);

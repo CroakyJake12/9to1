@@ -304,7 +304,6 @@ public static class CuiThemeResourceApplier
             : CuiThemeExpression.BaseControlRadius * expression.ControlRadiusScale * settings.DisplayScale);
         resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
         resources["CuiWorkspaceBrush"] = new SolidColorBrush(professional ? palette.TideColour : palette.TideBase);
-        var material = professional && !settings.HighContrast;
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
         // A scene viewport is an editing surface, not page chrome. Derive one
         // quiet neutral from the active light/dark appearance so the themed
@@ -312,22 +311,14 @@ public static class CuiThemeResourceApplier
         // high contrast keeps the palette's own extreme surface.
         resources["CuiSceneViewportBrush"] = new SolidColorBrush(settings.HighContrast ? WithAlpha(palette.TideBase, 255) :
             dark ? Color.FromRgb(0x15, 0x17, 0x1B) : Color.FromRgb(0xF5, 0xF7, 0xF9));
-        var floating = Color.FromRgb(
-            (byte)Math.Round(palette.Panel3.R + (255 - palette.Panel3.R) * (dark ? .055 : .70)),
-            (byte)Math.Round(palette.Panel3.G + (255 - palette.Panel3.G) * (dark ? .055 : .70)),
-            (byte)Math.Round(palette.Panel3.B + (255 - palette.Panel3.B) * (dark ? .055 : .70)));
-        resources["CuiWorkspaceMaterial"] = material
-            ? new CuiMaterialBrush(palette.TideColour, 1, 0, .022, tonalBase: true) : resources["CuiWorkspaceBrush"];
-        resources["CuiShellMaterial"] = material
-            ? new CuiMaterialBrush(palette.TideBase, 1, 0, .015, tonalBase: true) : resources["CuiBackgroundBrush"];
-        resources["CuiSurfaceMaterial"] = material
-            ? new CuiMaterialBrush(palette.Panel, .94, 8, .015) : resources["CuiPanelBrush"];
-        resources["CuiFloatingSurfaceMaterial"] = material
-            ? new CuiMaterialBrush(floating, .96, 8, .012) : resources["CuiPanel2Brush"];
-        // Popup structure and menu rows belong to CUI, including scaling and
-        // accessibility. Professional uses its strongly tinted backdrop surface;
-        // other themes and high contrast retain the existing opaque material.
-        resources["CuiPopupSurfaceBrush"] = material ? resources["CuiFloatingSurfaceMaterial"] : new SolidColorBrush(WithAlpha(palette.Panel2, 255));
+        // Professional uses crisp, opaque Atlas surfaces by default. The
+        // material roles remain as tokens; only an explicit theme experiment
+        // should opt them into backdrop sampling.
+        resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
+        resources["CuiShellMaterial"] = resources["CuiBackgroundBrush"];
+        resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
+        resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
+        resources["CuiPopupSurfaceBrush"] = new SolidColorBrush(WithAlpha(palette.Panel2, 255));
         // Distinct guaranteed-opaque semantic fallback for transparency negotiation. This is a plain
         // opaque solid brush, never the material surface (whose ISolidColorBrush.Color is Transparent);
         // TopLevel paints it only when per-pixel alpha cannot be negotiated.
