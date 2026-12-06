@@ -65,6 +65,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     internal bool IsSceneCreationOpen => _showSceneCreation;
     internal bool IsContentsViewOpen => _activeView == "assets";
     internal bool IsEmbeddedSurfaceOccluded => _embeddedHost.IsSurfaceOccluded;
+    internal bool IsEmbeddedSurfaceInputTransparent => _embeddedHost.IsSurfaceInputTransparent;
     internal bool IsRetiring => _retiring;
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };

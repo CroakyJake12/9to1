@@ -285,7 +285,9 @@ internal sealed partial class GamesWorkspacePage
         };
         tiles.AddHandler(PointerPressedEvent, (_, args) => BeginAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         tiles.AddHandler(PointerReleasedEvent, (_, args) => EndAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        tiles.PointerCaptureLost += (_, _) => _assetDrag = null;
+        // Losing the capture ends the drag, so the engine surface must get its
+        // pointer input region back even when no release reached this page.
+        tiles.PointerCaptureLost += (_, _) => CancelAssetDrag();
         ((GamesPanelSplitter)_controls["hierarchy-resize"]).ValueChanged += (_, _) =>
             ResizePane(horizontal: true, ((GamesPanelSplitter)_controls["hierarchy-resize"]).Value);
         ((GamesPanelSplitter)_controls["inspector-resize"]).ValueChanged += (_, _) =>

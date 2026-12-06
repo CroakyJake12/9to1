@@ -38,11 +38,23 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private bool _shapeUnavailable;
     private SurfaceOcclusionReason _surfaceOcclusion;
     private nint _hiddenHolder;
+    private bool _inputTransparent, _clippedInputTransparent;
 
     public event EventHandler? StateChanged;
     public event EventHandler? StopRequested;
     public bool HasRunLease => _run is not null;
     internal bool IsSurfaceOccluded => _surfaceOcclusion != SurfaceOcclusionReason.None;
+
+    /// <summary>The raised native engine child is drawn over the authoring
+    /// viewport and accepts pointer input across the same area, so a CUI drag
+    /// cannot track a release there. While a drag is armed this removes only
+    /// that child's input region; it keeps rendering and the same input region
+    /// returns when the drag ends.</summary>
+    internal bool IsSurfaceInputTransparent => _inputTransparent;
+
+    /// <summary>The platform shape extension could not confine the native
+    /// surface. Its raised child then owns pointer input across the window.</summary>
+    internal bool IsSurfaceShapeUnavailable => _shapeUnavailable;
     public bool IsReady => EmbeddedWindow is not null;
     public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
 
@@ -139,6 +151,19 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var next = occluded ? _surfaceOcclusion | reason : _surfaceOcclusion & ~reason;
         if (_surfaceOcclusion == next) return;
         _surfaceOcclusion = next;
+        _lastClip = null;
+        UpdateNativeClip();
+    }
+
+    /// <summary>Removes only the native engine child's pointer input region,
+    /// independently of its paint clip, so the page can follow a drag across
+    /// the viewport and receive the release. The engine keeps rendering and
+    /// the surface keeps the same visible paint area.</summary>
+    public void SetSurfaceInputTransparent(bool transparent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_inputTransparent == transparent) return;
+        _inputTransparent = transparent;
         _lastClip = null;
         UpdateNativeClip();
     }
@@ -276,31 +301,46 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             XMapWindowForClip(_clipDisplay, holder);
             XRaiseWindowForClip(_clipDisplay, holder);
         }
-        if (_clippedHolder == holder && _lastClip == clip) return;
-        var rectangles = clip.Width > 0 && clip.Height > 0
-            ? new[] { new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height) }
-            : Array.Empty<XShapeRectangle>();
+        if (_clippedHolder == holder && _lastClip == clip
+            && _clippedInputTransparent == _inputTransparent) return;
+        var shapes = SurfaceShapes(clip, _inputTransparent);
         // Keep the native holder and the engine child inside the visible
-        // drawing area, and include ShapeInput so the child cannot accept
-        // clicks outside the viewport. The Godot process keeps running.
-        ShapeSubtree(holder, rectangles);
+        // drawing area. Input follows the paint clip unless a page drag owns
+        // the pointer; the child then cannot accept clicks outside it either
+        // way. The Godot process keeps running.
+        ShapeSubtree(holder, shapes.Bounding, shapes.Input);
         XFlushForClip(_clipDisplay);
-        _clippedHolder = holder; _lastClip = clip;
+        _clippedHolder = holder; _lastClip = clip; _clippedInputTransparent = _inputTransparent;
     }
 
-    private void ShapeSubtree(nint window, XShapeRectangle[] rectangles, int depth = 0)
+    /// <summary>The bounding region always follows the visible clip; the input
+    /// region is empty only while a page drag claims the pointer. An empty
+    /// visible clip leaves both regions empty, so no child covers chrome.</summary>
+    internal static (XShapeRectangle[] Bounding, XShapeRectangle[] Input) SurfaceShapes(
+        PixelRect clip, bool inputTransparent)
+    {
+        if (clip.Width <= 0 || clip.Height <= 0) return ([], []);
+        var bounding = new[]
+        {
+            new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height)
+        };
+        return (bounding, inputTransparent ? [] : bounding);
+    }
+
+    private void ShapeSubtree(nint window, XShapeRectangle[] bounding, XShapeRectangle[] input, int depth = 0)
     {
         if (window == 0 || depth > 4) return;
-        foreach (var kind in new[] { 0 /* ShapeBounding */, 1 /* ShapeInput */ })
-            XShapeCombineRectangles(_clipDisplay, window, kind, 0, 0,
-                rectangles, rectangles.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        XShapeCombineRectangles(_clipDisplay, window, 0 /* ShapeBounding */, 0, 0,
+            bounding, bounding.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        XShapeCombineRectangles(_clipDisplay, window, 1 /* ShapeInput */, 0, 0,
+            input, input.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
         if (XQueryTreeForClip(_clipDisplay, window, out _, out _, out var children, out var count) == 0 || children == 0)
             return;
         try
         {
             var handles = new nint[(int)Math.Min(count, 32)];
             System.Runtime.InteropServices.Marshal.Copy(children, handles, 0, handles.Length);
-            foreach (var child in handles) ShapeSubtree(child, rectangles, depth + 1);
+            foreach (var child in handles) ShapeSubtree(child, bounding, input, depth + 1);
         }
         finally { XFreeForClip(children); }
     }
@@ -319,10 +359,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly struct XShapeRectangle(short x, short y, ushort width, ushort height)
+    internal readonly struct XShapeRectangle(short x, short y, ushort width, ushort height)
     {
-        private readonly short X = x, Y = y;
-        private readonly ushort Width = width, Height = height;
+        internal readonly short X = x, Y = y;
+        internal readonly ushort Width = width, Height = height;
     }
     [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")] private static extern nint XOpenDisplayForClip(nint display);
     [DllImport("libX11.so.6", EntryPoint = "XCloseDisplay")] private static extern int XCloseDisplayForClip(nint display);

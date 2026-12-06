@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
 using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Games;
 
 namespace Haven.Desktop.Tests;
 
@@ -136,6 +137,66 @@ public sealed partial class GamesNativeAuthoringTests
 
         Assert.Contains("res://picture.png", source);
         Assert.True(host.Page.HasDirtySource);
+        Assert.False(host.Page.IsEmbeddedSurfaceInputTransparent,
+            "Placing the asset left the page owning the engine surface's pointer input.");
+    }
+
+    [AvaloniaFact]
+    public async Task An_armed_asset_drag_takes_the_engine_surface_pointer_input_and_restores_it()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = DragRig();
+        await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("assets");
+        await host.Act("2d");
+        await host.Select("Picture");
+        await host.Act("source-pane");
+        var original = host.Get<TextBox>("source").Text;
+        await host.Act("2d");
+        await host.Select("Picture");
+
+        var start = Centre(host, TileItem(host, "picture.png"));
+        host.Window.MouseMove(start);
+        host.Window.MouseDown(start, MouseButton.Left);
+        Assert.True(host.Page.IsEmbeddedSurfaceInputTransparent,
+            "The drag did not take the pointer input from the raised engine surface.");
+
+        var outside = Centre(host, host.Get<Control>("authoring-nodes"));
+        host.Window.MouseMove(outside);
+        host.Window.MouseUp(outside, MouseButton.Left);
+        await host.SettleAsync(token);
+
+        Assert.False(host.Page.IsEmbeddedSurfaceInputTransparent,
+            "Releasing outside the viewport left the engine surface without pointer input.");
+        await host.Act("source-pane");
+        Assert.Equal(original, host.Get<TextBox>("source").Text);
+        Assert.False(host.Page.HasDirtySource);
+    }
+
+    [Fact]
+    public void An_armed_drag_keeps_the_paint_clip_and_removes_only_the_pointer_input_region()
+    {
+        var clip = new PixelRect(12, 34, 620, 460);
+        var ordinary = GodotEmbeddedGameHost.SurfaceShapes(clip, inputTransparent: false);
+        Assert.Single(ordinary.Bounding);
+        Assert.Single(ordinary.Input);
+
+        var dragging = GodotEmbeddedGameHost.SurfaceShapes(clip, inputTransparent: true);
+        var paint = Assert.Single(dragging.Bounding);
+        Assert.Equal(12, (int)paint.X);
+        Assert.Equal(34, (int)paint.Y);
+        Assert.Equal(620, (int)paint.Width);
+        Assert.Equal(460, (int)paint.Height);
+        Assert.Empty(dragging.Input);
+    }
+
+    [Fact]
+    public void A_fully_clipped_viewport_has_no_paint_or_input_region()
+    {
+        var shapes = GodotEmbeddedGameHost.SurfaceShapes(default, inputTransparent: false);
+        Assert.Empty(shapes.Bounding);
+        Assert.Empty(shapes.Input);
     }
 
     [AvaloniaFact]

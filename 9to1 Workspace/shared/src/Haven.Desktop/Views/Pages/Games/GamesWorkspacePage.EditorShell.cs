@@ -711,7 +711,17 @@ internal sealed partial class GamesWorkspacePage
             _sourceRevision, args.Pointer, args.GetPosition(Select("asset-tiles")));
         Select("asset-tiles").Focus();
         args.Pointer.Capture(Select("asset-tiles"));
-        Label("status", "Drag " + tile.Name + " onto the viewport to place it on the selected object.");
+        // The authoring viewport draws the raised native engine child, which
+        // otherwise consumes the pointer across its whole visible area. Release
+        // only that child's input region for the drag so the page sees the
+        // motion and release; the engine keeps rendering and the region returns
+        // with the drop or cancel.
+        _embeddedHost.SetSurfaceInputTransparent(true);
+        if (_embeddedHost.IsSurfaceShapeUnavailable && _embeddedHost.HasAttachedGame)
+            Label("status", "The engine surface owns the pointer in this window, so the drag cannot reach the viewport. "
+                + "Use Assign to object for " + tile.Name + ".");
+        else
+            Label("status", "Drag " + tile.Name + " onto the viewport to place it on the selected object.");
     }
 
     private void EndAssetDrag(PointerReleasedEventArgs args)
@@ -725,6 +735,15 @@ internal sealed partial class GamesWorkspacePage
         CancelAssetDrag();
         if (!moved || !overViewport) return;
         args.Handled = true;
+        // A real drag can outlast the action that started it. Dropping the
+        // request without saying so left the drag hint on screen and placed
+        // nothing. Report the wait instead of silently discarding the drop.
+        if (_busy || _loadingProject)
+        {
+            Label("status", "Wait for the current Games action to finish, then drag " + drag.Tile.Name
+                + " onto the viewport again.");
+            return;
+        }
         _pendingAssetDrop = new(drag.Tile, drag.ProjectRoot, drag.SourceSha, drag.Revision);
         _ = ActAsync("place-asset");
     }
@@ -732,6 +751,7 @@ internal sealed partial class GamesWorkspacePage
     private void CancelAssetDrag()
     {
         var drag = _assetDrag; _assetDrag = null;
+        _embeddedHost.SetSurfaceInputTransparent(false);
         drag?.Pointer.Capture(null);
     }
 
