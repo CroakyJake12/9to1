@@ -979,8 +979,8 @@ internal sealed partial class GamesWorkspacePage
                 : "Paused · authored scene")
             : _activeView == "ui" ? "UI · HUD" : _activeView == "2d" ? "2D · top view" : "3D") + projection);
         Label("viewport-space", _activeView == "ui" ? "Responsive" : "World");
-        Label("viewport-footer", _activeView == "ui" ? "CUI Visual Builder · authored scene controls · " + _hudCanvasDescription
-            : IsPreview ? "Preview state is separate from saved scene data." : (_selectedSceneNode ?? "No object selected") + " · project scene coordinates");
+        _bindings.Set("Games.ViewportFooterVisible", _activeView == "ui" && !IsPreview);
+        Label("viewport-footer", _hudCanvasDescription);
         Label("preview-info", _enginePreview
             ? !_runner.IsRunning ? "Starting the saved scene inside Games. Runtime state is separate from authored scene files."
                 : _runner.IsPaused ? "The game process is paused. Resume continues the current run. Runtime state is separate from authored scene files."
@@ -1079,8 +1079,10 @@ internal sealed partial class GamesWorkspacePage
         var selected = SelectedSceneNode();
         PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
-        Label("entity-type", selected is null ? "" : (selected.Type ?? "Linked scene instance")
-            + (selected.NodePath is "." or "" ? "" : " · " + selected.NodePath));
+        var entityDetail = selected is null ? "" : (selected.Type ?? "Linked scene instance")
+            + (selected.NodePath is "." or "" ? "" : " · " + selected.NodePath);
+        Label("entity-type", entityDetail);
+        ToolTip.SetTip(_controls["entity-role"], selected is null ? null : entityDetail);
         Label("entity-role", selected is null ? "" : SceneGraphType(selected.Type));
         var identity = selected is null ? null : _sceneDocument!.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath + "\0" + _sceneDocument.SourceSha256 + "\0" + selected.NodePath;
         var newIdentity = identity != _inspectorIdentity;
@@ -1244,7 +1246,8 @@ internal sealed partial class GamesWorkspacePage
         var levelRuntimeReady = _project?.Files.Any(file =>
             string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) == true;
         Label("level-runtime-state", levelRuntimeReady ? "Level runtime ready" : "Runtime not set up");
-        Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved scene draft" : "Saved scene source");
+        _bindings.Set("Games.SceneDraftStateVisible", IsSceneSource && HasDirtySource);
+        Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved" : "Saved scene source");
         Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Outliner");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
         foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "projection-perspective" or "projection-orthographic")))
