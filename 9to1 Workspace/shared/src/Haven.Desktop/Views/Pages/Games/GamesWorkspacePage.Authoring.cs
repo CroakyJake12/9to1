@@ -357,8 +357,10 @@ internal sealed partial class GamesWorkspacePage
     /// Manage Game destination. Opening the panel is not a destination change, so
     /// a creation route that reveals the Scene viewport keeps the form it is
     /// completing. An automatically shown first-level form was never opened from
-    /// a destination and is left alone. Unlike CloseSceneCreation this neither
-    /// reports "closed" nor restores focus into an opener on another page.</summary>
+    /// a destination and is left alone. Unlike CloseSceneCreation this does not
+    /// restore focus into an opener on another page, but it still reports the
+    /// dismissal: otherwise the footer kept asking the owner to fill in a form
+    /// that was no longer on screen.</summary>
     private void DismissSceneCreationForDestination(string destination)
     {
         if (!_showSceneCreation || _sceneCreationOrigin.Length == 0) return;
@@ -367,6 +369,7 @@ internal sealed partial class GamesWorkspacePage
         _showSceneCreation = false;
         _pendingFocus = null;
         ForgetContentsDestination();
+        Label("status", "Create level closed. No project file was changed.");
     }
 
     // The Scene destination is not a viewport kind. Showing the creation form must

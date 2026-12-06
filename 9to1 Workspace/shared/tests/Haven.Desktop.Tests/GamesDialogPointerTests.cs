@@ -364,6 +364,8 @@ public sealed class GamesDialogPointerTests
             "Changing Manage Game destination must dismiss the temporary Create level dialog.");
         Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
             button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
+        // The footer must not keep asking for a form that is no longer painted.
+        Assert.StartsWith("Create level closed.", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
 
         // Returning to Contents starts from a clean browser, not a resurrected
         // dialog or a stale suggested path.
@@ -371,6 +373,7 @@ public sealed class GamesDialogPointerTests
         await SettleAsync(host);
         Assert.False(host.Page.IsSceneCreationOpen);
         Assert.True(host.Page.IsContentsViewOpen);
+        Assert.DoesNotContain("Choose the new level", host.Get<TextBlock>("status").Text, StringComparison.Ordinal);
         host.Click(host.Get<Button>("contents-create-level"));
         await SettleAsync(host);
         Assert.True(host.Page.IsSceneCreationOpen);
