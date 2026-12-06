@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Haven.Application.Games;
 using Haven.Desktop.Services;
+using Haven.Infrastructure.Games;
 using HavenOS.Files.Browsing;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -1221,6 +1222,39 @@ internal sealed partial class GamesWorkspacePage
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
         Label("diagnostic-summary", "Collecting run output…");
         Present();
+    }
+
+    /// <summary>A scene that references a file the engine has not imported still
+    /// launches, but draws nothing. Run the existing headless import once so the
+    /// first Play shows the saved scene; a repeat Play does no work because the
+    /// sidecar then exists, and a failed import reports its own error instead of
+    /// leaving a blank viewport.</summary>
+    private async Task PrepareImportedAssetsAsync(string sceneRelativePath, CancellationToken token)
+    {
+        var outstanding = GodotAssetImports.Outstanding(Project().Root, sceneRelativePath);
+        if (outstanding.Count == 0) return;
+        var named = string.Join(", ", outstanding.Take(2));
+        if (outstanding.Count > 2) named += $" and {outstanding.Count - 2} more";
+        Label("status", $"Preparing {named} for Play. The engine imports a new asset once…");
+        BeginRunOutput();
+        var generation = _runGeneration;
+        using var progress = new CoalescedRunProgress(value =>
+        { if (!_disposed && _receivingRunOutput && generation == _runGeneration) Input("output").Text = value; });
+        var result = await _runner.RunAsync(Executable(), Project().Root, GodotLaunchMode.Check, progress, token);
+        if (result.Stopped)
+            throw new InvalidOperationException("Importing the project's assets was stopped. Play again when ready.");
+        if (result.ExitCode != 0)
+        {
+            PresentRunResult(result);
+            throw new InvalidOperationException("The project's imported assets could not be prepared. Fix the reported error, then Play again.");
+        }
+        var remaining = GodotAssetImports.Outstanding(Project().Root, sceneRelativePath);
+        if (remaining.Count > 0)
+        {
+            PresentRunResult(result);
+            throw new InvalidOperationException(
+                $"{remaining[0]} still has no engine import. Use Import / check on that file, then Play again.");
+        }
     }
 
     private void PresentRunResult(GodotRunResult result)

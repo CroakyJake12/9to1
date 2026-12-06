@@ -511,6 +511,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                 throw new InvalidOperationException("The scene changed on disk while the game host was opening. Reload and review it before starting the engine.");
                             DemandUnchangedSource(launchRevision); DemandSaved();
                             if (!ReferenceEquals(_source, displayed)) throw new InvalidOperationException("The preview source changed before engine launch.");
+                            await PrepareImportedAssetsAsync(displayed.RelativePath, runCancellation.Token);
                             engineLease = _embeddedHost.AcquireRun(out var target);
                             embedded = target;
                         }

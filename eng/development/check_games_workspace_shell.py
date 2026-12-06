@@ -371,6 +371,13 @@ def main() -> int:
     if "1 /* ShapeInput */" in host or "window, ShapeClip," in host:
         failures.append("a paint-only ShapeClip constant is used as the input region")
 
+    browsing_source = (GAMES / "GamesWorkspacePage.Browsing.cs").read_text(encoding="utf-8")
+    page_source = (GAMES / "GamesWorkspacePage.cs").read_text(encoding="utf-8")
+    if "PrepareImportedAssetsAsync(displayed.RelativePath" not in page_source:
+        failures.append("Play does not prepare newly imported assets before the engine run")
+    if "GodotAssetImports.Outstanding" not in browsing_source:
+        failures.append("Play cannot tell whether the scene's assets were imported")
+
     failures.extend(check_project_formats(text))
 
     if failures:
