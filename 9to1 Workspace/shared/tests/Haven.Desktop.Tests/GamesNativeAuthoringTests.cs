@@ -92,10 +92,10 @@ public sealed partial class GamesNativeAuthoringTests
         public async Task Open(Rig rig)
         { await Page.InitializeAsync(TestCancellation); await Page.OpenProjectAsync(rig.Project, TestCancellation); await Act("3d"); }
         public async Task Act(string action) { await Page.ActAsync(action); Refresh(); }
-        public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>()
+        public T Get<T>(string name) where T : Control => Page.AuthoredControls().OfType<T>()
             .SingleOrDefault(x => x.Name == "games-" + name)
             ?? throw new InvalidOperationException("The native Games visual tree has no control named games-" + name
-                + ". Materialized controls: " + string.Join(", ", Page.GetVisualDescendants().OfType<Control>()
+                + ". Materialized controls: " + string.Join(", ", Page.AuthoredControls().OfType<Control>()
                     .Select(control => control.Name).Where(controlName => controlName is not null)
                     .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
         public GamesSceneViewport Viewport => Page.GetVisualDescendants().OfType<GamesSceneViewport>().Single();

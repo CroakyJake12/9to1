@@ -64,11 +64,11 @@ internal static class GamesNativeEmptyProjectProbe
         GamesEmbeddedWindowEvidence.Receipt? authoring = null, reopenedAuthoring = null, play = null;
         var reopened = false; var playedSelectedScene = false; var stopped = false;
 
-        T Get<T>(string key) where T : Control => page!.GetVisualDescendants().OfType<T>()
+        T Get<T>(string key) where T : Control => page!.AuthoredControls().OfType<T>()
             .Single(control => control.Name == "games-" + key);
-        string? Text(string key) => page?.GetVisualDescendants().OfType<TextBlock>()
+        string? Text(string key) => page?.AuthoredControls().OfType<TextBlock>()
             .FirstOrDefault(control => control.Name == "games-" + key)?.Text;
-        bool Visible(string key) => page?.GetVisualDescendants().OfType<Control>()
+        bool Visible(string key) => page?.AuthoredControls().OfType<Control>()
             .Any(control => control.Name == "games-" + key && control.IsEffectivelyVisible) == true;
         GodotSourceSnapshot? DisplayedSource() => page is null ? null : typeof(GamesWorkspacePage)
             .GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(page) as GodotSourceSnapshot;

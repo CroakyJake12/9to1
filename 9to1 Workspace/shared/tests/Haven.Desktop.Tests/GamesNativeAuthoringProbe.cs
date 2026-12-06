@@ -685,7 +685,7 @@ internal static class GamesNativeAuthoringProbe
     }
 
     private static T Find<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
+        page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + key);
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
     private static void Require(bool condition, string message)

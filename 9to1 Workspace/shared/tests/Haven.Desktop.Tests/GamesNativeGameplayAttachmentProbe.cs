@@ -42,7 +42,7 @@ internal static class GamesNativeGameplayAttachmentProbe
         string FilePath(string relative) => Path.Combine(context.ProjectRoot, relative);
         GodotSourceSnapshot? Source() => typeof(GamesWorkspacePage)
             .GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(page) as GodotSourceSnapshot;
-        bool Visible(string key) => page.GetVisualDescendants().OfType<Control>()
+        bool Visible(string key) => page.AuthoredControls().OfType<Control>()
             .Any(control => control.Name == "games-" + key && control.IsEffectivelyVisible);
         string Output() => (context.Control("output") as TextBox)?.Text ?? "";
         string? SelectedType() => ToolTip.GetTip(context.Control("entity-role")) as string;

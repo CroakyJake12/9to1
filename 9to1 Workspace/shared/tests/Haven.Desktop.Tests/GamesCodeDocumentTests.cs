@@ -60,7 +60,7 @@ public sealed class GamesCodeDocumentTests
 
     private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
     {
-        var match = page.GetVisualDescendants().OfType<T>().SingleOrDefault(control => control.Name == "games-" + key);
+        var match = page.AuthoredControls().OfType<T>().SingleOrDefault(control => control.Name == "games-" + key);
         return match ?? throw new InvalidOperationException("No materialized control named games-" + key + ". Materialized: "
             + string.Join(", ", page.GetVisualDescendants().OfType<Control>().Select(control => control.Name)
                 .Where(name => name is not null).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));

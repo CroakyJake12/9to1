@@ -120,7 +120,7 @@ public sealed class GamesProjectSettingsTests
 
     private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
     {
-        var matches = page.GetVisualDescendants().OfType<T>().Where(c => c.Name == "games-" + key).ToArray();
+        var matches = page.AuthoredControls().OfType<T>().Where(c => c.Name == "games-" + key).ToArray();
         return matches.Length == 1 ? matches[0]
             : throw new InvalidOperationException($"Expected one mounted {typeof(T).Name} named games-{key}; found {matches.Length}. "
                 + "Materialized controls: " + string.Join(", ", page.GetVisualDescendants().OfType<Control>()

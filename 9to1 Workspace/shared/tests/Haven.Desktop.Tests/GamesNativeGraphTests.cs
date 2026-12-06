@@ -65,7 +65,7 @@ public sealed class GamesNativeGraphTests
         }
         public GamesGraphCanvas Canvas => _canvas ??= Get<GamesGraphCanvas>("graph-canvas");
         public TextBox Source => _source ??= Get<TextBox>("source");
-        public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + name);
+        public T Get<T>(string name) where T : Control => Page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + name);
         public void Refresh()
         {
             Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();

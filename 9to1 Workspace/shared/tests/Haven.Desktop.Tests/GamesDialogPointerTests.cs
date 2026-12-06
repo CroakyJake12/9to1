@@ -70,7 +70,7 @@ public sealed class GamesDialogPointerTests
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             _window.UpdateLayout();
         }
-        public T Get<T>(string key) where T : Control => Page.GetVisualDescendants().OfType<T>()
+        public T Get<T>(string key) where T : Control => Page.AuthoredControls().OfType<T>()
             .SingleOrDefault(control => control.Name == "games-" + key)
             ?? throw new InvalidOperationException("The Games visual tree has no control named games-" + key + ".");
         public Visual? Hit(Point point) => _window.InputHitTest(point) as Visual;

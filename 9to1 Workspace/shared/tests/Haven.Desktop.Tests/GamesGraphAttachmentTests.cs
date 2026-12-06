@@ -80,7 +80,7 @@ public sealed class GamesGraphAttachmentTests
             _window = new Window { Content = Page, Width = 1500, Height = 1100 }; _window.Show(); Refresh();
         }
         public TextBox Source => _source ?? throw new InvalidOperationException("Materialize the real source editor in Development first.");
-        public T Get<T>(string key) where T : Control => Page.GetVisualDescendants().OfType<T>()
+        public T Get<T>(string key) where T : Control => Page.AuthoredControls().OfType<T>()
             .SingleOrDefault(control => control.Name == "games-" + key)
             ?? throw new InvalidOperationException("The native Games visual tree has no control named games-" + key + ".");
         public void Refresh()

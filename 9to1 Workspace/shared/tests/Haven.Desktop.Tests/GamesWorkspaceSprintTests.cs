@@ -113,10 +113,10 @@ public sealed class GamesWorkspaceSprintTests
     }
     private static T Control<T>(GamesWorkspacePage page, string key) where T : Control
     {
-        var matches = page.GetVisualDescendants().OfType<T>().Where(c => c.Name == "games-" + key).ToArray();
+        var matches = page.AuthoredControls().OfType<T>().Where(c => c.Name == "games-" + key).ToArray();
         return matches.Length == 1 ? matches[0]
             : throw new InvalidOperationException($"Expected one mounted {typeof(T).Name} named games-{key}; found {matches.Length}. "
-                + "Materialized controls: " + string.Join(", ", page.GetVisualDescendants().OfType<Control>()
+                + "Materialized controls: " + string.Join(", ", page.AuthoredControls().OfType<Control>()
                     .Select(c => c.Name).Where(name => name is not null).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
     }
     private static IStorageFile StorageFile(string path)

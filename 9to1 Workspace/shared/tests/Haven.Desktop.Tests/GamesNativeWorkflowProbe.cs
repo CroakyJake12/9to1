@@ -438,7 +438,7 @@ public static class GamesNativeWorkflowProbe
     }
 
     private static T Find<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.GetVisualDescendants().OfType<T>().Single(x => x.Name == "games-" + key);
+        page.AuthoredControls().OfType<T>().Single(x => x.Name == "games-" + key);
 
     private static async Task SettleAsync(Window window, CancellationToken token)
     {

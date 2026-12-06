@@ -241,7 +241,7 @@ public sealed class GamesProjectTaskPageTests
         private readonly GamesWorkspacePage _page;
         internal Mounted(GamesWorkspacePage page) { _page = page; _window = new() { Content = page, Width = 1180, Height = 900 }; _window.Show(); Layout(); }
         internal void Layout() { Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
-        internal T Get<T>(string name) where T : Control => _page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + name);
+        internal T Get<T>(string name) where T : Control => _page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + name);
         public void Dispose() => _window.Close();
     }
     private sealed class HeldReadWorkspace : IGodotProjectWorkspace

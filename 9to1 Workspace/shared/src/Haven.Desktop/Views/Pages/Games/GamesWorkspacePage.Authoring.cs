@@ -292,7 +292,8 @@ internal sealed partial class GamesWorkspacePage
         var treeHeader = AuthoredControl("games-scene-tree-header");
         if (treeHost is not null && treeHeader is not null)
             _sceneTreePopup = new GamesSceneTreePopup(treeHost, treeHeader, _sceneViewportHost,
-                () => _treePinned, side => { _treeSide = side; PersistLayoutPreference(); });
+                () => _treePinned, side => { _treeSide = side; PersistLayoutPreference(); },
+                toggle: AuthoredControl("games-outliner-toggle"), dismissed: OnSceneTreeDismissed);
         ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
         {
             _treePinned = !_treePinned;
@@ -1338,11 +1339,42 @@ internal sealed partial class GamesWorkspacePage
         ToolTip.SetTip(_controls["scene-tree-pin"], _treePinned
             ? "Unpin the floating Scene Tree" : "Keep the floating Scene Tree open");
         if (_sceneTreePopup is null) return;
-        if (floating) _sceneTreePopup.Show(_treeSide, _hierarchyWidth, _treePinned);
+        if (floating) _sceneTreePopup.Show(_treeSide, _hierarchyWidth);
         else _sceneTreePopup.Dismiss();
         if (floating == _treeFloating) return;
         _treeFloating = floating;
         LayoutAuthoring(IsNarrowLayout);
+    }
+
+    /// <summary>A click into the canvas or Escape closed an unpinned floating tree. Turning its
+    /// launcher off keeps the panel closed until the owner opens it again; a close this page
+    /// requested (leaving the scene, hiding the pane) never rewrites the launcher state.</summary>
+    private void OnSceneTreeDismissed()
+    {
+        if (!_showOutliner) return;
+        _showOutliner = false;
+        _treeFloating = false;
+        _bindings.Set("Games.Outliner", false);
+        _bindings.Set("Games.SceneTreeFloating", false);
+        LayoutAuthoring(IsNarrowLayout);
+    }
+
+    /// <summary>Every materialized authored control. While the Scene Tree floats it is a real
+    /// platform popup and no longer a visual descendant of this page; callers that resolve
+    /// authored controls by name include the SAME host rather than a second tree.</summary>
+    internal IEnumerable<Control> AuthoredControls()
+    {
+        // A native popup surface re-parents the SAME authored host out of this page, so the
+        // page's own tree no longer reaches it. Yield each control once even if the platform
+        // hosts the popup inside the page (overlay fallback), so a lookup by name never
+        // matches the same control twice.
+        var seen = new HashSet<Control>(ReferenceEqualityComparer.Instance);
+        foreach (var control in this.GetVisualDescendants().OfType<Control>())
+            if (seen.Add(control)) yield return control;
+        if (_sceneTreePopup is not { IsOpen: true } popup) yield break;
+        if (seen.Add(popup.Host)) yield return popup.Host;
+        foreach (var control in popup.Host.GetVisualDescendants().OfType<Control>())
+            if (seen.Add(control)) yield return control;
     }
 
     /// <summary>Find an authored CUI control by its own id. It is the control the authored
@@ -1504,6 +1536,9 @@ internal sealed partial class GamesWorkspacePage
         // A floating Scene Tree is no longer docked in the editor grid: its column hands the
         // space to the live viewport, which is the point of floating it over the game.
         var showTree = _showOutliner && !_treeFloating;
+        // The splitter belongs to the docked column only. A floating tree is not in the grid,
+        // so its resize handle must not paint over the viewport's edge.
+        _bindings.Set("Games.HierarchyResizeVisible", showTree && !narrow);
         if (narrow && Bounds.Width >= 700 && showTree && _showDetails && !_maximisedViewport)
         {
             // At laptop widths stack the viewport above a single, taller row

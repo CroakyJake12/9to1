@@ -247,7 +247,7 @@ public sealed class GamesAssetPickerAdmissionTests
         internal Task Track(Task task) { _pending.Add(task); return task; }
         internal void Refresh() { Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
         internal T Get<T>(string key) where T : Control =>
-            Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
+            Page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + key);
         public void Dispose()
         {
             if (_pending.Any(task => !task.IsCompleted))

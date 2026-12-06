@@ -35,8 +35,10 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private readonly Control _host;
     private readonly Control _header;
     private readonly Control _anchor;
+    private readonly Control? _toggle;
     private readonly Func<bool> _isPinned;
     private readonly Action<string> _sideChanged;
+    private readonly Action? _dismissed;
     private readonly Border _frame;
     private readonly Popup _popup;
     private readonly EventHandler<PointerPressedEventArgs> _ownerPointerPressed;
@@ -44,7 +46,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private readonly EventHandler<PointerPressedEventArgs> _headerPointerPressed;
     private readonly EventHandler<PointerEventArgs> _headerPointerMoved;
     private readonly EventHandler<PointerReleasedEventArgs> _headerPointerReleased;
-    private Panel? _dock;
+    private Control? _dock;
     private int _dockIndex;
     private TopLevel? _owner;
     private IInputElement? _restoreFocus;
@@ -57,13 +59,15 @@ internal sealed class GamesSceneTreePopup : IDisposable
     /// <summary>The authored hierarchy host this presentation moves. It is the same instance
     /// the docked layout shows, so selection, search and rows are shared, not duplicated.</summary>
     public GamesSceneTreePopup(Control host, Control header, Control anchor,
-        Func<bool> isPinned, Action<string> sideChanged)
+        Func<bool> isPinned, Action<string> sideChanged, Control? toggle = null, Action? dismissed = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _header = header ?? throw new ArgumentNullException(nameof(header));
         _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor));
+        _toggle = toggle;
         _isPinned = isPinned ?? throw new ArgumentNullException(nameof(isPinned));
         _sideChanged = sideChanged ?? throw new ArgumentNullException(nameof(sideChanged));
+        _dismissed = dismissed is null ? null : () => dismissed();
         _ownerPointerPressed = OnOwnerPointerPressed;
         _keyDown = OnKeyDown;
         _headerPointerPressed = OnHeaderPointerPressed;
@@ -105,34 +109,88 @@ internal sealed class GamesSceneTreePopup : IDisposable
     /// <summary>Whether the floating presentation currently owns the authored host.</summary>
     public bool IsOpen => _open;
 
+    /// <summary>The authored hierarchy host this presentation moves. It is the same instance
+    /// the docked layout shows, so selection, search and rows are shared, not duplicated.</summary>
+    public Control Host => _host;
+
     /// <summary>Where the floating tree currently sits against the viewport.</summary>
     public string Side { get; private set; } = "left";
 
     /// <summary>Show the authored Scene Tree over the live viewport, at the resolved side and
     /// size. Repeated calls reposition the SAME host without re-parenting it.</summary>
-    public void Show(string side, double width, bool pinned)
+    public void Show(string side, double width)
     {
         if (_disposed) return;
         Side = string.Equals(side, "right", StringComparison.Ordinal) ? "right" : "left";
         _width = Math.Clamp(width, 210, 420);
-        if (!_open) Open(pinned);
-        else Place();
+        if (!_open) Open();
+        else
+        {
+            // The page can present before this control is attached. Attach the owner-window
+            // dismissal handler as soon as the window exists, then keep placing the panel.
+            AttachOwnerHandler();
+            Place();
+            TryOpen();
+        }
     }
 
-    /// <summary>Close the floating tree and restore the SAME authored host to its grid cell.</summary>
-    public void Dismiss()
+    /// <summary>Open the real surface once the anchor is in a window. Presenting before the
+    /// page is attached must not leave the tree silently closed for the rest of the session.</summary>
+    private void TryOpen()
     {
-        if (!_open || _dismissing) return;
+        if (!_open || _popup.IsOpen) return;
+        if (TopLevel.GetTopLevel(_anchor) is null)
+        {
+            // Retry from the anchor's own layout pass; it is the first point at which the
+            // page is genuinely in a window. Subscribed once and removed on success.
+            _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
+            _anchor.LayoutUpdated += OnAnchorLayoutUpdated;
+            return;
+        }
+        _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
+        _popup.Open();
+    }
+
+    private void OnAnchorLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_open || _popup.IsOpen)
+        {
+            _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
+            return;
+        }
+        if (TopLevel.GetTopLevel(_anchor) is null) return;
+        _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
+        _popup.Open();
+    }
+
+    /// <summary>Close the floating tree and restore the SAME authored host to its grid cell.
+    /// The page calls this when authoring ends or the owner hides the pane; it never rewrites
+    /// the owner's launcher preference.</summary>
+    public void Dismiss() => DismissCore(restoreFocus: true);
+
+    private bool DismissCore(bool restoreFocus)
+    {
+        if (!_open || _dismissing) return false;
         _dismissing = true;
         try
         {
             _open = false;
             DetachOwnerHandler();
+            _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
             if (_popup.IsOpen) _popup.Close();
             MoveBackToDock();
-            RestoreFocus();
+            if (restoreFocus) RestoreFocus();
+            return true;
         }
         finally { _dismissing = false; }
+    }
+
+    private void DismissFromOwner(bool restoreFocus)
+    {
+        if (!DismissCore(restoreFocus)) return;
+        // A genuine outside click or Escape closed the panel: turn its launcher off so the next
+        // ordinary presentation does not immediately reopen what the owner just dismissed.
+        _dismissed?.Invoke();
     }
 
     /// <summary>Re-resolve the panel's bounds after a viewport resize or a preference change.</summary>
@@ -152,18 +210,20 @@ internal sealed class GamesSceneTreePopup : IDisposable
         return !_frame.IsVisualAncestorOf(source) && !ReferenceEquals(source, _frame);
     }
 
-    private void Open(bool pinned)
+    private void Open()
     {
-        _dock = _host.Parent as Panel;
-        _dockIndex = _dock is null ? 0 : Math.Max(0, _dock.Children.IndexOf(_host));
-        _dock?.Children.Remove(_host);
+        // The authored panel lives in a CUI cell (a Border) in the real page and in a Grid in
+        // the focused tests. Detach from the actual visual slot first: setting the popup
+        // frame's child alone would leave the panel in the old slot's visual collection too.
+        var slot = _host.GetVisualParent() as Control;
+        _dock = slot;
+        _dockIndex = slot is Panel panel ? Math.Max(0, panel.Children.IndexOf(_host)) : 0;
+        Detach(slot, _host);
         _frame.Child = _host;
-        _owner = TopLevel.GetTopLevel(_anchor);
-        _owner?.AddHandler(InputElement.PointerPressedEvent, _ownerPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _restoreFocus = _owner?.FocusManager?.GetFocusedElement();
         _open = true;
+        AttachOwnerHandler();
         Place();
-        if (!_popup.IsOpen) _popup.Open();
+        TryOpen();
         // Keyboard navigation starts in the tree's own search field, so opening the panel is
         // immediately usable by typing and Escape still reaches this host.
         Dispatcher.UIThread.Post(() =>
@@ -175,6 +235,33 @@ internal sealed class GamesSceneTreePopup : IDisposable
                 search.Focus(NavigationMethod.Pointer);
             else _host.Focus();
         });
+    }
+
+    private static void Detach(Control? owner, Control child)
+    {
+        switch (owner)
+        {
+            case Panel panel:
+                panel.Children.Remove(child);
+                break;
+            case Decorator decorator when ReferenceEquals(decorator.Child, child):
+                decorator.Child = null;
+                break;
+            case ContentControl content when ReferenceEquals(content.Content, child):
+                content.Content = null;
+                break;
+        }
+    }
+
+    private void AttachOwnerHandler()
+    {
+        if (_owner is not null) return;
+        _owner = TopLevel.GetTopLevel(_anchor);
+        if (_owner is null) return;
+        _owner.AddHandler(InputElement.PointerPressedEvent, _ownerPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // The owner's focus at first presentation: closing or dismissing the tree returns
+        // keyboard focus to the surface the owner was using before it opened.
+        _restoreFocus ??= _owner.FocusManager?.GetFocusedElement();
     }
 
     private void Place()
@@ -203,8 +290,18 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _frame.Child = null;
         _frame.Width = double.NaN;
         _frame.MaxHeight = double.PositiveInfinity;
-        if (!ReferenceEquals(_host.Parent, _dock))
-            _dock.Children.Insert(Math.Min(_dockIndex, _dock.Children.Count), _host);
+        switch (_dock)
+        {
+            case Panel panel when !panel.Children.Contains(_host):
+                panel.Children.Insert(Math.Min(_dockIndex, panel.Children.Count), _host);
+                break;
+            case Decorator decorator when !ReferenceEquals(decorator.Child, _host):
+                decorator.Child = _host;
+                break;
+            case ContentControl content when !ReferenceEquals(content.Content, _host):
+                content.Content = _host;
+                break;
+        }
     }
 
     private void RestoreFocus()
@@ -220,10 +317,20 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private void OnOwnerPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!_open || _isPinned() || _dismissing) return;
-        // A press in the owning window is never inside a real popup surface. The launcher's
-        // own action then reconciles the panel, so dismissing here never fights that toggle.
-        Dismiss();
+        // A press inside the popup's own surface is not an outside dismissal. The real popup
+        // delivers its pointer input in a separate window, but an overlay fallback (and the
+        // headless platform) routes through the owner, so check the surface explicitly.
+        if (e.Source is Visual source && IsWithin(_frame, source)) return;
+        // The Scene Tree launcher is a toggle: its own action closes and opens the panel, so
+        // dismissing here too would make the click reopen what it just closed.
+        if (_toggle is not null && e.Source is Visual opener && IsWithin(_toggle, opener)) return;
+        // The click that dismisses is also the click the owner aimed at the canvas or a tool,
+        // so do not restore the tree's old focus over the target's own focus.
+        DismissFromOwner(restoreFocus: false);
     }
+
+    private static bool IsWithin(Control ancestor, Visual source) =>
+        ReferenceEquals(ancestor, source) || ancestor.IsVisualAncestorOf(source);
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
@@ -232,7 +339,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         // A pinned tree stays open until the owner unpins it; Escape only returns keyboard
         // focus to the owning surface instead of discarding a tree the owner is using.
         if (_isPinned()) RestoreFocus();
-        else Dismiss();
+        else DismissFromOwner(restoreFocus: true);
     }
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs e)

@@ -672,7 +672,7 @@ internal sealed class GamesNativeProjectTaskEditProbe
         typeof(GamesWorkspacePage).GetField("_projectTasks", PrivateInstance)?.GetValue(page) as IGamesProjectTaskSession
         ?? throw new InvalidOperationException("The original Games task borrower is unavailable.");
     private static T GamesControl<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
+        page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + key);
     private static T? TaskControlOrNull<T>(SpaceTaskWidgetPage page, string name) where T : Control =>
         page.GetVisualDescendants().OfType<T>().SingleOrDefault(control => control.Name == name);
     private static T TaskControl<T>(SpaceTaskWidgetPage page, string name) where T : Control =>

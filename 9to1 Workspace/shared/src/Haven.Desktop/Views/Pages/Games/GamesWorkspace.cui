@@ -194,7 +194,7 @@
                       <Button id="games-palette-text" Content="Text input" FontSize="10" Padding="6 2" MinHeight="24" />
                     </Container>
                   </Container>
-                  <Container id="games-hierarchy-resize" Row="{Binding Games.HierarchyRow}" Column="1" Width="4" MinWidth="4" IsVisible="{Binding Games.WideLayout}" AccessibleName="Resize the scene hierarchy" />
+                  <Container id="games-hierarchy-resize" Row="{Binding Games.HierarchyRow}" Column="1" Width="4" MinWidth="4" IsVisible="{Binding Games.HierarchyResizeVisible}" AccessibleName="Resize the scene hierarchy" />
                   <!-- Viewport -->
                   <Container Type="Grid" RowSizes="1fr" ColumnSizes="1fr" Row="{Binding Games.ViewportRow}" Column="{Binding Games.ViewportColumn}" ColumnSpan="{Binding Games.ViewportColumnSpan}" ClipToBounds="True" Background="{Resource CuiSceneViewportBrush}" id="games-auto-185">
                     <Container id="games-scene-viewport" Row="0" IsVisible="{Binding Games.DataViewport}" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
