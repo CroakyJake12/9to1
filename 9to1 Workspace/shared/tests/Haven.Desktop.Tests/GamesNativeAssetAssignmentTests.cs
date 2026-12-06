@@ -118,6 +118,26 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task Selecting_a_picture_tile_shows_its_real_preview_in_the_details_surface()
+    {
+        // The details preview guarded its Image with a SelectingItemsControl cast,
+        // so a newly loaded picture threw an unobserved cast failure and never
+        // reached the visible preview surface.
+        var token = TestContext.Current.CancellationToken;
+        using var rig = DragRig();
+        await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("contents");
+        var files = host.Get<SelectingItemsControl>("files");
+        files.SelectedItem = files.Items.Cast<object>().Single(item => item.ToString()!.EndsWith("picture.png", StringComparison.Ordinal));
+        host.Refresh();
+        var preview = host.Get<Image>("contents-detail-preview");
+        for (var pass = 0; pass < 200 && preview.Source is null; pass++)
+        { host.Refresh(); await Task.Delay(20, token); }
+        Assert.NotNull(preview.Source);
+    }
+
+    [AvaloniaFact]
     public async Task A_real_pointer_drag_from_the_project_browser_places_a_texture_on_the_selected_object()
     {
         var token = TestContext.Current.CancellationToken;

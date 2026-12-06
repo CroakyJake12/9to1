@@ -377,7 +377,7 @@ internal sealed partial class GamesWorkspacePage
             { bitmap.Dispose(); return; }
             _contentsPreviewBitmap?.Dispose();
             _contentsPreviewBitmap = bitmap; bitmap = null;
-            if (Select("contents-detail-preview") is not null) ContentsDetailPreview().Source = _contentsPreviewBitmap;
+            if (_controls.ContainsKey("contents-detail-preview")) ContentsDetailPreview().Source = _contentsPreviewBitmap;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
             or InvalidOperationException or NotSupportedException or UnauthorizedAccessException)
