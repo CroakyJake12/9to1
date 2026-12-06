@@ -344,6 +344,11 @@ def main() -> int:
     ):
         if required not in shell:
             failures.append("missing editor contract: " + description)
+    # Native authoring hides the managed viewport. Measuring the drop there
+    # reported every real drop as outside the scene, so the drop must follow
+    # the projection that is actually visible.
+    if "AssetDropSurface(_authoringVisible, _embeddedHost, _sceneViewportHost)" not in shell:
+        failures.append("an asset drop is not measured against the surface the pointer sees")
 
     browsing = (GAMES / "GamesWorkspacePage.Browsing.cs").read_text(encoding="utf-8")
     for required, description in (

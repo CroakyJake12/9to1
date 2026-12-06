@@ -174,6 +174,34 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.False(host.Page.HasDirtySource);
     }
 
+    [AvaloniaFact]
+    public void An_asset_drop_targets_the_visible_authoring_surface_not_the_hidden_managed_viewport()
+    {
+        // The managed viewport stays in the tree while native authoring hides it
+        // and shows the raised engine surface instead. A drop measured against
+        // the hidden fallback reported every real drop outside the scene, so the
+        // choice has to follow the projection the pointer actually sees. This is
+        // a structural check of that choice; real pointer acceptance is separate.
+        var managed = new Border();
+        var authoring = new Border();
+        var window = new Window { Width = 800, Height = 600, Content = new Panel { Children = { managed, authoring } } };
+        window.Show();
+        try
+        {
+            managed.IsVisible = true; authoring.IsVisible = false;
+            Assert.Same(managed, GamesWorkspacePage.AssetDropSurface(authoringVisible: false, authoring, managed));
+
+            managed.IsVisible = false; authoring.IsVisible = true;
+            Assert.Same(authoring, GamesWorkspacePage.AssetDropSurface(authoringVisible: true, authoring, managed));
+
+            // A projection chosen before it is actually presented must leave an
+            // ordinary renderer-free drop on the managed fallback.
+            managed.IsVisible = true; authoring.IsVisible = false;
+            Assert.Same(managed, GamesWorkspacePage.AssetDropSurface(authoringVisible: true, authoring, managed));
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void An_armed_drag_keeps_the_paint_clip_and_removes_only_the_pointer_input_region()
     {

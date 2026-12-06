@@ -724,12 +724,20 @@ internal sealed partial class GamesWorkspacePage
             Label("status", "Drag " + tile.Name + " onto the viewport to place it on the selected object.");
     }
 
+    /// <summary>A drop belongs to the surface the pointer actually sees.
+    /// Native authoring hides the managed viewport, so measuring the drop
+    /// there reported every real drop as outside the scene. Prefer the
+    /// raised engine surface while it is the visible projection, and keep the
+    /// managed fallback for ordinary renderer-free authoring.</summary>
+    internal static Control AssetDropSurface(bool authoringVisible, Control authoring, Control fallback) =>
+        authoringVisible && authoring.IsEffectivelyVisible ? authoring : fallback;
+
     private void EndAssetDrag(PointerReleasedEventArgs args)
     {
         if (_assetDrag is not { } drag || drag.Pointer != args.Pointer) return;
         var end = args.GetPosition(Select("asset-tiles"));
         var moved = Math.Abs(end.X - drag.Start.X) + Math.Abs(end.Y - drag.Start.Y) > 4;
-        var target = _sceneViewportHost;
+        var target = AssetDropSurface(_authoringVisible, _embeddedHost, _sceneViewportHost);
         var overViewport = target.IsEffectivelyVisible
             && new Rect(default(Point), target.Bounds.Size).Contains(args.GetPosition(target));
         CancelAssetDrag();
