@@ -178,8 +178,8 @@ internal sealed partial class GamesWorkspacePage
     /// publication.</summary>
     private static void CompactList(Control list)
     {
-        list.Resources["CuiListRowPadding"] = new Thickness(8, 3);
-        list.Resources["CuiListRowMinHeight"] = 26d;
+        list.Resources["CuiListRowPadding"] = new Thickness(8, 2);
+        list.Resources["CuiListRowMinHeight"] = 24d;
     }
 
     /// <summary>Scene hierarchy rows keep the authored parent/child depth, a
@@ -226,7 +226,7 @@ internal sealed partial class GamesWorkspacePage
                 var grid = new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
-                    Height = 28,
+                    Height = 25,
                     Margin = new Thickness(4 + depth * 11, 0, 4, 0)
                 };
                 Grid.SetColumn(disclosure, 0);
@@ -1227,7 +1227,7 @@ internal sealed partial class GamesWorkspacePage
         // Distinguish the level the game starts from other levels and from reusable
         // engine scenes, using the saved project setting and the scene's own marker.
         var isLevel = _sceneDocument is not null && GodotLevelStyle.IsLevel(_sceneDocument);
-        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main scene" : isLevel ? "Scene" : "Reusable scene");
+        Label("level-badge", scenePath is null ? "" : isMainLevel ? "Main scene" : "Scene");
         // An imported engine scene can be classified as a level explicitly. Selection
         // alone must not convert it, so the action appears only while it is still an
         // ordinary scene and never during preview.

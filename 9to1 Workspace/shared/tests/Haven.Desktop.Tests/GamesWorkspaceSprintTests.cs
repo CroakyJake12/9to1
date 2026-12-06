@@ -653,10 +653,10 @@ public sealed class GamesWorkspaceSprintTests
         var hit = mount.Hit(mount.Center(dialog));
         Assert.True(hit is not null && (ReferenceEquals(hit, dialog) || dialog.IsVisualAncestorOf(hit)),
             "The scene-drawer Add to Contents dialog is not reachable; hit " + Describe(hit));
-        var newLevel = Control<Button>(page, "new-scene-from-contents");
-        var newLevelHit = mount.Hit(mount.Center(newLevel));
-        Assert.True(newLevelHit is not null && (ReferenceEquals(newLevelHit, newLevel) || newLevel.IsVisualAncestorOf(newLevelHit)),
-            "The New level action in the scene drawer is not reachable; hit " + Describe(newLevelHit));
+        var newScene = Control<Button>(page, "new-scene-from-contents");
+        var newSceneHit = mount.Hit(mount.Center(newScene));
+        Assert.True(newSceneHit is not null && (ReferenceEquals(newSceneHit, newScene) || newScene.IsVisualAncestorOf(newSceneHit)),
+            "The New scene action in the scene drawer is not reachable; hit " + Describe(newSceneHit));
         mount.Click(Control<Button>(page, "contents-create-close"));
         await SettleActionsAsync(page, mount, token);
         Assert.False(page.IsContentsCreateOpen);
@@ -674,11 +674,11 @@ public sealed class GamesWorkspaceSprintTests
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh();
 
-        // The shared Add to Contents dialog names its level creator honestly.
+        // The shared Add to Contents dialog names its scene creator honestly.
         mount.Click(Control<Button>(page, "contents-add"));
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsContentsCreateOpen);
-        Assert.Equal("New level…", Control<Button>(page, "new-scene-from-contents").Content);
+        Assert.Equal("New scene…", Control<Button>(page, "new-scene-from-contents").Content);
         mount.Click(Control<Button>(page, "contents-create-close"));
         await SettleActionsAsync(page, mount, token);
         Assert.False(page.IsContentsCreateOpen);
@@ -1273,7 +1273,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains(gridItems, item => (item.Header as string) == "Import files…");
         var newMenu = Assert.Single(gridItems, item => (item.Header as string) == "New");
         var creation = newMenu.ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
-        foreach (var header in new[] { "Folder", "Script", "Material", "Visual script", "Level or scene…" })
+        foreach (var header in new[] { "Folder", "Script", "Material", "Visual script", "Scene…" })
             Assert.Contains(creation, item => (item.Header as string) == header);
 
         // With nothing selected, the menu still offers Import and New: adding

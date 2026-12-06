@@ -48,8 +48,13 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(baseline.Inspector.Width > 0 && baseline.Inspector.Height > 0);
         if (narrow)
         {
-            Assert.True(baseline.Viewport.Bottom <= baseline.Hierarchy.Top);
-            Assert.True(baseline.Hierarchy.Bottom <= baseline.Inspector.Top);
+            // Laptop-width scenes keep the viewport above the Scene Tree and
+            // the properties inspector, which share one taller row rather than
+            // adding a second full-width band under the viewport.
+            Assert.True(baseline.Viewport.Bottom <= baseline.Hierarchy.Top,
+                "The viewport does not lead the stacked panes: " + baseline);
+            Assert.True(baseline.Hierarchy.Right <= baseline.Inspector.Left,
+                "The Scene Tree and the inspector no longer share one row: " + baseline);
         }
         else
         {
@@ -71,6 +76,7 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaTheory]
+    [InlineData(690, 720)]
     [InlineData(720, 720)]
     [InlineData(849, 720)]
     public async Task A_short_narrow_window_keeps_the_viewport_larger_than_the_panels(int width, int height)
@@ -108,7 +114,17 @@ public sealed partial class GamesNativeAuthoringTests
         var tree = BoundsInPane(hierarchyPane);
         var details = BoundsInPane(inspectorPane);
         Assert.True(view.Bottom <= tree.Top + .5, $"The viewport overlaps the hierarchy: {view} / {tree}.");
-        Assert.True(tree.Bottom <= details.Top + .5, $"The hierarchy overlaps the inspector: {tree} / {details}.");
+        if (width >= 700)
+        {
+            // At laptop widths the viewport spans the row and the Scene Tree
+            // and inspector share the taller row beneath it side by side.
+            Assert.True(tree.Right <= details.Left + .5, $"The Scene Tree overlaps the inspector: {tree} / {details}.");
+            Assert.True(Math.Abs(tree.Top - details.Top) <= .5, $"The panes no longer share one row: {tree} / {details}.");
+        }
+        else
+        {
+            Assert.True(tree.Bottom <= details.Top + .5, $"The hierarchy overlaps the inspector: {tree} / {details}.");
+        }
 
         // The stacked rows must never consume the whole editor: the inspector ends
         // at the editor edge and the viewport keeps the largest, truly usable area.

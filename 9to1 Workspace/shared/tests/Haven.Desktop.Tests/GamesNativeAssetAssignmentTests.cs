@@ -354,10 +354,10 @@ public sealed partial class GamesNativeAuthoringTests
         var create = Assert.Single(menu.Items.Cast<object>().OfType<MenuItem>(),
             item => (item.Header as string) == "New");
         var level = Assert.Single(create.ItemsSource!.Cast<object>().OfType<MenuItem>(),
-            item => (item.Header as string) == "Level or scene…");
+            item => (item.Header as string) == "Scene…");
 
         // The menu closes before its command runs. The surface must stay removed
-        // across that boundary so the Create level dialog is never covered.
+        // across that boundary so the Create scene dialog is never covered.
         menu.Close();
         Assert.True(host.Page.IsEmbeddedSurfaceOccluded,
             "Closing the asset menu restored the native surface before its dialog opened.");
@@ -366,11 +366,11 @@ public sealed partial class GamesNativeAuthoringTests
 
         Assert.True(host.Page.IsSceneCreationOpen);
         Assert.True(host.Page.IsEmbeddedSurfaceOccluded,
-            "The Create level dialog was left behind the native engine surface.");
+            "The Create scene dialog was left behind the native engine surface.");
 
         await host.Act("scene-create-close");
         Assert.False(host.Page.IsSceneCreationOpen);
         Assert.False(host.Page.IsEmbeddedSurfaceOccluded,
-            "Closing the Create level dialog did not restore the native surface.");
+            "Closing the Create scene dialog did not restore the native surface.");
     }
 }

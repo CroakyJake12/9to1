@@ -167,7 +167,7 @@ public sealed class GamesLevelDocumentTests
         await page.InitializeAsync(token); mount.Refresh();
         Assert.Contains("levels/main.tscn", Control<TextBlock>(page, "scene-heading").Text);
         Assert.Equal("Main scene", Control<TextBlock>(page, "level-badge").Text);
-        Assert.Contains("Editing levels/main.tscn as its own level document",
+        Assert.Contains("Editing levels/main.tscn as its own scene document",
             Control<TextBlock>(page, "status").Text);
         Assert.False(page.HasDirtySource);
         // The Manage Game header and its project library belong to the manager tab.
@@ -242,7 +242,7 @@ public sealed class GamesLevelDocumentTests
         var route = GamesLevelDocumentRoute.Parse(AppContentAddress.Parse(requested[0]));
         Assert.Equal("levels/main.tscn", route.RelativePath);
         Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
-        Assert.Contains("keeps its own saved level tab", Control<TextBlock>(page, "status").Text);
+        Assert.Contains("keeps its own saved scene tab", Control<TextBlock>(page, "status").Text);
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBox>(),
             control => control.Name == "games-source" && control.IsEffectivelyVisible);
         // A refused route must not fall back to an in-place editor: that would

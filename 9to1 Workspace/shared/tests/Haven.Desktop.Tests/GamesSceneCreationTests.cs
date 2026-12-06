@@ -472,7 +472,7 @@ public sealed partial class GamesNativeAuthoringTests
         var configuration = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
         Assert.Contains("[autoload]", configuration);
         Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"", configuration);
-        Assert.Equal("Level runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+        Assert.Equal("Scene runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
         Assert.Contains("Lighting: Lit", host.Get<TextBlock>("status").Text);
         Assert.False(host.Page.HasDirtySource);
     }
@@ -493,7 +493,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
             Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"",
                 File.ReadAllText(Path.Combine(rig.Project, "project.godot")));
-            Assert.Equal("Level runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+            Assert.Equal("Scene runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
 
             await host.Act("history-undo");
             Assert.False(host.Page.HasDirtySource);
@@ -508,7 +508,7 @@ public sealed partial class GamesNativeAuthoringTests
         await using var reopened = new Mounted(rig);
         await ReopenSceneAsync(reopened, "level.tscn");
         Assert.Equal("Lit", reopened.Get<SelectingItemsControl>("level-lighting").SelectedItem?.ToString());
-        Assert.Equal("Level runtime ready", reopened.Get<TextBlock>("level-runtime-state").Text);
+        Assert.Equal("Scene runtime ready", reopened.Get<TextBlock>("level-runtime-state").Text);
     }
 
     [AvaloniaFact]
