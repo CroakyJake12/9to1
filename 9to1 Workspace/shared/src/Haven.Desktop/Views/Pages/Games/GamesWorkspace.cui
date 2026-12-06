@@ -521,15 +521,17 @@
 
             <!-- PROJECT SETTINGS -->
             <Container Type="Grid" RowSizes="Auto 1fr" CellGap="8" Padding="{Binding Games.Padding}" IsVisible="{Binding Games.SettingsView}" ClipToBounds="True" id="games-auto-423">
-              <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" id="games-auto-424">
+              <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" id="games-auto-424">
                 <Container Type="Vertical Stack" CellGap="2" id="games-auto-425">
                   <Text Text="Project Settings" FontSize="17" FontRole="SectionTitle" id="games-auto-426" />
-                  <Text id="games-settings-summary" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="games-settings-summary" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Container Column="1" Type="Wrap" CellGap="6" VerticalAlignment="Center" id="games-auto-427">
-                  <Button id="games-settings-refresh" Content="Refresh" AccessibleName="Read the saved project settings again" />
-                  <Button id="games-open-project-config" Content="Open project.godot" AccessibleName="Open the real project configuration source" FontWeight="650" Padding="11 5" MinHeight="30" />
-                  <Button id="games-open-export-config" Content="Open export presets" AccessibleName="Open the real export preset source" />
+                <Container Column="1" Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center" id="games-auto-427">
+                  <Button id="games-settings-refresh" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Read the saved project settings again" AccessibleName="Read the saved project settings again">
+                    <Image Source="icon:refresh" Width="15" Height="15" id="games-auto-427a" />
+                  </Button>
+                  <Button id="games-open-project-config" Content="Open project.godot" AccessibleName="Open the real project configuration source" Tooltip="Open project.godot in Code with its saved engine values" FontWeight="650" Padding="10 5" MinHeight="28" FontSize="12" />
+                  <Button id="games-open-export-config" Content="Open export presets" AccessibleName="Open the real export preset source" Tooltip="Open export_presets.cfg in Code when the project has one" Padding="10 5" MinHeight="28" FontSize="12" />
                 </Container>
               </Container>
               <Container Row="1" Type="Grid" ColumnSizes="270 1fr" CellGap="10" ClipToBounds="True" id="games-auto-428">

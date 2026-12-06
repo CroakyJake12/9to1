@@ -178,6 +178,7 @@ internal sealed partial class GamesWorkspacePage
             : SummarizeSettings(project);
         _settingsSummary = summary;
         Label("settings-summary", summary);
+        ToolTip.SetTip(_controls["settings-summary"], summary);
         PresentSettingsEditor();
 
         static bool Matches(GamesProjectSetting setting, string query) =>
@@ -207,8 +208,13 @@ internal sealed partial class GamesWorkspacePage
         var plugins = CountPlugins(_settings.FirstOrDefault(setting =>
             setting.Section.Equals("[editor_plugins]", StringComparison.Ordinal)
             && string.Equals(setting.Key, "enabled", StringComparison.Ordinal))?.Value);
-        return "Name · " + name + " · Main · " + main + " · Window " + window
-            + " · Renderer " + renderer + " · Physics " + physics
+        // One line at the owner's laptop width: the saved identity, the level the
+        // engine starts, the saved window size and the actual engine choices, then
+        // the counts. Values that name their own category (a viewport size, a
+        // renderer method, a physics engine) stay unlabelled so the line fits
+        // without truncation, and the header keeps the full text as its tooltip.
+        return name + " · Main " + main + " · " + window
+            + " · " + renderer + " · " + physics
             + " · " + input + (input == 1 ? " input action" : " input actions")
             + " · " + dependencies + (dependencies == 1 ? " dependency" : " dependencies")
             + " · " + plugins + (plugins == 1 ? " plugin" : " plugins")

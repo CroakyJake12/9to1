@@ -3,6 +3,8 @@ using System.Text;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Desktop.Views.Pages.Games;
@@ -153,7 +155,7 @@ public sealed class GamesProjectSettingsTests
         using var mount = new Mount(page);
         await page.InitializeAsync(token); mount.Refresh();
 
-        Assert.Contains("Name · Disposable Settings", Control<TextBlock>(page, "settings-summary").Text);
+        Assert.Contains("Disposable Settings", Control<TextBlock>(page, "settings-summary").Text);
         Assert.True(Control<TextBlock>(page, "settings-summary").IsEffectivelyVisible,
             "The saved settings route must restore the Project Settings destination.");
     }
@@ -196,11 +198,12 @@ public sealed class GamesProjectSettingsTests
 
         // The real saved groups, values and counts are visible before any edit.
         var summary = Control<TextBlock>(page, "settings-summary").Text!;
-        Assert.Contains("Name · Disposable Settings", summary);
-        Assert.Contains("Window 1280×720", summary);
-        Assert.Contains("Renderer gl_compatibility", summary);
-        Assert.Contains("Physics Jolt Physics", summary);
+        Assert.StartsWith("Disposable Settings · Main res://main.tscn", summary);
+        Assert.Contains(" · 1280×720 · ", summary);
+        Assert.Contains(" · gl_compatibility · ", summary);
+        Assert.Contains(" · Jolt Physics · ", summary);
         Assert.Contains("1 input action", summary);
+        Assert.Contains("0 dependencies", summary);
         Assert.Contains("1 plugin", summary);
         Assert.Contains("2 presets", summary);
         var list = Control<SelectingItemsControl>(page, "settings-keys");
@@ -263,6 +266,51 @@ public sealed class GamesProjectSettingsTests
         Assert.Contains("\"physical_keycode\":32", after);
         Assert.Contains("config/name=\"Disposable Settings\"", after);
         Assert.Contains("window/size/viewport_width=1920", after);
+    }
+
+    /// <summary>The Project Settings header reports the saved configuration in one
+    /// line at the owner's laptop geometry. This measures the real rendered text
+    /// layout of the mounted page, so a second painted line or an avoidable
+    /// truncation fails here rather than only in a screenshot.</summary>
+    [AvaloniaFact]
+    public async Task The_settings_overview_stays_on_one_line_at_laptop_geometry()
+    {
+        foreach (var geometry in new[] { (Width: 1366, Height: 768), (Width: 1678, Height: 896) })
+        {
+            var token = TestContext.Current.CancellationToken;
+            using var rig = new Rig();
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+            using var mount = new Mount(page, geometry.Width, geometry.Height);
+            await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+            await page.ActAsync("settings"); mount.Refresh();
+
+            var summary = Control<TextBlock>(page, "settings-summary");
+            var typeface = new Typeface(summary.FontFamily, summary.FontStyle, summary.FontWeight);
+            using var unwrapped = new TextLayout(summary.Text, typeface, summary.FontSize);
+            var needed = unwrapped.WidthIncludingTrailingWhitespace;
+            var available = summary.Bounds.Width;
+            var lines = summary.TextLayout.TextLines.Count;
+            var context = $"At {geometry.Width}×{geometry.Height}: \"{summary.Text}\" needs {needed:0} px "
+                + $"in {available:0} px and paints {lines} line(s).";
+            Assert.True(lines == 1, context);
+            Assert.True(needed <= available + 0.5, "The saved-settings overview is avoidably truncated. " + context);
+
+            // The same full text stays available from the header itself.
+            Assert.Equal(summary.Text, ToolTip.GetTip(summary));
+
+            // The header actions stay compact, visible and named at both geometries.
+            foreach (var key in new[] { "settings-refresh", "open-project-config", "open-export-config" })
+            {
+                var button = Control<Button>(page, key);
+                Assert.True(button.IsEffectivelyVisible, key + " is not visible at " + geometry.Width + "×" + geometry.Height + ".");
+                Assert.True(button.Bounds.Width >= 24 && button.Bounds.Height >= 24,
+                    key + " is clipped at " + geometry.Width + "×" + geometry.Height + ": " + button.Bounds);
+                Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string),
+                    key + " has no explanatory tooltip.");
+                Assert.False(string.IsNullOrWhiteSpace(button.GetValue(Avalonia.Automation.AutomationProperties.NameProperty) as string),
+                    key + " has no accessible name.");
+            }
+        }
     }
 
     [AvaloniaFact]

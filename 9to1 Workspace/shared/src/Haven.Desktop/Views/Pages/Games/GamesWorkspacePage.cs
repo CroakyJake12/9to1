@@ -1160,6 +1160,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 ? "Open a project to read its saved input, rendering, physics, dependency and export settings."
                 : "Reading the saved project settings…";
         Label("settings-summary", _settingsSummary);
+        ToolTip.SetTip(_controls["settings-summary"], _settingsSummary);
         PresentSource(); PresentBrowsing(); PresentAuthoring(); LayoutAuthoring(IsNarrowLayout);
         PresentGraphAttachment();
         PresentProjectTasks();
