@@ -1,3 +1,5 @@
+using Haven.Core.Games;
+
 namespace Haven.Application.Games;
 
 /// <summary>
@@ -9,7 +11,7 @@ namespace Haven.Application.Games;
 /// </summary>
 public static class GodotGameplayScript
 {
-    public const string Extension = ".cs";
+    public const string Extension = GamesCsharpScript.Extension;
     public const string DefinitionExtension = ".gd";
 
     public const string UnsupportedLanguage =
@@ -33,26 +35,8 @@ public static class GodotGameplayScript
         return "using Godot;\n\npublic partial class " + name + " : Node\n{\n}\n";
     }
 
-    public static string ClassName(string stem)
-    {
-        var characters = stem.Select(character =>
-            char.IsLetterOrDigit(character) || character == '_' ? character : '_').ToArray();
-        var name = new string(characters);
-        if (name.Length == 0) return "GameScript";
-        if (!char.IsLetter(name[0]) && name[0] != '_') name = "_" + name;
-        return CSharpKeywords.Contains(name) ? "_" + name : name;
-    }
+    public static string ClassName(string stem) => GamesCsharpScript.ClassName(stem);
 
-    private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
-    {
-        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
-        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
-        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
-        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
-        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
-        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
-        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
-        "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual",
-        "void", "volatile", "while"
-    };
+    /// <summary>The class name the C# file at this path must declare.</summary>
+    public static string ClassNameForPath(string relativePath) => GamesCsharpScript.ClassNameForPath(relativePath);
 }

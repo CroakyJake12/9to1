@@ -785,12 +785,16 @@ internal sealed partial class GamesWorkspacePage
         if (!project.Files.Any(file => file.RelativePath == drop.Tile.RelativePath))
             throw new InvalidOperationException("Refresh the project contents before placing this file.");
         var extension = Path.GetExtension(drop.Tile.RelativePath).ToLowerInvariant();
+        // A drag is the same gameplay assignment as Assign to object. GDScript is not a
+        // Games gameplay language, so dropping it must not silently attach it either.
+        if (GodotGameplayScript.IsDefinition(drop.Tile.RelativePath))
+            throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Drop a C# .cs file on a registered object instead.");
         if (extension is ".png" or ".jpg" or ".jpeg" or ".webp")
             await FileOperations().ReadAssetPreviewAsync(project.Root, drop.Tile.RelativePath, token);
         else
             _ = await _workspace.ReadAsync(project.Root, drop.Tile.RelativePath, token);
         var selected = DemandEditableSceneNode();
-        if (extension == ".gd")
+        if (extension == GodotGameplayScript.Extension)
         {
             if (selected.Type is null || !GodotSceneDocument.RegisteredNodeTypes.Contains(selected.Type))
                 throw new InvalidOperationException("Select a registered scene object before placing a script.");

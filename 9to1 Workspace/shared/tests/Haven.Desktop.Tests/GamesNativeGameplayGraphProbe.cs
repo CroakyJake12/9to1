@@ -26,7 +26,7 @@ internal static class GamesNativeGameplayGraphProbe
 {
     private const string Profile = "games-gameplay-native-probe";
     private const string GraphPath = "flow.9to1graph.json";
-    private const string GeneratedPath = "generated.gd";
+    private const string GeneratedPath = "generated.cs";
     private const string Xdotool = "/home/jacob/.local/bin/xdotool";
     private const string Literal = "NINETOONE_GAMEPLAY_NATIVE_PRINT: get_tree().quit(42) stays literal text.";
     private readonly record struct PixelPoint(int X, int Y);
@@ -486,6 +486,7 @@ internal static class GamesNativeGameplayGraphProbe
             {
                 ["project.godot"] = "config_version=5\n\n[application]\nconfig/name=\"Native Gameplay graph fixture\"\n\n[display]\nwindow/size/viewport_width=640\nwindow/size/viewport_height=360\n\n[rendering]\nrenderer/rendering_method=\"gl_compatibility\"\n",
                 ["handwritten.gd"] = "extends Node2D\n# Preserve this unrelated hand-authored fixture exactly.\n",
+                ["handwritten.cs"] = "using Godot;\n\npublic partial class handwritten : Node2D\n{\n}\n",
                 ["level.tscn"] = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n\n[node name=\"Blue\" type=\"ColorRect\" parent=\".\"]\noffset_right = 640.0\noffset_bottom = 360.0\ncolor = Color(0.14, 0.35, 0.57, 1)\n\n[node name=\"Warm\" type=\"ColorRect\" parent=\".\"]\noffset_left = 40.0\noffset_top = 40.0\noffset_right = 280.0\noffset_bottom = 200.0\ncolor = Color(0.9, 0.65, 0.16, 1)\n"
             };
             foreach (var seed in seeds) { await CreateNewAsync(FilePath(seed.Key), seed.Value, token); fixtureHashes[seed.Key] = Hash(FilePath(seed.Key)); }
@@ -526,18 +527,23 @@ internal static class GamesNativeGameplayGraphProbe
             steps.Add(new { Name = "Actual CUI create, palette, literals, native card drag, native ports and selector connections; explicit Save", Passed = true,
                 SourceSha256 = Hash(FilePath(GraphPath)), GraphId = Graph().Graph.GraphID, Revision = Graph().Graph.Revision });
 
+            await TypeText("graph-output-path", GeneratedPath);
             await ClickButton("graph-generate", () => Visible("graph-generated"));
             generated = Get<TextBox>("graph-generated").Text;
-            Require(generated is not null && generated == GamesGameplayGraph.Deserialize(graphSaved).CompileGdscript(Graph().Graph.Revision)
-                && generated.Contains("position = Vector2(13.5, -24.0)", StringComparison.Ordinal)
+            Require(generated is not null && generated == GamesGameplayGraph.Deserialize(graphSaved).CompileCsharp("generated", Graph().Graph.Revision)
+                && generated.Contains("Position = new Vector2(13.5f, -24f);", StringComparison.Ordinal)
+                && generated.Contains("public partial class generated : Node2D", StringComparison.Ordinal)
                 && !generated.Contains("get_tree().quit(42)", StringComparison.Ordinal),
                 "The complete native preview does not match the exact saved graph or treats a literal as code.");
             Require(!File.Exists(FilePath(GeneratedPath)), "Generating a preview created a script implicitly.");
             await Capture("complete-generated-preview", Get<TextBox>("graph-generated"));
-            await TypeText("graph-output-path", "handwritten.gd");
+            await TypeText("graph-output-path", "handwritten.cs");
+            await ClickButton("graph-generate", () => Visible("graph-generated"));
             await ClickButton("graph-create-output", () => Text("status")?.Contains("already exists", StringComparison.OrdinalIgnoreCase) == true);
             FixturesUnchanged(); refusedOverwrite = true;
             await TypeText("graph-output-path", GeneratedPath);
+            await ClickButton("graph-generate", () => Visible("graph-generated"));
+            generated = Get<TextBox>("graph-generated").Text;
             await ClickButton("graph-create-output", () => File.Exists(FilePath(GeneratedPath)));
             Require(File.ReadAllText(FilePath(GeneratedPath)) == generated && sourceEditor!.Text == graphSaved && !page.HasDirtySource,
                 "Native export changed the graph selection/draft or differs from the reviewed preview.");

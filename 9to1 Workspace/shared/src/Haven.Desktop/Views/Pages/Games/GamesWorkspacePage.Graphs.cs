@@ -18,7 +18,7 @@ internal sealed partial class GamesWorkspacePage
     { public override string ToString() => Label; }
     private sealed record GraphEdgeChoice(Guid Id, string Label)
     { public override string ToString() => Label; }
-    private sealed record GraphPreview(GamesGraphGestureToken Token, string Text);
+    private sealed record GraphPreview(GamesGraphGestureToken Token, string Text, string Destination);
     private sealed record GraphFields(string X, string Y, string Number, string Text,
         Guid? From, string? FromPort, Guid? To, string? ToPort, string Destination);
     private sealed record GraphActionRequest(string Action, GodotProjectSnapshot? Project,
@@ -62,7 +62,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void InitializeGraphs()
     {
-        ((GamesCodeEditor)Input("graph-generated")).SetLanguage("generated.gd");
+        ((GamesCodeEditor)Input("graph-generated")).SetLanguage("generated.cs");
         _graphCanvas.Requested += async request => await SubmitGraphCanvasRequestAsync(request);
         Select("graph-nodes").SelectionChanged += (_, _) =>
         {
@@ -115,7 +115,7 @@ internal sealed partial class GamesWorkspacePage
         {
             _graphSelection = new(); _showGraphJson = false;
             Input("graph-output-path").Text = _graphToken is null ? "" :
-                _graphToken.RelativePath[..^GodotGameplayGraphService.GraphSuffix.Length] + ".gd";
+                _graphToken.RelativePath[..^GodotGameplayGraphService.GraphSuffix.Length] + GamesCsharpScript.Extension;
         }
         if (_graphSelection.NodeId is { } node && _gameplayGraph?.Graph.Nodes.Any(item => item.NodeID == node) != true
             || _graphSelection.ConnectionId is { } edge && _gameplayGraph?.Graph.Connections.Any(item => item.ConnectionID == edge) != true)
@@ -144,7 +144,7 @@ internal sealed partial class GamesWorkspacePage
             + " connections. Edits share the source draft; use Save source to persist them.");
         Label("graph-selected", selected is not null ? selected.TypeName + " · " + selected.NodeID.ToString("D")
             : _graphSelection.ConnectionId is { } edge ? "Connection · " + edge.ToString("D") : "Select a node or connection.");
-        Label("graph-preview-state", "Legacy GDScript for this exact graph revision. GDScript is not a supported Games gameplay language; C# graph generation is a planned replacement. Create it at a new .gd path after saving the graph. Scene attachment and execution are separate actions.");
+        Label("graph-preview-state", "C# gameplay source for this exact graph revision. The class name matches the .cs file name the engine loads. Create it at a new .cs path after saving the graph. Scene attachment and engine execution are separate actions.");
         Input("graph-generated").Text = _graphPreview?.Text ?? "";
         Input("graph-generated").IsReadOnly = true;
         _presentingGraph = true;
@@ -192,7 +192,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("graph-toggle-source", ready && isFile);
         Enabled("graph-new", ready && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations);
         Enabled("graph-create-output", ready && valid && _graphPreview is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations);
-        Enabled("graph-output-path", ready && _graphPreview is not null);
+        Enabled("graph-output-path", ready && valid);
         PresentGraphAttachment();
     }
 
@@ -282,6 +282,15 @@ internal sealed partial class GamesWorkspacePage
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         { Label("status", error.Message); return Task.CompletedTask; }
+    }
+
+    private static string DemandGraphScriptDestination(string text)
+    {
+        var destination = GodotDiagnostics.SafeProjectRelativePath(text.Trim())
+            ?? throw new InvalidDataException("Enter a safe relative .cs gameplay script path in an existing project folder.");
+        if (!destination.EndsWith(GamesCsharpScript.Extension, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Generated gameplay scripts need a new .cs path.");
+        return destination;
     }
 
     private static double GraphNumber(string text, string label)
@@ -374,11 +383,13 @@ internal sealed partial class GamesWorkspacePage
                     default: throw new InvalidOperationException("Unsupported graph gesture.");
                 }
             case "graph-generate":
+                var destination = DemandGraphScriptDestination(request.Fields.Destination);
                 DemandGraphGeneratedBudget(graph);
-                var generated = graph.CompileGdscript(revision); DemandGraphSourceBudget(generated);
-                DemandGraphAction(request); _graphPreview = new(request.Token!, generated);
-                Label("status", HasDirtySource ? "Generated source previewed from the current draft. Save the graph and generate again before creating a script."
-                    : "Generated source previewed. Choose a new .gd path and create it explicitly."); return;
+                var generated = graph.CompileCsharp(GamesCsharpScript.ClassNameForPath(destination), revision);
+                DemandGraphSourceBudget(generated);
+                DemandGraphAction(request); _graphPreview = new(request.Token!, generated, destination);
+                Label("status", HasDirtySource ? "Generated C# source previewed from the current draft. Save the graph and generate again before creating a script."
+                    : "Generated C# source previewed. Create the .cs script explicitly when this path is confirmed."); return;
             case "graph-create-output": await ExportGraphAsync(request, graph, token); return;
         }
     }
@@ -477,9 +488,9 @@ internal sealed partial class GamesWorkspacePage
         var preview = request.Preview;
         if (preview is null || !ReferenceEquals(preview, _graphPreview) || !Equals(preview.Token, request.Token))
             throw new InvalidOperationException("Generate a complete preview for the current saved graph first.");
-        var destination = GodotDiagnostics.SafeProjectRelativePath(request.Fields.Destination.Trim())
-            ?? throw new InvalidDataException("Enter a safe relative new .gd path in an existing project folder.");
-        if (!destination.EndsWith(".gd", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Generated scripts need a new .gd path.");
+        var destination = DemandGraphScriptDestination(request.Fields.Destination);
+        if (!string.Equals(preview.Destination, destination, StringComparison.Ordinal))
+            throw new InvalidOperationException("That preview was generated for another path. Generate the preview for this .cs destination again.");
         DemandGraphGeneratedBudget(graph); DemandGraphSourceBudget(preview.Text);
         var project = request.Project!;
         var expected = new GodotGameplayGraphSnapshot(project.Root, request.Source!, graph);
@@ -498,7 +509,7 @@ internal sealed partial class GamesWorkspacePage
             if (refreshed.Root != project.Root) throw new InvalidDataException("The refreshed project identity changed.");
             _project = refreshed; PresentFiles();
             RememberGeneratedGraphExport(expected, actual);
-            Label("status", "Created " + destination + " from graph revision " + graph.Graph.Revision + ". Review it in Development. It has not been attached to a scene or executed.");
+            Label("status", "Created " + destination + " from graph revision " + graph.Graph.Revision + ". Review the C# in Development. It has not been attached to a scene or executed.");
         }
         catch (Exception error)
         { throw new InvalidOperationException("Created " + destination + " in " + project.Root + ", but could not finish verification. " + error.Message, error); }

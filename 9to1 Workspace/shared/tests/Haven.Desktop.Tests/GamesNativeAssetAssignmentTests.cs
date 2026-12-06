@@ -169,6 +169,35 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task A_real_pointer_drag_of_an_existing_gd_script_is_refused_and_preserves_the_scene()
+    {
+        // Dropping a script is the same gameplay assignment as Assign to object.
+        // GDScript is not a Games gameplay language, so the drag must refuse it
+        // with the explicit reason instead of silently attaching legacy source.
+        var token = TestContext.Current.CancellationToken;
+        using var rig = DragRig();
+        File.WriteAllText(Path.Combine(rig.Project, "picture.gd"), "extends Sprite2D\n");
+        await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("assets");
+        await host.Act("2d");
+        await host.Select("Picture");
+        await host.Act("source-pane");
+        var original = host.Get<TextBox>("source").Text;
+        await host.Act("2d");
+        await host.Select("Picture");
+
+        var start = Centre(host, TileItem(host, "picture.gd"));
+        var drop = Centre(host, host.Viewport);
+        Drag(host, start, drop);
+        await host.SettleAsync(token);
+        await host.Act("source-pane");
+        Assert.Equal(original, host.Get<TextBox>("source").Text);
+        Assert.False(host.Page.HasDirtySource);
+        Assert.Contains("not supported for Games gameplay", host.Get<TextBlock>("status").Text);
+    }
+
+    [AvaloniaFact]
     public async Task An_armed_asset_drag_takes_the_engine_surface_pointer_input_and_restores_it()
     {
         var token = TestContext.Current.CancellationToken;

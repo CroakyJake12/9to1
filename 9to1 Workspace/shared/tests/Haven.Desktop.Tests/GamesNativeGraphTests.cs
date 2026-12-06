@@ -45,6 +45,8 @@ public sealed class GamesNativeGraphTests
                 File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Graph fixture\"\n");
                 File.WriteAllText(Path.Combine(project, "level.tscn"), "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n");
                 File.WriteAllText(Path.Combine(project, "scripts", "handwritten.gd"), "extends Node2D\n# Keep this source exactly.\n");
+                File.WriteAllText(Path.Combine(project, "scripts", "handwritten.cs"),
+                    "using Godot;\n\npublic partial class handwritten : Node2D\n{\n}\n");
             }
         }
         public string FilePath(string relative = GraphPath, bool other = false) => Path.Combine(other ? OtherProject : Project, relative);
@@ -227,14 +229,15 @@ public sealed class GamesNativeGraphTests
             await host.Click("save"); Assert.False(host.Page.HasDirtySource);
             saved = File.ReadAllText(rig.FilePath()); Assert.Equal(host.Source.Text, saved);
             graphId = host.Canvas.Graph!.Graph.GraphID; revision = host.Canvas.Graph.Graph.Revision;
+            host.Get<TextBox>("graph-output-path").Text = "scripts/reviewed.cs";
             await host.Click("graph-generate");
             generated = host.Get<TextBox>("graph-generated").Text!;
-            Assert.Equal(GamesGameplayGraph.Deserialize(saved).CompileGdscript(revision), generated);
-            Assert.Contains("position = Vector2(13.5, -24.0)", generated);
+            Assert.Equal(GamesGameplayGraph.Deserialize(saved).CompileCsharp("reviewed", revision), generated);
+            Assert.Contains("Position = new Vector2(13.5f, -24f);", generated);
+            Assert.Contains("public partial class reviewed : Node2D", generated);
             Assert.DoesNotContain("get_tree().quit(42)", generated);
-            host.Get<TextBox>("graph-output-path").Text = "scripts/reviewed.gd";
             await host.Click("graph-create-output");
-            Assert.Equal(generated, File.ReadAllText(rig.FilePath("scripts/reviewed.gd")));
+            Assert.Equal(generated, File.ReadAllText(rig.FilePath("scripts/reviewed.cs")));
             Assert.Equal(GraphPath, host.Get<TextBlock>("file-heading").Text); Assert.False(host.Page.HasDirtySource);
             await host.Click("graph-toggle-source"); Assert.True(host.Source.IsEffectivelyVisible);
             Assert.Equal(saved, host.Source.Text);
@@ -245,7 +248,7 @@ public sealed class GamesNativeGraphTests
         Assert.Equal(graphId, reopened.Canvas.Graph!.Graph.GraphID); Assert.Equal(revision, reopened.Canvas.Graph.Graph.Revision);
         await reopened.Click("graph-toggle-source"); Assert.True(reopened.Source.IsEffectivelyVisible);
         Assert.Equal(saved, reopened.Source.Text); Assert.Equal(saved, File.ReadAllText(rig.FilePath()));
-        Assert.Equal(generated, File.ReadAllText(rig.FilePath("scripts/reviewed.gd")));
+        Assert.Equal(generated, File.ReadAllText(rig.FilePath("scripts/reviewed.cs")));
         Assert.Equal(config, File.ReadAllBytes(rig.FilePath("project.godot")));
         Assert.Equal(scene, File.ReadAllBytes(rig.FilePath("level.tscn")));
         Assert.Equal(handwritten, File.ReadAllBytes(rig.FilePath("scripts/handwritten.gd")));
@@ -410,15 +413,19 @@ public sealed class GamesNativeGraphTests
     public async Task Script_export_refuses_existing_destinations_and_a_changed_saved_graph_without_overwriting_any_source()
     {
         using var rig = new Rig(); var graph = Complete(); rig.Write(graph);
-        var handwritten = File.ReadAllBytes(rig.FilePath("scripts/handwritten.gd"));
+        var handwritten = File.ReadAllBytes(rig.FilePath("scripts/handwritten.cs"));
         await using var host = new Mounted(rig); await host.Open(rig); await host.OpenFile(GraphPath);
+        host.Get<TextBox>("graph-output-path").Text = "scripts/handwritten.cs";
         await host.Click("graph-generate"); var preview = host.Get<TextBox>("graph-generated").Text;
-        host.Get<TextBox>("graph-output-path").Text = "scripts/handwritten.gd"; await host.Click("graph-create-output");
-        Assert.Equal(handwritten, File.ReadAllBytes(rig.FilePath("scripts/handwritten.gd")));
+        Assert.Contains("public partial class handwritten : Node2D", preview ?? "", StringComparison.Ordinal);
+        await host.Click("graph-create-output");
+        Assert.Equal(handwritten, File.ReadAllBytes(rig.FilePath("scripts/handwritten.cs")));
         File.WriteAllText(rig.FilePath(), graph.Serialize() + "\n");
-        host.Get<TextBox>("graph-output-path").Text = "scripts/stale.gd"; await host.Click("graph-create-output");
-        Assert.False(File.Exists(rig.FilePath("scripts/stale.gd")));
-        Assert.Equal(preview, host.Get<TextBox>("graph-generated").Text); Assert.Equal(graph.Serialize(), host.Source.Text);
+        host.Get<TextBox>("graph-output-path").Text = "scripts/stale.cs";
+        await host.Click("graph-generate"); await host.Click("graph-create-output");
+        Assert.False(File.Exists(rig.FilePath("scripts/stale.cs")));
+        Assert.Contains("public partial class stale : Node2D", host.Get<TextBox>("graph-generated").Text, StringComparison.Ordinal);
+        Assert.Equal(graph.Serialize(), host.Source.Text);
         Assert.Contains("Graph changed on disk", host.Get<TextBlock>("status").Text);
     }
 
@@ -449,7 +456,7 @@ public sealed class GamesNativeGraphTests
         using var rig = new Rig(); var graph = Complete(); rig.Write(graph); var workspace = new GatedWorkspace();
         Task Authorize(CancellationToken token) { token.ThrowIfCancellationRequested(); Dispatcher.UIThread.VerifyAccess(); return Task.CompletedTask; }
         await using var host = new Mounted(rig, workspace, Authorize); await host.Open(rig); await host.OpenFile(GraphPath);
-        await host.Click("graph-generate"); host.Get<TextBox>("graph-output-path").Text = "scripts/blocked.gd";
+        host.Get<TextBox>("graph-output-path").Text = "scripts/blocked.cs"; await host.Click("graph-generate");
         workspace.PauseNextGraphRead = true; var pending = host.Page.ActAsync("graph-create-output");
         try
         {
@@ -457,7 +464,7 @@ public sealed class GamesNativeGraphTests
             await host.Page.OpenProjectAsync(rig.OtherProject, TestContext.Current.CancellationToken);
         }
         finally { workspace.Release.TrySetResult(); await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); host.Refresh(); }
-        Assert.False(File.Exists(rig.FilePath("scripts/blocked.gd"))); Assert.False(File.Exists(rig.FilePath("scripts/blocked.gd", other: true)));
+        Assert.False(File.Exists(rig.FilePath("scripts/blocked.cs"))); Assert.False(File.Exists(rig.FilePath("scripts/blocked.cs", other: true)));
         Assert.Null(host.Canvas.Graph); Assert.False(host.Page.HasDirtySource);
         // Opening another project lands on its Contents browser; the refused graph
         // publication left no source draft and no generated file in either project.
@@ -485,7 +492,7 @@ public sealed class GamesNativeGraphTests
         Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "games-graph-generated" && control.IsEffectivelyVisible);
         Assert.Contains("complete generated script would exceed", host.Get<TextBlock>("status").Text);
         Assert.Equal(source, host.Source.Text); Assert.Equal(source, File.ReadAllText(rig.FilePath())); Assert.False(host.Page.HasDirtySource);
-        Assert.False(File.Exists(rig.FilePath("scripts/gameplay.gd")));
+        Assert.False(File.Exists(rig.FilePath("scripts/gameplay.cs")));
     }
 
     [Fact]
@@ -496,7 +503,7 @@ public sealed class GamesNativeGraphTests
         graph = Add(graph, GamesGameplayGraph.PrintText, out var print);
         graph = Add(graph, GamesGameplayGraph.Text, out var text, text: new string('x', 1_572_000));
         graph = Connect(graph, ready, "next", print, "in"); graph = Connect(graph, text, "value", print, "text");
-        var generated = graph.CompileGdscript(graph.Graph.Revision);
+        var generated = graph.CompileCsharp("gameplay", graph.Graph.Revision);
         Assert.InRange(Encoding.UTF8.GetByteCount(generated), LocalGodotProjectWorkspace.MaximumSourceBytes - 1200,
             LocalGodotProjectWorkspace.MaximumSourceBytes);
         GamesWorkspacePage.DemandGraphGeneratedBudget(graph);

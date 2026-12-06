@@ -44,7 +44,7 @@ public sealed partial class GodotSceneDocument
         if (root != ProjectRoot)
             throw new InvalidDataException("The generated graph belongs to another project.");
         DemandGameplaySnapshot(savedGraph.Source, GodotGameplayGraphService.GraphSuffix, "graph");
-        var generatedByteCount = DemandGameplaySnapshot(generatedScript, ".gd", "generated script");
+        var generatedByteCount = DemandGameplaySnapshot(generatedScript, GamesCsharpScript.Extension, "generated script");
 
         // The public snapshot record is not an authority to substitute a newer in-memory
         // graph. Compare the complete saved graph, including layout and typed literals,
@@ -53,7 +53,8 @@ public sealed partial class GodotSceneDocument
         if (savedGraph.Graph is null || savedGraph.Graph.Capture().Serialize() != saved.Serialize())
             throw new IOException("The graph draft differs from its saved snapshot. Save or reload it before attaching a generated script.");
         DemandGameplayOutputCanMatch(saved, generatedByteCount);
-        if (generatedScript.Text != saved.CompileGdscript(saved.Graph.Revision))
+        if (generatedScript.Text != saved.CompileCsharp(
+            GamesCsharpScript.ClassNameForPath(generatedScript.RelativePath), saved.Graph.Revision))
             throw new InvalidDataException("The selected script is not the exact canonical output of this saved graph revision. Existing script text was preserved.");
 
         if (node.Type != "Node2D")

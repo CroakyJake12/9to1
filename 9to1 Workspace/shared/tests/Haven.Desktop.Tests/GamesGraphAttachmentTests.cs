@@ -20,7 +20,7 @@ public sealed class GamesGraphAttachmentTests
 {
     private const string Profile = "graph-attachment";
     private const string GraphPath = "scripts/logic.9to1graph.json";
-    private const string ScriptPath = "scripts/generated.gd";
+    private const string ScriptPath = "scripts/generated.cs";
     private const string ScenePath = "level.tscn";
     private const string SceneText = "[gd_scene load_steps=2 format=3]\r\n" +
         "[ext_resource type=\"Script\" path=\"res://scripts/hand.gd\" id=\"hand\"]\r\n" +
@@ -104,8 +104,9 @@ public sealed class GamesGraphAttachmentTests
         }
         public async Task Export(Rig rig)
         {
-            await Open(rig); await OpenFile(GraphPath); await Click("graph-generate");
-            Get<TextBox>("graph-output-path").Text = ScriptPath; await Click("graph-create-output");
+            await Open(rig); await OpenFile(GraphPath);
+            Get<TextBox>("graph-output-path").Text = ScriptPath;
+            await Click("graph-generate"); await Click("graph-create-output");
             Assert.True(File.Exists(rig.FilePath(ScriptPath)));
             Assert.Contains(ScriptPath, Get<TextBlock>("graph-attachment-status").Text);
         }

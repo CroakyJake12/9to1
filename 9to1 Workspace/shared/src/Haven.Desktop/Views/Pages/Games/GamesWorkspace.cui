@@ -580,7 +580,7 @@
                       <Text Text="Gameplay visual script" FontWeight="650" FontSize="12" VerticalAlignment="Center" id="games-auto-462" />
                       <Button id="games-graph-toggle-source" Content="Show / hide JSON" FontSize="11" Padding="8 3" MinHeight="26" />
                       <Button id="games-graph-fit" Content="Fit graph" FontSize="11" Padding="8 3" MinHeight="26" />
-                      <Button id="games-graph-generate" Content="Preview legacy GDScript" FontSize="11" Padding="8 3" MinHeight="26" FontWeight="650" />
+                      <Button id="games-graph-generate" Content="Preview C# script" FontSize="11" Padding="8 3" MinHeight="26" FontWeight="650" />
                     </Container>
                     <Text id="games-graph-status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphValid}" id="games-auto-468">
@@ -628,12 +628,17 @@
                       </Container>
                       <Text Text="Connect flow ports from On ready through actions. Number values feed X and Y; Text feeds Print text. Drag cards to arrange them. Save source persists the graph; generation requires a complete connected graph." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-511" />
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphHasPreview}" id="games-auto-513">
-                      <Text Text="Generated source preview" FontWeight="650" FontSize="11" id="games-auto-514" />
-                      <Text id="games-graph-preview-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
-                      <Input id="games-graph-generated" Type="Text" AccessibleName="Legacy generated GDScript preview; not a supported Games gameplay language" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="140" MaxHeight="300" />
-                      <Input id="games-graph-output-path" Type="Text" AccessibleName="New legacy GDScript project path" PlaceholderText="scripts/gameplay.gd" />
-                      <Button id="games-graph-create-output" Content="Create new script from preview" />
+                    <Container Type="Vertical Stack" CellGap="6" id="games-auto-512a">
+                      <Text Text="Generated C# script" FontWeight="650" FontSize="11" id="games-auto-512b" />
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-512c">
+                        <Input id="games-graph-output-path" Type="Text" AccessibleName="New C# gameplay script project path" PlaceholderText="scripts/gameplay.cs" />
+                        <Button id="games-graph-create-output" Column="1" Content="Create script" />
+                      </Container>
+                      <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphHasPreview}" id="games-auto-513">
+                        <Text Text="Generated source preview" FontWeight="650" FontSize="11" id="games-auto-514" />
+                        <Text id="games-graph-preview-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+                        <Input id="games-graph-generated" Type="Text" AccessibleName="Generated C# gameplay script preview; the class name matches its .cs file name" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="140" MaxHeight="300" />
+                      </Container>
                     </Container>
                   </Container>
                   <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.ShowSource}" ClipToBounds="True" id="games-auto-521">
