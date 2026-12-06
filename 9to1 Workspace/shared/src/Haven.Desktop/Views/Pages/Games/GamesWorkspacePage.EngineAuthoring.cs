@@ -219,7 +219,16 @@ internal sealed partial class GamesWorkspacePage
         var key = EnginePublicationKey();
         if (key == _authoringPublishedKey) return;
         var document = _sceneDocument!;
-        var projection = BuildEngineAuthoringProjection(document, _authoringSceneId, _authoringTextures);
+        // A drop can reference a PNG the renderer was not started with. Admit it into the
+        // same private session instead of retiring a working preview with an admission error.
+        if (!await AdmitEngineAuthoringTexturesAsync(bridge, document, token)) return;
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring || _authoringSceneId is null
+            || _sceneDocument is not { } current || current.ProjectRoot != document.ProjectRoot
+            || current.SceneRelativePath != document.SceneRelativePath || current.SourceSha256 != document.SourceSha256)
+            return;
+        key = EnginePublicationKey();
+        if (key == _authoringPublishedKey) return;
+        var projection = BuildEngineAuthoringProjection(current, _authoringSceneId, _authoringTextures);
         if (projection.State is null)
         {
             _authoringNotice = string.Join(" ", projection.Warnings);
@@ -229,10 +238,56 @@ internal sealed partial class GamesWorkspacePage
         _authoringPublication = null;
         await bridge.PublishAsync(state, token);
         if (!ReferenceEquals(_authoringBridge, bridge) || !WantsEngineAuthoring) return;
-        _authoringPublication = new(bridge, state, document.ProjectRoot, document.SceneRelativePath, document.SourceSha256);
+        _authoringPublication = new(bridge, state, current.ProjectRoot, current.SceneRelativePath, current.SourceSha256);
         _authoringPublishedKey = key;
         _authoringNotice = string.Join(" ", projection.Warnings);
         RefreshEngineHudGeometry();
+    }
+
+    /// <summary>
+    /// Admits PNGs that a live scene references but this renderer session was not started with.
+    /// The project-scoped preview path supplies bounded PNG bytes and their real dimensions; the
+    /// bridge re-checks its per-file and session limits before the identity can be published.
+    /// A texture that cannot be admitted leaves the last working preview in place.
+    /// </summary>
+    private async Task<bool> AdmitEngineAuthoringTexturesAsync(GodotAuthoringBridge bridge,
+        GodotSceneDocument document, CancellationToken token)
+    {
+        IReadOnlyList<string> requests;
+        try { requests = GamesAuthoringProjection.GetTextureRequests(document); }
+        catch (InvalidDataException error) { ReportAuthoringAdmission(error.Message); return false; }
+        var missing = requests.Where(relative => !_authoringTextures.ContainsKey(relative)).ToArray();
+        if (missing.Length == 0) return true;
+        if (_workspace is not IGodotProjectFileOperations operations)
+        { ReportAuthoringAdmission("Texture admission is unavailable for this project."); return false; }
+        var assets = new List<GodotAuthoringAsset>();
+        var admitted = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var relative in missing)
+        {
+            token.ThrowIfCancellationRequested();
+            GodotAssetPreview preview;
+            try { preview = await operations.ReadAssetPreviewAsync(document.ProjectRoot, relative, token); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            { ReportAuthoringAdmission(relative + ": " + error.Message); return false; }
+            if (preview.MimeType != "image/png")
+            { ReportAuthoringAdmission("The authoring renderer currently admits PNG textures: " + relative); return false; }
+            var id = "texture_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(relative))).ToLowerInvariant();
+            admitted[relative] = id;
+            assets.Add(new(id, preview.Bytes));
+        }
+        await bridge.AdmitAsync(assets, token);
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring) return false;
+        var textures = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in _authoringTextures) textures[pair.Key] = pair.Value;
+        foreach (var pair in admitted) textures[pair.Key] = pair.Value;
+        _authoringTextures = textures;
+        return true;
+    }
+
+    private void ReportAuthoringAdmission(string message)
+    {
+        _authoringNotice = message;
+        if (!_disposed && _controls.TryGetValue("status", out _)) Label("status", message);
     }
 
     private void QueueEngineAuthoringUpdate()

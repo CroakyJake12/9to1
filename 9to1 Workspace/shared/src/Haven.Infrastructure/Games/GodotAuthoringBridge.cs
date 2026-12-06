@@ -30,6 +30,8 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _server;
+    private readonly Dictionary<string, string> _textures;
+    private long _admittedBytes, _admittedPixels;
     private TcpClient? _client;
     private Task? _ownedRun;
     private Task? _executionObserver;
@@ -44,18 +46,28 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
     private GodotAuthoringState? _applied;
     private GodotAuthoringAppliedLayout? _lastAppliedLayout;
 
-    private GodotAuthoringBridge(string stageRoot, IReadOnlyDictionary<string, string> texturePaths,
-        TcpListener listener, string secret)
+    private GodotAuthoringBridge(string stageRoot, Dictionary<string, string> texturePaths,
+        long admittedBytes, long admittedPixels, TcpListener listener, string secret)
     {
         StageRoot = stageRoot;
-        TexturePaths = texturePaths;
+        _textures = texturePaths;
+        _admittedBytes = admittedBytes;
+        _admittedPixels = admittedPixels;
         _listener = listener;
         _secret = secret;
         _server = ServeAsync();
     }
 
     public string StageRoot { get; }
-    public IReadOnlyDictionary<string, string> TexturePaths { get; }
+    /// <summary>
+    /// Bounded copy of the textures admitted to this private session, keyed by protocol identity.
+    /// A newly dropped PNG joins the same session through <see cref="AdmitAsync"/>; the mapping stays
+    /// immutable to callers so a publish can never observe a half-written admission.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> TexturePaths
+    {
+        get { lock (_gate) return new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(_textures, StringComparer.Ordinal)); }
+    }
     public Task Ready => _ready.Task;
     /// <summary>Settles on transport shutdown; faults are also reported through Faulted. This is not the engine run task.</summary>
     public Task Completion => _completion.Task;
@@ -138,7 +150,7 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
             });
             await WriteNewAsync(Path.Combine(stage, "bridge-config.json"), config, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return new GodotAuthoringBridge(stage, new ReadOnlyDictionary<string, string>(textures), listener, secret);
+            return new GodotAuthoringBridge(stage, textures, encodedBytes, pixels, listener, secret);
         }
         catch
         {
@@ -171,12 +183,16 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
     /// <summary>Publishes a validated immutable snapshot and waits for the exact engine-applied acknowledgement.</summary>
     public async Task PublishAsync(GodotAuthoringState state, CancellationToken token = default)
     {
-        var snapshot = GodotAuthoringStateCodec.Freeze(state, TexturePaths);
-        var frame = GodotAuthoringStateCodec.Encode(snapshot, TexturePaths);
+        ArgumentNullException.ThrowIfNull(state);
         await _publishGate.WaitAsync(token).ConfigureAwait(false);
         var reserved = false;
         try
         {
+            // Freeze and encode under the same gate that admits new textures, so a publish
+            // never captures half of an admission and never decodes an unadmitted path.
+            var textures = TexturePaths;
+            var snapshot = GodotAuthoringStateCodec.Freeze(state, textures);
+            var frame = GodotAuthoringStateCodec.Encode(snapshot, textures);
             await Ready.WaitAsync(OperationTimeout, token).ConfigureAwait(false);
             NetworkStream stream;
             PendingState pending;
@@ -219,6 +235,76 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
             throw;
         }
         finally { _publishGate.Release(); }
+    }
+
+    /// <summary>
+    /// Admits PNG bytes a live scene newly references into this same private session. The
+    /// caller's memory is copied, the hash-named file is written through the existing
+    /// new-file path, and the per-file, session-byte, texture-count and decoded-pixel
+    /// bounds are re-applied before the identity becomes visible to <see cref="PublishAsync"/>.
+    /// </summary>
+    public async Task AdmitAsync(IReadOnlyList<GodotAuthoringAsset> assets, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        if (assets.Count == 0) return;
+        await _publishGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            lock (_gate) DemandOpen();
+            foreach (var asset in assets)
+            {
+                token.ThrowIfCancellationRequested();
+                await AdmitCoreAsync(asset, token).ConfigureAwait(false);
+            }
+        }
+        finally { _publishGate.Release(); }
+    }
+
+    private async Task AdmitCoreAsync(GodotAuthoringAsset asset, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        GodotAuthoringStateCodec.DemandOpaqueId(asset.Id, "texture identity");
+        var bytes = asset.PngBytes.ToArray();
+        if (bytes.Length is <= 0 or > MaximumAssetBytes)
+            throw new InvalidDataException("An admitted PNG texture exceeds the 16 MiB per-file limit.");
+        var relative = "assets/" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() + ".png";
+        lock (_gate)
+        {
+            if (_textures.TryGetValue(asset.Id, out var existing))
+            {
+                // A live identity is immutable: the same identity can never be rebound to other bytes.
+                if (!string.Equals(existing, relative, StringComparison.Ordinal))
+                    throw new InvalidDataException("An admitted texture identity cannot be rebound to different bytes.");
+                return;
+            }
+            if (_textures.Count >= 512) throw new InvalidDataException("Authoring supports at most 512 admitted textures.");
+            if (_admittedBytes + bytes.Length > MaximumTotalAssetBytes)
+                throw new InvalidDataException("Admitted PNG textures exceed the 32 MiB session limit.");
+        }
+        var path = Path.Combine(StageRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path))
+        {
+            var directory = Path.GetDirectoryName(path)!;
+            // The stage was created private; a live drop may be the first asset. A
+            // replaced assets directory is a link and is refused before any write.
+            DemandUnlinkedAncestors(StageRoot);
+            Directory.CreateDirectory(directory);
+            DemandUnlinkedAncestors(directory);
+            await WriteNewAsync(path, bytes, token).ConfigureAwait(false);
+        }
+        // Decode through the same admitted workspace used at session creation, so per-image
+        // bounds are enforced against the exact file the renderer will load.
+        var preview = await new LocalGodotProjectWorkspace().ReadAssetPreviewAsync(StageRoot, relative, token).ConfigureAwait(false);
+        lock (_gate)
+        {
+            DemandOpen();
+            if (_textures.ContainsKey(asset.Id)) return;
+            if (_admittedPixels + (long)preview.Width * preview.Height > MaximumTotalAssetPixels)
+                throw new InvalidDataException("Admitted PNG textures exceed the session's 16-megapixel decoded limit.");
+            _textures.Add(asset.Id, relative);
+            _admittedBytes += bytes.Length;
+            _admittedPixels += (long)preview.Width * preview.Height;
+        }
     }
 
     private async Task ServeAsync()

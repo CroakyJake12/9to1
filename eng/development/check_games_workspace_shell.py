@@ -21,6 +21,7 @@ GAMES = ROOT / "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games"
 CUI = GAMES / "GamesWorkspace.cui"
 VIEWPORT = GAMES / "GamesSceneViewport.cs"
 AUTHORING = GAMES / "GamesWorkspacePage.Authoring.cs"
+ENGINE_AUTHORING = GAMES / "GamesWorkspacePage.EngineAuthoring.cs"
 EDITOR_SHELL = GAMES / "GamesWorkspacePage.EditorShell.cs"
 RUNNER = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/GodotProcessRunner.cs"
 HOST = GAMES / "GodotEmbeddedGameHost.cs"
@@ -333,6 +334,15 @@ def main() -> int:
     ):
         if required not in authoring:
             failures.append("missing editor contract: " + description)
+    # A dropped PNG is referenced after the renderer session was started with its
+    # own texture set. Publishing the new scene against the stale set failed the
+    # admission check and retired a working preview, so admission must run first.
+    engine = ENGINE_AUTHORING.read_text(encoding="utf-8")
+    if "AdmitEngineAuthoringTexturesAsync(bridge, document, token)" not in engine:
+        failures.append("a newly dropped texture is not admitted before the live scene is published")
+    if engine.find("AdmitEngineAuthoringTexturesAsync(bridge, document, token)") > engine.find(
+            "BuildEngineAuthoringProjection(current, _authoringSceneId, _authoringTextures)"):
+        failures.append("the live scene is projected before its newly referenced textures are admitted")
     shell = EDITOR_SHELL.read_text(encoding="utf-8")
     for required, description in (
         ("UndoScene", "scene undo is not implemented"),
