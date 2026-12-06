@@ -1,0 +1,21 @@
+{
+  "command": [
+    "/home/jacob/.dotnet/dotnet",
+    "test",
+    "9to1 Workspace/shared/tests/Haven.Desktop.Tests/Haven.Desktop.Tests.csproj",
+    "-m:1",
+    "-p:UseSharedCompilation=false",
+    "--filter",
+    "FullyQualifiedName~Clicking_Pan_then_dragging_blank_scene_space",
+    "--logger",
+    "console;verbosity=normal"
+  ],
+  "result": "exited",
+  "exit_code": 1,
+  "signal_reason": "exited",
+  "seconds": 39.7,
+  "min_mem_available_mib": 74425,
+  "peak_process_tree_rss_mib": 759,
+  "floor_mib": 1100,
+  "evidence_note": "Compile/test evidence only. Nothing here renders, runs natively, packages or accepts anything. A guard stop means PARTIAL and NOT REUSABLE."
+}

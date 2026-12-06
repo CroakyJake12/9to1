@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Haven.Desktop.Views.Pages.Games;
 
@@ -18,6 +20,10 @@ public sealed partial class GamesNativeAuthoringTests
         var disk = File.ReadAllBytes(rig.Scene);
         await using var host = new Mounted(rig, 1180);
         await host.Open(rig); await host.Select("Player");
+        // Resize edits UI element bounds. It belongs to UI authoring, not a 3D scene.
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "games-tool-resize" && button.IsEffectivelyVisible);
+        Assert.True(host.Get<Button>("tool-pan").IsEffectivelyVisible);
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(host.Page));
 
         // Reach the target size through the real SizeChanged/Layout path. Toolbar
@@ -62,9 +68,14 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.True(baseline.Viewport.Right <= baseline.Inspector.Left);
         }
 
-        foreach (var tool in new[] { GamesSceneTool.Move, GamesSceneTool.Select })
+        foreach (var tool in new[] { GamesSceneTool.Move, GamesSceneTool.Pan, GamesSceneTool.Select })
         {
-            await ClickUiButtonAsync(host, host.Get<Button>(tool == GamesSceneTool.Move ? "tool-move" : "tool-select"));
+            await ClickUiButtonAsync(host, host.Get<Button>(tool switch
+            {
+                GamesSceneTool.Move => "tool-move",
+                GamesSceneTool.Pan => "tool-pan",
+                _ => "tool-select"
+            }));
             Assert.Equal(tool, viewport.Tool);
             // BringIntoView may scroll the outer page while clicking. Measure in
             // the common pane so genuine reflow, rather than scrolling, is tested.
@@ -73,6 +84,49 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.False(host.Page.HasDirtySource);
             Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Clicking_Pan_then_dragging_blank_scene_space_moves_the_camera_without_selecting()
+    {
+        using var rig = new Rig();
+        var disk = File.ReadAllBytes(rig.Scene);
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig); await host.Select("Player");
+        var viewport = host.Viewport;
+        Assert.Equal("Player", viewport.SelectedPath);
+
+        await ClickUiButtonAsync(host, host.Get<Button>("tool-pan"));
+        Assert.Equal(GamesSceneTool.Pan, viewport.Tool);
+
+        // Press somewhere the scene does not cover, so the same gesture with
+        // the Select tool would clear the selection instead of moving.
+        var drawn = new List<Point>();
+        foreach (var node in viewport.Nodes)
+            if (viewport.TryGetNodeScreenPoint(node.NodePath, out var shown)) drawn.Add(shown);
+        Point? blank = null;
+        for (var y = 46d; y < viewport.Bounds.Height - 78 && blank is null; y += 24)
+            for (var x = 14d; x < viewport.Bounds.Width - 14; x += 24)
+            {
+                var probe = new Point(x, y);
+                if (drawn.Any(p => new Vector(p.X - probe.X, p.Y - probe.Y).Length < 30)) continue;
+                if (viewport.HitTestNode(probe) is null) { blank = probe; break; }
+            }
+        Assert.True(blank.HasValue, "The viewport offers no blank pointer area to pan from.");
+        Assert.True(viewport.TryGetNodeScreenPoint("Player", out var before));
+
+        var window = UiWindow(host);
+        var start = viewport.TranslatePoint(blank.Value, window)!.Value;
+        var end = start + new Vector(36, 20);
+        window.MouseMove(start); window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end); window.MouseUp(end, MouseButton.Left);
+        host.Refresh();
+
+        Assert.Equal("Player", viewport.SelectedPath);
+        Assert.False(host.Page.HasDirtySource);
+        Assert.Equal(disk, File.ReadAllBytes(rig.Scene));
+        Assert.True(viewport.TryGetNodeScreenPoint("Player", out var after));
+        Assert.NotEqual(before, after);
     }
 
     [AvaloniaTheory]

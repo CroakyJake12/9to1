@@ -22,6 +22,8 @@ public sealed partial class GamesNativeAuthoringTests
         await using (var host = new Mounted(rig, 1480))
         {
             var source = await OpenUiDesignerAsync(host, rig);
+            // Resize is the UI element tool, so it is available here.
+            Assert.True(host.Get<Button>("tool-resize").IsEffectivelyVisible);
             await host.Select("HUD/Score");
             var original = source.Text!;
             var height = host.Get<NumericUpDown>("hud-height");

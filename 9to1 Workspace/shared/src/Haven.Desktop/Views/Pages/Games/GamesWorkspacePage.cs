@@ -357,7 +357,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "editor": await ShowSceneViewAsync("return", token); break;
                 case "play": case "play-scene": case "stop-preview": case "preview-toggle": case "preview-restart":
                 case "scene-source": case "entity-source": case "open-scene": case "fit-scene": case "inspect-asset": case "assign-asset":
-                case "toggle-branch": case "tool-select": case "tool-move": case "tool-rotate": case "tool-scale": case "tool-resize": case "zoom-in": case "zoom-out":
+                case "toggle-branch": case "tool-select": case "tool-pan": case "tool-move": case "tool-rotate": case "tool-scale": case "tool-resize": case "zoom-in": case "zoom-out":
                 case "apply-transform": case "apply-hud": case "apply-property": case "apply-viewport": case "add-component":
                 case "set-main-level": case "mark-level": case "apply-level-lighting": case "setup-level-runtime":
                 case "history-undo": case "history-redo": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":

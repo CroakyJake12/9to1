@@ -152,7 +152,7 @@
                     <Button id="games-tool-move" Content="Move" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Move (W)" AccessibleName="Move tool" Selected="{Binding Games.ToolMove}" />
                     <Button id="games-tool-rotate" Content="Rotate" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Rotate (E)" AccessibleName="Rotate tool" Selected="{Binding Games.ToolRotate}" />
                     <Button id="games-tool-scale" Content="Scale" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scale (R)" AccessibleName="Scale tool" Selected="{Binding Games.ToolScale}" />
-                    <Button id="games-tool-resize" Content="Resize" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Resize UI element (R)" AccessibleName="Resize UI element" Selected="{Binding Games.ToolResize}" />
+                    <Button id="games-tool-resize" Content="Resize" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Resize UI element (R)" AccessibleName="Resize UI element" Selected="{Binding Games.ToolResize}" IsVisible="{Binding Games.Hud}" />
                   </Container>
               </Container>
               <Container Row="2" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
