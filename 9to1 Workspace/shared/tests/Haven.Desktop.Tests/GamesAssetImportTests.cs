@@ -46,6 +46,37 @@ public sealed class GamesAssetImportTests
     }
 
     [Fact]
+    public void A_partially_copied_cache_rebuilds_only_the_asset_whose_generated_file_is_missing()
+    {
+        using var project = new Fixture();
+        project.Write("smoke.png", [1, 2, 3]);
+        project.Write("spark.png", [4, 5]);
+        project.Write("smoke.png.import", Sidecar("smoke.png", "smoke.png-a.ctex"));
+        project.Write("spark.png.import", Sidecar("spark.png", "spark.png-b.ctex"));
+        project.Write("level.tscn", Scene(("Texture2D", "smoke.png", "2_smoke"), ("Texture2D", "spark.png", "3_spark")));
+        var imported = Directory.CreateDirectory(Path.Combine(project.Root, ".godot", "imported"));
+        File.WriteAllBytes(Path.Combine(imported.FullName, "smoke.png-a.ctex"), [1]);
+        Assert.Equal(["spark.png"], GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+
+        File.WriteAllBytes(Path.Combine(imported.FullName, "spark.png-b.ctex"), [1]);
+        Assert.Empty(GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+    }
+
+    [Fact]
+    public void A_sidecar_cannot_point_the_check_outside_the_generated_cache()
+    {
+        using var project = new Fixture();
+        project.Write("smoke.png", [1, 2, 3]);
+        project.Write("smoke.png.import", "[remap]\npath=\"res://.godot/imported/../../escape.ctex\"\n");
+        project.Write("level.tscn", Scene(("Texture2D", "smoke.png", "2_tex")));
+        var imported = Directory.CreateDirectory(Path.Combine(project.Root, ".godot", "imported"));
+        File.WriteAllBytes(Path.Combine(imported.FullName, "other.ctex"), [1]);
+        // The rejected target is not followed and cannot make the asset
+        // outstanding on its own.
+        Assert.Empty(GodotAssetImports.Outstanding(project.Root, "level.tscn"));
+    }
+
+    [Fact]
     public void An_asset_outside_the_project_or_a_missing_scene_is_never_reported()
     {
         using var project = new Fixture();
@@ -60,6 +91,13 @@ public sealed class GamesAssetImportTests
         + string.Concat(resources.Select(x =>
             $"[ext_resource type=\"{x.Type}\" path=\"res://{x.Path}\" id=\"{x.Id}\"]\n"))
         + "\n[node name=\"Level\" type=\"Node2D\"]\n";
+
+    // The shape the engine writes for one imported file: the remap names the
+    // generated entry and dest_files repeats it for the dependency tracker.
+    private static string Sidecar(string asset, string generated) =>
+        "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n"
+        + $"path=\"res://.godot/imported/{generated}\"\n\n[deps]\n\n"
+        + $"source_file=\"res://{asset}\"\ndest_files=[\"res://.godot/imported/{generated}\"]\n";
 
     private sealed class Fixture : IDisposable
     {

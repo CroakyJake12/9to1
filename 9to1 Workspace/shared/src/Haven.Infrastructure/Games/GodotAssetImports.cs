@@ -9,14 +9,17 @@ namespace Haven.Infrastructure.Games;
 /// <c>.import</c> sidecar the first time the engine imports the project. A copied project may retain
 /// the sidecar but not its generated cache; a scene
 /// that references one of those files without the sidecar is a valid scene that
-/// draws nothing on its first Play. Only the saved scene's own
-/// <c>ext_resource</c> headers are read, so a repeat Play after a successful
-/// import does no work. This inspects the project; it never writes it or runs
-/// the engine.
+/// draws nothing on its first Play. A cache can also be only part complete, so a
+/// sidecar alone is not enough: the generated files it names in the fixed
+/// <c>.godot/imported</c> directory must all exist. Only the saved scene's own
+/// <c>ext_resource</c> headers and those local sidecars are read, so a repeat
+/// Play after a successful import does no work. This inspects the project; it
+/// never writes it or runs the engine.
 /// </summary>
 public static class GodotAssetImports
 {
     internal const int MaximumSceneBytes = 2 * 1024 * 1024;
+    internal const int MaximumSidecarBytes = 64 * 1024;
     internal const int MaximumReferences = 512;
     internal const int MaximumReported = 8;
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -61,11 +64,81 @@ public static class GodotAssetImports
             string asset;
             try { asset = LocalGodotProjectWorkspace.Resolve(root, safe); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { continue; }
-            if (!cacheNeedsRebuild && File.Exists(asset + ".import")) continue;
+            if (!cacheNeedsRebuild && Prepared(root, asset)) continue;
             outstanding.Add(safe);
             if (outstanding.Count == MaximumReported) break;
         }
         return outstanding.ToArray();
+    }
+
+    // The engine writes the generated files it makes for an asset into that
+    // asset's .import sidecar, so the exact cache entries are known without
+    // hashing paths. Verify each named local entry; a partially copied cache
+    // (sidecars kept, some generated files lost) still needs one import. This
+    // is only consulted while the cache directory itself is populated.
+    private static bool Prepared(string root, string asset)
+    {
+        var sidecar = asset + ".import";
+        try { if (!File.Exists(sidecar)) return false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        var generated = GeneratedFiles(root, sidecar);
+        // A sidecar that does not itself name a local generated file cannot show
+        // that this asset survived a copy. Keep the sidecar-presence contract for
+        // it so an unreadable or vendored sidecar never forces a rebuild.
+        if (generated.Count == 0) return true;
+        foreach (var file in generated) if (!File.Exists(file)) return false;
+        return true;
+    }
+
+    /// <summary>The real generated cache files that one sidecar names, limited to
+    /// the fixed local engine cache directory. Any other path is ignored, so a
+    /// stale or hostile sidecar cannot make the check read elsewhere.</summary>
+    private static IReadOnlyList<string> GeneratedFiles(string root, string sidecar)
+    {
+        string text;
+        try
+        {
+            var length = new FileInfo(sidecar).Length;
+            if (length <= 0 || length > MaximumSidecarBytes) return [];
+            text = File.ReadAllText(sidecar, Utf8);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or DecoderFallbackException) { return []; }
+        var generated = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            var at = 0;
+            while ((at = line.IndexOf("\"res://", at, StringComparison.Ordinal)) >= 0)
+            {
+                var start = at + "\"res://".Length;
+                var end = line.IndexOf('"', start);
+                if (end < start) break;
+                if (GeneratedPath(root, line[start..end]) is { } file) generated.Add(file);
+                at = end + 1;
+            }
+        }
+        return generated;
+    }
+
+    private static string? GeneratedPath(string root, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative)
+            || relative.Contains('\\') || relative.Contains(':')) return null;
+        var parts = relative.Split('/');
+        if (parts.Length < 3 || parts[0] != ".godot" || parts[1] != "imported") return null;
+        if (parts.Any(x => x is "" or "." or ".." || x.StartsWith(".9to1-save-", StringComparison.Ordinal))) return null;
+        var path = Path.GetFullPath(root);
+        foreach (var part in parts)
+        {
+            path = Path.Combine(path, part);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return path; }
+            catch (Exception error) when (error is DirectoryNotFoundException or IOException or UnauthorizedAccessException)
+            { return null; }
+            if ((attributes & FileAttributes.ReparsePoint) != 0) return null;
+        }
+        return path;
     }
 
     // A fresh checkout can retain .import sidecars without the generated
