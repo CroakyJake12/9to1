@@ -329,7 +329,7 @@ func _state_error(message: Dictionary) -> String:
 	for key in message:
 		if key not in ["type", "sequence", "revision", "sceneId", "view", "canvas", "selected", "tool", "camera", "theme", "nodes"]:
 			return "Unsupported state field: " + str(key).left(128)
-	if message.get("view") not in ["2d", "ui"] or message.get("tool", "select") not in ["select", "move", "resize"]:
+	if message.get("view") not in ["2d", "ui"] or message.get("tool", "select") not in ["select", "move", "resize", "pan"]:
 		return "Unsupported authoring view or tool."
 	if not _numbers(message.get("canvas"), 2, 1, 8192):
 		return "The canvas dimensions are outside the supported bounds."
@@ -836,6 +836,9 @@ func _input(event: InputEvent) -> void:
 		_overlay.queue_redraw()
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		if _tool == "pan" and _view == "2d":
+			_finish_camera_drag()
+			return
 		if _pending_sequence != 0 and not _drag.is_empty():
 			_release_pending = true
 		else:
@@ -856,7 +859,7 @@ func _input(event: InputEvent) -> void:
 				var offset: Vector2 = point - (point - _camera_offset) * (zoom / _camera_zoom)
 				_propose_camera(offset, zoom)
 			return
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
+		if event is InputEventMouseButton and (event.button_index == MOUSE_BUTTON_MIDDLE or (_tool == "pan" and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
 			var point: Variant = _canvas_point(event.position)
 			if point != null:
 				_restore_drag()

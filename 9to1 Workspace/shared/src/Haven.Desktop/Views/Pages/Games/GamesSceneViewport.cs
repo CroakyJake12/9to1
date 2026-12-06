@@ -12,7 +12,7 @@ using Vector = Avalonia.Vector;
 namespace Haven.Desktop.Views.Pages.Games;
 
 internal enum GamesSceneViewKind { Perspective3D, Top2D, Hud }
-internal enum GamesSceneTool { Select, Move, Rotate, Scale }
+internal enum GamesSceneTool { Select, Move, Rotate, Scale, Pan }
 internal enum GamesPrimitiveKind { Marker, Box, Sphere, Capsule, Cylinder, Plane, Quad }
 
 /// <summary>Authored scene data, never sample geometry. Matrices use row vectors and
@@ -670,7 +670,7 @@ internal sealed class GamesSceneViewport : Control
         if (!DrawingArea.Contains(point)) return;
         Focus(); PrepareProjection(); _interactionStatus = null;
         var properties = e.GetCurrentPoint(this).Properties;
-        if (properties.IsMiddleButtonPressed) _drag = DragKind.Pan;
+        if (properties.IsMiddleButtonPressed || (Tool == GamesSceneTool.Pan && properties.IsLeftButtonPressed)) _drag = DragKind.Pan;
         else if (properties.IsRightButtonPressed)
             _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
         else if (properties.IsLeftButtonPressed)

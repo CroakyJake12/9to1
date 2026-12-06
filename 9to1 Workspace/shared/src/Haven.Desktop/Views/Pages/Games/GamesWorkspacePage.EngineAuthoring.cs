@@ -179,7 +179,8 @@ internal sealed partial class GamesWorkspacePage
     {
         var view = _activeView == "ui" ? GodotAuthoringView.Ui : GodotAuthoringView.TwoD;
         var tool = _sceneViewport.Tool == GamesSceneTool.Move ? GodotAuthoringTool.Move :
-            _engineResizeTool ? GodotAuthoringTool.Resize : GodotAuthoringTool.Select;
+            _engineResizeTool ? GodotAuthoringTool.Resize :
+            _sceneViewport.Tool == GamesSceneTool.Pan && view == GodotAuthoringView.TwoD ? GodotAuthoringTool.Pan : GodotAuthoringTool.Select;
         var canvas = _sceneViewport.HudCanvasSize;
         var result = GamesAuthoringProjection.Build(document, view, sceneId, checked(++_authoringSequence), _sourceRevision,
             new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures);

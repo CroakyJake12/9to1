@@ -1,7 +1,7 @@
 namespace Haven.Application.Games;
 
 public enum GodotAuthoringView { TwoD, Ui }
-public enum GodotAuthoringTool { Select, Move, Resize }
+public enum GodotAuthoringTool { Select, Move, Resize, Pan }
 public enum GodotAuthoringNodeKind { Node, Node2D, Sprite2D, Control, Label, Button, TextureRect, ColorRect, Panel, TextEdit, CanvasLayer, CollisionShape2D }
 public enum GodotAuthoringShape2DKind { Rectangle, Circle, Capsule }
 

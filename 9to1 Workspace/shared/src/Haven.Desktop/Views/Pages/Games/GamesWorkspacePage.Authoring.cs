@@ -112,7 +112,7 @@ internal sealed partial class GamesWorkspacePage
     private NumericUpDown Number(string key) => (NumericUpDown)_controls[key];
     private static readonly string[] AuthoringActions =
     ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset", "set-main-level",
-     "tool-select", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
+     "tool-select", "tool-pan", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
      "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
@@ -578,6 +578,7 @@ internal sealed partial class GamesWorkspacePage
                 { await OpenFileAsync(asset.File, token); SetWorkspaceView("development"); }
                 break;
             case "assign-asset": await AssignSceneAssetAsync(token); break;
+            case "tool-pan": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Pan; break;
             case "tool-select": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Select; break;
             case "tool-move": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Move; break;
             case "tool-rotate": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Rotate; break;
@@ -1210,6 +1211,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.Preview", IsPreview);
         _bindings.Set("Games.EditScene", !IsPreview);
         _bindings.Set("Games.TransformScene", !IsPreview && _activeView != "ui" && !_authoringVisible);
+        _bindings.Set("Games.ToolPan", _sceneViewport.Tool == GamesSceneTool.Pan);
+        _bindings.Set("Games.PanAvailable", _activeView != "ui");
         _bindings.Set("Games.ToolSelect", _sceneViewport.Tool == GamesSceneTool.Select && !_engineResizeTool);
         _bindings.Set("Games.ToolResize", _engineResizeTool);
         _bindings.Set("Games.ToolMove", _sceneViewport.Tool == GamesSceneTool.Move);
