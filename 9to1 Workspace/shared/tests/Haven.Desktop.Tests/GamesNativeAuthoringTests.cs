@@ -329,7 +329,7 @@ public sealed partial class GamesNativeAuthoringTests
             $"The Angle label only received {angle.Bounds.Width:0.#} px of the {angle.DesiredSize.Width:0.#} px its own text needs.");
         Assert.True(host.Get<NumericUpDown>("position-x").IsEffectivelyVisible);
         Assert.True(host.Get<NumericUpDown>("scale-y").IsEffectivelyVisible);
-        Assert.Equal("Node2D · Marker", host.Get<TextBlock>("entity-type").Text);
+        Assert.Equal("Node2D · Marker", ToolTip.GetTip(host.Get<TextBlock>("entity-role")) as string);
         Assert.Equal(8m, host.Get<NumericUpDown>("position-x").Value);
         Assert.Equal(6m, host.Get<NumericUpDown>("position-y").Value);
         Assert.Equal(45m, Math.Round(host.Get<NumericUpDown>("rotation-z").Value ?? 0m, 3));

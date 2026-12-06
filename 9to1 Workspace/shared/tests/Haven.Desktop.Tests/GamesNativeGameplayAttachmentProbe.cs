@@ -45,11 +45,12 @@ internal static class GamesNativeGameplayAttachmentProbe
         bool Visible(string key) => page.GetVisualDescendants().OfType<Control>()
             .Any(control => control.Name == "games-" + key && control.IsEffectivelyVisible);
         string Output() => (context.Control("output") as TextBox)?.Text ?? "";
+        string? SelectedType() => ToolTip.GetTip(context.Control("entity-role")) as string;
         GodotEmbeddedGameHost Host() => page.GetVisualDescendants().OfType<GodotEmbeddedGameHost>().Single();
         object State(string phase) => new
         {
             Phase = phase, Utc = DateTimeOffset.UtcNow, Source = Source()?.RelativePath, SourceSha256 = Source()?.Sha256,
-            Selected = context.Label("entity-name"), SelectedType = context.Label("entity-type"),
+            Selected = context.Label("entity-name"), SelectedType = SelectedType(),
             Mode = context.Label("viewport-mode"), Status = context.Label("status"),
             AttachmentStatus = context.Label("graph-attachment-status"),
             Dirty = page.HasDirtySource, Active = page.HasActiveWork, RuntimeRunning = context.Runner.IsRunning
@@ -133,7 +134,7 @@ internal static class GamesNativeGameplayAttachmentProbe
                 && ((SelectingItemsControl)context.Control("scene-picker")).SelectedItem?.ToString() == context.ScenePath,
                 "Open selected scene changed source or left another scene selected.");
             await context.ChooseAsync("authoring-nodes", "World · Node2D");
-            Require(context.Label("entity-name") == "World" && context.Label("entity-type") == "Node2D · .",
+            Require(context.Label("entity-name") == "World" && SelectedType() == "Node2D · .",
                 "Native hierarchy selection did not target the declared script-free Node2D root.");
 
             await context.ClickButtonAsync("graph-attach-prepare", () => page.HasDirtySource
