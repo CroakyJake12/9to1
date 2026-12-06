@@ -327,12 +327,16 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         return (bounding, inputTransparent ? [] : bounding);
     }
 
+    // X11/extensions/shapeconst.h: ShapeClip (1) only clips paint and does
+    // not affect hit testing; ShapeInput (2) is the pointer hit region.
+    internal const int ShapeBounding = 0, ShapeClip = 1, ShapeInput = 2;
+
     private void ShapeSubtree(nint window, XShapeRectangle[] bounding, XShapeRectangle[] input, int depth = 0)
     {
         if (window == 0 || depth > 4) return;
-        XShapeCombineRectangles(_clipDisplay, window, 0 /* ShapeBounding */, 0, 0,
+        XShapeCombineRectangles(_clipDisplay, window, ShapeBounding, 0, 0,
             bounding, bounding.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
-        XShapeCombineRectangles(_clipDisplay, window, 1 /* ShapeInput */, 0, 0,
+        XShapeCombineRectangles(_clipDisplay, window, ShapeInput, 0, 0,
             input, input.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
         if (XQueryTreeForClip(_clipDisplay, window, out _, out _, out var children, out var count) == 0 || children == 0)
             return;

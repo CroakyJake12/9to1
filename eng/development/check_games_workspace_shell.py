@@ -23,6 +23,7 @@ VIEWPORT = GAMES / "GamesSceneViewport.cs"
 AUTHORING = GAMES / "GamesWorkspacePage.Authoring.cs"
 EDITOR_SHELL = GAMES / "GamesWorkspacePage.EditorShell.cs"
 RUNNER = ROOT / "9to1 Workspace/shared/src/Haven.Infrastructure/Games/GodotProcessRunner.cs"
+HOST = GAMES / "GodotEmbeddedGameHost.cs"
 
 DESTINATIONS = {"games-projects", "games-scene", "games-contents", "games-settings"}
 VIEWPORT_OPTIONS = {"games-3d", "games-2d", "games-ui",
@@ -358,6 +359,17 @@ def main() -> int:
                                   ("EnumerateExecutableCandidates", "the engine install is not discovered")):
         if required not in runner:
             failures.append("missing engine discovery contract: " + description)
+
+    # X11 shape kinds (shapeconst.h): the pointer region is ShapeInput=2.
+    # ShapeClip=1 only clips paint, so a wrong kind silently leaves the
+    # embedded child accepting input outside the visible viewport.
+    host = HOST.read_text(encoding="utf-8")
+    if "ShapeInput = 2" not in host:
+        failures.append("X11 ShapeInput is not the ABI value 2")
+    if "window, ShapeInput," not in host:
+        failures.append("the embedded child's input region never uses ShapeInput")
+    if "1 /* ShapeInput */" in host or "window, ShapeClip," in host:
+        failures.append("a paint-only ShapeClip constant is used as the input region")
 
     failures.extend(check_project_formats(text))
 
