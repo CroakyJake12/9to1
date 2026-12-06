@@ -133,7 +133,7 @@
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-133" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-134">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-136">
-                    <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Frame scene (F)" AccessibleName="Frame the whole scene">
+                    <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
                       <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />
                     </Button>
                     <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" Width="190" MinHeight="28" FontSize="12" Tooltip="Switch the open scene" />
@@ -229,7 +229,7 @@
                   </Container>
                   <Container id="games-inspector-resize" Row="{Binding Games.ViewportRow}" Column="3" Width="4" MinWidth="4" IsVisible="{Binding Games.WideLayout}" AccessibleName="Resize the properties inspector" />
                   <!-- Inspector -->
-                  <Container Type="Vertical Stack" CellGap="7" Padding="10 8" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Details}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}" VerticalScrolling="True" ClipToBounds="True" id="games-auto-216">
+                  <Container Type="Vertical Stack" CellGap="5" Padding="8 6" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.Details}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}" VerticalScrolling="True" ClipToBounds="True" id="games-auto-216">
                     <Container Type="Vertical Stack" CellGap="2" id="games-auto-217">
                       <Text id="games-entity-name" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
                       <Text id="games-entity-role" FontSize="11" FontWeight="600" TextWrapping="Wrap" />
@@ -350,7 +350,7 @@
                 <!-- Project Contents drawer -->
                 <Container Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="1fr" CellGap="0" IsVisible="{Binding Games.AssetDrawer}" ClipToBounds="True" id="games-auto-295">
                   <Container id="games-asset-drawer-resize" Row="0" Height="4" MinHeight="4" AccessibleName="Resize the contents browser" />
-                  <Container Row="1" Type="Vertical Stack" CellGap="5" Padding="10 5 10 8" Background="{Resource CuiPanelBrush}" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297">
+                  <Container Row="1" Type="Vertical Stack" CellGap="4" Padding="8 4 8 6" Background="{Resource CuiPanelBrush}" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297">
                     <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto Auto" CellGap="6" id="games-auto-298">
                       <Text Text="Contents" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-299" />
                       <Input id="games-asset-search" Column="1" Type="Text" AccessibleName="Search project contents" PlaceholderText="Search contents" FontSize="11" MinHeight="26" />

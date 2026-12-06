@@ -258,8 +258,16 @@ public static class CuiPropertyPresentation
             {
                 Watch("CuiTransparentBrush", "Background", "CUI menu row", 1);
                 Watch("CuiMenuItemBorderWidth", "BorderWidth", "CUI menu row", 1);
-                Watch("CuiMenuItemPadding", "Padding", "CUI menu row", 1);
                 Watch("CuiMenuItemRadius", "CornerRadius", "CUI menu row", 1);
+            }
+            if (control is MenuItem)
+                Watch("CuiMenuItemPadding", "Padding", "CUI menu row", 1);
+            // A selectable list row has its own density role. Menu padding is for
+            // command rows; applying it to list rows made editor panes sparse.
+            if (control is ListBoxItem)
+            {
+                Watch("CuiListRowPadding", "Padding", "CUI list row", 1);
+                Watch("CuiListRowMinHeight", "MinHeight", "CUI list row", 1);
             }
             foreach (var key in new[] { "CuiButtonHoverBrush", "CuiButtonPressedBrush", "CuiButtonHoverForegroundBrush", "CuiButtonPressedForegroundBrush",
                 "CuiFocusBrush", "CuiValidationBrush", "CuiDisabledOpacity", "CuiFocusIndicatorThickness" }) Watch(key, null);

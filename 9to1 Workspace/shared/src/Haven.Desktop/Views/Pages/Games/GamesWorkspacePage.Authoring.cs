@@ -126,6 +126,12 @@ internal sealed partial class GamesWorkspacePage
         Mount("authoring-nodes", CreateSceneHierarchyList());
         AttachHierarchyContextMenu(Select("authoring-nodes"));
         Mount("scene-assets", new ListBox());
+        // The game editor is a dense desktop surface. Its hierarchy and Contents
+        // rows use the compact list role; other apps keep the shared rhythm.
+        // The override sits on each list, the nearest resource scope an item
+        // reads, so it survives later theme publication.
+        foreach (var key in "authoring-nodes files contents-list contents-folders asset-tiles asset-folders scene-assets".Split(' '))
+            if (_controls.TryGetValue(key, out var list)) CompactList(list);
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
         {
             var number = new NumericUpDown
@@ -165,6 +171,15 @@ internal sealed partial class GamesWorkspacePage
         _embeddedHostBorder.Child = _embeddedHost;
         Mount("play-host", _embeddedHostBorder);
         MountUiAuthoringControls();
+    }
+
+    /// <summary>The editor's own list density, applied at the list scope so an
+    /// item reads it before the shared default and keeps it across theme
+    /// publication.</summary>
+    private static void CompactList(Control list)
+    {
+        list.Resources["CuiListRowPadding"] = new Thickness(8, 3);
+        list.Resources["CuiListRowMinHeight"] = 26d;
     }
 
     /// <summary>Scene hierarchy rows keep the authored parent/child depth, a
@@ -552,7 +567,7 @@ internal sealed partial class GamesWorkspacePage
                 else
                 { SetWorkspaceView("development"); if (SelectedSceneNode() is { } node && IsSceneSource) SelectSourceLine(node.Declaration.SourceLine); }
                 break;
-            case "fit-scene": if (_authoringVisible) FrameEngineAuthoring(); else _sceneViewport.FitToScene(); break;
+            case "fit-scene": if (_authoringVisible) FrameEngineAuthoring(); else _sceneViewport.FitToScene(_sceneViewport.SelectedPath is not null); break;
             case "zoom-in": ZoomEngineAuthoring(1.25); break;
             case "zoom-out": ZoomEngineAuthoring(.8); break;
             case "inspect-asset":

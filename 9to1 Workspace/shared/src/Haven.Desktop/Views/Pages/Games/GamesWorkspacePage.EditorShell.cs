@@ -219,6 +219,17 @@ internal sealed partial class GamesWorkspacePage
         ResolveGamesAtlasIcon("icon:" + key, target) is { } source
             ? new Image { Width = 14, Height = 14, Source = source } : null;
 
+    /// <summary>The shared menu component keeps a 40 px touch rhythm. A game
+    /// editor menu is a dense list of short file and scene commands, so Games
+    /// lowers the canonical menu metrics on its own menu scope. The values are
+    /// the same resources the shared component already reads, so submenus and
+    /// keyboard focus inherit one compact row without a one-off item style.</summary>
+    private static void CompactMenu(HavenContextMenu menu)
+    {
+        menu.Resources["CuiFloatingMenuItemMinHeight"] = 30d;
+        menu.Resources["CuiFloatingMenuItemPadding"] = new Thickness(10, 5);
+    }
+
     private void AttachHierarchyContextMenu(SelectingItemsControl list)
     {
         var menu = new HavenContextMenu();
@@ -256,6 +267,7 @@ internal sealed partial class GamesWorkspacePage
         _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
         _hierarchyMenuSource = source; _hierarchyMenuCopy = copy;
         menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), copy };
+        CompactMenu(menu);
         menu.Opening += (_, _) => UpdateHierarchyContextMenu();
         list.ContextMenu = menu;
         UpdateHierarchyContextMenu();
@@ -362,6 +374,7 @@ internal sealed partial class GamesWorkspacePage
             open, mainLevel, new Separator(), rename, move, new Separator(), importFiles, create, new Separator(),
             copy, copyAbsolute, reveal
         };
+        CompactMenu(menu);
         menu.Opening += (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;

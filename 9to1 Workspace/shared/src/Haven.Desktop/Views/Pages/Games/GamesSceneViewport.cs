@@ -415,7 +415,9 @@ internal sealed class GamesSceneViewport : Control
             GamesSceneTool.Rotate => selected?.HudBounds is not null ? "UI layout uses the bounds and anchors inspector." :
                 selected?.Is2D == true ? "Drag horizontally: local Z rotation · Escape: cancel" : "Drag horizontally: local Y rotation · Escape: cancel",
             GamesSceneTool.Scale => "Drag up/right: uniform scale · Escape: cancel",
-            _ => "Click / arrows: select · Wheel: zoom · Middle drag: pan · F: frame"
+            _ => ViewKind == GamesSceneViewKind.Perspective3D
+                ? "Click / arrows: select · Wheel: zoom · Middle drag: pan · Right drag: orbit · F: frame"
+                : "Click / arrows: select · Wheel: zoom · Middle drag: pan · F: frame"
         });
         if (_omitted > 0) hint = $"{_omitted} invalid/over-limit nodes omitted. " + hint;
         DrawText(context, hint, new(14, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 28));

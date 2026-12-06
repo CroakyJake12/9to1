@@ -337,6 +337,14 @@ public static class CuiThemeResourceApplier
         resources["CuiMenuItemPadding"] = new Thickness(10 * spacing, 7 * spacing);
         resources["CuiMenuItemBorderWidth"] = new Thickness(0);
         resources["CuiMenuItemRadius"] = new CornerRadius(8 * settings.DisplayScale);
+        // A list row is a dense desktop row, not a menu command. Editor panes
+        // (scene hierarchy, contents, settings) need many rows on screen; the
+        // menu metrics above used to be applied to every ListBoxItem and made
+        // each 25 px hierarchy row occupy nearly 40 px. The two roles are now
+        // independent, and these defaults preserve the existing list rhythm for
+        // every app that has not asked for a denser editor row.
+        resources["CuiListRowPadding"] = resources["CuiMenuItemPadding"];
+        resources["CuiListRowMinHeight"] = resources["CuiControlMinHeight"];
         resources["CuiFloatingMenuItemMinHeight"] = (professional ? 40d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
         resources["CuiFloatingMenuItemPadding"] = new Thickness(10 * spacing, (professional ? 10 : 7) * spacing);
         resources["CuiMenuSelectionBrush"] = new SolidColorBrush(professional && !settings.HighContrast ? palette.PanelHover : palette.AccentSoft);

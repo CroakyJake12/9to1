@@ -606,7 +606,7 @@ public static class CuiControlTemplates
     private static Control MenuItem(MenuItem owner, INameScope scope)
     {
         if (!owner.IsTopLevel) CuiPropertyPresentation.ConfigurePart(owner, CuiPropertyPresentation.TemplatePart.FloatingMenuItem);
-        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "24,*,Auto,12"), ColumnSpacing = owner.IsTopLevel ? 0 : 12 };
+        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "20,*,Auto,10"), ColumnSpacing = owner.IsTopLevel ? 0 : 8 };
         // Padding belongs to the entire row, so icons, labels and shortcuts share
         // a single alignment and target. Nested buttons do not draw extra boxes.
         Bind(row, Control.MarginProperty, owner, "Padding");
@@ -664,7 +664,7 @@ public static class CuiControlTemplates
             // With both shown, sharing that column draws the mark on top of the name - seen in a real window,
             // where the Board's emoji landed across "Law". Separate the two instead.
             var topLevelPair = owner.IsTopLevel && labelVisible && (hasImage || hasGlyph);
-            row.ColumnDefinitions = new(owner.IsTopLevel ? (topLevelPair ? "Auto,*" : "*") : "24,*,Auto,12");
+            row.ColumnDefinitions = new(owner.IsTopLevel ? (topLevelPair ? "Auto,*" : "*") : "20,*,Auto,10");
             Grid.SetColumn(header, owner.IsTopLevel ? (topLevelPair ? 1 : 0) : (iconOnly ? 0 : 1));
             Grid.SetColumn(check, 0);
             Grid.SetColumn(iconImage, 0);
