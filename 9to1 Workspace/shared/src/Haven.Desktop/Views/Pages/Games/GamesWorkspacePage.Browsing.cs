@@ -241,6 +241,9 @@ internal sealed partial class GamesWorkspacePage
         catch (InvalidDataException error) { Label("status", error.Message); return; }
         PresentContentsFolders();
         PresentContentsBrowser();
+        // A Create level dialog opened from Contents follows the folder the owner
+        // moves to while it is still open, so its destination never goes stale.
+        PresentSceneCreation();
     }
 
     private void SetContentsSelection(string? relative)
@@ -696,16 +699,9 @@ internal sealed partial class GamesWorkspacePage
             {
                 if (!HasDirtySource && _project is not null)
                 {
-                    Select("scene-create-type").SelectedIndex = action == "new-interface-from-contents" ? 1 : 0;
-                    if (string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
-                    {
-                        var folder = _contentsFolder is { Length: > 0 } current ? current + "/" : "";
-                        Input("scene-create-path").Text = folder +
-                            (action == "new-interface-from-contents" ? "new_interface.tscn" : "new_level.tscn");
-                    }
-                    SceneCreateNotice("");
-                    _showSceneCreation = true; _showContentsCreate = false;
-                    Present();
+                    OpenSceneCreationFromContents(
+                        action == "new-interface-from-contents" ? "new_interface.tscn" : "new_level.tscn",
+                        action == "new-interface-from-contents" ? 1 : 0);
                     Label("status", "Choose the scene root and create it in the project. Games never leaves a placeholder scene.");
                 }
                 else Label("status", "Save the current source before creating a scene.");
@@ -717,12 +713,12 @@ internal sealed partial class GamesWorkspacePage
                 // because the level type and lighting are explicit owner choices.
                 if (!HasDirtySource && _project is not null)
                 {
-                    if (string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
-                        Input("scene-create-path").Text = UniqueContentsPath("new_level", ".tscn", underscore: true);
-                    Select("scene-create-type").SelectedIndex = 0;
-                    SceneCreateNotice("");
-                    _showSceneCreation = true; _showContentsCreate = false;
-                    Present();
+                    var relative = UniqueContentsPath("new_level", ".tscn", underscore: true);
+                    var folder = _contentsFolder;
+                    var file = folder is { Length: > 0 } current
+                        && relative.StartsWith(current + "/", StringComparison.Ordinal)
+                        ? relative[(current.Length + 1)..] : relative;
+                    OpenSceneCreationFromContents(file, 0);
                     Label("status", "Choose the new level's dimensionality and lighting, then create it.");
                 }
                 else Label("status", "Save the current source before creating a level.");

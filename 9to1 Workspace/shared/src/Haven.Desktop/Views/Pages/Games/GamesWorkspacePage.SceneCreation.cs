@@ -24,6 +24,12 @@ internal sealed partial class GamesWorkspacePage
     // The folder the dialog was opened from, not the browser's later folder. A
     // bare level name belongs here; a path typed by the owner stays project-relative.
     private string? _sceneCreationFolder;
+    // The dialog opened from Contents belongs to the folder being browsed: its
+    // destination line and its own suggestion follow that folder live. A path the
+    // owner typed is preserved, so this is tracked as suggestion state, not input.
+    private bool _sceneCreationFollowsContents;
+    private string _sceneCreationSuggestionFile = "";
+    private string? _sceneCreationSuggestedPath;
 
     private void MountSceneCreationControls()
     {
@@ -47,10 +53,10 @@ internal sealed partial class GamesWorkspacePage
     private bool OpenSceneCreationPanel(bool prefill)
     {
         if (_project is null) return false;
+        _sceneCreationFollowsContents = prefill;
         _sceneCreationFolder = prefill ? _contentsFolder : null;
-        if (prefill && _contentsFolder is { Length: > 0 } folder
-            && string.IsNullOrWhiteSpace(Input("scene-create-path").Text))
-            Input("scene-create-path").Text = folder + "/new_level.tscn";
+        if (prefill) SuggestSceneCreationPath("new_level.tscn");
+        else { _sceneCreationSuggestionFile = ""; _sceneCreationSuggestedPath = null; }
         Select("scene-create-type").SelectedIndex = 0;
         SceneCreateNotice("");
         _showSceneCreation = true;
@@ -61,8 +67,61 @@ internal sealed partial class GamesWorkspacePage
         return true;
     }
 
+    /// <summary>Reveal the level creator from Contents with the browsed folder as
+    /// its destination. The Add dialog's level rows and the contextual Contents
+    /// row share this, so reopening never falls back to the project root while
+    /// the owner is looking at a folder.</summary>
+    private void OpenSceneCreationFromContents(string file, int templateIndex)
+    {
+        _sceneCreationFollowsContents = true;
+        _sceneCreationFolder = _contentsFolder;
+        Select("scene-create-type").SelectedIndex = templateIndex;
+        SceneCreateNotice("");
+        SuggestSceneCreationPath(file);
+        _showSceneCreation = true; _showContentsCreate = false;
+        Present();
+    }
+
+    /// <summary>Suggest a level path inside the dialog's current folder. Only the
+    /// dialog's own earlier suggestion (or a blank field) is replaced; a path the
+    /// owner typed is never overwritten by browsing another folder.</summary>
+    private void SuggestSceneCreationPath(string file)
+    {
+        var input = Input("scene-create-path");
+        var folder = _sceneCreationFolder is { Length: > 0 } current ? current.TrimEnd('/') + "/" : "";
+        var suggestion = folder + file;
+        var previous = _sceneCreationSuggestedPath;
+        _sceneCreationSuggestionFile = file;
+        _sceneCreationSuggestedPath = suggestion;
+        if (string.IsNullOrWhiteSpace(input.Text) || string.Equals(input.Text, previous, StringComparison.Ordinal))
+            input.Text = suggestion;
+    }
+
+    /// <summary>The destination follows the Contents folder while the dialog it
+    /// opened is visible, so its location line never disagrees with the browser.
+    /// A folder the owner selected before opening is captured by the open route;
+    /// a later selection updates the still-open dialog instead of leaving it stale.</summary>
+    private void FollowContentsFolder()
+    {
+        if (!_showSceneCreation || !_sceneCreationFollowsContents) return;
+        var folder = _contentsFolder;
+        if (string.Equals(_sceneCreationFolder, folder, StringComparison.Ordinal)) return;
+        _sceneCreationFolder = folder;
+        if (_sceneCreationSuggestionFile.Length > 0) SuggestSceneCreationPath(_sceneCreationSuggestionFile);
+    }
+
+    /// <summary>Forget the Contents destination when the dialog is dismissed, so
+    /// a later Scene-toolbar open never silently inherits a browsed folder.</summary>
+    private void ForgetContentsDestination()
+    {
+        _sceneCreationFollowsContents = false;
+        _sceneCreationSuggestionFile = "";
+        _sceneCreationSuggestedPath = null;
+    }
+
     private void PresentSceneCreation()
     {
+        FollowContentsFolder();
         _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview
             && (_showSceneCreation
                 || (_activeView == "scene" && !_project.Files.Any(file => file.Kind == GodotFileKind.Scene))));
@@ -71,6 +130,7 @@ internal sealed partial class GamesWorkspacePage
         {
             _sceneCreationRoot = _project?.Root;
             _sceneCreationFolder = null;
+            ForgetContentsDestination();
             Input("scene-create-path").Text = "";
             Select("scene-create-type").SelectedIndex = 0;
             Select("scene-create-lighting").SelectedIndex = 0;
@@ -187,6 +247,7 @@ internal sealed partial class GamesWorkspacePage
                 if (Input("scene-create-path").Text == request.Path) Input("scene-create-path").Text = "";
                 SceneCreateNotice("");
                 _showSceneCreation = false;
+                ForgetContentsDestination();
                 RestoreSceneCreationFocus();
                 return;
             }
@@ -206,6 +267,7 @@ internal sealed partial class GamesWorkspacePage
             Label("status", "Created and opened " + relative + ". Lighting: " + GodotLevelStyle.Label(request.Lighting)
                 + ". Add scene objects, then save your changes explicitly.");
             _showSceneCreation = false;
+            ForgetContentsDestination();
             RestoreSceneCreationFocus();
         }
         catch (Exception error)

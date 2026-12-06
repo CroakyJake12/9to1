@@ -989,6 +989,9 @@ public sealed class GamesWorkspaceSprintTests
         Assert.True(path.IsEffectivelyEnabled, "The level name field is present but disabled.");
         mount.Click(path);
         Assert.True(path.IsFocused, "Real pointer input on the level path must focus it.");
+        // The dialog now suggests a name inside the browsed folder; the owner
+        // replaces that suggestion as they would with a normal text selection.
+        path.CaretIndex = 0; path.SelectionStart = 0; path.SelectionEnd = (path.Text ?? "").Length; mount.Refresh();
         mount.Type("pointer_level");
         Assert.Equal("pointer_level", path.Text);
 

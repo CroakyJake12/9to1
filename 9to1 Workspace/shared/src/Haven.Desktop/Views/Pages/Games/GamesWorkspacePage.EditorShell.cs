@@ -758,6 +758,7 @@ internal sealed partial class GamesWorkspacePage
     private void CloseSceneCreation()
     {
         _showSceneCreation = false;
+        ForgetContentsDestination();
         RestoreSceneCreationFocus();
     }
 
