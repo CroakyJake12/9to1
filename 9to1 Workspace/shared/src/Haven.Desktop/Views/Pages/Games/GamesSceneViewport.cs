@@ -431,11 +431,11 @@ internal sealed class GamesSceneViewport : Control
             : new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B)));
 
     private IBrush Brush(string key, IBrush fallback) => this.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
-    private static void DrawText(DrawingContext context, string text, Point origin, IBrush brush, double size, double maxWidth)
+    private void DrawText(DrawingContext context, string text, Point origin, IBrush brush, double size, double maxWidth)
     {
         if (maxWidth < 1 || string.IsNullOrEmpty(text)) return;
         var formatted = new FormattedText(text.Length > 1000 ? text[..1000] + "…" : text,
-            CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(FontFamily.Default), size, brush)
+            CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Haven.Desktop.HavenUI.Tokens.HavenUiFont.Resolve("Montserrat", this)), size, brush)
         { MaxTextWidth = maxWidth, MaxTextHeight = 38, Trimming = TextTrimming.CharacterEllipsis };
         context.DrawText(formatted, origin);
     }

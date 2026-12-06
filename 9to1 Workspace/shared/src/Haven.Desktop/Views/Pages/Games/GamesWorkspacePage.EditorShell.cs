@@ -131,6 +131,9 @@ internal sealed partial class GamesWorkspacePage
         };
     }
 
+    private static FontFamily EditorInterfaceFont(Control? scope) =>
+        Haven.Desktop.HavenUI.Tokens.HavenUiFont.Resolve("Montserrat", scope);
+
     private ListBox CreateContentsList() => new()
     {
         Name = "games-contents-list",
@@ -144,11 +147,13 @@ internal sealed partial class GamesWorkspacePage
             };
             var name = new TextBlock
             {
+                FontFamily = EditorInterfaceFont(_controls["contents-list"]),
                 Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 11.5,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
             };
             var kind = new TextBlock
             {
+                FontFamily = EditorInterfaceFont(_controls["contents-list"]),
                 Text = file is null ? "" : ContentsKindLabel(file), FontSize = 10, Opacity = .68,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -189,13 +194,15 @@ internal sealed partial class GamesWorkspacePage
                 };
                 var name = new TextBlock
                 {
-                    Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 10.5, MaxWidth = 94,
+                    FontFamily = EditorInterfaceFont(list),
+                    Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 11, MaxWidth = 94,
                     TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
                 var kind = new TextBlock
                 {
-                    Text = file is null ? "" : ContentsKindLabel(file), FontSize = 9, Opacity = .68,
+                    FontFamily = EditorInterfaceFont(list),
+                    Text = file is null ? "" : ContentsKindLabel(file), FontSize = 10, Opacity = .68,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
                 // The full-page grid keeps the same compact rhythm as the docked
@@ -525,12 +532,14 @@ internal sealed partial class GamesWorkspacePage
             var image = new Image { Width = 46, Height = 34, Stretch = Stretch.Uniform, Source = tile?.Preview };
             var name = new TextBlock
             {
-                Text = tile?.Name ?? "", FontSize = 10.5, MaxWidth = 84, TextAlignment = TextAlignment.Center,
+                FontFamily = EditorInterfaceFont(this),
+                Text = tile?.Name ?? "", FontSize = 11, MaxWidth = 84, TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
             };
             var kind = new TextBlock
             {
-                Text = tile?.Kind ?? "", FontSize = 9, Opacity = .68,
+                FontFamily = EditorInterfaceFont(this),
+                Text = tile?.Kind ?? "", FontSize = 10, Opacity = .68,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             // A docked browser fits more real projects per row without shrinking

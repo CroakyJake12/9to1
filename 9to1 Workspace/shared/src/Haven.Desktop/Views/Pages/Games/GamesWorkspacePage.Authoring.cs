@@ -212,13 +212,13 @@ internal sealed partial class GamesWorkspacePage
                 };
                 var name = new TextBlock
                 {
-                    Text = node?.Name ?? "", FontSize = 12, FontWeight = FontWeight.SemiBold,
+                    FontFamily = EditorInterfaceFont(list), Text = node?.Name ?? "", FontSize = 12, FontWeight = FontWeight.SemiBold,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                 };
                 var kind = new TextBlock
                 {
-                    Text = type, FontSize = 10, Opacity = .62, MaxWidth = 112,
+                    FontFamily = EditorInterfaceFont(list), Text = type, FontSize = 11, Opacity = .62, MaxWidth = 112,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                     Margin = new Thickness(7, 0, 0, 0)
@@ -226,7 +226,7 @@ internal sealed partial class GamesWorkspacePage
                 var grid = new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
-                    Height = 25,
+                    Height = 28,
                     Margin = new Thickness(4 + depth * 11, 0, 4, 0)
                 };
                 Grid.SetColumn(disclosure, 0);
@@ -270,7 +270,7 @@ internal sealed partial class GamesWorkspacePage
         Select("hud-anchor").ItemsSource = new[] { "Top left", "Top right", "Bottom left", "Bottom right", "Keep authored anchors" };
         Select("component-type").ItemsSource = GodotSceneDocument.RegisteredNodeTypes;
         ((ComboBox)_controls["component-type"]).ItemTemplate = new FuncDataTemplate<string>((type, _) =>
-            new TextBlock { Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
+            new TextBlock { FontFamily = EditorInterfaceFont(_controls["component-type"]), Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
 
         Select("component-type").SelectedItem = "Node3D";
         Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
@@ -295,7 +295,7 @@ internal sealed partial class GamesWorkspacePage
         ((GamesPanelSplitter)_controls["asset-drawer-resize"]).ValueChanged += (_, _) =>
         {
             _assetDrawerHeight = ((GamesPanelSplitter)_controls["asset-drawer-resize"]).Value;
-            _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
+            _bindings.Set("Games.AssetDrawerHeight", EffectiveAssetDrawerHeight);
             PersistLayoutPreference();
         };
         _liveTimer.Tick += (_, _) => FlushLiveEdit();
@@ -1194,7 +1194,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.WideLayout", !IsNarrowLayout);
         PresentTransformAxes(SelectedSceneNode());
         _bindings.Set("Games.AssetDrawer", IsAuthoring && _showAssetDrawer);
-        _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
+        _bindings.Set("Games.AssetDrawerHeight", EffectiveAssetDrawerHeight);
         _bindings.Set("Games.ComponentDialog", _showComponentDialog);
         _bindings.Set("Games.EngineRunning", _enginePreview || _authoringVisible || _ownedRunCancellation is not null || _runner.IsRunning);
         UpdateHierarchyContextMenu();
@@ -1432,6 +1432,10 @@ internal sealed partial class GamesWorkspacePage
         return await installer.EnsureLevelRuntimeAsync(root, token);
     }
 
+    private double EffectiveAssetDrawerHeight => IsNarrowLayout && Bounds.Height > 0
+        ? Math.Min(_assetDrawerHeight, Math.Clamp(Bounds.Height * .19, 120, 165))
+        : _assetDrawerHeight;
+
     private void LayoutAuthoring(bool narrow)
     {
         // Narrow windows stack the same three panes instead of dropping them, so the
@@ -1442,7 +1446,19 @@ internal sealed partial class GamesWorkspacePage
         // shrink with their own scrolling instead of being clipped by an overflowing
         // row set.
         _bindings.Set("Games.WideLayout", !narrow);
-        if (narrow)
+        _bindings.Set("Games.ViewportColumnSpan", 1);
+        if (narrow && Bounds.Width >= 700 && _showOutliner && _showDetails && !_maximisedViewport)
+        {
+            // At laptop widths stack the viewport above a single, taller row
+            // shared by the tree and inspector. Very narrow windows still stack.
+            _bindings.Set("Games.SceneColumns", "42fr 6 58fr");
+            _bindings.Set("Games.SceneRows", "55fr 45fr");
+            _bindings.Set("Games.ViewportRow", 0); _bindings.Set("Games.ViewportColumn", 0);
+            _bindings.Set("Games.ViewportColumnSpan", 3);
+            _bindings.Set("Games.HierarchyRow", 1); _bindings.Set("Games.HierarchyColumn", 0);
+            _bindings.Set("Games.InspectorRow", 1); _bindings.Set("Games.InspectorColumn", 2);
+        }
+        else if (narrow)
         {
             // A collapsed pane must hand its row back to the viewport; a static
             // three-row split would otherwise leave an empty band under the viewport.
@@ -1469,7 +1485,7 @@ internal sealed partial class GamesWorkspacePage
         }
         _bindings.Set("Games.AssetColumns", _project is null ? "1fr" : narrow ? "220 1fr" : "260 1fr");
         _bindings.Set("Games.ContentsColumn", _project is null ? 0 : 1);
-        _bindings.Set("Games.AssetDrawerHeight", _assetDrawerHeight);
+        _bindings.Set("Games.AssetDrawerHeight", EffectiveAssetDrawerHeight);
     }
     private void ResetAuthoring()
     {
