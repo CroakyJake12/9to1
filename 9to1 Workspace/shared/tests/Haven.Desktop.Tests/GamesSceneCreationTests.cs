@@ -551,23 +551,25 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Contains("[gd_resource type=\"StandardMaterial3D\"", host.Get<TextBox>("source").Text);
         Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_material.tres")));
 
-        // New script creates a real GDScript source and opens it in Code.
+        // New script creates a real C# gameplay script and opens it in Code.
         await host.Act("contents");
         await host.Act("contents-add");
-        host.Get<TextBox>("new-path").Text = "assets/test_script.gd";
+        host.Get<TextBox>("new-path").Text = "assets/test_script.cs";
         await ClickAuthoringControlAsync(host, "new-script");
         await host.Act("development");
-        Assert.Equal("assets/test_script.gd", host.Get<TextBlock>("file-heading").Text);
-        Assert.Equal("extends Node\n", host.Get<TextBox>("source").Text);
-        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_script.gd")));
+        Assert.Equal("assets/test_script.cs", host.Get<TextBlock>("file-heading").Text);
+        Assert.Equal("using Godot;\n\npublic partial class test_script : Node\n{\n}\n",
+            host.Get<TextBox>("source").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_script.cs")));
 
         // Repeating a creation path refuses the overwrite and keeps the real file.
         await host.Act("contents");
         await host.Act("contents-add");
-        host.Get<TextBox>("new-path").Text = "assets/test_script.gd";
+        host.Get<TextBox>("new-path").Text = "assets/test_script.cs";
         await ClickAuthoringControlAsync(host, "new-script");
         Assert.Contains("already exists", host.Get<TextBlock>("status").Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "assets", "test_script.gd")));
+        Assert.Equal("using Godot;\n\npublic partial class test_script : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "assets", "test_script.cs")));
         Assert.False(host.Page.HasDirtySource);
     }
 

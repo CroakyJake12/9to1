@@ -22,6 +22,7 @@ public sealed partial class GamesNativeAuthoringTests
         var image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC");
         File.WriteAllBytes(Path.Combine(rig.Project, "picture.png"), image);
         File.WriteAllText(Path.Combine(rig.Project, "picture.gd"), "extends Sprite2D\n");
+        File.WriteAllText(Path.Combine(rig.Project, "picture.cs"), "using Godot;\n\npublic partial class picture : Sprite2D\n{\n}\n");
         await using (var host = new Mounted(rig))
         {
             await host.Open(rig); await host.Act("development");
@@ -29,7 +30,13 @@ public sealed partial class GamesNativeAuthoringTests
             await host.Act("2d"); await host.Select("Picture");
             await host.Act("assets");
             var choices = host.Get<SelectingItemsControl>("scene-assets");
-            foreach (var relative in new[] { "picture.png", "picture.gd" })
+            // An existing GDScript file stays readable, but it is not a Games
+            // gameplay script: selection leaves Assign disabled with an explicit
+            // unsupported-language reason rather than attaching it.
+            choices.SelectedItem = choices.Items.Cast<object>().Single(x => x.ToString()!.EndsWith("picture.gd", StringComparison.Ordinal));
+            host.Refresh();
+            Assert.False(host.Get<Button>("assign-asset").IsEffectivelyEnabled);
+            foreach (var relative in new[] { "picture.png", "picture.cs" })
             {
                 choices.SelectedItem = choices.Items.Cast<object>().Single(x => x.ToString()!.EndsWith(relative, StringComparison.Ordinal));
                 host.Refresh();
@@ -42,7 +49,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal(image, File.ReadAllBytes(Path.Combine(rig.Project, "picture.png")));
             Assert.Equal("extends Sprite2D\n", File.ReadAllText(Path.Combine(rig.Project, "picture.gd")));
             var saved = GodotSceneDocument.Parse(rig.Project, "level.tscn", File.ReadAllText(rig.Scene));
-            Assert.Equal("picture.gd", saved.GetNode("Picture").ScriptPath);
+            Assert.Equal("picture.cs", saved.GetNode("Picture").ScriptPath);
             Assert.StartsWith("ExtResource(", saved.GetNode("Picture").Property("texture")!.RawValue);
         }
         await using var reopened = new Mounted(rig);
@@ -50,7 +57,7 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal("Picture", reopened.Viewport.SelectedPath);
         await reopened.Act("development");
         Assert.Contains("res://picture.png", reopened.Get<TextBox>("source").Text);
-        Assert.Contains("res://picture.gd", reopened.Get<TextBox>("source").Text);
+        Assert.Contains("res://picture.cs", reopened.Get<TextBox>("source").Text);
     }
 
     [AvaloniaFact]

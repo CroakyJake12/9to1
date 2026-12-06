@@ -500,7 +500,7 @@
                       <Button id="games-inspect-asset" Content="Inspect file" />
                       <Button id="games-assign-asset" Content="Assign to object" />
                     </Container>
-                    <Text Text="Assign a script to a registered node, or a texture to a Sprite2D or TextureRect." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-396" />
+                    <Text Text="Assign a C# .cs script to a registered node, or a texture to a Sprite2D or TextureRect. Existing .gd files stay readable but are not supported for Games gameplay." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-396" />
                     <Text id="games-file-state" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasScene}" id="games-auto-400">
@@ -580,7 +580,7 @@
                       <Text Text="Gameplay visual script" FontWeight="650" FontSize="12" VerticalAlignment="Center" id="games-auto-462" />
                       <Button id="games-graph-toggle-source" Content="Show / hide JSON" FontSize="11" Padding="8 3" MinHeight="26" />
                       <Button id="games-graph-fit" Content="Fit graph" FontSize="11" Padding="8 3" MinHeight="26" />
-                      <Button id="games-graph-generate" Content="Preview GDScript" FontSize="11" Padding="8 3" MinHeight="26" FontWeight="650" />
+                      <Button id="games-graph-generate" Content="Preview legacy GDScript" FontSize="11" Padding="8 3" MinHeight="26" FontWeight="650" />
                     </Container>
                     <Text id="games-graph-status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphValid}" id="games-auto-468">
@@ -631,8 +631,8 @@
                     <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.GraphHasPreview}" id="games-auto-513">
                       <Text Text="Generated source preview" FontWeight="650" FontSize="11" id="games-auto-514" />
                       <Text id="games-graph-preview-state" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
-                      <Input id="games-graph-generated" Type="Text" AccessibleName="Complete generated GDScript preview" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="140" MaxHeight="300" />
-                      <Input id="games-graph-output-path" Type="Text" AccessibleName="New generated GDScript project path" PlaceholderText="scripts/gameplay.gd" />
+                      <Input id="games-graph-generated" Type="Text" AccessibleName="Legacy generated GDScript preview; not a supported Games gameplay language" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{Resource CuiFontFamilyCode}" FontSize="{Resource CuiFontSizeCode}" MinHeight="140" MaxHeight="300" />
+                      <Input id="games-graph-output-path" Type="Text" AccessibleName="New legacy GDScript project path" PlaceholderText="scripts/gameplay.gd" />
                       <Button id="games-graph-create-output" Content="Create new script from preview" />
                     </Container>
                   </Container>
@@ -686,7 +686,7 @@
                 </Button>
               </Container>
               <Text id="games-contents-create-folder" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
-              <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.gd" MinHeight="30" />
+              <Input id="games-new-path" Type="Text" AccessibleName="Project path for new source, folder or imported file" PlaceholderText="New folder name or scripts/new_script.cs" MinHeight="30" />
               <Text id="games-contents-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="Add to Contents status" />
               <Button id="games-contents-relocate" Content="Rename" FontWeight="650" Padding="11 5" MinHeight="30" AccessibleName="Apply the new project path" Tooltip="Keep the existing bytes and relocate this item after checking saved references" IsVisible="{Binding Games.ContentsRelocate}" />
               <!-- A wrapped row reports a single-line hit area, so only the
@@ -702,7 +702,7 @@
                 <Button id="games-import-asset" Row="2" Column="0" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
                 <Button id="games-contents-import-files" Row="2" Column="1" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
               </Container>
-              <Text Text="New scenes and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare script name gains .gd and a bare material name gains .tres. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
+              <Text Text="New scenes and interfaces create real .tscn files; visual scripts end in .9to1graph.json. Type a name or path; a bare gameplay script name gains .cs and a bare material name gains .tres. Games gameplay scripts are C#; existing .gd files stay readable but are not a supported gameplay language. Existing files are kept and imports are never overwritten." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>
           </Container>
 

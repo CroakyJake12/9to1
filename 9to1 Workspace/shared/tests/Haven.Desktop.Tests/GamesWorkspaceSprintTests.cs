@@ -157,32 +157,32 @@ public sealed class GamesWorkspaceSprintTests
                 Control<TextBox>(page, "new-path").Text = "scripts";
                 await page.ActAsync("new-folder");
                 Assert.True(Directory.Exists(Path.Combine(rig.Project, "scripts")));
-                Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
+                Control<TextBox>(page, "new-path").Text = "scripts/new_script.cs";
                 await page.ActAsync("new-script"); mount.Refresh();
                 await page.ActAsync("development"); mount.Refresh();
                 var source = Control<TextBox>(page, "source");
-                Assert.Equal("extends Node\n", source.Text);
-                source.Text += "# authored test edit\n";
+                Assert.Equal("using Godot;\n\npublic partial class new_script : Node\n{\n}\n", source.Text);
+                source.Text += "// authored test edit\n";
                 await page.ActAsync("assets"); mount.Refresh();
-                Control<TextBox>(page, "new-path").Text = "blocked.gd";
+                Control<TextBox>(page, "new-path").Text = "blocked.cs";
                 await page.ActAsync("new-script");
-                Assert.False(File.Exists(Path.Combine(rig.Project, "blocked.gd"))); Assert.True(page.HasDirtySource);
+                Assert.False(File.Exists(Path.Combine(rig.Project, "blocked.cs"))); Assert.True(page.HasDirtySource);
                 await page.ActAsync("save"); await page.ActAsync("refresh");
                 await page.ActAsync("development"); mount.Refresh();
                 Assert.Contains("authored test edit", source.Text);
-                Assert.Equal("scripts/new_script.gd", Control<TextBlock>(page, "file-heading").Text);
+                Assert.Equal("scripts/new_script.cs", Control<TextBlock>(page, "file-heading").Text);
                 await page.ActAsync("assets"); mount.Refresh();
-                Control<TextBox>(page, "new-path").Text = "scripts/new_script.gd";
+                Control<TextBox>(page, "new-path").Text = "scripts/new_script.cs";
                 await page.ActAsync("new-script");
                 Assert.Contains("already exists", Control<TextBlock>(page, "status").Text);
-                Assert.Contains("authored test edit", File.ReadAllText(Path.Combine(rig.Project, "scripts/new_script.gd")));
+                Assert.Contains("authored test edit", File.ReadAllText(Path.Combine(rig.Project, "scripts/new_script.cs")));
             }
             finally { await Settle(page); }
         }
         using var reopened = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var reopenedMount = new Mount(reopened);
         await reopened.InitializeAsync(token); reopenedMount.Refresh();
-        Assert.Equal("scripts/new_script.gd", Control<TextBlock>(reopened, "file-heading").Text);
+        Assert.Equal("scripts/new_script.cs", Control<TextBlock>(reopened, "file-heading").Text);
         Assert.Contains("authored test edit", Control<TextBox>(reopened, "source").Text);
     }
 
@@ -834,22 +834,26 @@ public sealed class GamesWorkspaceSprintTests
         mount.Click(Control<Button>(page, "new-script"));
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsContentsCreateOpen);
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.gd")));
+        Assert.Equal("using Godot;\n\npublic partial class hello : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.cs")));
         Assert.Equal("", Control<TextBox>(page, "new-path").Text);
-        Assert.Contains("notes/hello.gd", Control<TextBlock>(page, "contents-create-notice").Text);
+        Assert.Contains("notes/hello.cs", Control<TextBlock>(page, "contents-create-notice").Text);
 
         // A refusal belongs beside the name field: the page status bar sits
         // behind the modal, so a refusal visible only there looked like a dead
         // button. The typed input and keyboard focus are retained. The create
         // route itself was already exercised through real pointer input above.
+        // New gameplay scripts are C#; an existing GDScript path is refused
+        // with the unsupported-language diagnostic instead of writing a .gd.
         var path = Control<TextBox>(page, "new-path");
-        path.Text = "notes/hello.txt";
+        path.Text = "notes/hello.gd";
         await page.ActAsync("new-script");
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsContentsCreateOpen);
-        Assert.Equal("notes/hello.txt", path.Text);
+        Assert.Equal("notes/hello.gd", path.Text);
+        Assert.False(File.Exists(Path.Combine(rig.Project, "notes", "hello.gd")));
         var notice = Control<TextBlock>(page, "contents-create-notice");
-        Assert.Contains(".gd or .cs", notice.Text);
+        Assert.Contains("not supported for Games gameplay", notice.Text);
         Assert.True(path.IsFocused, "A refused create must keep keyboard focus in the name field.");
     }
 
@@ -1090,9 +1094,10 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("new-folder"); mount.Refresh();
         Assert.True(Directory.Exists(Path.Combine(rig.Project, "notes")));
         Assert.Contains("notes", Control<TextBlock>(page, "contents-path").Text);
-        Control<TextBox>(page, "new-path").Text = "notes/hello.gd";
+        Control<TextBox>(page, "new-path").Text = "notes/hello.cs";
         await page.ActAsync("new-script"); mount.Refresh();
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.gd")));
+        Assert.Equal("using Godot;\n\npublic partial class hello : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "notes", "hello.cs")));
 
         // Multi-file import copies into the current folder, keeps originals and never overwrites.
         var first = Path.Combine(rig.Root, "incoming-one.png");
@@ -1297,11 +1302,14 @@ public sealed class GamesWorkspaceSprintTests
 
         // Creation publishes real files and never replaces what already exists.
         await page.ActAsync("contents-new-script"); mount.Refresh();
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.gd")));
-        Assert.Contains("Created art/new_script.gd", Control<TextBlock>(page, "status").Text);
+        Assert.Equal("using Godot;\n\npublic partial class new_script : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.cs")));
+        Assert.Contains("Created art/new_script.cs", Control<TextBlock>(page, "status").Text);
         await page.ActAsync("contents-new-script"); mount.Refresh();
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.gd")));
-        Assert.Equal("extends Node\n", File.ReadAllText(Path.Combine(rig.Project, "art", "new_script_2.gd")));
+        Assert.Equal("using Godot;\n\npublic partial class new_script : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.cs")));
+        Assert.Equal("using Godot;\n\npublic partial class new_script_2 : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script_2.cs")));
 
         await page.ActAsync("contents-new-material"); mount.Refresh();
         Assert.Contains("StandardMaterial3D",

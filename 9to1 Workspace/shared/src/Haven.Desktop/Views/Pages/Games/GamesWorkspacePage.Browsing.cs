@@ -665,7 +665,7 @@ internal sealed partial class GamesWorkspacePage
                 var relative = NewScriptPath(NewPath());
                 var text = Path.GetExtension(relative).ToLowerInvariant() switch
                 {
-                    ".gd" => "extends Node\n",
+                    GodotGameplayScript.Extension => GodotGameplayScript.Template(relative),
                     ".tscn" => "[gd_scene format=3]\n\n[node name=\"Root\" type=\"Node\"]\n",
                     _ => ""
                 };
@@ -744,8 +744,8 @@ internal sealed partial class GamesWorkspacePage
             {
                 DemandSaved();
                 var project = Project();
-                var relative = UniqueContentsPath("new_script", ".gd", underscore: true);
-                await FileOperations().CreateSourceAsync(project.Root, relative, "extends Node\n", token);
+                var relative = UniqueContentsPath("new_script", GodotGameplayScript.Extension, underscore: true);
+                await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
                 await RefreshFilesAsync(token);
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
                     TryOpenCodeDocument(relative);
@@ -898,19 +898,21 @@ internal sealed partial class GamesWorkspacePage
 
     private string NewPath() => !string.IsNullOrWhiteSpace(Input("new-path").Text)
         ? Input("new-path").Text!.Trim()
-        : throw new InvalidOperationException("Enter a path inside this project, such as scripts/new_script.gd or assets.");
+        : throw new InvalidOperationException("Enter a path inside this project, such as scripts/new_script.cs or assets.");
 
     /// <summary>A bare name typed for New script is the script name; append the
-    /// editor's source extension so the owner does not have to remember it. Other
-    /// extensions keep their meaning, and an ambiguous one is refused in the
-    /// dialog rather than silently creating a differently typed file.</summary>
+    /// C# gameplay extension so the owner does not have to remember it. Existing
+    /// GDScript files stay readable, but New script never creates one: it reports
+    /// the unsupported gameplay language instead of silently writing new .gd.</summary>
     private static string NewScriptPath(string typed)
     {
         var path = typed.Trim();
         var extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension.Length == 0) return path + ".gd";
-        if (extension is ".gd" or ".cs") return path;
-        throw new InvalidDataException("New script creates .gd or .cs source. Enter a script name, or use New scene or New material for another file type.");
+        if (extension.Length == 0) return GodotGameplayScript.DefaultPath(path);
+        if (extension == GodotGameplayScript.Extension) return path;
+        if (GodotGameplayScript.IsDefinition(path))
+            throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Name a .cs file for a new gameplay script.");
+        throw new InvalidDataException("New script creates C# .cs source. Enter a script name, or use New scene or New material for another file type.");
     }
 
     /// <summary>One refusal or confirmation line inside the Add to Contents dialog.

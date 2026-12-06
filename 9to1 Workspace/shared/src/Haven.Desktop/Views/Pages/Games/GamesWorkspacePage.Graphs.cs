@@ -144,7 +144,7 @@ internal sealed partial class GamesWorkspacePage
             + " connections. Edits share the source draft; use Save source to persist them.");
         Label("graph-selected", selected is not null ? selected.TypeName + " · " + selected.NodeID.ToString("D")
             : _graphSelection.ConnectionId is { } edge ? "Connection · " + edge.ToString("D") : "Select a node or connection.");
-        Label("graph-preview-state", "Complete generated GDScript for this exact graph revision. Create it at a new .gd path after saving the graph. Scene attachment and execution are separate actions.");
+        Label("graph-preview-state", "Legacy GDScript for this exact graph revision. GDScript is not a supported Games gameplay language; C# graph generation is a planned replacement. Create it at a new .gd path after saving the graph. Scene attachment and execution are separate actions.");
         Input("graph-generated").Text = _graphPreview?.Text ?? "";
         Input("graph-generated").IsReadOnly = true;
         _presentingGraph = true;

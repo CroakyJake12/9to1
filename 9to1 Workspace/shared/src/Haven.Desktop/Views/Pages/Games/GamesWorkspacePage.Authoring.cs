@@ -698,7 +698,7 @@ internal sealed partial class GamesWorkspacePage
         if (node?.IsEditable != true || !IsSceneSource || _workspace is not IGodotProjectFileOperations
             || Select("scene-assets").SelectedItem is not FileChoice selected) return false;
         var extension = Path.GetExtension(selected.File.RelativePath).ToLowerInvariant();
-        return extension == ".gd" && node.Type is not null && GodotSceneDocument.RegisteredNodeTypes.Contains(node.Type)
+        return extension == GodotGameplayScript.Extension && node.Type is not null && GodotSceneDocument.RegisteredNodeTypes.Contains(node.Type)
             || extension is ".png" or ".jpg" or ".jpeg" or ".webp" && node.Type is "Sprite2D" or "TextureRect";
     }
     private void PresentAssetAssignment() => Enabled("assign-asset", _initialized && !_busy && !_loadingProject
@@ -709,10 +709,12 @@ internal sealed partial class GamesWorkspacePage
         var node = DemandEditableSceneNode();
         var doc = _sceneDocument!; var project = Project(); var revision = _sourceRevision;
         var selected = Select("scene-assets").SelectedItem as FileChoice
-            ?? throw new InvalidOperationException("Choose an existing project texture or GDScript file.");
+            ?? throw new InvalidOperationException("Choose an existing project texture or C# gameplay script file.");
         var relative = selected.File.RelativePath;
         if (!project.Files.Any(x => x.RelativePath == relative)) throw new InvalidOperationException("Refresh the project files before assigning this resource.");
-        if (Path.GetExtension(relative).Equals(".gd", StringComparison.OrdinalIgnoreCase))
+        if (GodotGameplayScript.IsDefinition(relative))
+            throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Assign a C# .cs file instead.");
+        if (Path.GetExtension(relative).Equals(GodotGameplayScript.Extension, StringComparison.OrdinalIgnoreCase))
             _ = await _workspace.ReadAsync(project.Root, relative, token);
         else _ = await FileOperations().ReadAssetPreviewAsync(project.Root, relative, token);
         DemandUnchangedSource(revision);

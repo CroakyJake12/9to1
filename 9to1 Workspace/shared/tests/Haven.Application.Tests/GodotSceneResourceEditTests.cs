@@ -172,7 +172,6 @@ public sealed class GodotSceneResourceEditTests
     [InlineData("texture.svg")]
     [InlineData("sound.wav")]
     [InlineData("scene.tscn")]
-    [InlineData("script.cs")]
     public void Unsupported_asset_kinds_are_not_assigned_as_invented_components(string path) =>
         Assert.Throws<InvalidDataException>(() => Assign(Parse(EmptySprite), ".", path));
 
@@ -251,6 +250,30 @@ public sealed class GodotSceneResourceEditTests
         var doc = Parse(source);
         Assert.Throws<InvalidDataException>(() => Assign(doc, ".", "new.png"));
         Assert.Equal(source, doc.SourceText);
+    }
+
+    [Fact]
+    public void A_cs_gameplay_script_is_an_external_script_resource()
+    {
+        var doc = Parse(EmptySprite);
+        var result = Assign(doc, ".", "scripts/player.cs");
+        Assert.Contains("[ext_resource type=\"Script\" path=\"res://scripts/player.cs\"", result, StringComparison.Ordinal);
+        Assert.Contains("script = ExtResource(", result, StringComparison.Ordinal);
+        Assert.Equal("scripts/player.cs", GodotSceneOutline.Parse(result, "main.tscn")
+            .Nodes.Single(node => node.NodePath == ".").ScriptPath);
+    }
+
+    [Fact]
+    public void A_new_gameplay_script_is_cs_with_a_matching_loadable_class_name()
+    {
+        Assert.Equal("using Godot;\n\npublic partial class player_controller : Node\n{\n}\n",
+            GodotGameplayScript.Template("scripts/player_controller.cs"));
+        Assert.Equal("using Godot;\n\npublic partial class _2d_player : Node\n{\n}\n",
+            GodotGameplayScript.Template("scripts/2d player.cs"));
+        Assert.Equal("using Godot;\n\npublic partial class _class : Node\n{\n}\n",
+            GodotGameplayScript.Template("scripts/class.cs"));
+        Assert.True(GodotGameplayScript.IsDefinition("scripts/legacy.gd"));
+        Assert.Contains("not supported for Games gameplay", GodotGameplayScript.UnsupportedLanguage);
     }
 
     [Fact]

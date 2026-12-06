@@ -209,18 +209,18 @@ public static class GamesNativeWorkflowProbe
             Find<TextBox>(page, "new-path").Text = "scripts";
             await Act("new-folder");
             Require(Directory.Exists(Path.Combine(project, "scripts")), "New folder was not created.");
-            Find<TextBox>(page, "new-path").Text = "scripts/probe.gd";
+            Find<TextBox>(page, "new-path").Text = "scripts/probe.cs";
             await Act("new-script");
-            var newSource = "extends Node\n# Native probe authored edit\n";
+            var newSource = "using Godot;\n\npublic partial class probe : Node\n{\n}\n// Native probe authored edit\n";
             Find<TextBox>(page, "source").Text = newSource;
             Require(page.HasDirtySource && !page.PrepareToClose(), "A dirty source was not protected from close.");
             await Act("save");
             await Act("refresh");
-            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.gd")) == newSource && !page.HasDirtySource,
+            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.cs")) == newSource && !page.HasDirtySource,
                 "New source did not save exactly.");
-            Find<TextBox>(page, "new-path").Text = "scripts/probe.gd";
+            Find<TextBox>(page, "new-path").Text = "scripts/probe.cs";
             await Act("new-script");
-            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.gd")) == newSource,
+            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.cs")) == newSource,
                 "Creation collision overwrote existing source.");
             Require(Find<TextBlock>(page, "status").Text?.Contains("already exists", StringComparison.Ordinal) == true,
                 "Creation collision was not reported.");
@@ -386,7 +386,7 @@ public static class GamesNativeWorkflowProbe
                     if (!page.HasActiveWork && page.HasDirtySource)
                     {
                         var relative = Find<TextBlock>(page, "file-heading").Text;
-                        if (relative is "main.gd" or "scripts/probe.gd")
+                        if (relative is "main.gd" or "scripts/probe.cs")
                             Find<TextBox>(page, "source").Text = File.ReadAllText(Path.Combine(project, relative));
                     }
                     if (page.PrepareToClose()) { await page.StopEngineAuthoringAsync(); page.Dispose(); }
