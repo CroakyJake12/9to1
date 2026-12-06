@@ -105,7 +105,7 @@ public sealed class CuiControlRegistry
         // measured 7,401 toolbar-with-overflow and 1,626 separator constructs that CUI could only
         // approximate as plain stacks or empty containers.
         "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group" },
-        "input" => new[] { "Text", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
+        "input" => new[] { "Text", "Short", "Long", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
         "button" => new[] { "Action", "Menu Item" },
         _ => Array.Empty<string>()
     }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
@@ -308,6 +308,9 @@ public sealed class CuiControlRegistry
         return type.ToLowerInvariant() switch
         {
             "text" => new TextBox(),
+            "short" => new TextBox { VerticalContentAlignment = VerticalAlignment.Center },
+            "long" => new TextBox { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                VerticalContentAlignment = VerticalAlignment.Top },
             "number" or "numeric" => new NumericUpDown(),
             "checkbox" or "check box" => new CheckBox(),
             "radio" => new RadioButton(),
@@ -405,7 +408,7 @@ public sealed class CuiControlRegistry
         var input = common.Concat(new[]
         {
             "Type", "Text", "Value", "Checked", "IsChecked", "PlaceholderText", "AcceptsReturn", "SubmitAction", "Foreground",
-            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "IsIndeterminate", "TickFrequency", "IsSnapToTickEnabled", "SmallChange", "LargeChange", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "VerticalContentAlignment"
+            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "IsIndeterminate", "TickFrequency", "IsSnapToTickEnabled", "SmallChange", "LargeChange", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "HorizontalContentAlignment", "VerticalContentAlignment"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var content = common.Concat(new[]
         {

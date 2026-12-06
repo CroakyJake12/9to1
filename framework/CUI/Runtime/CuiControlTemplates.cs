@@ -112,8 +112,12 @@ public static class CuiControlTemplates
         presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(content));
         presenter.Bind(ContentPresenter.ContentTemplateProperty, new TemplateBinding(contentTemplate));
         Bind(presenter, ContentPresenter.PaddingProperty, owner, "Padding");
-        Bind(presenter, ContentPresenter.HorizontalContentAlignmentProperty, owner, "HorizontalContentAlignment");
-        Bind(presenter, ContentPresenter.VerticalContentAlignmentProperty, owner, "VerticalContentAlignment");
+        if (owner is ComboBoxItem) AlignDropdownContent(owner, presenter);
+        else
+        {
+            Bind(presenter, ContentPresenter.HorizontalContentAlignmentProperty, owner, "HorizontalContentAlignment");
+            Bind(presenter, ContentPresenter.VerticalContentAlignmentProperty, owner, "VerticalContentAlignment");
+        }
         return presenter;
     }
 
@@ -358,14 +362,28 @@ public static class CuiControlTemplates
         owner.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) Placeholder(); };
         text.PropertyChanged += (_, change) => { if (change.Property.Name == "PreeditText") Placeholder(); };
         Placeholder();
-        // The presenter and placeholder share one overlay cell. A Grid (not a bare Panel) honours
-        // the native TextBox.VerticalContentAlignment through the presenter/placeholder vertical
-        // alignment, so a centred single-line field centres its actual text (not just the whole
-        // input box). Default Stretch preserves the existing fill/top behaviour for ordinary and
-        // multiline inputs; only an authored VerticalContentAlignment changes the placement.
+        // Use the same alignment for placeholder and text, including while
+        // an input method is composing. An authored or styled value wins.
+        // Auto follows the field's actual line behaviour, not a fixed character
+        // threshold that could jerk a one-line field up and down while typing.
         var surface = new Grid { Children = { placeholder, text }, Cursor = new Cursor(StandardCursorType.Ibeam) };
-        Bind(text, Layoutable.VerticalAlignmentProperty, owner, "VerticalContentAlignment");
-        Bind(placeholder, Layoutable.VerticalAlignmentProperty, owner, "VerticalContentAlignment");
+        void AlignText()
+        {
+            var longField = owner.AcceptsReturn || owner.TextWrapping != TextWrapping.NoWrap
+                || (owner.Text?.IndexOfAny(['\r', '\n']) ?? -1) >= 0;
+            var alignment = owner.IsSet(TextBox.VerticalContentAlignmentProperty)
+                ? owner.VerticalContentAlignment : longField ? VerticalAlignment.Top : VerticalAlignment.Center;
+            text.VerticalAlignment = alignment;
+            placeholder.VerticalAlignment = alignment;
+        }
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.AcceptsReturnProperty || change.Property == TextBox.TextWrappingProperty
+                || change.Property == TextBox.TextProperty || change.Property == TextBox.VerticalContentAlignmentProperty)
+                AlignText();
+        };
+        Bind(placeholder, TextBlock.TextAlignmentProperty, owner, "TextAlignment");
+        AlignText();
         var scroll = Name(new ScrollViewer { Content = surface, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, "PART_ScrollViewer", scope);
         scroll.Bind(ScrollViewer.HorizontalScrollBarVisibilityProperty, owner.GetObservable(ScrollViewer.HorizontalScrollBarVisibilityProperty));
         scroll.Bind(ScrollViewer.VerticalScrollBarVisibilityProperty, owner.GetObservable(ScrollViewer.VerticalScrollBarVisibilityProperty));
@@ -562,16 +580,53 @@ public static class CuiControlTemplates
         return frame;
     }
 
+    private static void AlignDropdownContent(TemplatedControl owner, ContentPresenter presenter,
+        TextBlock? placeholder = null, TextBox? editable = null)
+    {
+        // These are shared registered properties on ComboBox and ComboBoxItem.
+        // Use defaults only when no authored or styled value owns the property.
+        var horizontal = ContentControl.HorizontalContentAlignmentProperty;
+        var vertical = ContentControl.VerticalContentAlignmentProperty;
+        void Align()
+        {
+            var x = owner.IsSet(horizontal) ? owner.GetValue(horizontal) : HorizontalAlignment.Left;
+            var y = owner.IsSet(vertical) ? owner.GetValue(vertical) : VerticalAlignment.Center;
+            presenter.HorizontalContentAlignment = x;
+            presenter.VerticalContentAlignment = y;
+            if (placeholder is not null)
+            {
+                placeholder.HorizontalAlignment = x;
+                placeholder.VerticalAlignment = y;
+            }
+            if (editable is not null)
+            {
+                editable.VerticalContentAlignment = y;
+                editable.TextAlignment = x switch
+                {
+                    HorizontalAlignment.Center => TextAlignment.Center,
+                    HorizontalAlignment.Right => TextAlignment.Right,
+                    _ => TextAlignment.Left
+                };
+            }
+        }
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == horizontal || change.Property == vertical) Align();
+        };
+        Align();
+    }
+
     private static Control Select(ComboBox owner, INameScope scope)
     {
         var row = new Grid { ColumnDefinitions = new("*,Auto") };
-        var selected = new ContentPresenter(); Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
+        var selected = Name(new ContentPresenter(), "PART_CuiSelectionDisplay", scope); Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
         Bind(selected, ContentPresenter.ContentTemplateProperty, owner, "SelectionBoxItemTemplate");
         Bind(selected, Control.MarginProperty, owner, "Padding"); row.Children.Add(selected);
-        var placeholder=new TextBlock();Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
+        var placeholder=Name(new TextBlock(), "PART_CuiSelectionPlaceholder", scope);Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
         Resource(placeholder,TextBlock.ForegroundProperty,"CuiTextSoftBrush");Bind(placeholder,Control.MarginProperty,owner,"Padding");row.Children.Add(placeholder);
         var editable=Name(new TextBox(),"PART_EditableTextBox",scope);Bind(editable,TextBox.TextProperty,owner,"Text",true);
         Bind(editable,TextBox.PlaceholderTextProperty,owner,"PlaceholderText");row.Children.Add(editable);
+        AlignDropdownContent(owner, selected, placeholder, editable);
         void SelectMode() {selected.IsVisible=!owner.IsEditable;editable.IsVisible=owner.IsEditable;placeholder.IsVisible=!owner.IsEditable&&owner.SelectedIndex<0;}
         owner.PropertyChanged+=(_,change)=> { if(change.Property.Name is "IsEditable" or "SelectedIndex") SelectMode(); };SelectMode();
         var chevron = new Avalonia.Controls.Shapes.Path
