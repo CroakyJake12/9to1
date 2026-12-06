@@ -54,6 +54,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private string _settingsSummary = "";
     private bool _showOutput;
     private bool _showSceneCreation;
+    private readonly HashSet<ContextMenu> _openGamesMenus = [];
+    private bool _menuOcclusionUpdateQueued;
     private bool _busy, _loadingProject, _assigning, _disposed, _retiring, _initialized, _discardArmed;
     private long _sourceRevision, _statusRevision;
     private string _statusMessage = "";
@@ -1118,12 +1120,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         // The native engine surface is a raised child window, not page content.
-        // A CUI modal cannot cover it, so remove the surface while one is open
-        // and restore the same visible region when it closes. The fallback
-        // declarative viewport paints underneath the modal in the meantime.
-        var modal = _showContentsCreate || _showSceneCreation || _showComponentDialog;
-        _embeddedHost.SetSurfaceOccluded(modal);
-        if (modal) _sceneViewport.InvalidateVisual();
+        // A CUI modal or menu cannot cover it, so remove the surface while either
+        // is open and restore the same visible region when the last one closes.
+        // The fallback declarative viewport paints underneath in the meantime.
+        UpdateSurfaceOcclusion();
         _bindings.Set("Games.Generated", _contentsBrowser?.ShowGenerated == true);
         _bindings.Set("Games.SourcePane", _activeView == "development");
         // The engine status row belongs to an open project. A refusal while choosing a

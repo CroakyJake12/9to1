@@ -11,6 +11,17 @@ using System.Runtime.InteropServices;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
+/// <summary>Reasons a CUI surface cannot be drawn over the raised native game
+/// child. They are independent, so a menu closing as it opens a dialog must not
+/// restore the engine surface between the two.</summary>
+[Flags]
+internal enum SurfaceOcclusionReason
+{
+    None = 0,
+    Modal = 1,
+    Menu = 2
+}
+
 /// <summary>
 /// Owns a genuine platform child window for Godot's --wid game renderer. A run
 /// lease keeps that native child alive until the caller observes process exit.
@@ -25,13 +36,13 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private nint _clipDisplay, _clippedHolder;
     private PixelRect? _lastClip;
     private bool _shapeUnavailable;
-    private bool _surfaceOccluded;
+    private SurfaceOcclusionReason _surfaceOcclusion;
     private nint _hiddenHolder;
 
     public event EventHandler? StateChanged;
     public event EventHandler? StopRequested;
     public bool HasRunLease => _run is not null;
-    internal bool IsSurfaceOccluded => _surfaceOccluded;
+    internal bool IsSurfaceOccluded => _surfaceOcclusion != SurfaceOcclusionReason.None;
     public bool IsReady => EmbeddedWindow is not null;
     public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
 
@@ -118,15 +129,16 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     }
 
     /// <summary>The native engine surface is a raised X11 child window, so a CUI
-    /// dialog drawn in the page is behind it and cannot be read or clicked.
-    /// Shape the holder and the engine child away while a modal is open, and
-    /// restore the same visible clip when it closes. The process keeps running;
-    /// this only removes the native surface from display and pointer input.</summary>
-    public void SetSurfaceOccluded(bool occluded)
+    /// dialog or menu drawn in the page is behind it and cannot be read or clicked.
+    /// Shape the holder and the engine child away while any such surface is open,
+    /// and restore the same visible clip when the last reason closes. The process
+    /// keeps running; this only removes the native surface from display and input.</summary>
+    public void SetSurfaceOccluded(SurfaceOcclusionReason reason, bool occluded)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_surfaceOccluded == occluded) return;
-        _surfaceOccluded = occluded;
+        var next = occluded ? _surfaceOcclusion | reason : _surfaceOcclusion & ~reason;
+        if (_surfaceOcclusion == next) return;
+        _surfaceOcclusion = next;
         _lastClip = null;
         UpdateNativeClip();
     }
@@ -241,9 +253,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var holder = GetClipParent(handle.Handle);
         if (holder == 0 || holder == topHandle.Handle || GetClipParent(holder) != topHandle.Handle)
             return;
-        if (_surfaceOccluded)
+        if (_surfaceOcclusion != SurfaceOcclusionReason.None)
         {
-            // A CUI modal is drawn in the page under this raised native child.
+            // A CUI modal or menu is drawn in the page under this raised child.
             // Shaping the child away leaves the page's pixels behind it
             // unpainted, so the modal is still invisible. Unmap the holder
             // instead: the engine child stays alive under an unmapped parent

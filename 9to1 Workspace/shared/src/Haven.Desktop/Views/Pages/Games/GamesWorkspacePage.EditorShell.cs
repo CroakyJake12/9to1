@@ -230,6 +230,46 @@ internal sealed partial class GamesWorkspacePage
         menu.Resources["CuiFloatingMenuItemPadding"] = new Thickness(10, 5);
     }
 
+    /// <summary>A contextual command list is drawn in the page, but the engine
+    /// surface is a raised native child that would cover it. Removing the native
+    /// surface while the menu is open makes the menu actually visible and
+    /// clickable. Opening is immediate; closing waits one dispatcher turn so a
+    /// command that opens a dialog and closes the menu never restores the
+    /// engine between the two reasons.</summary>
+    private void TrackMenuOcclusion(HavenContextMenu menu)
+    {
+        menu.Opened += (_, _) =>
+        {
+            _openGamesMenus.Add(menu);
+            UpdateSurfaceOcclusion();
+        };
+        menu.Closed += (_, _) =>
+        {
+            _openGamesMenus.Remove(menu);
+            QueueSurfaceOcclusionUpdate();
+        };
+    }
+
+    private void QueueSurfaceOcclusionUpdate()
+    {
+        if (_menuOcclusionUpdateQueued || _disposed) return;
+        _menuOcclusionUpdateQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _menuOcclusionUpdateQueued = false;
+            if (_disposed) return;
+            UpdateSurfaceOcclusion();
+        }, DispatcherPriority.Background);
+    }
+
+    private void UpdateSurfaceOcclusion()
+    {
+        var modal = _showContentsCreate || _showSceneCreation || _showComponentDialog;
+        _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Modal, modal);
+        _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Menu, _openGamesMenus.Count > 0);
+        if (modal) _sceneViewport.InvalidateVisual();
+    }
+
     private void AttachHierarchyContextMenu(SelectingItemsControl list)
     {
         var menu = new HavenContextMenu();
@@ -268,6 +308,7 @@ internal sealed partial class GamesWorkspacePage
         _hierarchyMenuSource = source; _hierarchyMenuCopy = copy;
         menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), copy };
         CompactMenu(menu);
+        TrackMenuOcclusion(menu);
         menu.Opening += (_, _) => UpdateHierarchyContextMenu();
         list.ContextMenu = menu;
         UpdateHierarchyContextMenu();
@@ -375,6 +416,7 @@ internal sealed partial class GamesWorkspacePage
             copy, copyAbsolute, reveal
         };
         CompactMenu(menu);
+        TrackMenuOcclusion(menu);
         menu.Opening += (_, _) =>
         {
             var relative = _contentsBrowser?.SelectedPath;

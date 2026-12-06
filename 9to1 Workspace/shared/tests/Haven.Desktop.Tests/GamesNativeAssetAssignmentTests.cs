@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
 using Haven.Desktop.Services;
@@ -195,5 +196,72 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal(original, host.Get<TextBox>("source").Text);
         Assert.False(host.Page.HasDirtySource);
         Assert.Equal(1, lost);
+    }
+
+    [AvaloniaFact]
+    public async Task The_drawer_asset_menu_removes_the_native_surface_until_it_closes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = DragRig();
+        await using var host = new Mounted(rig, 1366, height: 768);
+        await host.Open(rig);
+        await host.Act("2d");
+
+        var tiles = host.Get<SelectingItemsControl>("asset-tiles");
+        var menu = Assert.IsAssignableFrom<ContextMenu>(tiles.ContextMenu);
+        var target = Centre(host, TileItem(host, "picture.png"));
+        host.Window.MouseMove(target);
+        host.Window.MouseDown(target, MouseButton.Right);
+        host.Window.MouseUp(target, MouseButton.Right);
+        host.Refresh();
+
+        Assert.True(menu.IsOpen, "Right-clicking the drawer tile did not open its commands.");
+        Assert.True(host.Page.IsEmbeddedSurfaceOccluded,
+            "The raised engine surface stayed over the drawer asset menu.");
+
+        // Dismiss the menu through its own close route. The surface returns only
+        // after the queued close, not while the menu is still open.
+        menu.Close();
+        host.Refresh();
+        Assert.False(menu.IsOpen);
+        Assert.False(host.Page.IsEmbeddedSurfaceOccluded,
+            "Closing the drawer asset menu did not restore the native surface.");
+    }
+
+    [AvaloniaFact]
+    public async Task A_creation_command_holds_the_surface_removed_across_the_menu_and_its_dialog()
+    {
+        using var rig = DragRig();
+        await using var host = new Mounted(rig, 1366, height: 768);
+        await host.Open(rig);
+        await host.Act("2d");
+
+        var tiles = host.Get<SelectingItemsControl>("asset-tiles");
+        var menu = Assert.IsAssignableFrom<ContextMenu>(tiles.ContextMenu);
+        menu.Open();
+        host.Refresh();
+        Assert.True(host.Page.IsEmbeddedSurfaceOccluded);
+
+        var create = Assert.Single(menu.Items.Cast<object>().OfType<MenuItem>(),
+            item => (item.Header as string) == "New");
+        var level = Assert.Single(create.ItemsSource!.Cast<object>().OfType<MenuItem>(),
+            item => (item.Header as string) == "Level or scene…");
+
+        // The menu closes before its command runs. The surface must stay removed
+        // across that boundary so the Create level dialog is never covered.
+        menu.Close();
+        Assert.True(host.Page.IsEmbeddedSurfaceOccluded,
+            "Closing the asset menu restored the native surface before its dialog opened.");
+        level.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        host.Refresh();
+
+        Assert.True(host.Page.IsSceneCreationOpen);
+        Assert.True(host.Page.IsEmbeddedSurfaceOccluded,
+            "The Create level dialog was left behind the native engine surface.");
+
+        await host.Act("scene-create-close");
+        Assert.False(host.Page.IsSceneCreationOpen);
+        Assert.False(host.Page.IsEmbeddedSurfaceOccluded,
+            "Closing the Create level dialog did not restore the native surface.");
     }
 }
