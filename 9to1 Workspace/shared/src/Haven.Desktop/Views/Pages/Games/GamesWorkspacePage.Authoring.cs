@@ -353,6 +353,22 @@ internal sealed partial class GamesWorkspacePage
         _activeView = view;
     }
 
+    /// <summary>Dismisses the Create level panel when the owner chooses another
+    /// Manage Game destination. Opening the panel is not a destination change, so
+    /// a creation route that reveals the Scene viewport keeps the form it is
+    /// completing. An automatically shown first-level form was never opened from
+    /// a destination and is left alone. Unlike CloseSceneCreation this neither
+    /// reports "closed" nor restores focus into an opener on another page.</summary>
+    private void DismissSceneCreationForDestination(string destination)
+    {
+        if (!_showSceneCreation || _sceneCreationOrigin.Length == 0) return;
+        var origin = _sceneCreationOrigin is "2d" or "3d" or "ui" or "preview" ? "scene" : _sceneCreationOrigin;
+        if (string.Equals(origin, destination, StringComparison.Ordinal)) return;
+        _showSceneCreation = false;
+        _pendingFocus = null;
+        ForgetContentsDestination();
+    }
+
     // The Scene destination is not a viewport kind. Showing the creation form must
     // keep the current 2D/3D/UI viewport option instead of resetting the viewport
     // to perspective while a scene is being created.

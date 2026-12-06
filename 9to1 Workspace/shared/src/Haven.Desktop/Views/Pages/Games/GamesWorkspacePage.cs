@@ -295,11 +295,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "contents-view-list": case "contents-view-grid":
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
-                case "projects": SetWorkspaceView("projects"); break;
-                case "scene": await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
+                case "projects":
+                    DismissSceneCreationForDestination("projects"); SetWorkspaceView("projects"); break;
+                case "scene":
+                    DismissSceneCreationForDestination("scene");
+                    await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
                     : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d", token); break;
-                case "assets": case "contents": SetWorkspaceView("assets"); break;
-                case "settings": SetWorkspaceView("settings"); await RefreshSettingsAsync(token); break;
+                case "assets": case "contents":
+                    DismissSceneCreationForDestination("assets"); SetWorkspaceView("assets"); break;
+                case "settings":
+                    DismissSceneCreationForDestination("settings"); SetWorkspaceView("settings");
+                    await RefreshSettingsAsync(token); break;
                 case "source-pane":
                     if (_activeView == "development") { _showOutput = false; SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); }
                     else SetWorkspaceView("development");

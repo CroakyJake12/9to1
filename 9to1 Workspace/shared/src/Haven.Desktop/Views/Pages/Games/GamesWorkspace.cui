@@ -38,7 +38,7 @@
                     <Container Type="Wrap" CellGap="8" Margin="0 6 0 0" id="games-auto-38">
                       <Button id="games-reopen" Content="Open project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="650" />
                       <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save a 9to1 project manifest beside project.godot without changing the engine project" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
-                      <Button id="games-open-scene-creation" Content="Create level" AccessibleName="Create this project's first 2D or 3D level" IsVisible="{Binding Games.SceneCreation}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
+                      <Button id="games-open-scene-creation" Content="Create level" AccessibleName="Create a 2D, UI or 3D level in this project" IsVisible="{Binding Games.CanCreateLevel}" MinHeight="34" Padding="14 6" FontSize="12" FontWeight="600" />
                     </Container>
                   </Container>
                   <Container Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-44">

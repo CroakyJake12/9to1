@@ -136,6 +136,10 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.SceneCreation", _project is not null && !IsPreview
             && (_showSceneCreation
                 || (_activeView == "scene" && !_project.Files.Any(file => file.Kind == GodotFileKind.Scene))));
+        // The project card's Create level action belongs to the open project, not
+        // to the temporary dialog. It must stay visible after another destination
+        // dismissed the dialog, so the owner can start a level from Projects.
+        _bindings.Set("Games.CanCreateLevel", _project is not null && !IsPreview && !_loadingProject && !_retiring);
         _bindings.Set("Games.NewSceneForm", _showSceneCreation);
         if (_sceneCreationRoot != _project?.Root)
         {

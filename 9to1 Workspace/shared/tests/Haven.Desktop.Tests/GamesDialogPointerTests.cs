@@ -303,4 +303,77 @@ public sealed class GamesDialogPointerTests
         Assert.False(host.Page.IsSceneCreationOpen, "A real click on the painted Create level action must complete creation.");
         Assert.True(File.Exists(Path.Combine(rig.Project, "materials", "laptop_level.tscn")));
     }
+
+    [AvaloniaFact]
+    public async Task Painted_level_controls_accept_real_pointer_input_at_owner_geometry()
+    {
+        using var rig = new Rig();
+        using var host = new Mount(rig, 1678, 896);
+        await OpenContentsAsync(host, rig);
+        SelectFolder(host, "materials");
+        host.Click(host.Get<Button>("contents-create-level"));
+        await SettleAsync(host);
+        Assert.True(host.Page.IsSceneCreationOpen);
+
+        // The owner's acceptance screenshot is roughly 1678x896. The same painted
+        // controls that are reachable at laptop geometry must stay reachable here;
+        // otherwise the dialog looks open but its buttons and pickers receive
+        // pointer input somewhere other than where they are painted.
+        foreach (var key in new[] { "scene-create-path", "scene-create-type", "scene-create-lighting", "create-scene" })
+        {
+            var control = host.Get<Control>(key);
+            Assert.True(control.IsEffectivelyVisible, key + " must be visible in the open dialog.");
+            AssertPainted(control, host.Hit(host.Center(control)), key);
+        }
+        var close = host.Get<Button>("scene-create-close");
+        AssertPainted(close, host.Hit(host.Center(close)), "Close");
+        var type = host.Get<ComboBox>("scene-create-type");
+        host.Click(type);
+        Assert.True(type.IsDropDownOpen,
+            "A real click on the painted level type picker must open its list at owner geometry.");
+        host.PressEscape();
+        Assert.True(host.Page.IsSceneCreationOpen);
+        var lighting = host.Get<ComboBox>("scene-create-lighting");
+        host.Click(lighting);
+        Assert.True(lighting.IsDropDownOpen,
+            "A real click on the painted lighting picker must open its list at owner geometry.");
+        host.PressEscape();
+        host.Click(close);
+        await SettleAsync(host);
+        Assert.False(host.Page.IsSceneCreationOpen);
+        Assert.True(host.Page.IsContentsViewOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task Switching_Manage_Game_destination_dismisses_the_open_create_level_dialog()
+    {
+        using var rig = new Rig();
+        using var host = new Mount(rig);
+        await OpenContentsAsync(host, rig);
+        SelectFolder(host, "materials");
+        host.Click(host.Get<Button>("contents-create-level"));
+        await SettleAsync(host);
+        Assert.True(host.Page.IsSceneCreationOpen);
+
+        // A page-level dialog belongs to the destination that opened it. Entering
+        // Project Settings while it is open left the stale dialog painted over an
+        // unrelated page, so the next Contents action had to reclaim the screen.
+        await host.Page.ActAsync("settings");
+        await SettleAsync(host);
+        Assert.False(host.Page.IsSceneCreationOpen,
+            "Changing Manage Game destination must dismiss the temporary Create level dialog.");
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
+
+        // Returning to Contents starts from a clean browser, not a resurrected
+        // dialog or a stale suggested path.
+        await host.Page.ActAsync("contents");
+        await SettleAsync(host);
+        Assert.False(host.Page.IsSceneCreationOpen);
+        Assert.True(host.Page.IsContentsViewOpen);
+        host.Click(host.Get<Button>("contents-create-level"));
+        await SettleAsync(host);
+        Assert.True(host.Page.IsSceneCreationOpen);
+        Assert.Equal("materials/new_level.tscn", host.Get<TextBox>("scene-create-path").Text);
+    }
 }
