@@ -169,6 +169,31 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task A_real_pointer_drag_attaches_csharp_to_the_selected_entity_as_a_draft()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = DragRig();
+        const string script = "using Godot;\npublic partial class Gameplay : Sprite2D { }\n";
+        File.WriteAllText(Path.Combine(rig.Project, "Gameplay.cs"), script);
+        var original = File.ReadAllText(rig.Scene);
+        await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("assets");
+        await host.Act("2d");
+        await host.Select("Picture");
+
+        Drag(host, Centre(host, TileItem(host, "Gameplay.cs")), Centre(host, host.Viewport));
+        await host.SettleAsync(token);
+        Assert.True(host.Page.HasDirtySource);
+        Assert.Equal(original, File.ReadAllText(rig.Scene));
+        await host.Act("save-scene");
+        var saved = GodotSceneDocument.Parse(rig.Project, "level.tscn", File.ReadAllText(rig.Scene));
+        Assert.Equal("Gameplay.cs", saved.GetNode("Picture").ScriptPath);
+        Assert.Equal(script, File.ReadAllText(Path.Combine(rig.Project, "Gameplay.cs")));
+        Assert.False(host.Page.IsEmbeddedSurfaceInputTransparent);
+    }
+
+    [AvaloniaFact]
     public async Task A_real_pointer_drag_of_an_existing_gd_script_is_refused_and_preserves_the_scene()
     {
         // Dropping a script is the same gameplay assignment as Assign to object.

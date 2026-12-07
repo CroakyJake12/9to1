@@ -103,7 +103,7 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private static bool IsPlaceableAsset(string relative) => Path.GetExtension(relative).ToLowerInvariant()
-        is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gd";
+        is ".png" or ".jpg" or ".jpeg" or ".webp" or GodotGameplayScript.Extension or GodotGameplayScript.DefinitionExtension;
 
     private sealed record FolderChoice(string? Path, string Label)
     { public override string ToString() => Label; }
