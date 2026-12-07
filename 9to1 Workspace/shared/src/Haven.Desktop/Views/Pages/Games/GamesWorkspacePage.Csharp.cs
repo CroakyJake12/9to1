@@ -67,11 +67,18 @@ internal sealed partial class GamesWorkspacePage
             return " The project file list is capped, so no C# project file was added: refresh Contents, then create or Play again.";
         try
         {
-            var engine = GodotProcessRunner.FindCompatibleExecutable(_preferences.Executable,
-                requiresCsharpGameplay: true);
-            var sdk = GamesCsharpBuildRunner.FindCsharpSdkVersion(engine);
-            var dotnet = GamesCsharpBuildRunner.FindDotNet();
-            var framework = GamesCsharpBuildRunner.FindTargetFramework(dotnet);
+            // Engine discovery may probe a few installed executables, so it runs
+            // off the UI thread; the page stays responsive while a script is
+            // created. The saved engine preference is read here, on the UI thread.
+            var preferred = _preferences.Executable;
+            var (sdk, dotnet, framework) = await Task.Run(() =>
+            {
+                var engine = GodotProcessRunner.FindCompatibleExecutable(preferred,
+                    requiresCsharpGameplay: true);
+                var sdk = GamesCsharpBuildRunner.FindCsharpSdkVersion(engine);
+                var dotnet = GamesCsharpBuildRunner.FindDotNet();
+                return (sdk, dotnet, GamesCsharpBuildRunner.FindTargetFramework(dotnet));
+            }, token);
             if (sdk is null)
                 return " No .NET-enabled game engine is installed, so no C# project file was added: " +
                     "install the .NET build of the game engine, then create or Play again.";
