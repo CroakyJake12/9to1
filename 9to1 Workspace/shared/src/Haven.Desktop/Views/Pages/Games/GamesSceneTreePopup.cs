@@ -96,6 +96,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
             // The owner window hosts the raised engine child, so a same-window overlay would
             // be covered by it. The floating tree is therefore a real native popup surface.
             ShouldUseOverlayLayer = false,
+            PreferNativeAboveChild = true,
             Child = _frame,
         };
         _frame.AddHandler(InputElement.KeyDownEvent, _keyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
