@@ -12,6 +12,9 @@ public interface IDeveloperProjectOriginalPhysicalReadSelectionSource : IDevelop
 public interface IDeveloperProjectOriginalPhysicalSelection : IAsyncDisposable
 {
     string OriginalProjectRoot { get; }
+    // Reusable directory identity for persistent registered READ trust. Missing native
+    // identity must leave existing individual approval available, never reusable trust.
+    string? OriginalStableDirectoryIdentity => null;
     Task CloseAndDrainAsync();
 }
 public interface IDeveloperProjectOriginalPhysicalCaptureSource

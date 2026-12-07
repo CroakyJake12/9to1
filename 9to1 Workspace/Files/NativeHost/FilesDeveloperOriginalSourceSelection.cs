@@ -61,7 +61,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
                 : $"dev-project-source:{registered.WorkspaceId:D}:{registered.ProjectId:D}:{registered.RootId:D}:{Guid.NewGuid():D}",
             registered is null
                 ? Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { workspace.Configuration, workspace.Actor, root.OriginalProjectRoot }))).ToLowerInvariant()
-                : RegisteredScopeRevision(workspace, registered), ResourceAccess.Read);
+                : RegisteredScopeRevision(workspace, registered, root.OriginalStableDirectoryIdentity), ResourceAccess.Read);
     }
     public void DemandExternalOriginalReadSelectionJoin()
     {

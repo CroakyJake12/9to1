@@ -92,6 +92,11 @@ public sealed partial class HomePermissionTrustService
                         : "The target app has not registered this action with Home's trusted action catalogue.",
                     now, cancellationToken, originalSource).ConfigureAwait(false);
 
+            if (IsRegisteredReadAction(request) && !HasExactRegisteredReadScope(request))
+                return await DenyAndSaveAsync(state, request, "HOME_REGISTERED_READ_SCOPE_REQUIRED",
+                    "The canonical exact registered project READ scope is unavailable.", now, cancellationToken,
+                    originalSource).ConfigureAwait(false);
+
             if (state.BlockedCallerIds.Contains(caller.CallerId, StringComparer.Ordinal))
             {
                 request = request with
@@ -283,12 +288,33 @@ public sealed partial class HomePermissionTrustService
         finally { _gate.Release(); }
     }
 
-    public async Task<HomePermissionOperationResult> DecideAsync(
+    public Task<HomePermissionOperationResult> DecideAsync(
         string requestId,
         HomeApprovalChoice choice,
         bool userConfirmedAlwaysTrustWarning = false,
         HomeTrustGrantOptions? temporaryOptions = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DecideCoreAsync(requestId, choice, userConfirmedAlwaysTrustWarning, temporaryOptions, null, cancellationToken);
+
+    /// <summary>Narrow affirmative decision from the native, exact registered-project READ prompt.
+    /// This is not an alternative warning receipt or approval route for any other action. The
+    /// caller must bind this invocation to its distinct actual user decision, not prompt display.</summary>
+    public Task<HomePermissionOperationResult> DecideRegisteredProjectReadTrustAsync(string requestId,
+        Haven.Application.AuthenticatedResourceActor expectedActor, string exactDisplayedProjectObjectId,
+        string exactDisplayedRequestDigest, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expectedActor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exactDisplayedProjectObjectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exactDisplayedRequestDigest);
+        return DecideCoreAsync(requestId, HomeApprovalChoice.AcceptAndAlwaysTrust,
+            false, null, (expectedActor, exactDisplayedProjectObjectId, exactDisplayedRequestDigest), cancellationToken);
+    }
+
+    private async Task<HomePermissionOperationResult> DecideCoreAsync(
+        string requestId, HomeApprovalChoice choice, bool userConfirmedAlwaysTrustWarning,
+        HomeTrustGrantOptions? temporaryOptions,
+        (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactRegisteredDecision,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(requestId)) return Failure("HOME_REQUEST_ID_INVALID", "A request ID is required.");
         var now = _timeProvider.GetUtcNow();
@@ -299,7 +325,25 @@ public sealed partial class HomePermissionTrustService
             var request = FindPending(state, requestId);
             if (request is null) return Failure("HOME_REQUEST_NOT_PENDING", "The permission request is no longer awaiting approval.");
 
-            if (choice == HomeApprovalChoice.AcceptAndAlwaysTrust &&
+            var registeredReadAction = IsRegisteredReadAction(request);
+            if (exactRegisteredDecision is { } exact &&
+                (!registeredReadAction || !HasExactRegisteredReadScope(request) ||
+                 request.Impact.ResourceBinding?.OriginalActor != exact.Actor ||
+                 request.Scope.Objects[0].ObjectId != exact.ObjectId ||
+                 exact.Digest != Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request))) ||
+                 !state.Audit.Any(item => item.RequestId == requestId &&
+                     item.Kind == HomePermissionAuditKind.ApprovalPromptShown &&
+                     item.ResultCode == "HOME_PROMPT_DISPLAY_ACKNOWLEDGED")))
+                return Failure("HOME_REGISTERED_READ_TRUST_SCOPE_REQUIRED",
+                    "Persistent reading is only available for the exact registered project shown to this user.");
+
+            if (registeredReadAction &&
+                (choice is HomeApprovalChoice.AcceptAndTrust or HomeApprovalChoice.GrantTemporaryTrustedAccess ||
+                 choice == HomeApprovalChoice.AcceptAndAlwaysTrust && exactRegisteredDecision is null))
+                return Failure("HOME_REGISTERED_READ_DISTINCT_DECISION_REQUIRED",
+                    "Use the explicit registered-project read decision, not general persistent access.");
+
+            if (choice == HomeApprovalChoice.AcceptAndAlwaysTrust && exactRegisteredDecision is null &&
                 (!request.AlwaysTrustWarningShown || !userConfirmedAlwaysTrustWarning))
                 return Failure("HOME_ALWAYS_TRUST_WARNING_REQUIRED", "Always Trust requires the warning step and explicit confirmation.");
 
@@ -350,12 +394,15 @@ public sealed partial class HomePermissionTrustService
                         return Failure("HOME_CALLER_IDENTITY_VERSION_REQUIRED", "A tamper-evident caller identity version is required before persistent trust can be granted.");
                     var alwaysGrant = CreateGrant(request, HomeTrustLevel.AlwaysTrust, now, null, null, null);
                     state.Grants.Add(alwaysGrant);
+                    var decisionCode = exactRegisteredDecision is null
+                        ? "HOME_ALWAYS_TRUST_GRANTED" : "HOME_REGISTERED_PROJECT_READ_TRUST_GRANTED";
+                    var decisionText = exactRegisteredDecision is null
+                        ? "The requested scope was approved with persistent trust."
+                        : "The user explicitly allowed reading this registered project until access is revoked.";
                     AddAudit(state, request, HomePermissionAuditKind.TrustGranted, HomePermissionRequestState.Approved,
-                        "HOME_ALWAYS_TRUST_GRANTED", "The user explicitly granted persistent trust for the requested scope.", now,
-                        HomeTrustLevel.AlwaysTrust);
+                        decisionCode, decisionText, now, HomeTrustLevel.AlwaysTrust);
                     request = FinishDecision(request, HomePermissionRequestState.Approved,
-                        "HOME_ALWAYS_TRUST_GRANTED", "The requested scope was approved with persistent trust.", HomeTrustLevel.AlwaysTrust)
-                        with { AppliedGrantId = alwaysGrant.GrantId };
+                        "HOME_ALWAYS_TRUST_GRANTED", decisionText, HomeTrustLevel.AlwaysTrust) with { AppliedGrantId = alwaysGrant.GrantId };
                     break;
                 case HomeApprovalChoice.GrantTemporaryTrustedAccess:
                     if (string.IsNullOrWhiteSpace(request.Caller.IdentityVersion))
@@ -411,7 +458,9 @@ public sealed partial class HomePermissionTrustService
                     return Success("HOME_EXECUTION_ALREADY_AUDITED", "The exact owner outcome was already recorded.");
                 return Failure("HOME_PERMISSION_NOT_AUTHORIZED", "The target action cannot execute without an approved request.");
             }
-            if (request.Policy.RequiresPerActionApproval && request.AppliedTrustLevel == HomeTrustLevel.AlwaysTrust)
+            if (request.Policy.RequiresPerActionApproval && request.AppliedTrustLevel == HomeTrustLevel.AlwaysTrust &&
+                !(IsRegisteredReadAction(request) && HasExactRegisteredReadScope(request) &&
+                  request.State == HomePermissionRequestState.Executing))
                 return Failure("HOME_TARGET_POLICY_REQUIRES_CONFIRMATION", "The target action policy requires an explicit approval for this execution.");
 
             if (outcome.State == HomePermissionRequestState.Executing)
@@ -661,10 +710,41 @@ public sealed partial class HomePermissionTrustService
         await Task.CompletedTask.ConfigureAwait(false);
     }
 
+    private static bool IsRegisteredReadAction(HomePermissionRequest request) =>
+        request.Scope.TargetAppId == "dev" &&
+        request.Scope.ActionName == HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction;
+
+    /// <summary>Presentation only. A mounted acknowledgement and a distinct decision remain required.</summary>
+    public static bool ShowsRegisteredProjectReadTrust(HomePermissionRequest request, Haven.Application.AuthenticatedResourceActor actor) =>
+        request.State == HomePermissionRequestState.PendingApproval && IsRegisteredReadAction(request) &&
+        HasExactRegisteredReadScope(request) && request.Impact.ResourceBinding?.OriginalActor == actor;
+
+    private static bool HasExactRegisteredReadScope(HomePermissionRequest request)
+    {
+        if (!request.Policy.RequiresPerActionApproval || request.Policy.Risk != HomePermissionRisk.Routine ||
+            !request.Policy.IsReversible || request.Policy.HasExternalSideEffects ||
+            request.Scope.IncludesAllObjects || request.Scope.Objects.Count != 1 ||
+            request.Impact.ResourceBinding is not { SchemaVersion: 1, Scopes.Count: 1 } binding ||
+            !request.Caller.IsVerified || binding.OriginalActor.ActorId != request.Caller.CallerId ||
+            binding.OriginalActor.ProfileId != request.Caller.Origin ||
+            binding.OriginalActor.AuthenticationRevision != request.Caller.IdentityVersion)
+            return false;
+        var selection = binding.Scopes[0];
+        var item = request.Scope.Objects[0];
+        return HomeDeveloperProjectReadAdmissionSource.IsRegisteredSelectionScope(selection) &&
+            item.ObjectType == HomeDeveloperProjectReadAdmissionSource.RegisteredReadObjectKind &&
+            item.ObjectId == selection.Revision;
+    }
+
     private static HomePermissionGrant? FindApplicableGrant(PersistedState state, HomePermissionRequest request, DateTimeOffset now)
     {
-        if (request.Policy.RequiresPerActionApproval) return null;
+        // Registered READ still requires a fresh decision on each request unless the
+        // explicitly affirmed, exact permanent grant applies. Session and temporary trust
+        // are never fallbacks for this exception.
+        var registeredRead = IsRegisteredReadAction(request);
+        if (registeredRead ? !HasExactRegisteredReadScope(request) : request.Policy.RequiresPerActionApproval) return null;
         return state.Grants
+            .Where(grant => !registeredRead || grant.TrustLevel == HomeTrustLevel.AlwaysTrust)
             .Where(grant => !grant.IsRevoked && grant.Caller.CallerId == request.Caller.CallerId &&
                 grant.Caller.IdentityVersion == request.Caller.IdentityVersion &&
                 ScopeEquals(grant.Scope, request.Scope) && (grant.ExpiresAt is null || grant.ExpiresAt > now) &&

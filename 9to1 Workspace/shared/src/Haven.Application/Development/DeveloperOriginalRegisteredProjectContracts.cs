@@ -34,6 +34,8 @@ public interface IDeveloperOriginalRegisteredProjectSnapshotDescriptor : IDevelo
 
 public interface IDeveloperOriginalRegisteredProjectSelectionSource : IDeveloperProjectOriginalReadSelectionSource
 {
+    bool HasOriginalRegisteredReadTrustIdentity(IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperOriginalRegisteredProjectDescriptor sameDescriptor) => false;
     IDeveloperOriginalRegisteredProjectDescriptor GetOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection sameSelection);
     bool IsIssuedOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection sameSelection,
         IDeveloperOriginalRegisteredProjectDescriptor sameDescriptor);

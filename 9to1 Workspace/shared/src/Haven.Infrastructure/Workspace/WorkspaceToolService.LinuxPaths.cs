@@ -211,6 +211,20 @@ public sealed partial class WorkspaceToolService
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "The original Linux descriptor identity is unavailable.");
         return ParseLinuxIdentity(bytes);
     }
+    // A replaced directory can reuse its inode; require native birth time as well.
+    // Do not bind trust to mtime/ctime: normal edits update those timestamps.
+    private static string? TryReadLinuxDirectoryTrustIdentity(SafeFileHandle original)
+    {
+        const uint birthTime = 0x800U;
+        var bytes = new byte[256];
+        if (LinuxStatx(LinuxDescriptor(original), "", 0x1000, 0x7ffU | birthTime, bytes) != 0 ||
+            (BitConverter.ToUInt32(bytes, 0) & birthTime) == 0)
+            return null;
+        var identity = ParseLinuxIdentity(bytes);
+        if (!identity.IsDirectory) return null;
+        return FormattableString.Invariant(
+            $"linux:{identity.DeviceMajor}:{identity.DeviceMinor}:{identity.Inode}:{BitConverter.ToInt64(bytes, 80)}:{BitConverter.ToUInt32(bytes, 88)}");
+    }
     private static LinuxIdentity ParseLinuxIdentity(byte[] bytes)
     {
         if (bytes.Length != 256) throw new InvalidDataException("The actual statx observation has an unsupported native layout.");

@@ -101,10 +101,10 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
     }
 
     private static string RegisteredSerialize<T>(T value) => JsonSerializer.Serialize(value, RegisteredJson);
-    private static string RegisteredScopeRevision(NativeFilesWorkspace workspace, RegisteredDescriptor descriptor)
+    private static string RegisteredScopeRevision(NativeFilesWorkspace workspace, RegisteredDescriptor descriptor, string? directoryIdentity)
         => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            workspace.Configuration, workspace.Actor, descriptor.ExactProjectReferenceJson,
+            workspace.Configuration, workspace.Actor, directoryIdentity, descriptor.ExactProjectReferenceJson,
             descriptor.OriginalRegistrationStatePath, descriptor.OriginalRegistrationStateJson,
             descriptor.OriginalSelectedRegistrationJson, descriptor.ExactSelectedProjectJson,
             descriptor.ExactSelectedRootJson, descriptor.ExactSelectedRepositoryJson
@@ -137,6 +137,11 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         => Require(selection).Registered ?? throw new UnauthorizedAccessException("A SAME privately issued registered saved-project selection is required.");
     public bool IsIssuedOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection value, IDeveloperOriginalRegisteredProjectDescriptor descriptor)
         => value is Selection selection && IsIssuedOriginal(selection) && selection.Registered is not null && ReferenceEquals(selection.Registered, descriptor);
+    public bool HasOriginalRegisteredReadTrustIdentity(IDeveloperProjectOriginalReadSelection value,
+        IDeveloperOriginalRegisteredProjectDescriptor descriptor) =>
+        value is Selection { Root.OriginalStableDirectoryIdentity: { Length: > 0 } } &&
+        IsIssuedOriginalRegisteredDescriptor(value, descriptor);
+
     public void DemandExternalOriginalRegisteredJoin() => DemandExternalOriginalReadSelectionJoin();
     public Task RevalidateOriginalRegisteredWithinSourceAsync(IDeveloperProjectOriginalReadSelection value, AuthenticatedResourceActor actor,
         Action<Action> scope, Action<Task> retain, CancellationToken token)

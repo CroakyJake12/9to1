@@ -1,14 +1,22 @@
 <Cui>
   <Page>
     <Container Type="Vertical Stack" Margin="24">
-      <Text Text="Allow Build access?" FontSize="24" FontWeight="SemiBold" />
+      <Text Text="{Binding InlineTitle}" FontSize="24" FontWeight="SemiBold" />
       <Container Type="Vertical Stack" Active="{Binding HasPending}">
-        <Text Text="{Binding InlineAction}" Margin="0 12 0 4" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <Text id="approval-preview" Text="{Binding Preview}" FontSize="14" TextWrapping="Wrap" />
-        <Text Text="{Binding Caller}" Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
-        <Container Type="Wrap" HorizontalAlignment="Right" Margin="0 16 0 0">
+        <Text Active="{Binding InlineOrdinary}" Text="{Binding InlineAction}" Margin="0 8 0 0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <Text id="approval-preview" Text="{Binding Preview}" Margin="0 8 0 0" FontSize="14" TextWrapping="Wrap" />
+        <Text Active="{Binding InlineOrdinary}" Text="{Binding Caller}" Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
+        <Container Type="Wrap" Active="{Binding InlineOrdinary}" HorizontalAlignment="Right" Margin="0 16 0 0">
           <Button id="approval-decline" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
           <Button id="approval-accept" action="Accept" Content="Accept once" MinHeight="40" MinWidth="112" AccentRole="Primary" />
+        </Container>
+        <Container Type="Vertical Stack" Active="{Binding InlineRegisteredRead}">
+          <Text Text="Read this folder only. Always allow lasts until revoked in Home Permissions. It does not allow AI access, edits, or commands." Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
+          <Container Type="Wrap" HorizontalAlignment="Right" Margin="0 16 0 0">
+            <Button id="approval-decline-read" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
+            <Button id="approval-accept-once-read" action="Accept" Content="Allow once" MinHeight="40" MinWidth="112" Margin="0 0 8 0" />
+            <Button id="approval-always-read" action="AllowRegisteredRead" Content="Always allow" MinHeight="40" MinWidth="112" AccentRole="Primary" />
+          </Container>
         </Container>
       </Container>
       <Text id="approval-status" Text="{Binding Status}" Margin="0 10 0 0" FontSize="13" TextWrapping="Wrap" AccessibleName="Permission status" />

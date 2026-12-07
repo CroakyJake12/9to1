@@ -65,6 +65,7 @@
     <Compile Include="FilesNativeBrowserMutationTests.cs;FilesNativeBoardOpenTests.cs" />
     <Compile Include="BoardsCreateDestinationRoutingTests.cs" />
     <Compile Include="NativeHomeFilesBoardCreationIntegrationTests.cs" />
+    <Compile Include="HomeRegisteredProjectInlineApprovalTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
     <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />

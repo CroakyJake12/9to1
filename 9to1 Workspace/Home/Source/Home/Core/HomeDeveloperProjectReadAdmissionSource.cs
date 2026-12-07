@@ -10,6 +10,13 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     IDeveloperProjectOriginalReadRetirementSource, ICanonicalResourceAccessResolver, IAsyncDisposable
 {
     public const string ReadAction = "dev.project.source.read";
+    public const string RegisteredReadAction = "dev.project.registered.source.read";
+    public const string RegisteredReadObjectKind = "dev.project.registered.source";
+
+    internal static bool IsRegisteredSelectionScope(ResourceScope scope) =>
+        scope.Kind == "dev.project.source" && scope.Access == ResourceAccess.Read &&
+        scope.Id.StartsWith("dev-project-source:", StringComparison.Ordinal) &&
+        scope.Revision is { Length: 64 } revision && revision.All(Uri.IsHexDigit);
     private readonly HomeLocalProfileIdentity _profiles;
     private readonly HomeResourceOperationBroker _broker;
     private readonly HomePermissionTrustService _permissions;
@@ -65,13 +72,34 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     public Task<IDeveloperProjectOriginalReadAdmission> AcquireOriginalAsync(IDeveloperProjectOriginalReadSelection selection,
         CancellationToken token, Func<string, CancellationToken, Task>? presentReview)
     {
+        return AcquireCoreAsync(selection, null, token, presentReview);
+    }
+
+    /// <summary>Explicit opt-in for the owner's native Build workbench. Passing a project path,
+    /// copied descriptor, or task identity does not qualify for this separate READ action.</summary>
+    public Task<IDeveloperProjectOriginalReadAdmission> AcquireOriginalRegisteredProjectReadAsync(
+        IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor actualDescriptor,
+        CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(actualDescriptor);
+        ArgumentNullException.ThrowIfNull(presentReview);
+        return AcquireCoreAsync(selection, actualDescriptor, token, presentReview);
+    }
+
+    private Task<IDeveloperProjectOriginalReadAdmission> AcquireCoreAsync(IDeveloperProjectOriginalReadSelection selection,
+        IDeveloperOriginalRegisteredProjectDescriptor? descriptor, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentReview)
+    {
         DemandExternalOriginalReadAdmissionJoin();
         lock (_sync)
         {
             if (_sealed) throw new ObjectDisposedException(nameof(HomeDeveloperProjectReadAdmissionSource));
-            if (_reads.TryGetValue(selection, out var original)) return original.OriginalAcquisition;
+            if (_reads.TryGetValue(selection, out var original))
+                return original.HasExactDescriptor(descriptor) ? original.OriginalAcquisition
+                    : throw new UnauthorizedAccessException("The original READ selection is already bound to a different action.");
             if (_reads.Count >= 128) throw new InvalidOperationException("Unresolved original READ custody is full.");
-            var read = new Read(this, selection, presentReview ?? _presentReview); _reads.Add(selection, read); return read.Start(token);
+            var read = new Read(this, selection, descriptor, presentReview ?? _presentReview);
+            _reads.Add(selection, read); return read.Start(token);
         }
     }
     public Task ValidateOriginalAsync(IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission admission, CancellationToken token)
@@ -86,15 +114,16 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     {
         lock (_sync)
         {
-            var original = action == ReadAction && !_sealed
-                ? _reads.Values.SingleOrDefault(x => x.HasOriginalScope(actor, scope)) : null;
+            var original = !_sealed && (action is ReadAction or RegisteredReadAction)
+                ? _reads.Values.SingleOrDefault(x => x.Action == action && x.HasOriginalScope(actor, scope)) : null;
             return original is null
                 ? ValueTask.FromResult(new ResourceAccessDecision(false, "DEV_ORIGINAL_READ_SCOPE_REQUIRED", actor.ActorId, scope.Revision, actor.OrganisationId))
                 : new(original.StartOriginalEvaluation(actor, scope, token));
         }
     }
     private sealed class Read(HomeDeveloperProjectReadAdmissionSource owner,
-        IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task>? presentReview)
+        IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor? registeredDescriptor,
+        Func<string, CancellationToken, Task>? presentReview)
         : IDeveloperProjectOriginalReadAdmission
     {
         private readonly object _gate = new(); private readonly CloudflareOriginalTaskLedger _stages = new();
@@ -104,6 +133,10 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         private AuthenticatedResourceActor? _actor; private ResourceScope[] _scopes = [];
         private HomeResourcePreparedReview? _review; private HomeResourceExecutionCapability? _capability;
         private HomeClaimedResourceAttestation? _attestation; private Task? _close;
+        private bool _exactRegisteredReadClaimed;
+        internal string Action => registeredDescriptor is null ? ReadAction : RegisteredReadAction;
+        internal bool HasExactDescriptor(IDeveloperOriginalRegisteredProjectDescriptor? descriptor) =>
+            ReferenceEquals(registeredDescriptor, descriptor);
         private int _finiteCalls; private readonly List<Task> _finiteAdmissions = [];
         private IDeveloperProjectOriginalPhysicalReadSelectionSource _source = null!;
         internal Task<IDeveloperProjectOriginalReadAdmission> OriginalAcquisition => _acquisition;
@@ -146,6 +179,11 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
             if (!_stages.Invoke(() => ReferenceEquals(owner._selections(), _source) && _source.IsIssuedOriginal(selection))) throw new UnauthorizedAccessException("The original configured selection issuer retired.");
             await _stages.AwaitAsync(_stages.Invoke(() => _source.RevalidateOriginalAsync(selection, actor, token))).ConfigureAwait(false);
             if (!_stages.Invoke(() => _source.IsIssuedOriginal(selection))) throw new UnauthorizedAccessException("The actual selected root retired during source validation.");
+            if (registeredDescriptor is not null && !_stages.Invoke(() =>
+                _source is IDeveloperOriginalRegisteredProjectSelectionSource registered &&
+                registeredDescriptor.OriginalActor == actor &&
+                registered.HasOriginalRegisteredReadTrustIdentity(selection, registeredDescriptor)))
+                throw new UnauthorizedAccessException("The exact saved-project registration and actor are required for the registered READ.");
             DemandLive();
         }
         private async Task<IDeveloperProjectOriginalReadAdmission> AcquirePublishedAsync(Task begin, CancellationToken token)
@@ -169,9 +207,13 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 var preview = projectPath is null
                     ? "Read the explicitly selected original project beneath your verified Files root."
                     : $"Read the existing Build project at {projectPath}.";
-                _review = _stages.Invoke(() => owner._broker.PrepareReviewForActor(_actor, "dev", ReadAction, scopes, arguments,
-                    preview + " This reads files only. Project registration requires a separate approval.", null,
-                    "dev:source:" + _actor.AuthenticationRevision));
+                _review = _stages.Invoke(() => registeredDescriptor is null
+                    ? owner._broker.PrepareReviewForActor(_actor, "dev", ReadAction, scopes, arguments,
+                        preview + " This reads files only. Project registration requires a separate approval.", null,
+                        "dev:source:" + _actor.AuthenticationRevision)
+                    : owner._broker.PrepareRegisteredProjectReadReview(_actor, scopes[0], arguments,
+                        projectPath ?? throw new UnauthorizedAccessException("The actual registered project path is unavailable."),
+                        "dev:registered-source:" + _actor.AuthenticationRevision));
                 var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved
@@ -189,9 +231,21 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 if (await ActorAsync(_stop.Token).ConfigureAwait(false) != _actor) throw new UnauthorizedAccessException("The original Home actor changed before READ admission.");
                 _capability = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.BeginExecutionCapabilityAsync(_review.RequestId, arguments, _stop.Token))).ConfigureAwait(false)
                     ?? throw new UnauthorizedAccessException("Original Home READ capability unavailable.");
-                var claim = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.ClaimExecutionObservedAsync(_capability, "dev", ReadAction, scopes, arguments, _stop.Token))).ConfigureAwait(false);
+                var claim = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.ClaimExecutionObservedAsync(_capability, "dev", Action, scopes, arguments, _stop.Token))).ConfigureAwait(false);
                 if (claim.Disposition != HomeResourceClaimDisposition.Claimed || claim.Actor != _actor) throw new UnauthorizedAccessException("Original Home READ claim rejected.");
-                _attestation = owner._broker.CaptureClaimedAttestation(_capability) ?? throw new UnauthorizedAccessException("Individual original Home READ Accept is required.");
+                if (registeredDescriptor is null)
+                    _attestation = owner._broker.CaptureClaimedAttestation(_capability) ??
+                        throw new UnauthorizedAccessException("Individual original Home READ Accept is required.");
+                else
+                {
+                    // ClaimExecutionObserved validates the complete original durable request. Keep
+                    // registered READ success private; grant-backed READ never becomes mutation attestation.
+                    _exactRegisteredReadClaimed = observed.Request is
+                        { AppliedTrustLevel: HavenOS.Home.PermissionsTrustNotifications.HomeTrustLevel.Session, AppliedGrantId: null }
+                        or { AppliedTrustLevel: HavenOS.Home.PermissionsTrustNotifications.HomeTrustLevel.AlwaysTrust, AppliedGrantId: not null };
+                    if (!_exactRegisteredReadClaimed)
+                        throw new UnauthorizedAccessException("An individual or exact persistent registered-project READ approval is required.");
+                }
                 DemandLive(); return this;
             }).ConfigureAwait(false);
         }
@@ -199,7 +253,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         {
             DemandLive(); lock (_gate)
             {
-                if (_sealed || owner._sealed || _acquisition.IsCompletedSuccessfully != true || _capability is null || _attestation is null) throw new UnauthorizedAccessException("The original READ claim is not admitted.");
+                if (_sealed || owner._sealed || _acquisition.IsCompletedSuccessfully != true || _capability is null ||
+                    (_attestation is null && !_exactRegisteredReadClaimed)) throw new UnauthorizedAccessException("The original READ claim is not admitted.");
                 var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var task = RevalidatePublishedAsync(begin.Task, token);
                 _validations.Add(task); begin.SetResult(); return task;
             }
@@ -275,7 +330,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
 public sealed class HomeDeveloperProjectReadActionPolicySource : IHomeActionPolicySource
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
-        appId == "dev" && actionId == HomeDeveloperProjectReadAdmissionSource.ReadAction
+        appId == "dev" && (actionId is HomeDeveloperProjectReadAdmissionSource.ReadAction or HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction)
             ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Routine, IsReversible: true,
                 HasExternalSideEffects: false, RequiresPerActionApproval: true) : null;
 }

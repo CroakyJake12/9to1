@@ -106,6 +106,7 @@ public sealed partial class WorkspaceToolService
         {
             public DeveloperCaptureSource Issuer => issuer;
             public string OriginalProjectRoot => projectRoot;
+            public string? OriginalStableDirectoryIdentity { get; set; }
             public string ConfiguredRoot => configuredRoot;
             public OriginalLinuxPathLease Root = null!;
             public DeveloperWindowsRootLease? WindowsRoot;
@@ -268,6 +269,7 @@ public sealed partial class WorkspaceToolService
                 original.Root = Invoke(() => new OriginalLinuxPathLease(configuredRoot));
                 original.Project = Invoke(() => original.Root.OpenDirectory(selectedRoot));
                 original.ProjectIdentity = Invoke(() => ReadLinuxIdentity(original.Project));
+                original.OriginalStableDirectoryIdentity = Invoke(() => TryReadLinuxDirectoryTrustIdentity(original.Project));
                 DemandCurrent(original); return Task.FromResult<IDeveloperProjectOriginalPhysicalSelection>(original);
             });
         }

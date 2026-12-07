@@ -23,6 +23,9 @@ public sealed partial class HomeDeveloperProjectReadAdmissionTests
         {
             var pending = await rig.Pending(); Assert.Equal(HomePermissionRequestState.PendingApproval, pending.State);
             Assert.Equal(HomeDeveloperProjectReadAdmissionSource.ReadAction, pending.Scope.ActionName);
+            var actor = (await rig.Own(rig.Profiles.GetCurrentAsync(default).AsTask()))!;
+            Assert.False((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(pending.RequestId,
+                actor, Assert.Single(pending.Scope.Objects).ObjectId, RequestDigest(pending)))).Succeeded);
             Assert.False(actual.IsCompleted); Assert.Equal(0, rig.FiniteReads);
         }
         finally
@@ -80,6 +83,93 @@ public sealed partial class HomeDeveloperProjectReadAdmissionTests
         Assert.Throws<UnauthorizedAccessException>((Action)(() => { _ = rig.Own(read.RunOriginalRead(() => { rig.FiniteReads++; return Task.CompletedTask; }, default)); }));
         Assert.Equal(0, rig.FiniteReads);
     });
+    [Fact] public Task Registered_READ_refuses_a_detached_descriptor_before_Home_review() => Run(async rig =>
+    {
+        var actor = (await rig.Own(rig.Profiles.GetCurrentAsync(default).AsTask()))!;
+        var selection = rig.Selections.MakeRegistered(actor, new string('a', 64));
+        var noPrompt = rig.Own(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, new Descriptor(actor),
+            default, (_, _) => throw new InvalidOperationException("The unissued descriptor must not present a review.")));
+        rig.Expected.Add(noPrompt); rig.ExpectedClose = true;
+        var error = await Assert.ThrowsAsync<AggregateException>(() => noPrompt);
+        Assert.Contains(Leaves(error), x => x is UnauthorizedAccessException);
+        Assert.Empty((await rig.Own(rig.Permissions.GetSnapshotAsync())).PendingRequests);
+        Assert.Equal(0, rig.FiniteReads);
+    });
+
+    [Fact] public Task Registered_READ_trust_reuses_only_the_exact_project_and_once_stays_once() => Run(async rig =>
+    {
+        var actor = (await rig.Own(rig.Profiles.GetCurrentAsync(default).AsTask()))!;
+        var fingerprint = new string('a', 64);
+        var otherFingerprint = new string('b', 64);
+        var first = Start(fingerprint);
+        var request = await rig.Pending();
+        Assert.Equal(HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, request.Scope.ActionName);
+        Assert.Equal(fingerprint, Assert.Single(request.Scope.Objects).ObjectId);
+        Assert.Equal("/home/test/Documents/Project", request.Impact.ChangePreview);
+        Assert.Equal(0, rig.FiniteReads);
+        Assert.False(first.Task.IsCompleted);
+        Assert.True((await rig.Own(rig.Permissions.MarkAlwaysTrustWarningShownAsync(request.RequestId))).Succeeded);
+        Assert.False((await rig.Own(rig.Permissions.DecideAsync(request.RequestId, HomeApprovalChoice.AcceptAndAlwaysTrust, true))).Succeeded);
+        request = await rig.Pending();
+        var digest = RequestDigest(request);
+        Assert.False((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(request.RequestId, actor, fingerprint, digest))).Succeeded);
+        Assert.True((await rig.Own(rig.Permissions.AcknowledgePromptDisplayedAsync(request.RequestId, digest))).Succeeded);
+        Assert.False((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(request.RequestId, actor, otherFingerprint, digest))).Succeeded);
+        Assert.False((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(request.RequestId,
+            actor with { AuthenticationRevision = "different-profile-revision" }, fingerprint, digest))).Succeeded);
+        Assert.False((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(request.RequestId, actor, fingerprint, "stale"))).Succeeded);
+        Assert.True((await rig.Own(rig.Permissions.DecideRegisteredProjectReadTrustAsync(request.RequestId, actor, fingerprint, digest))).Succeeded);
+        await Finish(first);
+
+        var next = Start(fingerprint);
+        Assert.NotEqual(rig.Selections.GetOriginalReadScopes(first.Selection)[0].Id,
+                        rig.Selections.GetOriginalReadScopes(next.Selection)[0].Id);
+        await Finish(next);
+        var grant = Assert.Single((await rig.Own(rig.Permissions.GetSnapshotAsync())).Grants);
+
+        var different = Start(otherFingerprint);
+        var differentRequest = await rig.Pending();
+        Assert.Equal(otherFingerprint, Assert.Single(differentRequest.Scope.Objects).ObjectId);
+        Assert.False(different.Task.IsCompleted);
+        Assert.True((await rig.Own(rig.Permissions.DecideAsync(differentRequest.RequestId, HomeApprovalChoice.Accept))).Succeeded);
+        await Finish(different);
+
+        var sameOnceScope = Start(otherFingerprint);
+        var onceAgain = await rig.Pending();
+        Assert.False(sameOnceScope.Task.IsCompleted);
+        Assert.True((await rig.Own(rig.Permissions.DecideAsync(onceAgain.RequestId, HomeApprovalChoice.Accept))).Succeeded);
+        await Finish(sameOnceScope);
+
+        Assert.True((await rig.Own(rig.Permissions.RevokeGrantAsync(grant.GrantId))).Succeeded);
+        var afterRevoke = Start(fingerprint);
+        var revoked = await rig.Pending();
+        Assert.False(afterRevoke.Task.IsCompleted);
+        Assert.True((await rig.Own(rig.Permissions.DecideAsync(revoked.RequestId, HomeApprovalChoice.Accept))).Succeeded);
+        await Finish(afterRevoke);
+        Assert.Equal(5, rig.FiniteReads);
+
+        (Selection Selection, Task<IDeveloperProjectOriginalReadAdmission> Task) Start(string revision)
+        {
+            var selection = rig.Selections.MakeRegistered(actor, revision);
+            var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+            return (selection, rig.Own(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection,
+                descriptor, default, (_, _) => Task.CompletedTask)));
+        }
+
+        async Task Finish((Selection Selection, Task<IDeveloperProjectOriginalReadAdmission> Task) capture)
+        {
+            var read = await capture.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            await rig.Own(rig.Reads.ValidateOriginalAsync(capture.Selection, read, default));
+            Assert.False((await rig.Reads.EvaluateAsync(actor, "dev.project.source.edit",
+                rig.Selections.GetOriginalReadScopes(capture.Selection)[0], default)).Allowed);
+            await read.RunOriginalRead(() => { rig.FiniteReads++; return Task.CompletedTask; }, default);
+            await read.DisposeAsync();
+        }
+    });
+
+    private static string RequestDigest(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequest request) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(request)));
+
     private static IEnumerable<Exception> Leaves(Exception value) => value is AggregateException group ? group.InnerExceptions.SelectMany(Leaves) : [value];
     private static async Task Run(Func<Rig, Task> body)
     {
@@ -130,21 +220,65 @@ public sealed partial class HomeDeveloperProjectReadAdmissionTests
     private sealed class Principal : ITrustedHostPrincipalSource
     { public ValueTask<string?> GetPrincipalAsync(CancellationToken token) => ValueTask.FromResult<string?>("synthetic-device-local-dev-read-principal"); }
     private sealed class Selection : IDeveloperProjectOriginalReadSelection { }
-    private sealed class Selections : IDeveloperProjectOriginalPhysicalReadSelectionSource
+    private sealed class Selections : IDeveloperProjectOriginalPhysicalReadSelectionSource,
+        IDeveloperOriginalRegisteredProjectSelectionSource
     {
         internal readonly Selection Original = new(); internal int Validations; internal Action? OnValidate;
         internal Task? OriginalValidation;
         private readonly ResourceScope _scope = new("dev.project.source", "synthetic-configured-selection", "original-config-revision", ResourceAccess.Read);
-        public bool IsIssuedOriginal(IDeveloperProjectOriginalReadSelection same) => ReferenceEquals(same, Original);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<IDeveloperProjectOriginalReadSelection,
+            (Descriptor Descriptor, ResourceScope Scope)> _registered = new();
+        public bool IsIssuedOriginal(IDeveloperProjectOriginalReadSelection same) =>
+            ReferenceEquals(same, Original) || _registered.ContainsKey(same);
+        public Selection MakeRegistered(AuthenticatedResourceActor actor, string revision)
+        {
+            var result = new Selection();
+            var descriptor = new Descriptor(actor);
+            var id = $"dev-project-source:{descriptor.WorkspaceId:D}:{descriptor.ProjectId:D}:{descriptor.RootId:D}:{Guid.NewGuid():D}";
+            Assert.True(_registered.TryAdd(result, (descriptor, new("dev.project.source", id, revision, ResourceAccess.Read))));
+            return result;
+        }
+        public IDeveloperOriginalRegisteredProjectDescriptor GetOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection same)
+            => _registered[same].Descriptor;
+        public bool IsIssuedOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection same, IDeveloperOriginalRegisteredProjectDescriptor descriptor)
+            => _registered.TryGetValue(same, out var row) && ReferenceEquals(row.Descriptor, descriptor);
+        public bool HasOriginalRegisteredReadTrustIdentity(IDeveloperProjectOriginalReadSelection same,
+            IDeveloperOriginalRegisteredProjectDescriptor descriptor) => IsIssuedOriginalRegisteredDescriptor(same, descriptor);
+        public void DemandExternalOriginalRegisteredJoin() { }
+        public Task RevalidateOriginalRegisteredWithinSourceAsync(IDeveloperProjectOriginalReadSelection same,
+            AuthenticatedResourceActor actor, Action<Action> scope, Action<Task> retain, CancellationToken token)
+            => RevalidateOriginalAsync(same, actor, token);
         public void DemandExternalOriginalReadSelectionJoin() { }
+        public string? GetOriginalProjectPathForReview(IDeveloperProjectOriginalReadSelection same) =>
+            _registered.TryGetValue(same, out var registered) ? registered.Descriptor.RegisteredProjectRoot : null;
         public bool IsIssuedOriginalPhysicalBinding(IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalPhysicalSelection physical) => false;
         public IReadOnlyList<ResourceScope> GetOriginalReadScopes(IDeveloperProjectOriginalReadSelection same)
-            => IsIssuedOriginal(same) ? [_scope] : throw new UnauthorizedAccessException();
+            => ReferenceEquals(same, Original) ? [_scope] :
+                _registered.TryGetValue(same, out var row) ? [row.Scope] : throw new UnauthorizedAccessException();
         public Task RevalidateOriginalAsync(IDeveloperProjectOriginalReadSelection same, AuthenticatedResourceActor actor, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); if (!IsIssuedOriginal(same)) throw new UnauthorizedAccessException();
             Validations++; OnValidate?.Invoke(); return OriginalValidation ?? Task.CompletedTask;
         }
+    }
+    private sealed class Descriptor(AuthenticatedResourceActor actor) : IDeveloperOriginalRegisteredProjectDescriptor
+    {
+        public IDeveloperProjectOriginalWorkspaceMetadataStore OriginalStore => throw new NotSupportedException();
+        public Guid WorkspaceId { get; } = new("068c5752-7941-4dac-a25b-aff97edf833e");
+        public Guid ProjectId { get; } = new("95671e69-4dd7-44c3-9460-ef3a705a9f57");
+        public Guid RootId { get; } = new("b6fcc8ff-5842-45cb-9c3d-2adf7c2e346b");
+        public long WorkspaceRevision => 1;
+        public long ProjectRevision => 1;
+        public string? RepositoryBindingId => null;
+        public string ExactProjectReferenceJson => "{}";
+        public AuthenticatedResourceActor OriginalActor => actor;
+        public string ConfiguredFilesRoot => "/home/test/Documents";
+        public string RegisteredProjectRoot => "/home/test/Documents/Project";
+        public string OriginalRegistrationStatePath => "/home/test/Documents/registration.json";
+        public string OriginalRegistrationStateJson => "{}";
+        public string OriginalSelectedRegistrationJson => "{}";
+        public string? ExpectedWorkspaceDocumentSha256 => null;
+        public string? ExpectedRegisteredRootFingerprint => null;
     }
     private sealed class Resolver(Func<HomeDeveloperProjectReadAdmissionSource> source) : ICanonicalResourceAccessResolver
     {

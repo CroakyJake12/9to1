@@ -45,6 +45,20 @@ public sealed partial class HomeResourceOperationBroker
             () => new HomePermissionCallerIdentity(originalActor.ActorId, originalActor.ActorId,
                 originalActor.ProfileId, originalActor.AuthenticationRevision, true).Validate());
 
+    // The permission object is stable ONLY for this read. The exact live selection remains
+    // unique and is used unchanged by authorization, durable binding and capability claim.
+    internal HomeResourcePreparedReview PrepareRegisteredProjectReadReview(AuthenticatedResourceActor actor,
+        ResourceScope actualSelection, JsonElement arguments, string preview, string sessionId)
+    {
+        if (!HomeDeveloperProjectReadAdmissionSource.IsRegisteredSelectionScope(actualSelection))
+            throw new UnauthorizedAccessException("The exact registered project READ selection is required.");
+        return PrepareReviewCore(actor, "dev", HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction,
+            [actualSelection], arguments, preview, null, sessionId,
+            () => new HomePermissionCallerIdentity(actor.ActorId, actor.ActorId,
+                actor.ProfileId, actor.AuthenticationRevision, true).Validate(),
+            new HomeObjectReference(HomeDeveloperProjectReadAdmissionSource.RegisteredReadObjectKind, actualSelection.Revision!));
+    }
+
     /// <summary>Internal original-session composition only. Detached caller fields cannot issue this proof.</summary>
     internal HomeResourcePreparedReview PrepareReviewForOriginalInstalledCaller(
         HomeNativeCoreApiSessions.Session.OriginalPackageCaller original,
@@ -59,7 +73,8 @@ public sealed partial class HomeResourceOperationBroker
 
     private HomeResourcePreparedReview PrepareReviewCore(AuthenticatedResourceActor originalActor,
         string targetAppId, string actionId, IReadOnlyList<ResourceScope> scopes, JsonElement arguments,
-        string preview, string? backupId, string sessionId, Func<HomePermissionCallerIdentity> originalCaller)
+        string preview, string? backupId, string sessionId, Func<HomePermissionCallerIdentity> originalCaller,
+        HomeObjectReference? registeredReadObject = null)
     {
         ArgumentNullException.ThrowIfNull(originalActor); ArgumentNullException.ThrowIfNull(scopes);
         if (string.IsNullOrWhiteSpace(sessionId)) throw new ArgumentException("Original session required.", nameof(sessionId));
@@ -72,7 +87,9 @@ public sealed partial class HomeResourceOperationBroker
         }
         if (detached.Count == 0) throw new ArgumentException("Explicit owner scope required.", nameof(scopes));
         var snapshot = detached.ToArray(); var captured = arguments.Clone();
-        var objects = snapshot.Select(scope => new HomeObjectReference(scope.Kind, scope.Id)).ToArray();
+        HomeObjectReference[] objects = registeredReadObject is null
+            ? snapshot.Select(scope => new HomeObjectReference(scope.Kind, scope.Id)).ToArray()
+            : [registeredReadObject];
         var caller = originalCaller();
         var submission = new HomePermissionRequestSubmission(Guid.NewGuid().ToString("N"), caller, sessionId.Trim(),
             new HomePermissionScope(targetAppId, actionId, objects).Validate(),

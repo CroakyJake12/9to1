@@ -309,11 +309,19 @@ public sealed partial class DeveloperManualSourceReadOwner(
     private async Task<ManualReadLease> AcquireAsync(IDeveloperProjectOriginalReadSelection selection, CancellationToken token,
         Func<string, CancellationToken, Task>? presentReview = null)
     {
-        var admission = presentReview is null
-            ? await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false)
-            : reads is HomeDeveloperProjectReadAdmissionSource home
-                ? await home.AcquireOriginalAsync(selection, token, presentReview).ConfigureAwait(false)
-                : throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        IDeveloperProjectOriginalReadAdmission admission;
+        if (presentReview is null)
+            admission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        else if (reads is HomeDeveloperProjectReadAdmissionSource home)
+        {
+            // Only the explicit human Build present-review route may opt in. Existing cold
+            // setup, edit, run, AI and recovery callers do not pass this presenter.
+            var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+            admission = await (selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor)
+                ? home.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token, presentReview)
+                : home.AcquireOriginalAsync(selection, token, presentReview)).ConfigureAwait(false);
+        }
+        else throw new InvalidOperationException("The canonical Home source review is unavailable.");
         try
         {
             var capture = await selections.CaptureOriginalAsync(selection, admission, token).ConfigureAwait(false);

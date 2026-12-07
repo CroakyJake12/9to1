@@ -391,9 +391,14 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
         SetOriginalModel("Preview", request?.Impact.ChangePreview ?? "The change preview is unavailable. Review the impact carefully.");
+        var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
+            HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
+        SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?" : "Allow Build access?");
+        SetOriginalModel("InlineRegisteredRead", registeredRead);
+        SetOriginalModel("InlineOrdinary", !registeredRead);
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
         {
-            "dev.project.source.read" => "Read project files",
+            "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" => "Register this project in Build",
@@ -611,7 +616,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private ValueTask DispatchAsync(string command, CancellationToken cancellationToken)
     {
         DecisionDispatch? decision = null;
-        if ((command is "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
+        if ((command is "Accept" or "AllowRegisteredRead" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
             CurrentRequest is { } request)
         {
             lock (_originalSync)
@@ -728,6 +733,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                     result = await ShowOriginalTrustWarningAsync(shown, fresh,
                         cancellationToken).ConfigureAwait(false);
                 }
+                else if (command == "AllowRegisteredRead")
+                {
+                    result = await DispatchRegisteredReadDecisionAsync(fresh, decision, cancellationToken).ConfigureAwait(false);
+                    decidedRequest = shown;
+                }
                 else
                 {
                     var choice = command switch
@@ -783,6 +793,37 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             { throw new AggregateException("The Home decision and its status publication failed.", exception, publicationError); }
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task<HomePermissionOperationResult> DispatchRegisteredReadDecisionAsync(
+        HomePermissionRequest fresh, DecisionDispatch? decision, CancellationToken token)
+    {
+        OriginalPromptDisplay? frame = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            RequireOriginalCurrent(token);
+            if (InlineRequestId != fresh.RequestId || _actor is null ||
+                !HomePermissionTrustService.ShowsRegisteredProjectReadTrust(fresh, _actor) ||
+                _originalPromptDisplay is not { } mounted || mounted.Digest != Digest(fresh) ||
+                !IsOriginalPromptVisiblyMounted(mounted) || mounted.Original is null)
+                throw new InvalidOperationException("Review the visible folder permission before allowing it.");
+            frame = mounted;
+        });
+        if ((await frame!.Original!.ConfigureAwait(false))?.Succeeded != true)
+            throw new InvalidOperationException("The exact folder permission was not acknowledged as visible.");
+        await RequireActorAsync(token).ConfigureAwait(false);
+        Task<HomePermissionOperationResult>? actual = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            RequireOriginalCurrent(token);
+            if (decision is null || decision.RequestId != fresh.RequestId || _actor is null || decision.Actor != _actor ||
+                !ReferenceEquals(_originalPromptDisplay, frame) || !IsOriginalPromptVisiblyMounted(frame))
+                throw new UnauthorizedAccessException("The original folder or permission changed before approval.");
+            actual = permissions.DecideRegisteredProjectReadTrustAsync(fresh.RequestId, _actor,
+                fresh.Scope.Objects[0].ObjectId, frame.Digest, token);
+            decision.Source = actual;
+        });
+        return await actual!.ConfigureAwait(false);
     }
 
     private async Task<HomePermissionOperationResult> ShowOriginalTrustWarningAsync(
@@ -1133,7 +1174,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private sealed class Decisions(HomeApprovalCuiSurface owner) : ICuiActionDispatcher, ICuiActionAvailability
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
-        public bool HasAction(string command) => owner.InlineRequestId is not null ? (command is "Accept" or "Decline") :
+        public bool HasAction(string command) => owner.InlineRequestId is not null ? (command is "Accept" or "Decline" or "AllowRegisteredRead") :
             command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);
