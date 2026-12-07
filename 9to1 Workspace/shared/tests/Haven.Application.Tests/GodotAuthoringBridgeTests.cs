@@ -589,6 +589,27 @@ public sealed class GodotAuthoringBridgeTests
     }
 
     [Fact]
+    public async Task Viewport_pointer_down_is_chrome_only_and_uses_the_applied_identity()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        await fixture.PublishAsync(State());
+        var proposals = new ConcurrentQueue<GodotAuthoringProposal>();
+        var received = new TaskCompletionSource<GodotAuthoringPointerDownProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.ProposalReceived += proposal =>
+        {
+            proposals.Enqueue(proposal);
+            if (proposal is GodotAuthoringPointerDownProposal pointer) received.TrySetResult(pointer);
+        };
+        await fixture.SendAsync(new { type = "pointer-down", sceneId = "scene_a", sequence = 1, revision = 3 });
+        await fixture.SendAsync(new { type = "pointer-down", sceneId = "scene_a", sequence = 1, revision = 4 });
+        var accepted = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Single(proposals);
+        Assert.Equal(4, accepted.Revision);
+        Assert.Equal(0, fixture.StopCount);
+    }
+
+    [Fact]
     public async Task Camera_gestures_are_separate_from_edits_fenced_by_the_applied_state_and_never_write_source()
     {
         await using var fixture = await Fixture.CreateAsync();

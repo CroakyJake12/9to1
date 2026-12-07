@@ -188,6 +188,11 @@ internal static class GodotAuthoringStateCodec
 
     public static GodotAuthoringProposal? ReadProposal(JsonElement message, string type, GodotAuthoringState state)
     {
+        if (type == "pointer-down")
+        {
+            Fields(message, "type", "sceneId", "sequence", "revision");
+            return new GodotAuthoringPointerDownProposal(state.SceneId, state.Sequence, state.Revision);
+        }
         if (type == "camera")
         {
             if (state.View != GodotAuthoringView.TwoD)

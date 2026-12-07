@@ -382,7 +382,7 @@ public sealed class GodotAuthoringBridge : IAsyncDisposable
         if (message.ValueKind != JsonValueKind.Object) throw new InvalidDataException("An authoring frame must be an object.");
         var type = GodotAuthoringStateCodec.String(message, "type", 16);
         if (type == "bye") throw new EndOfStreamException("The authoring renderer closed its connection.");
-        if (type is not ("applied" or "error" or "select" or "edit" or "camera"))
+        if (type is not ("applied" or "error" or "select" or "edit" or "camera" or "pointer-down"))
             throw new InvalidDataException("The authoring renderer sent an unsupported message.");
         var sceneId = GodotAuthoringStateCodec.String(message, "sceneId", 128);
         GodotAuthoringStateCodec.DemandOpaqueId(sceneId, "scene identity");

@@ -329,6 +329,12 @@ internal sealed partial class GamesWorkspacePage
     private void ReceiveEngineProposal(GodotAuthoringBridge bridge, GodotAuthoringProposal proposal)
     {
         if (_disposed || _retiring || !WantsEngineAuthoring || !ReferenceEquals(bridge, _authoringBridge)) return;
+        if (proposal is GodotAuthoringPointerDownProposal)
+        {
+            if (_authoringPublication is { } publication && IsEnginePublicationCurrent(publication, proposal))
+                _sceneTreePopup?.OnViewportPointerDown();
+            return; // This only updates chrome; it must not occupy an edit dispatch slot.
+        }
         // An edit can immediately follow the engine's selection acknowledgement.
         // Marshal first, then wait for the publishing action to finish and revalidate
         // against its installed publication. Never mutate a draft inside that action.

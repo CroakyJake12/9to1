@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CakeOS.Cui.Runtime;
 using PopupPositioning = Avalonia.Controls.Primitives.PopupPositioning;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -99,6 +100,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
             PreferNativeAboveChild = true,
             Child = _frame,
         };
+        CuiPopupPresentation.RequestTransparency(_popup);
         _frame.AddHandler(InputElement.KeyDownEvent, _keyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.AddHandler(InputElement.PointerPressedEvent, _headerPointerPressed, RoutingStrategies.Tunnel);
         _header.AddHandler(InputElement.PointerMovedEvent, _headerPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -312,8 +314,17 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _restoreFocus = null;
     }
 
-    private void DetachOwnerHandler() =>
+    private void DetachOwnerHandler()
+    {
         _owner?.RemoveHandler(InputElement.PointerPressedEvent, _ownerPointerPressed);
+        _owner = null;
+    }
+
+    /// <summary>The native child receives pointer input separately from Avalonia.</summary>
+    public void OnViewportPointerDown()
+    {
+        if (!_isPinned()) DismissFromOwner(restoreFocus: false);
+    }
 
     private void OnOwnerPointerPressed(object? sender, PointerPressedEventArgs e)
     {

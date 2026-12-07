@@ -831,6 +831,8 @@ func _pick(point: Vector2) -> Variant:
 func _input(event: InputEvent) -> void:
 	if _revision < 0 or _closing:
 		return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+		_send({"type": "pointer-down", "sceneId": _scene_id, "sequence": _sequence, "revision": _revision})
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_cancel_drag()
 		_overlay.queue_redraw()

@@ -100,6 +100,10 @@ public sealed record GodotAuthoringCameraProposal(string SceneId, long Sequence,
     GodotAuthoringVector Offset, double Zoom)
     : GodotAuthoringProposal(SceneId, Sequence, Revision);
 
+/// <summary>Viewport input for transient chrome, not a scene edit.</summary>
+public sealed record GodotAuthoringPointerDownProposal(string SceneId, long Sequence, long Revision)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+
 /// <summary>Actual donor canvas-space corners after layout. Arrays returned by the bridge are immutable snapshots.</summary>
 public sealed record GodotAuthoringLayoutNode(string Id, IReadOnlyList<GodotAuthoringVector> Corners,
     bool Visible, GodotAuthoringVector? Position = null, GodotAuthoringVector? Size = null);
