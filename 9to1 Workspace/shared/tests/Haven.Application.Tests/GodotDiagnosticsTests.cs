@@ -94,6 +94,48 @@ public sealed class GodotDiagnosticsTests
     }
 
     [Fact]
+    public void Compiler_summary_repeats_count_once_but_distinct_positions_remain_visible()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "games-diagnostics-dedup");
+        var absolute = Path.Combine(root, "Scripts", "Player.cs");
+        var output = $$"""
+            {{absolute}}(11,38): error CS1513: } expected [Game.csproj]
+            {{absolute}}(11,47): error CS1513: } expected [Game.csproj]
+            Scripts/Player.cs(3,4): warning CS0168: Unused variable [Game.csproj]
+
+            Build FAILED.
+
+                 Scripts/Player.cs(11,38): error CS1513: } expected [Game.csproj]
+            [stderr] {{absolute}}(11,47): error CS1513: } expected [Game.csproj]
+            {{absolute}}(3,4): warning CS0168: Unused variable [Game.csproj]
+            """;
+
+        var report = GodotDiagnostics.Parse(output, root);
+        Assert.False(report.Truncated);
+        Assert.Equal(2, report.ErrorCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Collection(report.Diagnostics,
+            diagnostic => Assert.Equal("Scripts/Player.cs:11:38", diagnostic.DisplayLocation),
+            diagnostic => Assert.Equal("Scripts/Player.cs:11:47", diagnostic.DisplayLocation),
+            diagnostic => Assert.Equal("Scripts/Player.cs:3:4", diagnostic.DisplayLocation));
+    }
+
+    [Fact]
+    public void Separate_external_compiler_paths_and_runtime_repeats_are_not_collapsed()
+    {
+        const string message = "(4,2): error CS1513: } expected";
+        var report = GodotDiagnostics.Parse("/outside/First.cs" + message + "\n/outside/Second.cs" + message +
+            "\n/outside/First.cs" + message + "\nERROR: repeated game error\nERROR: repeated game error\n");
+        Assert.Equal(4, report.ErrorCount);
+        Assert.Equal(4, report.Diagnostics.Count);
+        Assert.All(report.Diagnostics, diagnostic =>
+        {
+            Assert.Null(diagnostic.RelativePath);
+            Assert.Null(diagnostic.Column);
+        });
+    }
+
+    [Fact]
     public void Incomplete_output_can_be_reparsed_when_the_location_arrives()
     {
         const string prefix = "SCRIPT ERROR: Parse Error: Expected value.\n at: reload (res://main.gd:";

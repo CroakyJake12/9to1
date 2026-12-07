@@ -20,7 +20,7 @@ internal sealed partial class GamesWorkspacePage
     private sealed record DiagnosticChoice(GodotDiagnostic Diagnostic)
     {
         public override string ToString() => $"{Diagnostic.Severity}: " +
-            (Diagnostic.RelativePath is { } path ? path + (Diagnostic.Line is { } line ? $":{line}" : "") + " · " : "") + Diagnostic.Message;
+            (Diagnostic.DisplayLocation is { } location ? location + " · " : "") + Diagnostic.Message;
     }
     private sealed record NodeChoice(GodotSceneNode Node)
     { public override string ToString() => (Node.NodePath == "." ? Node.Name : Node.NodePath) + (Node.Type is { } type ? " · " + type : " · instance"); }

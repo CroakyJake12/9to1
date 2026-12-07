@@ -9,13 +9,18 @@ public enum GodotDiagnosticSeverity { Error, Warning }
 public sealed record GodotDiagnostic(GodotDiagnosticSeverity Severity, string Message,
     string? RelativePath = null, int? Line = null)
 {
+    public int? Column { get; init; }
+    public string? DisplayLocation => RelativePath is { } path
+        ? path + (Line is { } line ? $":{line}" + (Column is { } column ? $":{column}" : "") : "")
+        : null;
     public override string ToString() => $"{Severity} · {Message}" +
-        (RelativePath is null ? "" : $" · {RelativePath}{(Line is { } line ? ":" + line : "")}");
+        (DisplayLocation is { } location ? " · " + location : "");
 }
 
 public sealed record GodotDiagnosticReport(IReadOnlyList<GodotDiagnostic> Diagnostics, bool Truncated)
 {
-    // Counts describe recognised messages in the examined output, not only retained UI rows.
+    // Counts describe recognised diagnostics in the examined output, not only retained UI rows.
+    // Repeated copies of a compiler diagnostic (e.g. MSBuild's final summary) count once.
     // Truncated still warns that an earlier portion of the raw output may be missing.
     public int ErrorCount { get; init; } = Diagnostics.Count(x => x.Severity == GodotDiagnosticSeverity.Error);
     public int WarningCount { get; init; } = Diagnostics.Count(x => x.Severity == GodotDiagnosticSeverity.Warning);
@@ -30,7 +35,7 @@ public static class GodotDiagnostics
     private static readonly Regex Ansi = new("\\x1b\\[[0-?]*[ -/]*[@-~]",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex Compiler = new(
-        @"^(?<path>.+?)\((?<line>\d+)(?:,\d+)?\):\s*(?<severity>error|warning)\s+(?<message>.+)$",
+        @"^(?<path>.+?)\((?<line>\d+)(?:,(?<column>\d+))?\):\s*(?<severity>error|warning)\s+(?<message>.+)$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".godot", ".git", ".svn", ".import", "node_modules", "bin", "obj", ".9to1" };
@@ -51,6 +56,7 @@ public static class GodotDiagnostics
         // The runner labels individual stderr reads, which can divide a line.
         output = Ansi.Replace(output.Replace("[stderr] ", "", StringComparison.Ordinal), "");
         List<GodotDiagnostic> diagnostics = [];
+        HashSet<(GodotDiagnosticSeverity Severity, string Path, string Line, string Column, string Message)> compilerDiagnostics = [];
         var pending = -1;
         var errorCount = 0;
         var warningCount = 0;
@@ -63,13 +69,28 @@ public static class GodotDiagnostics
             var compiler = Compiler.Match(line);
             if (compiler.Success)
             {
-                var path = SafeProjectRelativePath(compiler.Groups["path"].Value);
+                var reportedPath = compiler.Groups["path"].Value;
+                var path = SafeProjectRelativePath(reportedPath);
                 if (path is null && projectRoot is not null)
-                    path = ProjectRelative(projectRoot, compiler.Groups["path"].Value);
-                var number = PositiveLine(compiler.Groups["line"].Value);
-                diagnostic = new(compiler.Groups["severity"].Value.Equals("error", StringComparison.OrdinalIgnoreCase)
-                    ? GodotDiagnosticSeverity.Error : GodotDiagnosticSeverity.Warning,
-                    compiler.Groups["message"].Value, path, path is null ? null : number);
+                    path = ProjectRelative(projectRoot, reportedPath);
+                var lineText = compiler.Groups["line"].Value;
+                var columnText = compiler.Groups["column"].Value;
+                var severity = compiler.Groups["severity"].Value.Equals("error", StringComparison.OrdinalIgnoreCase)
+                    ? GodotDiagnosticSeverity.Error : GodotDiagnosticSeverity.Warning;
+                var message = compiler.Groups["message"].Value;
+                // MSBuild prints identical compiler diagnostics again in its summary.
+                // Distinct columns, messages (including project context) and external paths
+                // still identify separate occurrences. This doesn't change the raw log.
+                if (!compilerDiagnostics.Add((severity, path ?? reportedPath, lineText, columnText, message)))
+                {
+                    pending = -1;
+                    continue;
+                }
+                var number = path is null ? null : PositiveLine(lineText);
+                diagnostic = new(severity, message, path, number)
+                {
+                    Column = number is null ? null : PositiveLine(columnText)
+                };
             }
             else
             {
