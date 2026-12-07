@@ -393,7 +393,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Preview", request?.Impact.ChangePreview ?? "The change preview is unavailable. Review the impact carefully.");
         var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
             HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
-        SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?" : "Allow Build access?");
+        var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
+        SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
+            : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         SetOriginalModel("InlineOrdinary", !registeredRead);
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
@@ -402,6 +404,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" => "Register this project in Build",
+            "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
             _ => request is null ? "" : request.Scope.ActionName
         });
         SetOriginalModel("Impact", request is null ? "" : request.Impact.IsUnknown
