@@ -1432,6 +1432,8 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     Assert.False(Assert.IsType<bool>(editorVisible));
                     Assert.Contains(WorkbenchControl<Control>(page, "dev-test-section").GetVisualDescendants().OfType<TextBlock>(),
                         text => text.Text == "No Test surface connected");
+                    var staticShortcut = WorkbenchControl<Button>(page, "dev-test-open-static-cui");
+                    AssertWorkbenchControlInsideViewport(page, staticShortcut);
                     CaptureMode("test", size);
                     await page.DispatchAsync("dev.layout.toggle-tools", null, token);
                     window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -1723,6 +1725,8 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         var fixture = await Fixture.CreateAsync();
         var reader = await ActualOptionalReaderFixture(canonicalSavedProject: true);
         var token = OriginalTestBodyToken;
+        var nested = Directory.CreateDirectory(Path.Combine(reader.Saved!.Root.Location, "src", "components"));
+        await File.WriteAllTextAsync(Path.Combine(nested.FullName, "App.cui"), "<Cui><Page /></Cui>", token);
         DeveloperProjectWorkbenchPage? page = null;
         Window? window = null;
         try
@@ -1741,8 +1745,21 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 AutomationProperties.GetName(button) == "seed.txt, open source");
             Assert.True(row.IsEffectivelyVisible);
             Assert.True(row.IsEffectivelyEnabled);
-            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "seed.txt");
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), label => label.Text?.Trim() == "seed.txt");
             Assert.True(WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").IsEffectivelyVisible);
+            bool Has(string accessibleName) => explorer.GetVisualDescendants().OfType<Button>().Any(button =>
+                AutomationProperties.GetName(button) == accessibleName && button.IsEffectivelyVisible);
+            Assert.True(Has("src, collapse folder"));
+            Assert.True(Has("src/components, collapse folder"));
+            Assert.True(Has("src/components/App.cui, open source"));
+            await page.DispatchAsync("dev.open-project-entry", "folder:src", token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(Has("src, expand folder"));
+            Assert.False(Has("src/components/App.cui, open source"));
+            Assert.True(Has("seed.txt, open source"));
+            await page.DispatchAsync("dev.open-project-entry", "folder:src", token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(Has("src/components/App.cui, open source"));
         }
         finally
         {

@@ -85,8 +85,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     // Preserve confirmed effect evidence before any later cold-read/presentation
                     // failure. This is a result observation, never a minted Files identity/grant.
                     lock (_gate) OriginalNewSourceFilePublication = new(reference, file.RelativePath, hash, false);
-                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualEditor!.ReadAsync(project, file.RelativePath, _businessToken))).ConfigureAwait(false);
-                    if (read.Sha256 != hash || read.Text != file.Text)
+                    // One admitted capture verifies the exact new bytes and supplies the
+                    // tree. A second read just to update Explorer would prompt again.
+                    var tree = _queueHavenSourceDocument is not null && _manualReader is not null
+                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader.CaptureProjectViewsAsync(
+                            project, [file.RelativePath], _businessToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                        : null;
+                    var writtenText = tree is not null ? tree.Source.Texts[file.RelativePath]
+                        : (await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _manualEditor!.ReadAsync(project, file.RelativePath, _businessToken))).ConfigureAwait(false)).Text;
+                    if (writtenText != file.Text || DeveloperManualSourceEditOwner.Sha256(writtenText) != hash)
                         throw new InvalidOperationException("The file was created but changed before its fresh read. Inspect the current source; no draft was substituted.");
                     lock (_gate) OriginalNewSourceFilePublication = new(reference, file.RelativePath, hash, true);
                     await PublishAsync(original, () =>
@@ -95,6 +103,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             throw new InvalidOperationException("The file was created and verified, but this view changed. Open that existing source from its current project.");
                         if (_queueHavenSourceDocument is not null)
                         {
+                            if (tree is not null) PublishProjectSource(project, tree);
                             _workbenchExplorer = "files";
                             _status = $"Created {file.RelativePath}.";
                             return;
@@ -102,24 +111,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         StoreSelectedTab(); var group = CurrentSourceTab()?.GroupId ?? "default";
                         // This Guid selects a view buffer only. Files identity is not invented.
                         var tab = new SourceTab(Guid.NewGuid(), file.RelativePath, null,
-                            new(read.Text, read.Text, read.Text, "", read.Sha256, "", 1, -1, false))
+                            new(writtenText, writtenText, writtenText, "", hash, "", 1, -1, false))
                             { IsPinned = true, IsPreview = false, GroupId = group };
                         _sourceTabs.Add(tab); _project = project; SelectTab(tab); _projectEntries = null;
                         _newFileStatus = "The file was created through Home CREATE approval, cold-read and opened. Further edits use the normal draft, Undo, review and recovery workflow.";
                         _status = _newFileStatus;
                     }).ConfigureAwait(false);
-                    if (_queueHavenSourceDocument is not null && _manualReader is not null)
-                    {
-                        var tree = await original.AwaitAsync(InvokeOriginalSource(() =>
-                            _manualReader.CaptureProjectViewsAsync(project, Array.Empty<string>(), _businessToken,
-                                _presentOriginalProjectRead))).ConfigureAwait(false);
-                        await PublishAsync(original, () =>
-                        {
-                            _projectFolder = "";
-                            PublishProjectSource(project, tree);
-                            _status = $"Created {file.RelativePath}.";
-                        }).ConfigureAwait(false);
-                    }
                     await SaveCleanSessionAsync(original, project, token).ConfigureAwait(false);
                 }
                 catch (Exception error)

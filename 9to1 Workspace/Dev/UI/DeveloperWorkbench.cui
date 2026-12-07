@@ -37,7 +37,7 @@
         <Container Type="Wrap" CellGap="6" IsVisible="{Binding LayoutToolsVisible}" Padding="0 3">
           <Button id="dev-refresh" action="dev.refresh" content="Refresh project" />
           <Button id="dev-tree" action="dev.tree" content="Refresh Explorer" />
-          <Button Content="Draft tools" Action="dev.layout.preview" id="dev-view-preview" Selected="{Binding LayoutPreviewSelected}" MinHeight="36" />
+          <Button Content="CUI Draft Preview" Action="dev.layout.preview" id="dev-view-preview" Selected="{Binding LayoutPreviewSelected}" MinHeight="36" />
           <Button Content="Agent tasks" Action="dev.layout.mission" id="dev-view-mission" Selected="{Binding LayoutMissionSelected}" MinHeight="36" />
           <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
         </Container>
@@ -95,7 +95,7 @@
             <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowProjectExplorer}" accessible-name="Project explorer">
               <Container Type="Wrap" CellGap="6">
                 <Text text="{Binding ProjectFolder}" font-size="13" font-weight="600" />
-                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="Up a folder" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
+                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="Expand all" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
               </Container>
               <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
                 <Container id="dev-explorer-entry" Type="Vertical Stack" CellGap="2">
@@ -229,7 +229,9 @@
           <Text Text="Test" FontSize="15" FontWeight="SemiBold" />
           <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310">
             <Text Text="No Test surface connected" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <Text Text="Build can run saved targets, but cannot show their running interface here yet." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Text="Run starts a console target. It doesn’t connect a live preview." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Button id="dev-test-open-static-cui" action="dev.layout.preview-from-test" Content="Open CUI Draft Preview" MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding CanAnalyzeCuiDraft}" />
+
           </Container>
         </Container>
         <Container id="dev-cui-designer-section" Type="Vertical Stack" CellGap="10" Background="{Resource CuiPanel2Brush}" CornerRadius="0" Padding="17" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutPreviewVisible}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1 0 0 0" Column="{Binding LayoutPreviewColumn}" RowSpan="{Binding LayoutSideRowSpan}">

@@ -89,7 +89,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private static bool IsWorkbenchLayoutCommand(string command) => command is
         "dev.layout.code" or "dev.layout.split" or "dev.layout.test" or
-        "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.mission" or "dev.layout.project" or
+        "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
@@ -120,7 +120,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         else { _workbenchPanel = "code"; _workbenchExplorerHidden = false; }
                         break;
                     case "dev.layout.files": _workbenchPanel = "files"; _workbenchTools = false; break;
-                    case "dev.layout.preview": _workbenchPanel = "preview"; _workbenchTools = false; break;
+                    case "dev.layout.preview":
+                    case "dev.layout.preview-from-test": _workbenchPanel = "preview"; _workbenchTools = false; break;
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;

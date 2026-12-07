@@ -102,9 +102,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private const int ProjectExplorerPageSize = 100;
     private IReadOnlyList<DeveloperProjectTreeEntry>? _projectEntries;
     private IReadOnlyList<DeveloperProjectTreeEntry> _projectDirectoryEntries = [];
-    private string _projectFolder = "";
+    private readonly HashSet<string> _collapsedProjectFolders = new(StringComparer.Ordinal);
     private int _projectEntryPage;
-    private sealed record ProjectEntryItem(string SelectionKey, string Name, string Details, string AccessibleName, bool CanOpen);
+    private sealed record ProjectEntryItem(string SelectionKey, string Name, string AccessibleName, bool CanOpen, int Depth);
     [ThreadStatic] private static List<DeveloperProjectWorkbenchPage>? _sourceCallbacks;
     private DeveloperResolvedProject _project;
     private DeveloperEditorSnapshot? _editor;
@@ -479,9 +479,16 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "CanEditSource" => CurrentSourceTab() is not null,
                 "SourceTabsStatus" => $"{_sourceTabs.Count} / {DeveloperSourceReviewSession.MaximumOpenDocuments} open documents. Unsaved tabs are retained; closing never discards a draft.",
                 "ProjectEntries" => ProjectFolderEntries().Skip(_projectEntryPage * ProjectExplorerPageSize).Take(ProjectExplorerPageSize)
-                    .Select(entry => new ProjectEntryItem(entry.SelectionKey, entry.Name,
-                        entry.IsDirectory ? "Folder" : $"{entry.SizeBytes:N0} bytes", entry.RelativePath + (entry.IsDirectory ? ", open folder" : ", open source"), !_pending)).ToArray(),
-                "ProjectFolder" => string.IsNullOrEmpty(_projectFolder) ? "Project files" : "Project / " + _projectFolder,
+                    .Select(entry =>
+                    {
+                        var collapsed = _collapsedProjectFolders.Contains(entry.RelativePath);
+                        var depth = entry.RelativePath.Count(character => character == '/');
+                        var label = new string('\u00a0', Math.Min(depth, 10) * 3) +
+                            (entry.IsDirectory ? (collapsed ? "▸ " : "▾ ") : "  ") + entry.Name;
+                        return new ProjectEntryItem(entry.SelectionKey, label, entry.RelativePath +
+                            (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, depth);
+                    }).ToArray(),
+                "ProjectFolder" => "Project files",
                 "ProjectExplorerStatus" => _projectEntries is null ? "Refresh project files to browse the genuine captured tree."
                     : _projectDirectoryEntries.Count == 0 ? "No files here."
                     : _projectDirectoryEntries.Count <= ProjectExplorerPageSize ? ""
@@ -638,7 +645,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.search-next-page") return _manualReader is not null &&
                 _structuredSearch is { HasMore: true, SourceRevisionSha256: not null } page && page.Project == _project.Reference;
             if (command == "dev.open-search-result") return _manualReader is not null && _structuredSearch?.Project == _project.Reference && _searchMatches.Count > 0;
-            if (command == "dev.project-folder-up") return _projectEntries is not null && !string.IsNullOrEmpty(_projectFolder);
+            if (command == "dev.project-folder-up") return _projectEntries is not null && _collapsedProjectFolders.Count > 0;
             if (command == "dev.project-entries-previous") return _projectEntries is not null && _projectEntryPage > 0;
             if (command == "dev.project-entries-next") return _projectEntries is not null &&
                 ProjectFolderEntries().Count() > (_projectEntryPage + 1) * ProjectExplorerPageSize;
@@ -741,7 +748,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.open-project-entry")
             {
                 if (parameter is not string entryKey || _projectEntries?.SingleOrDefault(entry => entry.SelectionKey == entryKey) is not { } entry ||
-                    !StringComparer.Ordinal.Equals(entry.ParentPath, _projectFolder))
+                    !_projectDirectoryEntries.Skip(_projectEntryPage * ProjectExplorerPageSize)
+                        .Take(ProjectExplorerPageSize).Contains(entry))
                     throw new InvalidOperationException("The selected entry is not in this captured project folder. Refresh the project files.");
                 if (entry.IsDirectory) projectFolder = entry.RelativePath;
                 else { entryPath = entry.RelativePath; command = "dev.open-source"; }
@@ -762,7 +770,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             searchOptions = new(_searchUseRegex, _searchMatchCase); searchGeneration = _searchGeneration;
             if (command == "dev.project-folder-up")
             {
-                var separator = _projectFolder.LastIndexOf('/'); projectFolder = separator < 0 ? "" : _projectFolder[..separator];
+                projectFolder = ""; // Expand all, without leaving the hierarchy.
             }
             if (command == "dev.save-reviewed")
             {
@@ -1012,7 +1020,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
-                    var text = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false);
+                    var tree = _queueHavenSourceDocument is not null && _havenSourceDocumentPath == path &&
+                        CurrentProjectSourceObservation() is null
+                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
+                            project, [path], cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                        : null;
+                    var text = tree is null
+                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                        : tree.Source.Texts[path];
                     if (searchSelection is not null) DemandSearchOpenedContent(searchSelection, project, text);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
@@ -1022,6 +1037,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                         if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                         if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
+                        if (tree is not null) PublishProjectSource(project, tree);
                         StoreSelectedTab();
                         var tab = _sourceTabs.SingleOrDefault(item => StringComparer.Ordinal.Equals(item.Path, path));
                         var refreshedSavedSource = false;
@@ -1174,16 +1190,29 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
 
     private IEnumerable<DeveloperProjectTreeEntry> ProjectFolderEntries() => _projectDirectoryEntries;
-    private void RebuildProjectFolderEntries() => _projectDirectoryEntries =
-        (_projectEntries ?? []).Where(entry => StringComparer.Ordinal.Equals(entry.ParentPath, _projectFolder))
-            .OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
+    private void RebuildProjectFolderEntries()
+    {
+        var byParent = (_projectEntries ?? []).ToLookup(entry => entry.ParentPath, StringComparer.Ordinal);
+        var visible = new List<DeveloperProjectTreeEntry>();
+        void Visit(string parent)
+        {
+            foreach (var entry in byParent[parent].OrderByDescending(entry => entry.IsDirectory)
+                .ThenBy(entry => entry.Name, StringComparer.Ordinal))
+            {
+                visible.Add(entry);
+                if (entry.IsDirectory && !_collapsedProjectFolders.Contains(entry.RelativePath)) Visit(entry.RelativePath);
+            }
+        }
+        Visit("");
+        _projectDirectoryEntries = visible;
+    }
     private void PublishProjectTree(IReadOnlyList<DeveloperProjectTreeEntry> entries)
     {
         _projectSource = null;
         _fileNavigationObservation = null;
         _fileNavigationStatus = "The file list changed. Find files again.";
         _projectEntries = entries;
-        if (!string.IsNullOrEmpty(_projectFolder) && !entries.Any(entry => entry.IsDirectory && entry.RelativePath == _projectFolder)) _projectFolder = "";
+        _collapsedProjectFolders.RemoveWhere(folder => !entries.Any(entry => entry.IsDirectory && entry.RelativePath == folder));
         _projectEntryPage = 0; RebuildProjectFolderEntries();
         _status = "Project files refreshed.";
     }
@@ -1199,7 +1228,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     {
                         if (folder.Length != 0 && _projectEntries?.Any(entry => entry.IsDirectory && entry.RelativePath == folder) != true)
                             throw new InvalidOperationException("The project folder is no longer in this captured tree. Refresh project files.");
-                        _projectFolder = folder; _projectEntryPage = 0; RebuildProjectFolderEntries();
+                        if (folder.Length == 0) _collapsedProjectFolders.Clear();
+                        else if (!_collapsedProjectFolders.Add(folder)) _collapsedProjectFolders.Remove(folder);
+                        RebuildProjectFolderEntries();
+                        _projectEntryPage = Math.Min(_projectEntryPage, Math.Max(0, (_projectDirectoryEntries.Count - 1) / ProjectExplorerPageSize));
                     }
                     else if (command == "dev.project-entries-previous") _projectEntryPage = Math.Max(0, _projectEntryPage - 1);
                     else if (command == "dev.project-entries-next" && ProjectFolderEntries().Count() > (_projectEntryPage + 1) * ProjectExplorerPageSize) _projectEntryPage++;
