@@ -202,13 +202,18 @@ internal static class GamesAuthoringProjection
                         : new GodotAuthoringTransform(m.M11, m.M12, m.M21, m.M22, m.M41, m.M42);
                     foreach (var value in new[] { transform.Xx, transform.Xy, transform.Yx, transform.Yy, transform.Tx, transform.Ty }) DemandNumber(value);
                     var determinant = transform.Xx * transform.Yy - transform.Xy * transform.Yx;
+                    var invertible = Math.Abs(determinant) >= 1e-9;
+                    var basisTool = tool is GodotAuthoringTool.Rotate or GodotAuthoringTool.Scale;
+                    var admitsBasis = kind is GodotAuthoringNodeKind.Node2D or GodotAuthoringNodeKind.Sprite2D
+                        && source.Type != "Camera2D" && source.RotationDegrees is not null
+                        && source.Scale is { X: > 0, Y: > 0 };
                     projected = projected with
                     {
                         Transform = transform,
-                        Editable = Math.Abs(determinant) >= 1e-9,
+                        Editable = invertible && (!basisTool || admitsBasis),
                         CameraMarker = source.Type == "Camera2D"
                     };
-                    if (!projected.Editable) Warn(source.Name + ": its singular transform is rendered read-only; gestures cannot invert it safely.");
+                    if (!invertible) Warn(source.Name + ": its singular transform is rendered read-only; gestures cannot invert it safely.");
                     if (projected.CameraMarker)
                         Warn("Camera2D is an inactive editor marker at its authored node transform. Enabled state, zoom, offset, limits and smoothing do not drive the authoring camera; its runtime view is not previewed here.");
                     if (kind == GodotAuthoringNodeKind.CollisionShape2D)

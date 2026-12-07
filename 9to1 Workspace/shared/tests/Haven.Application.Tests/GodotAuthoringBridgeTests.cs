@@ -588,6 +588,37 @@ public sealed class GodotAuthoringBridgeTests
         Assert.Equal(1, fixture.StopCount);
     }
 
+    [Theory]
+    [InlineData(GodotAuthoringTool.Rotate, "rotate", "degrees", 42)]
+    [InlineData(GodotAuthoringTool.Scale, "scale", "factor", 1.5)]
+    public async Task Native_basis_gestures_are_bounded_by_the_selected_node_and_tool(
+        GodotAuthoringTool tool, string operation, string property, double value)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        var state = State() with
+        {
+            Tool = tool, SelectedNodeId = "root/box",
+            Nodes = [new("root", null, GodotAuthoringNodeKind.Node2D),
+                new("root/box", "root", GodotAuthoringNodeKind.Node2D) { Editable = true }]
+        };
+        await fixture.PublishAsync(state);
+        var proposals = new ConcurrentQueue<GodotAuthoringProposal>();
+        var received = new TaskCompletionSource<GodotAuthoringProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.ProposalReceived += proposal => { proposals.Enqueue(proposal); received.TrySetResult(proposal); };
+        await fixture.SendAsync(new { type = "edit", sceneId = state.SceneId, sequence = state.Sequence,
+            revision = state.Revision - 1, nodeId = "root/box", operation, property, value = new[] { value } });
+        await fixture.SendAsync(new { type = "edit", sceneId = state.SceneId, sequence = state.Sequence,
+            revision = state.Revision, nodeId = "root/box", operation, property, value = new[] { value } });
+        var accepted = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Single(proposals);
+        if (tool == GodotAuthoringTool.Rotate)
+            Assert.Equal(value, Assert.IsType<GodotAuthoringRotateProposal>(accepted).Degrees);
+        else
+            Assert.Equal(value, Assert.IsType<GodotAuthoringScaleProposal>(accepted).Factor);
+        Assert.Equal(0, fixture.StopCount);
+    }
+
     [Fact]
     public async Task Viewport_pointer_down_is_chrome_only_and_uses_the_applied_identity()
     {

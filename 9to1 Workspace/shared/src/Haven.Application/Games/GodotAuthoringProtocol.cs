@@ -1,7 +1,7 @@
 namespace Haven.Application.Games;
 
 public enum GodotAuthoringView { TwoD, Ui }
-public enum GodotAuthoringTool { Select, Move, Resize, Pan }
+public enum GodotAuthoringTool { Select, Move, Resize, Pan, Rotate, Scale }
 public enum GodotAuthoringNodeKind { Node, Node2D, Sprite2D, Control, Label, Button, TextureRect, ColorRect, Panel, TextEdit, CanvasLayer, CollisionShape2D }
 public enum GodotAuthoringShape2DKind { Rectangle, Circle, Capsule }
 
@@ -93,6 +93,12 @@ public sealed record GodotAuthoringMoveProposal(string SceneId, long Sequence, l
     : GodotAuthoringProposal(SceneId, Sequence, Revision);
 public sealed record GodotAuthoringResizeProposal(string SceneId, long Sequence, long Revision, string NodeId,
     GodotAuthoringEdges Offsets)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+
+/// <summary>A relative 2D angle or uniform scale factor, applied to the admitted source node.</summary>
+public sealed record GodotAuthoringRotateProposal(string SceneId, long Sequence, long Revision, string NodeId, double Degrees)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+public sealed record GodotAuthoringScaleProposal(string SceneId, long Sequence, long Revision, string NodeId, double Factor)
     : GodotAuthoringProposal(SceneId, Sequence, Revision);
 
 /// <summary>Two-dimensional editor camera only; accepting this proposal never changes authored scene data.</summary>

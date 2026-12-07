@@ -178,9 +178,14 @@ internal sealed partial class GamesWorkspacePage
         string sceneId, IReadOnlyDictionary<string, string> textures)
     {
         var view = _activeView == "ui" ? GodotAuthoringView.Ui : GodotAuthoringView.TwoD;
-        var tool = _sceneViewport.Tool == GamesSceneTool.Move ? GodotAuthoringTool.Move :
-            _engineResizeTool ? GodotAuthoringTool.Resize :
-            _sceneViewport.Tool == GamesSceneTool.Pan && view == GodotAuthoringView.TwoD ? GodotAuthoringTool.Pan : GodotAuthoringTool.Select;
+        var tool = _sceneViewport.Tool switch
+        {
+            GamesSceneTool.Move => GodotAuthoringTool.Move,
+            GamesSceneTool.Pan when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Pan,
+            GamesSceneTool.Rotate when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Rotate,
+            GamesSceneTool.Scale when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Scale,
+            _ => _engineResizeTool ? GodotAuthoringTool.Resize : GodotAuthoringTool.Select
+        };
         var canvas = _sceneViewport.HudCanvasSize;
         var result = GamesAuthoringProjection.Build(document, view, sceneId, checked(++_authoringSequence), _sourceRevision,
             new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures);
@@ -389,7 +394,12 @@ internal sealed partial class GamesWorkspacePage
             await RememberSceneSelectionAsync();
             return;
         }
-        var nodeId = proposal switch { GodotAuthoringMoveProposal move => move.NodeId, GodotAuthoringResizeProposal size => size.NodeId, _ => null };
+        var nodeId = proposal switch
+        {
+            GodotAuthoringMoveProposal move => move.NodeId, GodotAuthoringResizeProposal size => size.NodeId,
+            GodotAuthoringRotateProposal turn => turn.NodeId, GodotAuthoringScaleProposal scale => scale.NodeId,
+            _ => null
+        };
         if (nodeId is null || nodeId != _selectedSceneNode || nodeId != published.State.SelectedNodeId
             || published.State.Nodes.FirstOrDefault(x => x.Id == nodeId)?.Editable != true)
             throw new InvalidOperationException("Select an editable node before transforming it.");
@@ -402,6 +412,20 @@ internal sealed partial class GamesWorkspacePage
                 ApplyEngineControlBounds(offsets); break;
             case GodotAuthoringResizeProposal resize:
                 ApplyEngineControlBounds(resize.Offsets); break;
+            case GodotAuthoringRotateProposal turn:
+                EditScene((document, node) =>
+                {
+                    if (node.RotationDegrees is not { } rotation) throw new InvalidOperationException("This entity's stored basis cannot be rotated.");
+                    return document.SetRotationDegrees(document.SourceText, node.Identity, new Vector3(0, 0, rotation.Z + (float)turn.Degrees));
+                });
+                break;
+            case GodotAuthoringScaleProposal size:
+                EditScene((document, node) =>
+                {
+                    if (node.Scale is not { X: > 0, Y: > 0 } scale) throw new InvalidOperationException("This entity's stored basis cannot be scaled.");
+                    return document.SetScale(document.SourceText, node.Identity, new Vector3(scale.X * (float)size.Factor, scale.Y * (float)size.Factor, 1));
+                });
+                break;
         }
     }
 
