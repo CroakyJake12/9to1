@@ -32,6 +32,20 @@ public sealed class GamesBuildScriptHandoffTests
         Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root, "shader.gdshader", default));
     }
 
+    [Fact]
+    public void Only_an_exact_unregistered_authored_csharp_selection_can_request_registration()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "new-authored-game"));
+        Assert.True(GamesBuildScriptHandoff.Inspect([Project(root + "-copy")], root, "Scripts/Main.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root), Project(root)], root, "Main.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root, "remote")], root, "Main.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Main.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/mono/Generated.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "/tmp/Main.cs", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "shader.gdshader", default).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root)], root, "Main.cs", default).CanRegister);
+    }
+
     private static DeveloperWorkspace Project(string path, string environment = "local")
     {
         var root = new DeveloperWorkspaceRoot(Guid.NewGuid(), path, environment);

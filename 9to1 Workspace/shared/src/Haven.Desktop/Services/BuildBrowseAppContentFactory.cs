@@ -75,7 +75,7 @@ internal sealed class BuildRouteBorrowedResources(NativeFilesDesktopRoute route)
 /// Dev/coordinator/Files owners and opens the real saved-project landing or the real compiled-CUI
 /// workbench for an addressed canonical project. It creates no project, task, grant or readiness.
 /// </summary>
-internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
+internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFactory
 {
     private readonly IServiceProvider _services;
     private readonly HomeNativeWindowsComposition _home;
@@ -165,15 +165,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var approvals = _services.GetService<HomeNativeApprovalWindowOwner>();
             if (approvals is not null && _approvalHost is not null) session.AttachSourceReviewPresenter(PresentOriginalReviewAsync);
-            var manualAdapter = new DeveloperManualProjectEntryAdapter(
-                _services.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
-                _services.GetRequiredService<IDeveloperProjectOriginalReadAdmissionSource>(),
-                _services.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>(),
-                _services.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
-                _services.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
-                _services.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(),
-                _services.GetRequiredService<IDeveloperWorkspaceStore>(),
-                approvals is null ? null : PresentOriginalReviewAsync);
+            var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync);
             session.AttachManualEntryAgent(async (root, ct) =>
             {
                 var configuration = await files.GetConfigurationAsync(ct)

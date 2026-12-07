@@ -825,7 +825,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         var project = _project;
         if (_navigate is not null && _resolveBuildScript is not null && project is not null
-            && string.Equals(Path.GetExtension(relative), ".cs", StringComparison.OrdinalIgnoreCase))
+            && string.Equals(Path.GetExtension(relative), ".cs", StringComparison.OrdinalIgnoreCase)
+            && project.Files.Any(file => file.CanEdit && file.Kind == GodotFileKind.Script
+                && string.Equals(file.RelativePath, relative, StringComparison.Ordinal))
+            && (_preferencesBaseline.Projects ?? []).Any(saved => string.Equals(saved.Root, project.Root,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
         {
             var address = await _resolveBuildScript(project.Root, relative, token);
             token.ThrowIfCancellationRequested();

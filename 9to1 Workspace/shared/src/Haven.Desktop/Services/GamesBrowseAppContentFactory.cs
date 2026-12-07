@@ -24,19 +24,21 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly CuiThemePreferenceContext? _theme;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _navigate;
+    private readonly BuildBrowseAppContentFactory? _build;
     private GamesBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime, CuiThemePreferenceContext? theme,
-        Func<BrowseNavigationIntent, Task, bool>? navigate)
-    { _services = services; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime; _theme = theme; _navigate = navigate; }
+        Func<BrowseNavigationIntent, Task, bool>? navigate, BuildBrowseAppContentFactory? build)
+    { _services = services; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime; _theme = theme; _navigate = navigate; _build = build; }
 
     internal static GamesBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider services,
         HomeNativeWindowsComposition home, CancellationToken appLifetime, CancellationToken hostLifetime,
-        CuiThemePreferenceContext? theme = null, Func<BrowseNavigationIntent, Task, bool>? navigate = null)
+        CuiThemePreferenceContext? theme = null, Func<BrowseNavigationIntent, Task, bool>? navigate = null,
+        BuildBrowseAppContentFactory? build = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(services, home);
         if (!appLifetime.CanBeCanceled || !hostLifetime.CanBeCanceled)
             throw new ArgumentException("Games retains the original application and host lifetimes.");
-        return new(services, home, appLifetime, hostLifetime, theme, navigate);
+        return new(services, home, appLifetime, hostLifetime, theme, navigate, build);
     }
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
     {
@@ -72,7 +74,7 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
                 projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture,
-                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>());
+                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>(), build: _build);
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
@@ -94,6 +96,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private IGamesProjectTaskSession? _projectTasks;
     private readonly IGodotProjectWorkspace? _workspace;
     private readonly IDeveloperWorkspaceStore? _buildWorkspaces;
+    private readonly BuildBrowseAppContentFactory? _build;
     private readonly GamesLevelDocumentRoute? _level;
     private readonly GamesCodeDocumentRoute? _code;
     private readonly GamesPictureDocumentRoute? _picture;
@@ -110,11 +113,11 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
         IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
         GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null,
-        IDeveloperWorkspaceStore? buildWorkspaces = null)
+        IDeveloperWorkspaceStore? buildWorkspaces = null, BuildBrowseAppContentFactory? build = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _level = level; _code = code; _picture = picture;
+        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _build = build; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
@@ -149,7 +152,10 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         }).GetTask().Unwrap();
     private async Task<AppContentAddress?> ResolveBuildScriptAsync(string root, string relative, CancellationToken token)
     {
-        if (_buildWorkspaces is null || !IsPublicationCurrent) return null;
+        if (!IsPublicationCurrent) return null;
+        if (_build is not null)
+            return await _build.RegisterGamesScriptAsync(_request.ProfileId, root, relative, AuthorizeAsync, token);
+        if (_buildWorkspaces is null) return null;
         await AuthorizeAsync(token);
         var listed = await _buildWorkspaces.ListAsync(token);
         await AuthorizeAsync(token);

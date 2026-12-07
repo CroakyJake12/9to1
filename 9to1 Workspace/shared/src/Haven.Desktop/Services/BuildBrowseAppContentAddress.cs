@@ -106,7 +106,7 @@ internal sealed record BuildBrowseAppContentAddress(
             + RepositorySuffix(reference.RepositoryBindingId));
     }
 
-    private static string ValidateDocumentPath(string relativePath)
+    internal static string ValidateDocumentPath(string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath) || relativePath.Length > SourcePathCharacters ||
             Path.IsPathRooted(relativePath) || relativePath.Contains('\\') || relativePath.Contains(':') ||
