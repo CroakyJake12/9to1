@@ -217,7 +217,7 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
-        _hierarchyMenuCopy, _hierarchyMenuEmpty;
+        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuEmpty;
 
     /// <summary>One contextual command's outline icon, drawn from the same
     /// canonical catalog as the toolbar and the hierarchy rows. Without it the
@@ -295,6 +295,11 @@ internal sealed partial class GamesWorkspacePage
         var source = new HavenMenuItem
         { Header = "Open script or source", Icon = GamesMenuIcon("code", list) };
         source.Click += async (_, _) => await ActAsync("entity-source");
+        // A real scene-draft edit, not a copied path. The copy becomes the
+        // selection and is published only by the ordinary Save scene action.
+        var duplicate = new HavenMenuItem
+        { Header = "Duplicate entity", Icon = GamesMenuIcon("duplicate", list) };
+        duplicate.Click += async (_, _) => await ActAsync("duplicate-entity");
         var copy = new HavenMenuItem { Header = "Copy node path", Icon = GamesMenuIcon("copy", list) };
         copy.Click += async (_, _) =>
         {
@@ -313,8 +318,8 @@ internal sealed partial class GamesWorkspacePage
             { Label("status", "The node path could not be copied: " + error.Message); }
         };
         _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
-        _hierarchyMenuSource = source; _hierarchyMenuCopy = copy;
-        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), copy };
+        _hierarchyMenuSource = source; _hierarchyMenuDuplicate = duplicate; _hierarchyMenuCopy = copy;
+        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, copy };
         CompactMenu(menu);
         TrackMenuOcclusion(menu);
         menu.Opening += (_, _) => UpdateHierarchyContextMenu();
@@ -330,7 +335,7 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_hierarchyMenuAdd is not { } add || _hierarchyMenuEmpty is not { } empty
             || _hierarchyMenuBranch is not { } branch || _hierarchyMenuSource is not { } source
-            || _hierarchyMenuCopy is not { } copy) return;
+            || _hierarchyMenuDuplicate is not { } duplicate || _hierarchyMenuCopy is not { } copy) return;
         var selected = SelectedSceneNode();
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
             && IsSceneSource && _sceneDocument is not null;
@@ -346,6 +351,11 @@ internal sealed partial class GamesWorkspacePage
         branch.IsEnabled = ready;
         source.IsVisible = selected is not null;
         source.IsEnabled = ready;
+        duplicate.IsVisible = selected is not null;
+        var duplicateBlocker = editable && _sceneDocument is not null
+            ? _sceneDocument.DuplicateBlocker(selected!.NodePath) : null;
+        duplicate.IsEnabled = duplicateBlocker is null;
+        ToolTip.SetTip(duplicate, duplicateBlocker ?? "Duplicate this entity and its child hierarchy in the scene draft");
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
         // The canonical glyphs are resolved here as well as at construction: the
@@ -355,6 +365,7 @@ internal sealed partial class GamesWorkspacePage
         add.Icon = GamesMenuIcon("square-plus", target);
         branch.Icon = GamesMenuIcon(expanding ? "chevron-right" : "chevron-down", target);
         source.Icon = GamesMenuIcon("code", target);
+        duplicate.Icon = GamesMenuIcon("duplicate", target);
         copy.Icon = GamesMenuIcon("copy", target);
     }
 

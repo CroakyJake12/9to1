@@ -107,6 +107,7 @@ public sealed partial class GamesNativeAuthoringTests
         }
         private object? PageField(string name) => typeof(GamesWorkspacePage)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Page);
+        public object? Field(string name) => PageField(name);
         public string DescribeWork()
         {
             // Capture ownership and source identity, never the complete source or profile.
@@ -244,6 +245,46 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Contains("Mesh", host.Get<TextBlock>("component-dialog-help").Text);
         Assert.Same(rows, list.ItemsSource);
         Assert.NotNull(list.SelectedItem);
+    }
+
+    [AvaloniaFact]
+    public async Task Duplicate_entity_is_a_real_scene_draft_edit_until_the_ordinary_save()
+    {
+        using var rig = new Rig(); await using var host = new Mounted(rig);
+        await host.Open(rig); await host.Select("Player");
+        var authored = File.ReadAllBytes(rig.Scene);
+        var list = host.Get<ListBox>("authoring-nodes");
+        var menu = Assert.IsAssignableFrom<ContextMenu>(list.ContextMenu);
+        MenuItem[] Items() => menu.Items.Cast<object>().OfType<MenuItem>().ToArray();
+        menu.Open(); host.Refresh();
+        var duplicate = Assert.Single(Items(), item => (item.Header as string) == "Duplicate entity");
+        Assert.True(duplicate.IsEnabled);
+        Assert.IsType<Image>(duplicate.Icon);
+        duplicate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await host.SettleAsync(rig.TestCancellation);
+
+        // The copy is a real draft edit, not a copied path, and disk only
+        // changes when the ordinary Save scene action publishes it.
+        Assert.True(host.Page.HasDirtySource);
+        Assert.Equal(authored, File.ReadAllBytes(rig.Scene));
+        var draft = Assert.IsType<GodotSceneDocument>(host.Field("_sceneDocument"));
+        var copy = draft.GetNode("Player2");
+        Assert.Equal("CharacterBody3D", copy.Type);
+        Assert.Equal(new Vector3(2, 1, 3), copy.Position);
+        Assert.Equal("movement.gd", copy.ScriptPath);
+        Assert.Equal(5, copy.Property("speed")!.Number);
+        Assert.Equal("Player2", draft.GetNode("Player2/Mesh").Parent);
+        Assert.Equal("Player", draft.GetNode("Player/Mesh").Parent);
+        Assert.Equal("Player2", host.Viewport.SelectedPath);
+        Assert.Equal("Player2", host.Get<TextBlock>("entity-name").Text);
+        Assert.Contains("Duplicated Player as Player2", host.Get<TextBlock>("status").Text);
+
+        await host.Act("save-scene");
+        Assert.False(host.Page.HasDirtySource);
+        var saved = File.ReadAllText(rig.Scene);
+        Assert.Contains("[node name=\"Player2\" type=\"CharacterBody3D\" parent=\".\"]", saved);
+        Assert.Contains("[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player2\"]", saved);
+        Assert.Contains("; preserve this authored comment", saved);
     }
 
     [AvaloniaFact]

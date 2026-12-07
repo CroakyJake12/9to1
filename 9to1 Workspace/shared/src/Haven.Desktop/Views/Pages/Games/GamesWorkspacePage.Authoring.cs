@@ -568,6 +568,7 @@ internal sealed partial class GamesWorkspacePage
             case "setup-level-runtime": await SetUpLevelRuntimeAsync(token); break;
             case "history-undo": UndoScene(); break;
             case "history-redo": RedoScene(); break;
+            case "duplicate-entity": DuplicateSelectedEntity(); break;
             case "hierarchy-add": ShowComponentDialog(); break;
             case "component-dialog-close": CloseComponentDialog(); break;
             case "component-add-ui":
@@ -774,6 +775,27 @@ internal sealed partial class GamesWorkspacePage
         UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
         Label("status", "Scene draft updated. Save scene publishes these changes to the same project file.");
     }
+    /// <summary>Duplicates the selected entity and its supported child hierarchy
+    /// into the current scene draft. The copy becomes the selection; the scene
+    /// file is not written until the ordinary Save scene action.</summary>
+    private void DuplicateSelectedEntity()
+    {
+        var selected = DemandEditableSceneNode();
+        var previous = Input("source").Text ?? "";
+        var current = GodotSceneDocument.Parse(Project().Root, _sceneDocument!.SceneRelativePath, previous);
+        var duplicate = current.DuplicateNode(previous, selected.Identity);
+        if (duplicate.Text == previous) return;
+        PushUndo(previous);
+        Input("source").Text = duplicate.Text;
+        _selectedSceneNode = duplicate.NodePath;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument();
+        PresentAuthoring(); PresentSource();
+        var name = duplicate.NodePath[(duplicate.NodePath.LastIndexOf('/') + 1)..];
+        Label("status", "Duplicated " + selected.Name + " as " + name
+            + ". Save scene to publish it to the same project file.");
+    }
+
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)
     {
         var selected = DemandEditableSceneNode();

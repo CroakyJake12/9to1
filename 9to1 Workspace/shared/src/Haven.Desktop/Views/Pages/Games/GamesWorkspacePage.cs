@@ -368,7 +368,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "toggle-branch": case "tool-select": case "tool-pan": case "tool-move": case "tool-rotate": case "tool-scale": case "tool-resize": case "zoom-in": case "zoom-out":
                 case "apply-transform": case "apply-hud": case "apply-property": case "apply-viewport": case "add-component":
                 case "set-main-level": case "mark-level": case "apply-level-lighting": case "setup-level-runtime":
-                case "history-undo": case "history-redo": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
+                case "history-undo": case "history-redo": case "duplicate-entity": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
                 case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
                 case "viewport-maximise":
                     await ActAuthoringAsync(action, token); break;

@@ -238,6 +238,78 @@ public sealed class GodotSceneDocumentTests
     }
 
     [Fact]
+    public void Duplicate_entity_copies_supported_children_and_rewrites_only_parent_links()
+    {
+        const string text = "[gd_scene format=3]\r\n" +
+            "[node name=\"Level\" type=\"Node3D\"]\r\n" +
+            "[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\r\n" +
+            "speed = 7.5 ; authored\r\n" +
+            "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player\"]\r\n" +
+            "visible = false\r\n" +
+            "[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\r\n";
+        var document = Parse(text);
+        var player = document.GetNode("Player");
+        var result = document.DuplicateNode(text, player.Identity);
+        Assert.Equal("Player2", result.NodePath);
+        Assert.Equal(text, document.SourceText);
+        var camera = text.IndexOf("[node name=\"Camera\"", StringComparison.Ordinal);
+        Assert.Equal(text[..camera], result.Text[..camera]);
+        Assert.EndsWith(text[camera..], result.Text);
+        Assert.Contains("[node name=\"Player2\" type=\"CharacterBody3D\" parent=\".\"]\r\nspeed = 7.5 ; authored\r\n", result.Text);
+        Assert.Contains("[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player2\"]\r\nvisible = false\r\n", result.Text);
+        Assert.Contains("[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\r\nspeed = 7.5 ; authored\r\n", result.Text);
+
+        var next = Parse(result.Text);
+        var copy = next.GetNode("Player2");
+        Assert.Equal("CharacterBody3D", copy.Type);
+        Assert.Equal(7.5, copy.Property("speed")!.Number);
+        Assert.Equal("Player", next.GetNode("Player/Mesh").Parent);
+        Assert.Equal("Player2", next.GetNode("Player2/Mesh").Parent);
+        Assert.True(next.IsEditable);
+        var again = next.DuplicateNode(result.Text, next.GetNode("Player").Identity);
+        Assert.Equal("Player3", again.NodePath);
+        Assert.Equal(new[] { ".", "Camera", "Player", "Player/Mesh", "Player2", "Player2/Mesh", "Player3", "Player3/Mesh" },
+            Parse(again.Text).Nodes.Select(node => node.NodePath).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void Duplicate_entity_refuses_the_root_linked_scenes_connections_and_ambiguous_declarations()
+    {
+        const string root = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n";
+        var rootDocument = Parse(root);
+        Assert.Contains("root cannot be duplicated",
+            Assert.Throws<InvalidDataException>(() => rootDocument.DuplicateNode(root, rootDocument.GetNode(".").Identity)).Message);
+        Assert.Contains("root cannot be duplicated", rootDocument.DuplicateBlocker("."));
+
+        const string linked = "[gd_scene format=3]\n" +
+            "[ext_resource type=\"PackedScene\" path=\"res://crate.tscn\" id=\"1_crate\"]\n" +
+            "[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Crate\" instance=ExtResource(\"1_crate\") parent=\".\"]\n";
+        var linkedDocument = Parse(linked);
+        Assert.Contains("linked or inherited scene instance",
+            Assert.Throws<InvalidDataException>(() => linkedDocument.DuplicateNode(linked, linkedDocument.GetNode("Crate").Identity)).Message);
+        Assert.Contains("linked or inherited scene instance", linkedDocument.DuplicateBlocker("Crate"));
+
+        const string connected = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Button\" type=\"Button\" parent=\".\"]\n" +
+            "[connection signal=\"pressed\" from=\"Button\" to=\".\" method=\"_on_pressed\"]\n";
+        var connectedDocument = Parse(connected);
+        Assert.Contains("signal connection",
+            Assert.Throws<InvalidDataException>(() => connectedDocument.DuplicateNode(connected, connectedDocument.GetNode("Button").Identity)).Message);
+        Assert.Contains("signal connection", connectedDocument.DuplicateBlocker("Button"));
+
+        const string owned = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Player\" type=\"Node3D\" parent=\".\" owner=\"..\"]\n";
+        var ownedDocument = Parse(owned);
+        Assert.Contains("engine owner or sibling index", ownedDocument.DuplicateBlocker("Player"));
+
+        const string ambiguous = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Player\" type=\"Node3D\" parent=\".\"]\nspeed = 1\nspeed = 2\n";
+        var ambiguousDocument = Parse(ambiguous);
+        Assert.Contains("ambiguous", ambiguousDocument.DuplicateBlocker("Player"));
+    }
+
+    [Fact]
     public async Task Native_property_draft_uses_existing_atomic_save_and_conflict_detection_without_running_scripts()
     {
         var root = Path.Combine(Path.GetTempPath(), "9to1-scene-save-" + Guid.NewGuid().ToString("N"));
