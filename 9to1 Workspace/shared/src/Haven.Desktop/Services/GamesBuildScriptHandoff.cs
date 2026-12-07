@@ -11,6 +11,7 @@ internal static class GamesBuildScriptHandoff
         string gameRoot, string script, CancellationToken token) => Inspect(workspaces, gameRoot, script, token).Address;
 
     internal readonly record struct Resolution(AppContentAddress? Address, bool CanRegister);
+    internal readonly record struct OpenDecision(AppContentAddress? Address, bool ReadDeclined = false);
 
     // Only the owning Games/Build composition gets this result, never a path-bearing URI.
     // A failed or ambiguous lookup must not trigger another canonical project registration.

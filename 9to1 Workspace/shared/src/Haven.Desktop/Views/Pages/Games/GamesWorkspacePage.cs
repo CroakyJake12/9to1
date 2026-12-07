@@ -38,7 +38,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly string _statePath;
     private readonly Func<CancellationToken, Task> _authorize;
     private readonly Func<string, Task, bool>? _navigate;
-    private readonly Func<string, string, CancellationToken, Task<AppContentAddress?>>? _resolveBuildScript;
+    private readonly Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? _resolveBuildScript;
     private readonly Func<GodotHelpRequest, CancellationToken, Task<string>>? _prepareHelp;
     private readonly GamesLevelDocumentRoute? _levelDocument;
     private readonly GamesCodeDocumentRoute? _codeDocument;
@@ -80,7 +80,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
         GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
         GamesPictureDocumentRoute? pictureDocument = null,
-        Func<string, string, CancellationToken, Task<AppContentAddress?>>? resolveBuildScript = null)
+        Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
@@ -821,7 +821,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
             identity, StringComparison.Ordinal))?.Root;
 
-    private async Task OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
+    // True signifies an explicit declined Build READ, not a fallback-open or an error.
+    private async Task<bool> OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
     {
         var project = _project;
         if (_navigate is not null && _resolveBuildScript is not null && project is not null
@@ -831,16 +832,22 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && (_preferencesBaseline.Projects ?? []).Any(saved => string.Equals(saved.Root, project.Root,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
         {
-            var address = await _resolveBuildScript(project.Root, relative, token);
+            var decision = await _resolveBuildScript(project.Root, relative, token);
             token.ThrowIfCancellationRequested();
-            if (_retiring || !ReferenceEquals(project, _project)) return;
-            if (address is not null && _navigate(address.Value, _action ?? Task.CompletedTask))
+            if (_retiring || !ReferenceEquals(project, _project)) return false;
+            if (decision.ReadDeclined)
+            {
+                Label("status", "Build access declined. " + relative + " stays in your game project.");
+                return true;
+            }
+            if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
                 Label("status", "Opened " + relative + " in Build. The Games scene stays open.");
-                return;
+                return false;
             }
         }
         TryOpenCodeDocument(relative);
+        return false;
     }
 
     /// <summary>Opening a project script or shader keeps its canonical Code

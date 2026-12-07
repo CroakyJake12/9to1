@@ -1423,6 +1423,27 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }, canonicalSavedProject: true);
 
     [LinuxPublicationFact]
+    public Task Optional_Games_registration_read_decline_does_not_poison_reopen_or_original_close() => Run(async rig =>
+    {
+        var existing = await File.ReadAllBytesAsync(rig.SeedPath, rig.Token);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var actual = rig.Keep(rig.Reads.TryAcquireOriginalSelectedProjectReadAsync(selection, rig.Token,
+            (_, _) => Task.CompletedTask));
+        var denied = await rig.DecideNextAsync(actual, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Decline);
+
+        Assert.Null(await actual); // no capture, admission, capability, or setup root
+        Assert.True(actual.IsCompletedSuccessfully);
+        Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(denied.RequestId, rig.Token)));
+        Assert.Equal(existing, await File.ReadAllBytesAsync(rig.SeedPath, rig.Token));
+
+        var retry = await rig.OpenReadAsync();
+        await rig.Keep(retry.Read.DisposeAsync().AsTask());
+        Assert.Equal(2, rig.Decisions.Count);
+        Assert.NotEqual(denied.RequestId, rig.Decisions[1].RequestId);
+        await rig.Keep(rig.Reads.CloseAndDrainOriginalReadsAsync());
+    });
+
+    [LinuxPublicationFact]
     public Task Manual_project_view_read_decline_returns_no_source_or_process_observation() => Run(async rig =>
     {
         var metadata = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);

@@ -673,13 +673,16 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
+                var buildReadDeclined = false;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    await OpenEditableCodeDocumentAsync(relative, token);
+                    buildReadDeclined = await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
+                var summary = "Created " + relative + (buildReadDeclined
+                    ? "; Build access declined." : ". Existing files were preserved.") + paired;
                 Input("new-path").Text = "";
-                ContentsNotice("Created " + relative + " and opened it. Existing files were preserved." + paired);
+                ContentsNotice(summary);
                 FocusContentsPath();
-                Label("status", "Created " + relative + ". Existing files were preserved." + paired);
+                Label("status", summary);
                 break;
             }
             case "new-folder":
@@ -750,11 +753,12 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
+                var buildReadDeclined = false;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    await OpenEditableCodeDocumentAsync(relative, token);
+                    buildReadDeclined = await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
-                Label("status", "Created " + relative + " in " + project.Name
-                    + " and opened it. Existing files were preserved." + paired);
+                Label("status", "Created " + relative + " in " + project.Name + (buildReadDeclined
+                    ? "; Build access declined." : " and opened it. Existing files were preserved.") + paired);
                 break;
             }
             case "contents-new-material":

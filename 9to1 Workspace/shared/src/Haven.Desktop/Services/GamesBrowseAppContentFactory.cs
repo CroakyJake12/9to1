@@ -150,18 +150,18 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             if (!IsPublicationCurrent || !ReferenceEquals(_page, page) || !page.IsProjectTaskSelectionCurrent(selection))
                 throw new UnauthorizedAccessException("The original Games route or saved source changed during project task admission.");
         }).GetTask().Unwrap();
-    private async Task<AppContentAddress?> ResolveBuildScriptAsync(string root, string relative, CancellationToken token)
+    private async Task<GamesBuildScriptHandoff.OpenDecision> ResolveBuildScriptAsync(string root, string relative, CancellationToken token)
     {
-        if (!IsPublicationCurrent) return null;
+        if (!IsPublicationCurrent) return default;
         if (_build is not null)
             return await _build.RegisterGamesScriptAsync(_request.ProfileId, root, relative, AuthorizeAsync, token);
-        if (_buildWorkspaces is null) return null;
+        if (_buildWorkspaces is null) return default;
         await AuthorizeAsync(token);
         var listed = await _buildWorkspaces.ListAsync(token);
         await AuthorizeAsync(token);
         token.ThrowIfCancellationRequested();
-        if (!IsPublicationCurrent || !listed.Succeeded || listed.Value is null) return null;
-        return GamesBuildScriptHandoff.Resolve(listed.Value, root, relative, token);
+        if (!IsPublicationCurrent || !listed.Succeeded || listed.Value is null) return default;
+        return new(GamesBuildScriptHandoff.Resolve(listed.Value, root, relative, token));
     }
 
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;

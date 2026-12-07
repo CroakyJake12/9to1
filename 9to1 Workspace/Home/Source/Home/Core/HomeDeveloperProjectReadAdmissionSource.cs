@@ -70,9 +70,17 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         => AcquireOriginalAsync(selection, token, presentReview: null);
 
     public Task<IDeveloperProjectOriginalReadAdmission> AcquireOriginalAsync(IDeveloperProjectOriginalReadSelection selection,
-        CancellationToken token, Func<string, CancellationToken, Task>? presentReview)
+        CancellationToken token, Func<string, CancellationToken, Task>? presentReview) =>
+        AcquireCore(selection, null, token, presentReview, allowDeclinedOutcome: false).RequiredOriginalAcquisition;
+
+    /// <summary>Only an exact Home request explicitly declined by the owner settles with no admission.
+    /// This opt-in is for an interactive, optional registration gesture; it cannot return a capability on decline.</summary>
+    public Task<IDeveloperProjectOriginalReadAdmission?> TryAcquireOriginalSelectedProjectReadAsync(
+        IDeveloperProjectOriginalReadSelection selection, CancellationToken token,
+        Func<string, CancellationToken, Task> presentReview)
     {
-        return AcquireCoreAsync(selection, null, token, presentReview);
+        ArgumentNullException.ThrowIfNull(presentReview);
+        return AcquireCore(selection, null, token, presentReview, allowDeclinedOutcome: true).OriginalAcquisition;
     }
 
     /// <summary>Explicit opt-in for the owner's native Build workbench. Passing a project path,
@@ -83,23 +91,23 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     {
         ArgumentNullException.ThrowIfNull(actualDescriptor);
         ArgumentNullException.ThrowIfNull(presentReview);
-        return AcquireCoreAsync(selection, actualDescriptor, token, presentReview);
+        return AcquireCore(selection, actualDescriptor, token, presentReview, allowDeclinedOutcome: false).RequiredOriginalAcquisition;
     }
 
-    private Task<IDeveloperProjectOriginalReadAdmission> AcquireCoreAsync(IDeveloperProjectOriginalReadSelection selection,
+    private Read AcquireCore(IDeveloperProjectOriginalReadSelection selection,
         IDeveloperOriginalRegisteredProjectDescriptor? descriptor, CancellationToken token,
-        Func<string, CancellationToken, Task>? presentReview)
+        Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
     {
         DemandExternalOriginalReadAdmissionJoin();
         lock (_sync)
         {
             if (_sealed) throw new ObjectDisposedException(nameof(HomeDeveloperProjectReadAdmissionSource));
             if (_reads.TryGetValue(selection, out var original))
-                return original.HasExactDescriptor(descriptor) ? original.OriginalAcquisition
+                return original.HasExactDescriptor(descriptor, allowDeclinedOutcome) ? original
                     : throw new UnauthorizedAccessException("The original READ selection is already bound to a different action.");
             if (_reads.Count >= 128) throw new InvalidOperationException("Unresolved original READ custody is full.");
-            var read = new Read(this, selection, descriptor, presentReview ?? _presentReview);
-            _reads.Add(selection, read); return read.Start(token);
+            var read = new Read(this, selection, descriptor, presentReview ?? _presentReview, allowDeclinedOutcome);
+            _reads.Add(selection, read); read.Start(token); return read;
         }
     }
     public Task ValidateOriginalAsync(IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission admission, CancellationToken token)
@@ -123,23 +131,26 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     }
     private sealed class Read(HomeDeveloperProjectReadAdmissionSource owner,
         IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor? registeredDescriptor,
-        Func<string, CancellationToken, Task>? presentReview)
+        Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
         : IDeveloperProjectOriginalReadAdmission
     {
         private readonly object _gate = new(); private readonly CloudflareOriginalTaskLedger _stages = new();
         private readonly CloudflareOriginalTaskLedger _closingStages = new();
-        private Task<IDeveloperProjectOriginalReadAdmission> _acquisition = null!;
+        private Task<IDeveloperProjectOriginalReadAdmission?> _acquisition = null!;
+        private Task<IDeveloperProjectOriginalReadAdmission>? _requiredAcquisition;
         private readonly List<Task> _validations = []; private readonly List<Task> _evaluations = []; private CancellationTokenSource? _stop; private bool _sealed;
         private AuthenticatedResourceActor? _actor; private ResourceScope[] _scopes = [];
         private HomeResourcePreparedReview? _review; private HomeResourceExecutionCapability? _capability;
         private HomeClaimedResourceAttestation? _attestation; private Task? _close;
         private bool _exactRegisteredReadClaimed;
         internal string Action => registeredDescriptor is null ? ReadAction : RegisteredReadAction;
-        internal bool HasExactDescriptor(IDeveloperOriginalRegisteredProjectDescriptor? descriptor) =>
-            ReferenceEquals(registeredDescriptor, descriptor);
+        internal bool HasExactDescriptor(IDeveloperOriginalRegisteredProjectDescriptor? descriptor, bool allowDecline) =>
+            ReferenceEquals(registeredDescriptor, descriptor) && allowDecline == allowDeclinedOutcome;
         private int _finiteCalls; private readonly List<Task> _finiteAdmissions = [];
         private IDeveloperProjectOriginalPhysicalReadSelectionSource _source = null!;
-        internal Task<IDeveloperProjectOriginalReadAdmission> OriginalAcquisition => _acquisition;
+        internal Task<IDeveloperProjectOriginalReadAdmission?> OriginalAcquisition => _acquisition;
+        internal Task<IDeveloperProjectOriginalReadAdmission> RequiredOriginalAcquisition => _requiredAcquisition
+            ?? throw new InvalidOperationException("An optional READ does not expose a required acquisition.");
         internal void DemandExternalJoin() => CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
         internal void RequestRetirement() { lock (_gate) _sealed = true; }
         private void DemandLive()
@@ -165,11 +176,17 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
             var current = await ActorAsync(token).ConfigureAwait(false);
             return new(!owner._sealed && current == actor && HasOriginalScope(actor, scope), "DEV_ORIGINAL_SOURCE_READ", actor.ActorId, scope.Revision, actor.OrganisationId);
         }
-        internal Task<IDeveloperProjectOriginalReadAdmission> Start(CancellationToken token)
+        internal void Start(CancellationToken token)
         {
             _stages.BindOriginalOwner(this);
-            var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); _acquisition = AcquirePublishedAsync(begin.Task, token); begin.SetResult(); return _acquisition;
+            var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _acquisition = AcquirePublishedAsync(begin.Task, token);
+            if (!allowDeclinedOutcome) _requiredAcquisition = RequireAdmissionAsync(_acquisition);
+            begin.SetResult();
         }
+        private static async Task<IDeveloperProjectOriginalReadAdmission> RequireAdmissionAsync(
+            Task<IDeveloperProjectOriginalReadAdmission?> original) =>
+            await original.ConfigureAwait(false) ?? throw new InvalidOperationException("A required original READ must be admitted.");
         internal async Task<AuthenticatedResourceActor> ActorAsync(CancellationToken token) =>
             await _stages.AwaitAsync(_stages.Invoke(() => owner._profiles.GetCurrentAsync(token))).ConfigureAwait(false)
                 ?? throw new UnauthorizedAccessException("Open the genuine installed DeviceLocal Home profile before reading project source.");
@@ -186,10 +203,10 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 throw new UnauthorizedAccessException("The exact saved-project registration and actor are required for the registered READ.");
             DemandLive();
         }
-        private async Task<IDeveloperProjectOriginalReadAdmission> AcquirePublishedAsync(Task begin, CancellationToken token)
+        private async Task<IDeveloperProjectOriginalReadAdmission?> AcquirePublishedAsync(Task begin, CancellationToken token)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-            return await _stages.RunToOriginalSettlementAsync(async () =>
+            return await _stages.RunToOriginalSettlementAsync<IDeveloperProjectOriginalReadAdmission?>(async () =>
             {
                 DemandLive();
                 _source = _stages.Invoke(() => owner._selections()) ?? throw new InvalidOperationException("Configured original Files selection issuer is unavailable.");
@@ -225,6 +242,16 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                     await _stages.AwaitAsync(Task.Delay(TimeSpan.FromSeconds(1), _stop.Token)).ConfigureAwait(false);
                     await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                     observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.ObservePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
+                }
+                if (allowDeclinedOutcome && registeredDescriptor is null &&
+                    observed is { State: HomePreparedReviewState.RequestObserved,
+                        Request: { State: HomePermissionRequestState.Denied, ResultCode: "HOME_PERMISSION_DENIED" } denied }
+                    && string.Equals(denied.RequestId, _review.RequestId, StringComparison.Ordinal))
+                {
+                    // This exact durable decision is a terminal permission outcome, not a
+                    // failed driver. Join its successful null result on close, with no grant.
+                    lock (_gate) _scopes = [];
+                    return null;
                 }
                 if (observed.Request?.State != HomePermissionRequestState.Approved) throw new UnauthorizedAccessException("The original selected-project READ was not accepted.");
                 await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
@@ -295,7 +322,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this); var errors = new List<Exception>();
             try { _closingStages.Invoke(() => { _stop?.Cancel(); return true; }); } catch (Exception cause) { errors.Add(cause); }
-            Task[] drivers; lock (_gate) drivers = new Task[] { _acquisition }.Concat(_validations).Concat(_evaluations).Concat(_finiteAdmissions).ToArray();
+            Task[] drivers; lock (_gate) drivers = new Task[] { (Task?)_requiredAcquisition ?? _acquisition }.Concat(_validations).Concat(_evaluations).Concat(_finiteAdmissions).ToArray();
             // The acquisition settles its own raw ledger. Enroll encompassing drivers in this
             // separate close ledger, so acquisition never observes/joins its own parent Task.
             foreach (var original in drivers) try { await _closingStages.AwaitAsync(original).ConfigureAwait(false); } catch (Exception cause) { errors.Add(cause); }

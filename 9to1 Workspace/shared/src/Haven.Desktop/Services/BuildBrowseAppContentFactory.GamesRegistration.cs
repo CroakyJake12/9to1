@@ -28,7 +28,7 @@ internal sealed partial class BuildBrowseAppContentFactory
     /// Reuses Build's normal manual registration, including exact READ and Home setup approvals.
     /// An address is emitted only after the original adapter has positively completed registration.
     /// This is an in-process gesture, not a new public or restorable raw-path route.</summary>
-    internal async Task<AppContentAddress?> RegisterGamesScriptAsync(string profile, string projectRoot, string script,
+    internal async Task<GamesBuildScriptHandoff.OpenDecision> RegisterGamesScriptAsync(string profile, string projectRoot, string script,
         Func<CancellationToken, Task> revalidateGames, CancellationToken token)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _appLifetime, _hostLifetime);
@@ -40,35 +40,36 @@ internal sealed partial class BuildBrowseAppContentFactory
             var workspaces = _services.GetRequiredService<IDeveloperWorkspaceStore>();
             var listed = await workspaces.ListAsync(token);
             await revalidateGames(token);
-            if (!listed.Succeeded || listed.Value is null) return null;
+            if (!listed.Succeeded || listed.Value is null) return default;
             var existing = GamesBuildScriptHandoff.Inspect(listed.Value, projectRoot, script, token);
-            if (!existing.CanRegister && existing.Address is null) return null;
+            if (!existing.CanRegister && existing.Address is null) return default;
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
             var key = (profile, OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root);
             // Reconcile a retained registration attempt before treating its rows as ready.
             // A genuine retained attempt may have written metadata without completing custody.
             var retained = _gamesRegistrationAttempts.GetValueOrDefault(key);
-            if (retained is null && !existing.CanRegister) return existing.Address;
+            if (retained is null && !existing.CanRegister) return new(existing.Address);
 
             if (_approvalHost is not { } window ||
                 _services.GetService<HomeNativeApprovalWindowOwner>() is not { } approvals ||
                 !approvals.IsBoundToOriginalComposition(_home))
-                return null;
+                return default;
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var configuration = await files.GetConfigurationAsync(token);
             await revalidateGames(token);
             if (configuration is null || !configuration.AppFolders.TryGetValue("write", out var folder)
                 || folder.Value == Guid.Empty || ValidateProjectDestination(configuration.RootDirectory, root, create: false) is not null)
-                return null;
+                return default;
 
             if (retained is null)
                 _gamesRegistrationAttempts[key] = retained = CreateManualEntryAdapter(PresentReviewAsync);
             try
             {
-                var reference = await retained.RegisterExistingFolderAsync(configuration.StoreId, folder.Value, root, token);
+                var reference = await retained.TryRegisterGamesFolderAsync(configuration.StoreId, folder.Value, root, token);
                 await revalidateGames(token);
                 _gamesRegistrationAttempts.Remove(key);
-                return BuildBrowseAppContentAddress.ForManualDocument(reference, script);
+                return reference is null ? new(null, ReadDeclined: true)
+                    : new(BuildBrowseAppContentAddress.ForManualDocument(reference, script));
             }
             catch
             {

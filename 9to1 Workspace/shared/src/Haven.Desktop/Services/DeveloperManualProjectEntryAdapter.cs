@@ -68,7 +68,14 @@ public sealed class DeveloperManualProjectEntryAdapter(
     /// either recovers the completed identity or reports a blocked state for honest inspection.</summary>
     public async Task<DeveloperProjectReference> RegisterExistingFolderAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot, CancellationToken token)
-        => await RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, token).ConfigureAwait(false);
+        => await RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, false, token).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Manual registration requires an admitted READ.");
+
+    /// <summary>Explicitly optional Games gesture: an exact declined initial READ returns no project
+    /// before a setup ID, capture, or source effect is produced. Every other fault still propagates.</summary>
+    internal Task<DeveloperProjectReference?> TryRegisterGamesFolderAsync(
+        Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot, CancellationToken token)
+        => RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, true, token);
 
     /// <summary>Registers an existing folder only after a caller-specific preflight has inspected
     /// the SAME real, issued Files capture. The callback runs after actual READ/capture and before
@@ -80,12 +87,17 @@ public sealed class DeveloperManualProjectEntryAdapter(
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(preflight);
-        return RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, preflight, token);
+        return RequireTemplateRegistrationAsync(RegisterExistingFolderCoreAsync(
+            filesStoreId, destinationFolderId, existingProjectRoot, preflight, false, token));
     }
 
-    private async Task<DeveloperProjectReference> RegisterExistingFolderCoreAsync(
+    private static async Task<DeveloperProjectReference> RequireTemplateRegistrationAsync(Task<DeveloperProjectReference?> original) =>
+        await original.ConfigureAwait(false) ?? throw new InvalidOperationException("Template registration requires an admitted READ.");
+
+    private async Task<DeveloperProjectReference?> RegisterExistingFolderCoreAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot,
-        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight, CancellationToken token)
+        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight,
+        bool allowDeclinedRead, CancellationToken token)
     {
         // Validate pure arguments before waiting for another attempt. The gate covers capture,
         // preflight, journal preparation and terminal custody, so same-root calls cannot both
@@ -99,14 +111,15 @@ public sealed class DeveloperManualProjectEntryAdapter(
         try
         {
             return await RegisterExistingFolderSerializedAsync(filesStoreId, destinationFolderId,
-                existingProjectRoot, preflight, token).ConfigureAwait(false);
+                existingProjectRoot, preflight, allowDeclinedRead, token).ConfigureAwait(false);
         }
         finally { _registrationGate.Release(); }
     }
 
-    private async Task<DeveloperProjectReference> RegisterExistingFolderSerializedAsync(
+    private async Task<DeveloperProjectReference?> RegisterExistingFolderSerializedAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot,
-        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight, CancellationToken token)
+        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight,
+        bool allowDeclinedRead, CancellationToken token)
     {
         // Pure-argument validation precedes dependency null checks so an invalid request fails
         // with a precise ArgumentException/OperationCanceledException before any owner is touched.
@@ -159,9 +172,19 @@ public sealed class DeveloperManualProjectEntryAdapter(
         bool completionMaterialized = false;
         try
         {
-            read = await (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads
-                ? homeReads.AcquireOriginalAsync(selection, token, presentReview)
-                : reads.AcquireOriginalAsync(selection, token)).ConfigureAwait(false);
+            if (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads)
+            {
+                read = allowDeclinedRead
+                    ? await homeReads.TryAcquireOriginalSelectedProjectReadAsync(selection, token, presentReview).ConfigureAwait(false)
+                    : await homeReads.AcquireOriginalAsync(selection, token, presentReview).ConfigureAwait(false);
+                if (read is null)
+                {
+                    if (allowDeclinedRead) return null;
+                    throw new InvalidOperationException("The required original READ did not return an admission.");
+                }
+            }
+            else read = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The required READ owner did not return an admission.");
             var capture = await selections.CaptureOriginalAsync(selection, read, token).ConfigureAwait(false);
             if (!selections.IsIssuedOriginal(capture) || capture.OriginalExistingProjectRoot != root)
                 throw new UnauthorizedAccessException("The configured Files owner did not issue the exact selected project capture.");
