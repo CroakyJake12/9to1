@@ -1467,11 +1467,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     var staticShortcut = WorkbenchControl<Button>(page, "dev-test-open-static-cui");
                     AssertWorkbenchControlInsideViewport(page, staticShortcut);
                     CaptureMode("test", size);
-                    await page.DispatchAsync("dev.layout.toggle-tools", null, token);
-                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    // Visual is a first-class toolbar mode, not hidden under Tools.
                     var previewAction = WorkbenchControl<Button>(page, "dev-view-preview");
-                    AssertWorkbenchControlInsideViewport(page, previewAction); Assert.True(previewAction.IsEffectivelyEnabled);
-                    await page.DispatchAsync("dev.layout.preview", null, token);
+                    AssertWorkbenchControlInsideViewport(page, previewAction);
+                    Assert.True(previewAction.IsEffectivelyEnabled);
+                    Assert.Equal("Visual", previewAction.Content);
+                    previewAction.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     var preview = WorkbenchControl<Control>(page, "dev-cui-designer-section");
                     var update = WorkbenchControl<Button>(page, "dev-preview-cui-draft");
