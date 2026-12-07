@@ -14,11 +14,13 @@ public sealed record GodotCsharpBuildResult(int ExitCode, string Output, bool Ou
 /// Builds the C# project an engine loads its gameplay classes from. The engine
 /// never compiles C# source itself, so C# gameplay cannot load until that assembly
 /// exists. The build is explicit, serial and bounded: one compiler node, no build
-/// server left behind, no editor, no shell, and no file written outside the
-/// admitted project except the SDK's own normal output inside the project.
+/// server left behind, no editor, no shell, and nothing written outside the
+/// admitted project except the SDK's own normal output inside the project and the
+/// package cache the same restore would fill.
 /// </summary>
 public sealed class GamesCsharpBuildRunner
 {
+    private readonly GamesCsharpPackageCache _packages = new();
     private const int MaximumOutputCharacters = 131072;
     private static readonly TimeSpan OutputDrainGrace = TimeSpan.FromSeconds(2);
     // A first Play must never race a second build or a second compiler node; the
@@ -206,6 +208,13 @@ public sealed class GamesCsharpBuildRunner
         await Builds.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            // NuGet resolves the project's SDK before it restores the project, so
+            // a project whose sources name no feed cannot start a first build even
+            // when the engine distribution ships that exact SDK beside itself.
+            // The distribution's own packages fill the same cache this build
+            // restores into, without editing the project's sources.
+            var preparation = await _packages.SeedAsync(dotnet, engineExecutable,
+                FindTargetFramework(dotnet) ?? "", progress, token).ConfigureAwait(false);
             using var process = new Process { StartInfo = startInfo };
             if (!process.Start()) throw new IOException("The .NET SDK did not start the project build.");
             var output = new StringBuilder();
@@ -242,7 +251,8 @@ public sealed class GamesCsharpBuildRunner
             try { await drains.WaitAsync(OutputDrainGrace).ConfigureAwait(false); }
             catch (TimeoutException) { truncated = true; }
             token.ThrowIfCancellationRequested();
-            lock (outputGate) return new(process.ExitCode, output.ToString(), truncated);
+            lock (outputGate)
+                return new(process.ExitCode, preparation.Output + output.ToString(), truncated);
         }
         finally { Builds.Release(); }
     }

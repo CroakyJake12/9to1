@@ -33,7 +33,9 @@ public sealed class GamesCsharpPlayAcceptanceTests
         var dotnet = GamesCsharpBuildRunner.FindDotNet();
         if (dotnet is null) Assert.Skip("No .NET SDK is installed on this machine.");
         var root = Path.Combine(Path.GetTempPath(), "games-csharp-acceptance-" + Guid.NewGuid().ToString("N"));
+        var cache = Path.Combine(Path.GetTempPath(), "games-csharp-acceptance-cache-" + Guid.NewGuid().ToString("N"));
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var previousCache = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         try
         {
             Directory.CreateDirectory(root);
@@ -78,18 +80,19 @@ public sealed class GamesCsharpPlayAcceptanceTests
                   </PropertyGroup>
                 </Project>
                 """, utf8);
-            // Keep the restore inside this disposable folder and use only the
-            // engine's own bundled SDK feed, so the proof never needs the network
-            // or the machine's package cache.
-            if (GodotProcessRunner.ManagedPackageFeed(engine) is { } feed)
-                File.WriteAllText(Path.Combine(root, "NuGet.Config"),
-                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration>\n" +
-                    "  <config>\n    <add key=\"globalPackagesFolder\" value=\"" +
-                    System.Security.SecurityElement.Escape(Path.Combine(root, "packages")) + "\" />\n  </config>\n" +
-                    "  <packageSources>\n    <clear />\n    <add key=\"GodotBundle\" value=\"" +
-                    System.Security.SecurityElement.Escape(feed) + "\" />\n  </packageSources>\n</configuration>\n", utf8);
+            // The project names no package source at all, and the package cache
+            // starts empty: exactly the first-Play shape that cannot resolve its
+            // SDK by itself. Preparation must fill that cache from the engine's
+            // own bundled packages without editing this project.
+            File.WriteAllText(Path.Combine(root, "NuGet.Config"),
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration>\n  <packageSources>\n" +
+                "    <clear />\n  </packageSources>\n</configuration>\n", utf8);
+            Directory.CreateDirectory(cache);
+            Environment.SetEnvironmentVariable("NUGET_PACKAGES", cache);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             deadline.CancelAfter(TimeSpan.FromMinutes(4));
+            Assert.False(GamesCsharpPackageCache.IsSeeded(cache, GamesCsharpPackageCache.RequiredPackages(
+                GodotProcessRunner.ManagedPackageFeed(engine))));
             var build = await new GamesCsharpBuildRunner().BuildAsync(dotnet, root, "Probe.csproj", engine,
                 token: deadline.Token);
             Assert.False(build.OutputTruncated);
@@ -115,13 +118,22 @@ public sealed class GamesCsharpPlayAcceptanceTests
             }
             finally { runner.Stop(); }
             if (Environment.GetEnvironmentVariable("NINETOONE_GAMES_DOTNET_EVIDENCE") is { Length: > 0 } evidence)
+            {
+                var seeded = GamesCsharpPackageCache.IsSeeded(cache, GamesCsharpPackageCache.RequiredPackages(
+                    GodotProcessRunner.ManagedPackageFeed(engine)));
                 File.WriteAllText(evidence, "engine: " + engine + "\ndotnet: " + dotnet +
                     "\nassembly: " + assembly + " (" + assemblyBytes + " bytes)\n" +
+                    "\n[cold package cache]\n" + cache + "\n" +
+                    (seeded ? "seeded by the automatic build\n" : "not seeded\n") +
                     "\n[automatic first-Play build]\n" + build.Output + "\n[managed engine play]\n" + playOutput + "\n", utf8);
+            }
         }
         finally
         {
+            Environment.SetEnvironmentVariable("NUGET_PACKAGES", previousCache);
             try { Directory.Delete(root, recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            try { Directory.Delete(cache, recursive: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
