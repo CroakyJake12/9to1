@@ -184,8 +184,7 @@ public sealed partial class HomePermissionTrustService
                 state.BlockedCallerIds.Contains(request.Caller.CallerId, StringComparer.Ordinal)) return false;
             if (request.AppliedGrantId is not { } grantId) return true;
             return state.Grants.Any(grant => grant.GrantId == grantId && !grant.IsRevoked &&
-                grant.Caller.CallerId == request.Caller.CallerId && grant.Caller.IdentityVersion == request.Caller.IdentityVersion &&
-                ScopeEquals(grant.Scope, request.Scope) &&
+                GrantCallerMatches(grant, request) && ScopeEquals(grant.Scope, request.Scope) &&
                 (grant.ExpiresAt is null || grant.ExpiresAt > _timeProvider.GetUtcNow()));
         }
         finally { if (originalSource is null) _gate.Release(); else originalSource.Run(() => _gate.Release()); }
@@ -521,8 +520,7 @@ public sealed partial class HomePermissionTrustService
             if (request.AppliedTrustLevel is HomeTrustLevel.AcceptAndTrust or HomeTrustLevel.AlwaysTrust or HomeTrustLevel.TemporaryAlwaysTrust)
             {
                 var activeGrant = state.Grants.Any(grant => !grant.IsRevoked &&
-                    grant.Caller.CallerId == request.Caller.CallerId &&
-                    grant.Caller.IdentityVersion == request.Caller.IdentityVersion && grant.GrantId == request.AppliedGrantId &&
+                    GrantCallerMatches(grant, request) && grant.GrantId == request.AppliedGrantId &&
                     ScopeEquals(grant.Scope, request.Scope) && grant.TrustLevel == request.AppliedTrustLevel &&
                     (grant.ExpiresAt is null || grant.ExpiresAt > now) &&
                     (grant.RemainingActions is null || grant.RemainingActions > 0 ||
@@ -725,7 +723,10 @@ public sealed partial class HomePermissionTrustService
             !request.Policy.IsReversible || request.Policy.HasExternalSideEffects ||
             request.Scope.IncludesAllObjects || request.Scope.Objects.Count != 1 ||
             request.Impact.ResourceBinding is not { SchemaVersion: 1, Scopes.Count: 1 } binding ||
-            !request.Caller.IsVerified || binding.OriginalActor.ActorId != request.Caller.CallerId ||
+            !request.Caller.IsVerified || binding.OriginalActor is not { AccountId: null, OrganisationId: null } local ||
+            !Guid.TryParseExact(local.ProfileId, "D", out var profile) || profile == Guid.Empty ||
+            local.ActorId != "local-profile:" + local.ProfileId ||
+            binding.OriginalActor.ActorId != request.Caller.CallerId ||
             binding.OriginalActor.ProfileId != request.Caller.Origin ||
             binding.OriginalActor.AuthenticationRevision != request.Caller.IdentityVersion)
             return false;
@@ -734,6 +735,17 @@ public sealed partial class HomePermissionTrustService
         return HomeDeveloperProjectReadAdmissionSource.IsRegisteredSelectionScope(selection) &&
             item.ObjectType == HomeDeveloperProjectReadAdmissionSource.RegisteredReadObjectKind &&
             item.ObjectId == selection.Revision;
+    }
+
+    private static bool GrantCallerMatches(HomePermissionGrant grant, HomePermissionRequest request)
+    {
+        if (grant.Caller.CallerId != request.Caller.CallerId) return false;
+        if (!IsRegisteredReadAction(request)) return grant.Caller.IdentityVersion == request.Caller.IdentityVersion;
+        // Only the explicit permanent registered-folder READ survives an app restart.
+        // The actual request, capability nonce and canonical actor remain bound to
+        // the new authenticated session. All other grants still match their original session.
+        return grant.TrustLevel == HomeTrustLevel.AlwaysTrust && grant.Caller.IsVerified &&
+            grant.Caller.Origin == request.Caller.Origin && HasExactRegisteredReadScope(request);
     }
 
     private static HomePermissionGrant? FindApplicableGrant(PersistedState state, HomePermissionRequest request, DateTimeOffset now)
@@ -745,8 +757,7 @@ public sealed partial class HomePermissionTrustService
         if (registeredRead ? !HasExactRegisteredReadScope(request) : request.Policy.RequiresPerActionApproval) return null;
         return state.Grants
             .Where(grant => !registeredRead || grant.TrustLevel == HomeTrustLevel.AlwaysTrust)
-            .Where(grant => !grant.IsRevoked && grant.Caller.CallerId == request.Caller.CallerId &&
-                grant.Caller.IdentityVersion == request.Caller.IdentityVersion &&
+            .Where(grant => !grant.IsRevoked && GrantCallerMatches(grant, request) &&
                 ScopeEquals(grant.Scope, request.Scope) && (grant.ExpiresAt is null || grant.ExpiresAt > now) &&
                 (grant.RemainingActions is null || grant.RemainingActions > 0))
             .Where(grant => request.Policy.Risk == HomePermissionRisk.Routine || grant.TrustLevel is HomeTrustLevel.AlwaysTrust or HomeTrustLevel.TemporaryAlwaysTrust)

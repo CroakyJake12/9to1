@@ -127,6 +127,28 @@ public sealed partial class HomeDeveloperProjectReadAdmissionTests
         await Finish(next);
         var grant = Assert.Single((await rig.Own(rig.Permissions.GetSnapshotAsync())).Grants);
 
+        // Reload the same persisted device profile with a new process/session
+        // challenge: the same folder gets a fresh nonce and canonical READ claim.
+        var restartedProfiles = new HomeLocalProfileIdentity(rig.Store, new Principal());
+        var restartedActor = (await rig.Own(restartedProfiles.GetCurrentAsync(default).AsTask()))!;
+        Assert.Equal(actor.ProfileId, restartedActor.ProfileId);
+        Assert.NotEqual(actor.AuthenticationRevision, restartedActor.AuthenticationRevision);
+        HomeDeveloperProjectReadAdmissionSource? restarted = null;
+        var restartedBroker = new HomeResourceOperationBroker(
+            new ResourceAuthorizationService(restartedProfiles, [new Resolver(() => restarted!)]), rig.Permissions);
+        restarted = new(rig.Store, restartedProfiles, restartedBroker, rig.Permissions, () => rig.Selections);
+        await using (restarted)
+        {
+            var selection = rig.Selections.MakeRegistered(restartedActor, fingerprint);
+            var actual = rig.Own(restarted.AcquireOriginalRegisteredProjectReadAsync(selection,
+                rig.Selections.GetOriginalRegisteredDescriptor(selection), default,
+                (_, _) => throw new InvalidOperationException("The same folder should not prompt after restart.")));
+            await using var reopened = await actual.WaitAsync(TimeSpan.FromSeconds(12));
+            await reopened.RevalidateOriginalAsync(default);
+            await reopened.RunOriginalRead(() => Task.CompletedTask, default);
+        }
+        Assert.Single((await rig.Own(rig.Permissions.GetSnapshotAsync())).Grants);
+
         var different = Start(otherFingerprint);
         var differentRequest = await rig.Pending();
         Assert.Equal(otherFingerprint, Assert.Single(differentRequest.Scope.Objects).ObjectId);

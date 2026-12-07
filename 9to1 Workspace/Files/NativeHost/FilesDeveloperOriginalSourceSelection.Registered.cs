@@ -104,7 +104,10 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
     private static string RegisteredScopeRevision(NativeFilesWorkspace workspace, RegisteredDescriptor descriptor, string? directoryIdentity)
         => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            workspace.Configuration, workspace.Actor, directoryIdentity, descriptor.ExactProjectReferenceJson,
+            // This is durable folder identity, not the execution session. Actual
+            // READ authorization still verifies the complete freshly issued actor.
+            workspace.Configuration, workspace.Actor.ActorId, workspace.Actor.ProfileId, directoryIdentity,
+            descriptor.ExactProjectReferenceJson,
             descriptor.OriginalRegistrationStatePath, descriptor.OriginalRegistrationStateJson,
             descriptor.OriginalSelectedRegistrationJson, descriptor.ExactSelectedProjectJson,
             descriptor.ExactSelectedRootJson, descriptor.ExactSelectedRepositoryJson
