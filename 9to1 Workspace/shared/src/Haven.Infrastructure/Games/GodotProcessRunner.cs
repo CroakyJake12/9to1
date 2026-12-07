@@ -308,6 +308,14 @@ public sealed class GodotProcessRunner
         }
         result.ArgumentList.Add("--path"); result.ArgumentList.Add(projectRoot);
         if (sceneRelativePath is not null) result.ArgumentList.Add("res://" + sceneRelativePath);
+        // A .NET engine loads the project's gameplay assembly in its managed host,
+        // so that host must see the same .NET installation the project was built
+        // with. Without it the host uses the system runtime, which cannot load an
+        // assembly for a newer framework. Only a .NET engine is affected, and no
+        // project input is executed here.
+        if (SupportsCsharpGameplay(executable) && GamesCsharpBuildRunner.FindDotNet() is { } dotnet
+            && Path.GetDirectoryName(dotnet) is { Length: > 0 } installation)
+            result.Environment["DOTNET_ROOT"] = installation;
         return result;
     }
 

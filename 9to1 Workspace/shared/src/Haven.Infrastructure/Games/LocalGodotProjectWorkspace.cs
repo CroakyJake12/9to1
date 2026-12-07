@@ -7,7 +7,7 @@ namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -336,6 +336,105 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         return new GodotLevelRuntimeSnapshot(project, GodotLevelRuntimeScript.RelativePath,
             scriptCreated, projectUpdated, scriptUpdated);
     }
+
+    /// <summary>Adds the C# project file and project.godot assembly name that a
+    /// C# gameplay script needs before the engine can load it. This is an
+    /// addition, not a conversion: an existing C# project file is reused, a
+    /// declared assembly name wins, and a different declared name is reported
+    /// rather than replaced. A failed project update removes the project file
+    /// this operation just published, so a half-scaffolded project is not left
+    /// looking runnable.</summary>
+    public async Task<GodotCsharpProjectSnapshot> EnsureCsharpProjectAsync(string root, string sdkVersion,
+        string targetFramework, string? projectName = null, CancellationToken token = default)
+    {
+        if (!GamesCsharpProjectScaffold.IsSdkVersion(sdkVersion))
+            throw new InvalidDataException("Adding a C# project file needs the exact game engine SDK version. " +
+                "No project file was written.");
+        if (!GamesCsharpProjectScaffold.IsTargetFramework(targetFramework))
+            throw new InvalidDataException("Adding a C# project file needs the installed .NET target framework. " +
+                "No project file was written.");
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
+            throw new InvalidDataException("Open a local game project before adding its C# project file.");
+        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        DemandDirectory(project);
+        if (!File.Exists(Path.Combine(project, GameProjectManifest.EngineFileName)))
+            throw new InvalidDataException("This folder has no project.godot to receive the C# project file.");
+
+        var configuration = await ReadAsync(project, GameProjectManifest.EngineFileName, token).ConfigureAwait(false);
+        var declared = GamesCsharpProjectScaffold.FindAssemblyName(configuration.Text);
+        if (declared is not null && !GamesCsharpProjectScaffold.IsAssemblyName(declared))
+            throw new InvalidDataException("project.godot declares a C# assembly name Games cannot build. " +
+                "Review it; Games did not change it.");
+        var identity = GodotProjectSettings.ReadIdentity(configuration.Text, Path.GetFileName(project)).Name;
+        var assembly = declared ?? GamesCsharpProjectScaffold.AssemblyName(
+            identity.Length > 0 ? identity : projectName ?? Path.GetFileName(project));
+        // A project that already declares its assembly name keeps project.godot
+        // byte-for-byte; only the missing project file is added beside it.
+        var updated = GamesCsharpProjectScaffold.EnsureDotnetSection(configuration.Text, assembly);
+        var projectUpdated = !string.Equals(updated, configuration.Text, StringComparison.Ordinal);
+        var relative = assembly + GamesCsharpGameplay.ProjectExtension;
+        var text = GamesCsharpProjectScaffold.ProjectFileText(sdkVersion, targetFramework, assembly);
+
+        // An existing project file, including one a previous Games pass added,
+        // is reused instead of adding a second one under another name.
+        var created = false;
+        var existing = await FindCsharpProjectFileAsync(project, token).ConfigureAwait(false);
+        if (existing is null)
+        {
+            token.ThrowIfCancellationRequested();
+            await CreateSourceAsync(project, relative, text, token).ConfigureAwait(false);
+            created = true;
+        }
+        else relative = existing;
+
+        if (projectUpdated)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                await SaveAsync(project, configuration, updated, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Remove only this operation's own project file, and only while it
+                // still holds exactly the bytes published above.
+                if (created)
+                {
+                    try
+                    {
+                        var path = Resolve(project, relative);
+                        if (File.Exists(path) && string.Equals(File.ReadAllText(path), text, StringComparison.Ordinal))
+                            File.Delete(path);
+                    }
+                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                }
+                throw new InvalidOperationException("Games could not add the C# assembly name to project.godot. " +
+                    (created ? "The C# project file it had written was removed; " : "") +
+                    "nothing else in the project was changed. " + error.Message, error);
+            }
+        }
+        return new GodotCsharpProjectSnapshot(project, relative, assembly, created, projectUpdated);
+    }
+
+    /// <summary>The project file already in the project root, if any. Only the
+    /// root is inspected, because that is the one C# project file Games adds.</summary>
+    private static Task<string?> FindCsharpProjectFileAsync(string project, CancellationToken token) => Task.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        List<string> found = [];
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(project, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (found.Count == 8) break;
+                if (GamesCsharpGameplay.IsProjectFile(Path.GetFileName(path)))
+                    found.Add(Path.GetFileName(path));
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        return found.Count == 0 ? null : found[0];
+    }, token);
 
     private static string SafeManifestName(string projectName, string fallback)
     {

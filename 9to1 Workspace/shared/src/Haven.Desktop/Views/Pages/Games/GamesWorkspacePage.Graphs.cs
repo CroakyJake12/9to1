@@ -495,6 +495,7 @@ internal sealed partial class GamesWorkspacePage
         var project = request.Project!;
         var expected = new GodotGameplayGraphSnapshot(project.Root, request.Source!, graph);
         var created = await GraphService(request, destination, preview.Text, true).ExportNewScriptAsync(expected, destination, token);
+        var paired = await ScaffoldCsharpProjectAsync(destination, token);
         try
         {
             token.ThrowIfCancellationRequested(); DemandGraphAction(request); DemandSaved();
@@ -509,7 +510,7 @@ internal sealed partial class GamesWorkspacePage
             if (refreshed.Root != project.Root) throw new InvalidDataException("The refreshed project identity changed.");
             _project = refreshed; PresentFiles();
             RememberGeneratedGraphExport(expected, actual);
-            Label("status", "Created " + destination + " from graph revision " + graph.Graph.Revision + ". Review the C# in Development. It has not been attached to a scene or executed.");
+            Label("status", "Created " + destination + " from graph revision " + graph.Graph.Revision + ". Review the C# in Development. It has not been attached to a scene or executed." + paired);
         }
         catch (Exception error)
         { throw new InvalidOperationException("Created " + destination + " in " + project.Root + ", but could not finish verification. " + error.Message, error); }

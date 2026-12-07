@@ -49,6 +49,54 @@ internal sealed partial class GamesWorkspacePage
                 "C# gameplay could not be built, so the saved scene was not started. Fix the reported errors, then Play again.");
     }
 
+    /// <summary>
+    /// Adds the C# project file and project.godot assembly name that the C# script
+    /// an authoring route just wrote needs. The engine loads gameplay from a built
+    /// assembly, never from the .cs file, so without both the script could never
+    /// run. Only a project that has neither is touched: an existing C# project file
+    /// is reused and a declared assembly name wins. Execution stays behind Play,
+    /// which builds that project. Returns a sentence for the caller's status, or an
+    /// empty string when nothing was needed or nothing could be added.
+    /// </summary>
+    private async Task<string> ScaffoldCsharpProjectAsync(string writtenScript, CancellationToken token)
+    {
+        var project = Project();
+        var decision = GamesCsharpProjectScaffold.Decide(project, writtenScript);
+        if (decision == GamesCsharpScaffoldDecision.NotNeeded) return "";
+        if (decision == GamesCsharpScaffoldDecision.ProjectListTruncated)
+            return " The project file list is capped, so no C# project file was added: refresh Contents, then create or Play again.";
+        try
+        {
+            var engine = GodotProcessRunner.FindCompatibleExecutable(_preferences.Executable,
+                requiresCsharpGameplay: true);
+            var sdk = GamesCsharpBuildRunner.FindCsharpSdkVersion(engine);
+            var dotnet = GamesCsharpBuildRunner.FindDotNet();
+            var framework = GamesCsharpBuildRunner.FindTargetFramework(dotnet);
+            if (sdk is null)
+                return " No .NET-enabled game engine is installed, so no C# project file was added: " +
+                    "install the .NET build of the game engine, then create or Play again.";
+            if (dotnet is null || framework is null)
+                return " No usable .NET SDK was found, so no C# project file was added: " +
+                    "install the .NET SDK, then create or Play again.";
+            var scaffolder = _workspace as IGodotCsharpProjectScaffolder
+                ?? throw new InvalidOperationException(
+                    "This project provider does not support adding a C# project file.");
+            var scaffold = await scaffolder.EnsureCsharpProjectAsync(project.Root, sdk, framework,
+                project.Name, token);
+            return scaffold.ProjectFileCreated
+                ? " Added " + scaffold.ProjectFile + " and the C# assembly name " + scaffold.AssemblyName +
+                    " so the engine can load this script."
+                : " Reused " + scaffold.ProjectFile +
+                    (scaffold.ProjectUpdated ? " and added its C# assembly name" : "") +
+                    " so the engine can load this script.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            return " Its C# project file was not added: " + error.Message;
+        }
+    }
+
     /// <summary>Presents the compiler's own output through the same run output and
     /// diagnostics as an engine run, so a build failure is located rather than an
     /// unexplained blank game.</summary>

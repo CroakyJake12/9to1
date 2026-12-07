@@ -670,14 +670,15 @@ internal sealed partial class GamesWorkspacePage
                     _ => ""
                 };
                 await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
+                var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
                     TryOpenCodeDocument(relative);
                 else await OpenSourceAsync(relative, token);
                 Input("new-path").Text = "";
-                ContentsNotice("Created " + relative + " and opened it. Existing files were preserved.");
+                ContentsNotice("Created " + relative + " and opened it. Existing files were preserved." + paired);
                 FocusContentsPath();
-                Label("status", "Created " + relative + ". Existing files were preserved.");
+                Label("status", "Created " + relative + ". Existing files were preserved." + paired);
                 break;
             }
             case "new-folder":
@@ -746,12 +747,13 @@ internal sealed partial class GamesWorkspacePage
                 var project = Project();
                 var relative = UniqueContentsPath("new_script", GodotGameplayScript.Extension, underscore: true);
                 await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
+                var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
                     TryOpenCodeDocument(relative);
                 else await OpenSourceAsync(relative, token);
                 Label("status", "Created " + relative + " in " + project.Name
-                    + " and opened it. Existing files were preserved.");
+                    + " and opened it. Existing files were preserved." + paired);
                 break;
             }
             case "contents-new-material":

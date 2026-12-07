@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Haven.Application.Games;
 
@@ -65,6 +66,93 @@ public sealed class GamesCsharpBuildRunner
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
         return null;
+    }
+
+    /// <summary>The exact game engine SDK version the distribution ships in its own
+    /// package feed. A C# project file names that version so an offline restore
+    /// builds against the engine's own API package, not an unrelated version. The
+    /// feed is read from the distribution itself; when it is absent, the engine's
+    /// own reported version is used. No project input reaches either.</summary>
+    public static string? FindCsharpSdkVersion(string? engineExecutable)
+    {
+        if (engineExecutable is not null && GodotProcessRunner.ManagedPackageFeed(engineExecutable) is { } feed)
+        {
+            try
+            {
+                var best = Directory.EnumerateFiles(feed, "Godot.NET.Sdk.*.nupkg",
+                        SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName)
+                    .Where(name => name is not null)
+                    .Select(name => name!["Godot.NET.Sdk.".Length..^".nupkg".Length])
+                    .Where(version => GamesCsharpProjectScaffold.IsSdkVersion(version))
+                    .Select(version => (Text: version, Version: Version.Parse(version)))
+                    .OrderByDescending(pair => pair.Version)
+                    .FirstOrDefault();
+                if (best.Text is not null) return best.Text;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or NotSupportedException or ArgumentException) { }
+        }
+        return ReportedEngineVersion(engineExecutable);
+    }
+
+    /// <summary>The engine's own leading numeric version, read from its bounded
+    /// version report. A custom build appended suffix is not part of the SDK
+    /// version a project restores.</summary>
+    private static string? ReportedEngineVersion(string? executable)
+    {
+        if (string.IsNullOrWhiteSpace(executable) || !Path.IsPathFullyQualified(executable)) return null;
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(executable)
+            {
+                ArgumentList = { "--version" }, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            });
+            if (process is null) return null;
+            if (!process.WaitForExit(4000))
+            {
+                try { process.Kill(true); } catch (Exception) { }
+                return null;
+            }
+            if (process.ExitCode != 0) return null;
+            var report = process.StandardOutput.ReadToEnd().Trim();
+            var end = 0;
+            while (end < report.Length && (char.IsAsciiDigit(report[end]) || report[end] == '.')) end++;
+            var version = report[..end].TrimEnd('.');
+            return GamesCsharpProjectScaffold.IsSdkVersion(version) ? version : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
+    }
+
+    /// <summary>The target framework of the installed .NET SDK, taken from the SDK
+    /// installations beside the resolved SDK executable. That is the runtime this
+    /// machine actually builds with, so the project needs no network targeting
+    /// pack. A linked launcher resolves to the installation it starts.</summary>
+    public static string? FindTargetFramework(string? dotnet)
+    {
+        if (string.IsNullOrWhiteSpace(dotnet) || !Path.IsPathFullyQualified(dotnet)) return null;
+        try
+        {
+            var path = Path.GetFullPath(dotnet);
+            try { if (File.ResolveLinkTarget(path, returnFinalTarget: true) is { } target) path = target.FullName; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            var installation = Path.GetDirectoryName(path);
+            if (installation is null) return null;
+            var directory = Path.Combine(installation, "sdk");
+            if (!Directory.Exists(directory)) return null;
+            Version? best = null;
+            foreach (var candidate in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(candidate).Split('-')[0];
+                if (!Version.TryParse(name, out var version) || version.Major < 5) continue;
+                if (best is null || version > best) best = version;
+            }
+            return best is null ? null : "net" + best.Major.ToString(CultureInfo.InvariantCulture) + ".0";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or NotSupportedException or ArgumentException) { return null; }
     }
 
     /// <summary>The exact bounded build command. Only a project-contained relative

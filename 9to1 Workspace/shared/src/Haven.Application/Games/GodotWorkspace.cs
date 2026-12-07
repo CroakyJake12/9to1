@@ -86,6 +86,19 @@ public interface IGodotLevelRuntimeInstaller
     Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token = default);
 }
 
+/// <summary>The C# project file and the project.godot assembly name that let the
+/// engine load the C# gameplay an authoring route just wrote. Both are additions
+/// to the project's own files: an existing project file and an existing
+/// assembly name are reused, never replaced.</summary>
+public sealed record GodotCsharpProjectSnapshot(string Root, string ProjectFile, string AssemblyName,
+    bool ProjectFileCreated, bool ProjectUpdated);
+
+public interface IGodotCsharpProjectScaffolder
+{
+    Task<GodotCsharpProjectSnapshot> EnsureCsharpProjectAsync(string root, string sdkVersion,
+        string targetFramework, string? projectName = null, CancellationToken token = default);
+}
+
 /// <summary>
 /// Optional admission information from the actual source-file writer. This is the maximum
 /// UTF-8 byte count of the text supplied to CreateSourceAsync; the writer must already reserve
