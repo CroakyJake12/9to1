@@ -105,6 +105,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             !StringComparer.Ordinal.Equals(path, current.Path) || !StringComparer.Ordinal.Equals(text, CurrentEditorText()))
                         { _status = "The draft changed while checking CUI. Check the current draft again."; return; }
                         current.CuiAnalysis = analysis; current.CuiAnalysisText = text; current.CuiAnalysisRevision = revision; current.CuiProblemOffset = 0;
+                        if (_workbenchPanel == "preview" && analysis.Problems.Any(problem => problem.Severity == CodeDiagnosticSeverity.Error))
+                            RevealCuiPreviewProblems();
                         _status = "CUI draft syntax/action checks finished. Select a problem or outline element to navigate its current source.";
                     }).ConfigureAwait(false);
                 }

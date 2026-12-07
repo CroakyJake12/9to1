@@ -1,10 +1,10 @@
 # Build V3 acceptance, 7 December 2026
 
-First workspace slice on the isolated Operation Live branch. This is not V3 acceptance. No merge, deployment, or changes to the default Haven shell.
+Incremental evidence on the isolated Operation Live branch. This is not general V3 acceptance. No merge, deployment, or changes to the default Haven shell.
 
 ## Implemented and checked in the workbench
 
-- Compact toolbar with Code / Split / Test, an Explorer toggle, and contextual access to unchanged project, draft and agent tools. No claim of connected Test: Split and Test explicitly show that their actual target surface is disconnected. The static CUI draft renderer is separate and identified as such.
+- Compact toolbar with Code / Split / Test, an Explorer toggle, and contextual access to unchanged project, draft and agent tools. Split and Test now connect to the real isolated DeveloperLanding target when eligible; other targets still show disconnected. Static CUI draft rendering is separate and labelled.
 - Editor gets the main area; Explorer is 232 logical pixels where space permits and collapses when necessary. Diagnostics occupy the bottom width. Corrected the squeezed file/title row found at 720 pixels.
 - Reused the existing native TextBox code presentation for the line-number gutter and supported C# lexical colours. It does not own or replace the Build editor buffer, source identity, selection or reviewed write path.
 - Focused workbench tests passed 2/2 in Professional and Glow at 1440×900 and 720×650. They drove Code / Split / Test, kept the same editor and exact draft, confirmed the Test surface was not connected, and verified the separate static draft renderer kept the previous valid scene. Tests emitted screenshots for each mode. No source write or process was implied by a mode change.
@@ -15,17 +15,25 @@ Normal manual-project source open now routes to one Haven tab per exact project 
 
 The Build routing cohort passed 41 checks. The targeted address and two independent manual workbench tests passed 2/2 with actual Home read custody and disposable files. They test the navigation intent and draft isolation, not pointer-driven acceptance on the actual Haven tab strip.
 
+## Latest native Linux evidence
+
+- The private pilot showed all captured folder levels at once, supported branch collapse and Expand all, and opened a nested source document and its tree with one exact read.
+- The real, private DeveloperLanding application accepted pointer navigation inside Split and retained its selected page across Code → Split. A watched property change reached the native window without a process restart; measured 407.9 ms from external save to visible pixels in that run (62.10 ms internally from detection to apply). No performance goal is inferred from one run.
+- Confirmed actual self-edit: changed one Background literal through Build's editor, reviewed and saved it through the existing Home WRITE flow, independently verified all other source bytes identical, and observed the running Split view render the new colour in the same process. The disposable source was restored afterward. This only proves the supported pilot target and property subset; it does not connect Games or an arbitrary target.
+- The static draft preview has a full default canvas and optional Components and Details. Real opened draft changed through the Text property inspector and rendered on Refresh; native Undo restored the original source draft and on-disk bytes never changed. Filename and content search were inspected separately and the native tree remained visible.
+- Known limits: no integrated live Games target, arbitrary debugger or inspected live-element source mapping. The old per-operation read prompts remain in this stage. Persistent exact registered read is a separate candidate; no authority is implied by the UX changes.
+
 ## Owner demonstrations
 
 | ID | State | Evidence or remaining blocker |
 | --- | --- | --- |
 | D01 | Blocked | Shell file addresses and per-file workbench ownership implemented. Focused tests distinguish two same-named addresses and keep two live drafts separate; headless routing uses the genuine originating settlement. Still need direct Haven window tab-switch and safe-close acceptance. |
-| D02 | Blocked | Scoped first-open capture and exact inline Home READ implemented and compiled. Need direct mounted Explorer/file navigation verification; full expandable tree not implemented. |
-| D03 | Blocked | Mode and draft preservation checked; a running Test surface has not been connected to this Build workspace. |
+| D02 | Verified for manual pilot | Native nested rows, collapse / Expand all and the file tab from its row; the selected source and project tree share one exact read. |
+| D03 | Partial | Real isolated DeveloperLanding connected and retained navigation state across Code → Split; general target attachment not implemented. |
 | D04 | Blocked | Needs a connected native Test target and source-mapped Inspect. |
-| D05 | Blocked | Earlier CUI pilot verified limited property updates; this is not its V3 Test integration or verified saved Undo. |
+| D05 | Partial | Native Build source save reached the isolated Test surface; static draft inspection and Undo separately proven. Saved Undo and general live visual edits remain open. |
 | D06 | Blocked | Shared Floating AI exists, but the production authenticated factory and full conversation/attachment adapter are not mounted here. |
 | D07 | Blocked | Compact layout checked; docked AI plus Properties and supported resizers are not integrated. |
 | D08 | Blocked | Earlier pilot reported actual last-good CUI outcomes. No V3 Problems-to-source and Test diagnostic demonstration as a complete flow. |
 | D09 | Blocked | Representative actual workbench renders reviewed; full Haven shell, supported light appearance and single-tab acceptance are outstanding. |
-| D10 | Blocked | Owner HTML Code, Split, Test and AI placements inspected; current real workbench cannot yet show a connected Test and docked AI. |
+| D10 | Blocked | Owner HTML Code, Split, Test and AI placements inspected; real Test pilot is connected; docked AI is still missing. |

@@ -45,7 +45,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiInspectorHasTextTools" => canReorder || canAdd,
             "CuiEditableProperties" => inspection is null ? Array.Empty<CuiPropertyItem>() : inspection.Properties.Take(100)
                 .Select((item, index) => (item, index)).Where(pair => pair.item.CanEdit).Select(pair => new CuiPropertyItem(
-                    PropertyKey(inspection, pair.index), pair.item.Name + " · " + pair.item.LanguageType, "Editable literal attribute", !_pending)).ToArray(),
+                    PropertyKey(inspection, pair.index), char.ToUpperInvariant(pair.item.Name[0]) + pair.item.Name[1..], "Editable literal attribute", !_pending)).ToArray(),
             "CuiPropertyStatus" => CurrentSourceTab()?.Id == _cuiPropertyTabId && CurrentCuiAnalysis() is { } analysis && analysis.Id == _cuiPropertyAnalysisId
                 ? _cuiPropertyStatus : "Check the current CUI draft and select a uniquely named component in its outline. Existing literal attributes in XML-shaped CUI are editable; shorthand and bindings stay code-defined.",
             "CuiInspectableProperties" => inspection is null ? Array.Empty<CuiPropertyItem>() : inspection.Properties.Take(100).Select((item, index) => new CuiPropertyItem(
@@ -104,17 +104,37 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 original.BindPublicationGuard(() => IsCurrent(generation)); var changed = false;
                 try
                 {
-                    var result = await original.AwaitAsync(Task.Run(() => DeveloperCuiPropertyEditor.Change(inspection, text, property, value, token), token)).ConfigureAwait(false);
+                    var (result, updatedAnalysis, updatedInspection) = await original.AwaitAsync(Task.Run(() =>
+                    {
+                        var change = DeveloperCuiPropertyEditor.Change(inspection, text, property, value, token);
+                        if (change.Error is not null || change.Text == text) return (change, null, null);
+                        var outline = DeveloperCuiSourceAnalysis.Analyze(inspection.RelativePath, change.Text, token);
+                        var selected = DeveloperCuiPropertyEditor.Inspect(inspection.RelativePath, change.Text, inspection.AuthoredId, token);
+                        return (change, (DeveloperCuiSourceObservation?)outline, (DeveloperCuiPropertyInspection?)selected);
+                    }, token)).ConfigureAwait(false);
                     await PublishAsync(original, () =>
                     {
                         token.ThrowIfCancellationRequested();
-                        if (CurrentSourceTab()?.Id != tabId || CurrentDraftRevision() != revision ||
+                        if (CurrentSourceTab() is not { } current || current.Id != tabId || CurrentDraftRevision() != revision ||
                             !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || _cuiPropertyName != property || _cuiPropertyDraftValue != value || CurrentEditorText() != text)
                         { _cuiPropertyStatus = "Source or inspector input changed. Inspect the current component again before updating its draft."; return; }
                         if (result.Error is { } error) { _cuiPropertyStatus = error; return; }
                         if (result.Text == text) { _cuiPropertyStatus = "This literal leaves the source unchanged."; return; }
                         InvokeOriginalSource(() => { UpdateCurrentDraftText(result.Text); return true; }); changed = true;
-                        _cuiPropertyStatus = "Updated only the selected attribute value in the draft. Undo is available. Review before saving; check CUI again to refresh the outline and properties.";
+                        if (updatedAnalysis is not null)
+                        {
+                            current.CuiAnalysis = updatedAnalysis;
+                            current.CuiAnalysisText = result.Text;
+                            current.CuiAnalysisRevision = CurrentDraftRevision();
+                            current.CuiProblemOffset = 0;
+                            SetCuiPropertyInspection(tabId, updatedAnalysis.Id, updatedInspection);
+                            if (updatedInspection?.Properties.FirstOrDefault(item => item.Name == property && item.CanEdit) is { } attribute)
+                            {
+                                _cuiPropertyName = attribute.Name;
+                                _cuiPropertyDraftValue = attribute.Value;
+                            }
+                        }
+                        _cuiPropertyStatus = "Updated the draft. Undo is available; review before saving.";
                         _status = _cuiPropertyStatus;
                     }).ConfigureAwait(false);
                     if (changed) { ScheduleManualRecoverySave(); ScheduleTaskRecoverySave(); }

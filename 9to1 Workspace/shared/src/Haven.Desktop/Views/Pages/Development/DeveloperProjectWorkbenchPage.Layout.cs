@@ -173,11 +173,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication(); token.ThrowIfCancellationRequested();
             lock (_gate)
             {
-                if (command == "dev.preview-edit") { _workbenchPanel = "code"; _workbenchReview = true; }
+                if (command == "dev.preview-edit")
+                {
+                    if (_workbenchPanel != "split") _workbenchPanel = "code";
+                    _workbenchReview = true;
+                }
                 else if (command == "dev.preview-cui-draft") { _workbenchPanel = "preview"; }
                 else if (command is "dev.open-source" or "dev.open-file-navigation-result" or "dev.open-search-result")
                 { if (_workbenchPanel != "split") _workbenchPanel = "code"; }
-                else
+                else if (command != "dev.analyze-cui-draft" || _workbenchPanel != "preview")
                 {
                     _workbenchOutputVisible = true;
                     _workbenchOutput = command switch

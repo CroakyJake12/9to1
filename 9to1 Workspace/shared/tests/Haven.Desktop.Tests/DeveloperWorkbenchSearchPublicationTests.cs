@@ -1082,7 +1082,10 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(page.TryGetValue("DraftText", out var draft));
             Assert.Equal(saved.Replace("A &amp; B", "Changed &apos;quoted&apos; &amp; &lt; x", StringComparison.Ordinal), draft);
             Assert.True(page.HasUnsavedWork); Assert.True(page.IsActionAvailable("dev.undo-source-edit"));
-            Assert.False(page.IsActionAvailable("dev.apply-edit")); Assert.Empty(Rows("CuiInspectableProperties"));
+            Assert.False(page.IsActionAvailable("dev.apply-edit"));
+            var updatedProperty = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "text — text");
+            Assert.NotEqual(oldPropertyKey, Key(updatedProperty));
+            Assert.True(page.TryGetValue("CuiPropertyDraftValue", out value)); Assert.Equal("Changed 'quoted' & < x", value);
             await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.select-cui-property", oldPropertyKey, OriginalTestBodyToken).AsTask());
             await page.DispatchAsync("dev.undo-source-edit", null, OriginalTestBodyToken);
             Assert.True(page.TryGetValue("DraftText", out draft)); Assert.Equal(saved, draft);

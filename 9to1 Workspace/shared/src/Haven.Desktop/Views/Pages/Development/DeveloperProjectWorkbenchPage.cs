@@ -409,7 +409,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             // Preserve source/outcome evidence in its actual owner; a withdrawn binding cannot disclose it.
             if (!_active || _work.IsRetiring) { value = null; return false; }
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
-        if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
+            if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
             if (TryGetSavedSourceConflictValue(path, out value)) return true;
             if (TryGetNewFileValue(path, out value)) return true;
