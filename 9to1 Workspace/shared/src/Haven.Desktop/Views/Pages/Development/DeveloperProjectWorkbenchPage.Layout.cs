@@ -161,6 +161,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     default: _workbenchOutput = command["dev.layout.".Length..]; _workbenchOutputVisible = true; break;
                 }
             }
+            PlaceOperationLiveTarget();
             NotifyOriginal(original);
         });
         // Opening Visual is an explicit request to render the current in-memory
@@ -168,7 +169,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // Preserve a current rendering and never bypass Pause.
         if (command is "dev.layout.preview" or "dev.layout.preview-from-test")
         {
-            if (_workbenchPanel == "preview" && !IsCurrentCuiPreviewMounted() &&
+            if (_workbenchPanel == "preview" && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&
                 IsActionAvailable("dev.preview-cui-draft") == true)
                 await DispatchCuiPreviewAsync(token);
             if (_workbenchPanel == "preview" && _draftPreviewShowComponents)

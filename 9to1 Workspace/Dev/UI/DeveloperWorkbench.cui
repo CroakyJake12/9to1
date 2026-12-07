@@ -251,8 +251,11 @@
                    Padding="12" IsVisible="{Binding LayoutPreviewVisible}" Column="{Binding LayoutPreviewColumn}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container Type="Wrap" CellGap="8" Padding="4 0">
             <Text Text="CUI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Text Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
-          <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
+            <Text IsVisible="{Binding OperationLiveStaticVisual}" Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
+          <Container Type="Horizontal Stack" IsVisible="{Binding OperationLiveStaticVisual}">
+              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
+            </Container>
+            <Text Text="Saved source · unsaved edits are not shown" IsVisible="{Binding OperationLiveSavedVisual}" FontSize="13" VerticalAlignment="Center" />
             <Button id="dev-preview-toggle-components" Action="dev.preview.components" Content="Components" MinHeight="36" Selected="{Binding DraftPreviewShowComponents}" IsVisible="{Binding CuiDraftPreviewHasSource}" />
             <Button id="dev-preview-toggle-details" Action="dev.preview.details" Content="Details" MinHeight="36" Selected="{Binding DraftPreviewShowDetails}" />
           </Container>
@@ -272,10 +275,14 @@
           </Container>
           <Container Type="Grid" Row="2" ColumnSizes="{Binding CuiDraftPreviewColumns}" RowSizes="{Binding CuiDraftPreviewRows}" CellGap="8">
             <Container id="dev-static-preview-canvas" Type="Grid" RowSizes="Auto 1fr" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="12" MinHeight="0" MinWidth="0">
-              <Text Text="{Binding CuiDraftPreviewHint}" IsVisible="{Binding CuiDraftPreviewShowHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Container Type="Vertical Stack" Row="1" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False">
+              <Container Type="Vertical Stack" IsVisible="{Binding OperationLiveStaticVisual}">
+                <Text Text="{Binding CuiDraftPreviewHint}" IsVisible="{Binding CuiDraftPreviewShowHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container Type="Vertical Stack" Row="1" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding OperationLiveStaticVisual}">
                 <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" accessible-name="Static CUI source rendering; app controls are not live" />
               </Container>
+              <Object id="dev-native-saved-visual-target" Type="DeveloperOperationLiveVisualTarget" Row="1"
+                      IsVisible="{Binding OperationLiveSavedVisual}" AccessibleName="Read-only rendering of saved DeveloperLanding source" />
             </Container>
             <Container Type="Grid" Column="{Binding CuiDraftPreviewRailColumn}" Row="{Binding CuiDraftPreviewRailRow}" IsVisible="{Binding DraftPreviewShowComponents}">
               <Container id="dev-static-preview-inspector" Type="Vertical Stack" CellGap="8" MaxHeight="{Binding CuiDraftPreviewRailMaxHeight}"
