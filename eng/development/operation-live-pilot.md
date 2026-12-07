@@ -11,7 +11,10 @@ try one real source-to-Haven development flow while the general C# and CUI plumb
    from a terminal on the Linux desktop. The verified publish must have been built with
    `-p:EnableOperationLiveDevelopment=true`.
 3. In that window choose **Continue locally**. Open the address `9to1://files` and choose the
-   new, empty **Files workspace** from step 1. Do not choose your ordinary Files folder.
+   new, empty **Files workspace** from step 1 or accept Haven’s default inside the private pilot profile.
+   Do not choose your ordinary Files folder. Run `paths` again after setup. If Haven chose the
+   pilot default instead of the initial path printed in step 1, close and relaunch the pilot once
+   after saving any work so the watcher can follow the correct source.
 4. From a second terminal in this checkout, run `./eng/development/operation-live-pilot.sh seed`.
    This uses tracked CUI source. It refuses to replace a previously seeded pilot project.
 5. In Haven open `9to1://dev` and use **Open project** with the Build project path from step 1.

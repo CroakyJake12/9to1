@@ -6,14 +6,28 @@ owner_home=$HOME
 repo=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 base="${XDG_STATE_HOME:-$owner_home/.local/state}/9to1-live-pilot"
 profile="$base/profile"
-root="$base/files"
-project="$root/9to1-live-check"
-if [[ -L "$base" || -L "$root" || -L "$profile" ]]; then
+dedicated_root="$base/files"
+default_root="$profile/home/9to1Files"
+if [[ -L "$base" || -L "$dedicated_root" || -L "$profile" || -L "$profile/home" || -L "$default_root" ]]; then
     printf >&2 'The pilot folders must not be symbolic links. No files were changed.\n'
     exit 2
 fi
 relative='9to1 Workspace/Dev/UI/DeveloperLanding.cui'
-mkdir -p -- "$profile"/{home,config,data,cache} "$root"
+mkdir -p -- "$profile"/{home,config,data,cache} "$dedicated_root"
+is_files_workspace() {
+    [[ -f "$1/.9to1-files/drive.json" && -d "$1/Boards" && -d "$1/Canvas" && -d "$1/Games" ]]
+}
+root="$dedicated_root"
+# First-run Haven may choose its native default inside the private pilot HOME.
+# Only recognise these two known, isolated roots; never adopt an external root.
+if is_files_workspace "$default_root"; then
+    if is_files_workspace "$dedicated_root"; then
+        printf >&2 'Both pilot Files folders are configured. Neither was selected automatically.\n'
+        exit 2
+    fi
+    root="$default_root"
+fi
+project="$root/9to1-live-check"
 case "${1:-paths}" in
     paths)
         printf 'Files workspace: %s\nBuild project: %s\nSource in Build: %s\n' "$root" "$project" "$relative"
@@ -23,7 +37,7 @@ case "${1:-paths}" in
             printf >&2 'Pilot project already exists. It was not changed.\n'
             exit 2
         fi
-        if [[ ! -d "$root/Boards" || ! -d "$root/Canvas" || ! -d "$root/Games" ]]; then
+        if ! is_files_workspace "$root"; then
             printf >&2 'Select the pilot Files workspace through Haven first, then run seed.\n'
             exit 2
         fi
