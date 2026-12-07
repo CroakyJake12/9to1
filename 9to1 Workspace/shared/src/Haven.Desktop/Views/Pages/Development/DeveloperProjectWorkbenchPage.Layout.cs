@@ -112,7 +112,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
 
-    private ValueTask DispatchWorkbenchLayout(string command, CancellationToken token)
+    private async ValueTask DispatchWorkbenchLayout(string command, CancellationToken token)
     {
         long generation; lock (_gate) generation = _generation;
         _work.RunSynchronous(original =>
@@ -163,7 +163,26 @@ public sealed partial class DeveloperProjectWorkbenchPage
             }
             NotifyOriginal(original);
         });
-        return ValueTask.CompletedTask;
+        // Opening Visual is an explicit request to render the current in-memory
+        // draft, regardless of the preference for subsequent automatic refreshes.
+        // Preserve a current rendering and never bypass Pause.
+        if (command is "dev.layout.preview" or "dev.layout.preview-from-test")
+        {
+            if (_workbenchPanel == "preview" && !IsCurrentCuiPreviewMounted() &&
+                IsActionAvailable("dev.preview-cui-draft") == true)
+                await DispatchCuiPreviewAsync(token);
+            if (_workbenchPanel == "preview" && _draftPreviewShowComponents)
+                await PopulateVisibleCuiOutlineAsync(token);
+        }
+        else if (command == "dev.preview.components" && _draftPreviewShowComponents)
+            await PopulateVisibleCuiOutlineAsync(token);
+    }
+
+    private async ValueTask PopulateVisibleCuiOutlineAsync(CancellationToken token)
+    {
+        if (_workbenchPanel == "preview" && CurrentCuiAnalysis() is null &&
+            IsActionAvailable("dev.analyze-cui-draft") == true)
+            await DispatchCuiAnalysisAsync(token);
     }
 
     private void RevealWorkbenchCommand(string command, CancellationToken token)

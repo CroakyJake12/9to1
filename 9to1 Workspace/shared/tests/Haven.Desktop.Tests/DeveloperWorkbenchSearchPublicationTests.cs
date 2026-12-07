@@ -1391,7 +1391,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             var selectedTab = Assert.Single(NativeSourceTabs(page));
             var reads = f.Tools.ReadCalls; var preparations = f.Owner.PrepareCalls;
             var slot = Assert.IsType<ContentControl>(SearchPublicationField("_cuiPreviewSlot").GetValue(page));
-            await page.DispatchAsync("dev.preview-cui-draft", null, token);
+            await page.DispatchAsync("dev.layout.preview", null, token);
             var host = Assert.IsType<CuiSceneHost>(slot.Content);
             Assert.False(host.IsHitTestVisible); Assert.Equal(CuiSceneAvailabilityState.Ready, host.Availability!.State);
             Assert.Contains(Assert.IsAssignableFrom<Control>(host.Content).GetVisualDescendants().OfType<TextBlock>(), value => value.Text == "compiled & literal");
