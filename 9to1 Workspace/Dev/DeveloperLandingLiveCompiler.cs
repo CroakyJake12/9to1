@@ -9,10 +9,13 @@ using CakeOS.Cui.Runtime;
 
 namespace HavenOS.Apps.Dev;
 
-/// <summary>Opt-in development build. Only the existing Build button's Background and Padding literals can change.</summary>
+/// <summary>Opt-in development build. Two independent existing Build buttons with fixed property-level boundaries.</summary>
 public static class DeveloperLandingLiveCompiler
 {
     public const string ButtonId = "dev-heading-new";
+    public const string OpenButtonId = "dev-heading-open";
+    private static readonly string[] Targets = [ButtonId, OpenButtonId];
+    private static readonly string[] Properties = ["Background", "Padding"];
     public const int MaximumSourceChars = 256_000;
     private const string Source = DeveloperLandingCuiDocument.CompiledSourceName;
 
@@ -27,7 +30,58 @@ public static class DeveloperLandingLiveCompiler
         return reader.ReadToEnd();
     }
 
-    public static Result Compile(string baseline, string source)
+    public sealed record Group(string Id, Result Outcome);
+    public sealed record Batch(IReadOnlyList<Group> Groups, string? DocumentDiagnostic);
+
+    public static Batch CompileIndependent(string baseline, string source)
+    {
+        if (source.Length > MaximumSourceChars) return new([], "LR001: source exceeds the development size limit.");
+        try
+        {
+            var basis = Parse(baseline);
+            var proposed = Parse(source);
+            var normalized = new XDocument(proposed);
+            foreach (var id in Targets)
+            {
+                var owned = Button(basis, id);
+                var updated = Button(normalized, id);
+                if (owned is null || updated is null)
+                    return new([], "LR002: cannot resolve the two independent buttons by stable source ID.");
+                foreach (var property in Properties) updated.SetAttributeValue(property, owned.Attribute(property)?.Value);
+            }
+            if (!XNode.DeepEquals(basis, normalized))
+                return new([], "LR003: cannot isolate a structural or shared edit; the document's last valid version remains active.");
+
+            var results = new List<Group>(Targets.Length);
+            foreach (var id in Targets)
+            {
+                var original = Button(basis, id)!;
+                var candidate = Button(proposed, id)!;
+                if (Properties.All(property => original.Attribute(property)?.Value == candidate.Attribute(property)?.Value))
+                {
+                    // This exact group has the already-compiled embedded markup; this also
+                    // clears any prior instance overrides when the author restores the baseline.
+                    results.Add(new(id, new(true, null, null, "", 0)));
+                    continue;
+                }
+                var unit = new XDocument(basis);
+                var unitTarget = Button(unit, id)!;
+                foreach (var property in Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
+                results.Add(new(id, Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), id)));
+            }
+            return new(results, null);
+        }
+        catch (XmlException error)
+        {
+            return new([], $"LR006 {Source}:{error.LineNumber}:{error.LinePosition}: invalid CUI markup; component boundaries cannot be read.");
+        }
+        catch (InvalidOperationException)
+        {
+            return new([], "LR007: source contains a duplicate identity or its component boundaries cannot be resolved safely.");
+        }
+    }
+
+    private static Result Compile(string baseline, string source, string targetId)
     {
         var started = Stopwatch.GetTimestamp();
         Result Finish(bool applicable, string? value, string diagnostic, Thickness? padding = null) =>
@@ -37,7 +91,7 @@ public static class DeveloperLandingLiveCompiler
         {
             var original = Parse(baseline);
             var candidate = Parse(source);
-            var a = Button(original); var b = Button(candidate);
+            var a = Button(original, targetId); var b = Button(candidate, targetId);
             if (a is null || b is null) return Finish(false, null, "LR002: cannot resolve the same native button by its stable source ID.");
             var originalValue = a.Attribute("Background")?.Value;
             var candidateValue = b.Attribute("Background")?.Value;
@@ -64,7 +118,7 @@ public static class DeveloperLandingLiveCompiler
             if (!compilation.Succeeded || compilation.Output is null)
             {
                 var error = compilation.Diagnostics.FirstOrDefault(item => item.Severity == CuiDiagnosticSeverity.Error);
-                return Finish(false, null, error?.ToString() ?? "LR005: compiler did not produce an applicable revision.");
+                return Finish(false, null, error is null ? "LR005: compiler did not produce an applicable revision." : $"{error.Code}: compiler rejected this property group.");
             }
             return Finish(true, candidateValue == originalValue ? null : candidateValue, "", padding);
         }
@@ -86,7 +140,7 @@ public static class DeveloperLandingLiveCompiler
         return XDocument.Load(reader);
     }
 
-    private static XElement? Button(XDocument source) =>
-        source.Descendants().SingleOrDefault(item => (string?)item.Attribute("id") == ButtonId && item.Name == "Button");
+    private static XElement? Button(XDocument source, string targetId) =>
+        source.Descendants().SingleOrDefault(item => (string?)item.Attribute("id") == targetId && item.Name == "Button");
 }
 #endif

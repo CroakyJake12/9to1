@@ -21,8 +21,7 @@ public sealed partial class DeveloperSavedProjectsPage
         string? completed = baseline;
         long detected = 0;
         const string sourceLayer = "Operation Live: DeveloperLanding source";
-        SolidColorBrush? activeBackground = null;
-        Thickness? activePadding = null;
+        var applied = new Dictionary<string, (Button Instance, SolidColorBrush? Background, Thickness? Padding)>();
         var busy = false;
         const string debounceSetting = "HAVEN_OPERATION_LIVE_DEBOUNCE_MS";
         var debounce = int.TryParse(Environment.GetEnvironmentVariable(debounceSetting), out var ms)
@@ -61,47 +60,63 @@ public sealed partial class DeveloperSavedProjectsPage
             if (!IsCurrent(generation)) { timer.Stop(); return; }
             if (busy || _host is null) return;
             timer.Stop();
-            var buttons = _host.GetVisualDescendants().OfType<Button>().Where(control =>
-                AutomationProperties.GetAutomationId(control) == DeveloperLandingLiveCompiler.ButtonId && control.IsVisible).Take(2).ToArray();
-            if (buttons.Length != 1) return;
-            var button = buttons[0];
             busy = true;
             try
             {
                 var source = await Task.Run(() => ReadLiveSource(path));
                 if (source is null || source == completed || !IsCurrent(generation)) return;
-                var outcome = await Task.Run(() => DeveloperLandingLiveCompiler.Compile(baseline, source));
-                if (!IsCurrent(generation) || !_host.GetVisualDescendants().Contains(button)) return;
-                if (source != await Task.Run(() => ReadLiveSource(path)) || !IsCurrent(generation) ||
-                    !_host.GetVisualDescendants().Contains(button)) return;
-                completed = source;
-                if (!outcome.Applicable)
+                var batch = await Task.Run(() => DeveloperLandingLiveCompiler.CompileIndependent(baseline, source));
+                if (!IsCurrent(generation) || source != await Task.Run(() => ReadLiveSource(path)) || !IsCurrent(generation)) return;
+                if (batch.DocumentDiagnostic is { } diagnostic)
                 {
-                    Console.Error.WriteLine($"ERROR — Live Reload Stalled | {outcome.Diagnostic} Previous valid revision retained.");
+                    completed = source;
+                    Console.Error.WriteLine($"ERROR — Live Reload Stalled | {diagnostic}");
                     return;
                 }
-                var apply = Stopwatch.GetTimestamp();
-                var background = outcome.Background is { } colour ? new SolidColorBrush(Color.Parse(colour)) : null;
-                try
+                var awaitingTargets = false;
+                foreach (var group in batch.Groups)
                 {
-                    ApplyOverride(button, "Background", background);
-                    ApplyOverride(button, "Padding", outcome.Padding);
+                    if (!IsCurrent(generation)) return;
+                    var outcome = group.Outcome;
+                    if (!outcome.Applicable)
+                    {
+                        Console.Error.WriteLine($"ERROR — Live Reload Stalled | target={group.Id} {outcome.Diagnostic} Previous valid revision retained.");
+                        continue;
+                    }
+
+                    var matches = _host.GetVisualDescendants().OfType<Button>().Where(control =>
+                        AutomationProperties.GetAutomationId(control) == group.Id).Take(2).ToArray();
+                    if (matches.Length != 1)
+                    {
+                        awaitingTargets = true;
+                        continue;
+                    }
+                    var button = matches[0];
+                    applied.TryGetValue(group.Id, out var previous);
+                    if (!ReferenceEquals(previous.Instance, button)) previous = (button, null, null);
+                    var colour = outcome.Background is { } value ? Color.Parse(value) : (Color?)null;
+                    var padding = outcome.Padding;
+                    if (previous.Background?.Color == colour && previous.Padding == padding) continue;
+                    var apply = Stopwatch.GetTimestamp();
+                    var background = colour is { } paint ? new SolidColorBrush(paint) : null;
+                    try
+                    {
+                        ApplyOverride(button, "Background", background);
+                        ApplyOverride(button, "Padding", padding);
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+                    {
+                        var paddingRestored = TryRestore(button, "Padding", previous.Padding);
+                        var backgroundRestored = TryRestore(button, "Background", previous.Background);
+                        var result = paddingRestored && backgroundRestored ? "Previous overrides restored." : "Restoration incomplete.";
+                        Console.Error.WriteLine($"ERROR — Live Reload Stalled | target={group.Id} LR008: the mounted button refused an override. {result}");
+                        continue;
+                    }
+                    applied[group.Id] = (button, background, padding);
+                    Console.Error.WriteLine(FormattableString.Invariant(
+                        $"operation-live native target={group.Id} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
                 }
-                catch (Exception error) when (error is InvalidOperationException or ArgumentException)
-                {
-                    // Only this source layer's two in-memory values are recoverable. Never
-                    // attempt to roll back input events, file writes or arbitrary application state.
-                    var paddingRestored = TryRestore(button, "Padding", activePadding);
-                    var backgroundRestored = TryRestore(button, "Background", activeBackground);
-                    var result = paddingRestored && backgroundRestored ? "Previous overrides restored." : "Restoration incomplete.";
-                    Console.Error.WriteLine($"ERROR — Live Reload Stalled | LR008: the mounted button refused an override. {result}");
-                    return;
-                }
-                activeBackground = background;
-                activePadding = outcome.Padding;
-                // Time to native property application, not presented/composited pixels.
-                Console.Error.WriteLine(FormattableString.Invariant(
-                    $"operation-live native target={DeveloperLandingLiveCompiler.ButtonId} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
+                if (!awaitingTargets) completed = source;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
