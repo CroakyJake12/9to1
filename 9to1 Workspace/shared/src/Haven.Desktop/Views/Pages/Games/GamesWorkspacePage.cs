@@ -313,8 +313,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (_activeView == "development") { _showOutput = false; SetWorkspaceView(_lastSceneView == GamesSceneViewKind.Hud ? "ui" : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d"); }
                     else SetWorkspaceView("development");
                     await RememberSceneSelectionAsync(); break;
-                case "toggle-outliner": _maximisedViewport = false; _showOutliner = !_showOutliner; break;
-                case "toggle-details": _maximisedViewport = false; _showDetails = !_showDetails; break;
+                case "toggle-outliner":
+                    _showOutliner = !ShowEditorTree;
+                    _treeExplicit = true;
+                    _maximisedViewport = false;
+                    break;
+                case "toggle-details": case "selected-properties":
+                    _showDetails = !ShowEditorDetails;
+                    _detailsExplicit = true;
+                    _maximisedViewport = false;
+                    break;
                 case "toggle-output": _showOutput = !_showOutput; break;
                 case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
                 case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;

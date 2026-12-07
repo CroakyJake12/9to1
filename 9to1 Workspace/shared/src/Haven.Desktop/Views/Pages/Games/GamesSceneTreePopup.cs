@@ -77,14 +77,11 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _headerPointerMoved = OnHeaderPointerMoved;
         _headerPointerReleased = OnHeaderPointerReleased;
         _frame = new Border { ClipToBounds = true };
-        // The floating panel borrows the exact CUI popup chrome: opaque palette-backed
-        // surface, theme-owned radius, soft shadow and the shadow's own reserved margin.
-        // Professional keeps its transparent popup outline, so no thin border frame is added.
+        // The viewport already provides depth. Keep the panel opaque, rounded, and free
+        // of a surrounding shadow reserve so a native X11 surface cannot show a hard matte.
         _frame.Bind(Border.BackgroundProperty, anchor.GetResourceObservable("CuiPopupSurfaceBrush"));
         _frame.Bind(Border.BorderBrushProperty, anchor.GetResourceObservable("CuiPopupBorderBrush"));
         _frame.Bind(Border.CornerRadiusProperty, anchor.GetResourceObservable("CuiPopupRadius"));
-        _frame.Bind(Border.BoxShadowProperty, anchor.GetResourceObservable("CuiPopupShadow"));
-        _frame.Bind(Border.MarginProperty, anchor.GetResourceObservable("CuiPopupShadowMargin"));
         _frame.Bind(Border.BorderThicknessProperty, anchor.GetResourceObservable("CuiControlBorderWidth"));
         _popup = new Popup
         {

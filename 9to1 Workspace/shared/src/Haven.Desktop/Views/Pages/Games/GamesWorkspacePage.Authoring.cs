@@ -75,6 +75,14 @@ internal sealed partial class GamesWorkspacePage
     private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 190;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
+    private bool _detailsExplicit, _treeExplicit;
+    private bool UseViewportFirst => HasNativeAuthoringPlatform && WantsEngineAuthoring;
+    private bool ShowEditorTree => _showOutliner && !_maximisedViewport
+        && (_treePinned || _treeExplicit || !UseViewportFirst);
+    // The real editor starts viewport-first. Keep the standalone fallback's familiar
+    // pane layout but let a deliberate Properties click always override the default.
+    private bool ShowEditorDetails => _showDetails && !_maximisedViewport
+        && (_detailsExplicit || !UseViewportFirst);
     private bool _maximisedViewport;
     private bool _treePinned, _treeFloating;
     private string _treeSide = "left";
@@ -119,7 +127,7 @@ internal sealed partial class GamesWorkspacePage
      "tool-select", "tool-pan", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
-     "source-pane", "toggle-outliner", "toggle-details", "toggle-output", "viewport-maximise",
+     "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level"];
 
     private void MountAuthoringControls()
@@ -158,12 +166,18 @@ internal sealed partial class GamesWorkspacePage
         foreach (var key in AuthoringActions.Where(x => x != "apply-viewport"))
         {
             var button = new Button();
-            if (key == "toggle-outliner")
+            var authoredId = key switch
             {
-                // The authored launcher predates the dispatch key. Bind the visible button,
-                // keeping its existing identity for focus restoration and accessibility.
+                "toggle-outliner" => "games-outliner-toggle",
+                "toggle-details" => "games-details-toggle",
+                _ => null
+            };
+            // These authored buttons predate their dispatch keys. Bind the visible controls
+            // without changing their accessibility and focus identities.
+            if (authoredId is not null)
+            {
                 _controls[key] = button;
-                _loader.BindAuthoredControl("games-outliner-toggle", _ => button);
+                _loader.BindAuthoredControl(authoredId, _ => button);
             }
             else Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -307,6 +321,7 @@ internal sealed partial class GamesWorkspacePage
                 {
                     _treeSide = side;
                     _bindings.Set("Games.SceneTreeLauncherColumn", side == "right" ? 2 : 0);
+                    _bindings.Set("Games.PropertiesLauncherColumn", side == "right" ? 0 : 2);
                     PersistLayoutPreference();
                 },
                 toggle: AuthoredControl("games-outliner-toggle"), dismissed: OnSceneTreeDismissed);
@@ -1119,6 +1134,7 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAuthoringInspector()
     {
         var selected = SelectedSceneNode();
+        _bindings.Set("Games.SelectedPropertiesAction", IsAuthoring && !IsPreview && selected is not null);
         PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
         var entityDetail = selected is null ? "" : (selected.Type ?? "Linked scene instance")
@@ -1230,8 +1246,8 @@ internal sealed partial class GamesWorkspacePage
             if (_controls.TryGetValue(key, out var field) && field is NumericUpDown number)
                 number.ShowButtonSpinner = false;
         _bindings.Set("Games.Authoring", IsAuthoring);
-        _bindings.Set("Games.Outliner", IsAuthoring && _showOutliner);
-        _bindings.Set("Games.Details", IsAuthoring && _showDetails);
+        _bindings.Set("Games.Outliner", IsAuthoring && ShowEditorTree);
+        _bindings.Set("Games.Details", IsAuthoring && ShowEditorDetails);
         _bindings.Set("Games.ViewportMaximised", IsAuthoring && _maximisedViewport);
         _bindings.Set("Games.WideLayout", !IsNarrowLayout);
         PresentTransformAxes(SelectedSceneNode());
@@ -1349,10 +1365,11 @@ internal sealed partial class GamesWorkspacePage
     /// docked layout gives the hierarchy column back while the panel floats.</summary>
     private void PresentSceneTree()
     {
-        var floating = IsAuthoring && _showOutliner && _sceneTreePopup is not null
+        var floating = IsAuthoring && ShowEditorTree && _sceneTreePopup is not null
             && (_enginePreview || _authoringVisible);
         _bindings.Set("Games.SceneTreeFloating", floating);
         _bindings.Set("Games.SceneTreeLauncherColumn", _treeSide == "right" ? 2 : 0);
+        _bindings.Set("Games.PropertiesLauncherColumn", _treeSide == "right" ? 0 : 2);
         CuiPropertyPresentation.Set(_controls["scene-tree-pin"], "Selected", _treePinned,
             CuiPropertyLevel.Instance, "Games", order: 2);
         ToolTip.SetTip(_controls["scene-tree-pin"], _treePinned
@@ -1372,6 +1389,7 @@ internal sealed partial class GamesWorkspacePage
     {
         if (!_showOutliner) return;
         _showOutliner = false;
+        _treeExplicit = true;
         _treeFloating = false;
         _bindings.Set("Games.Outliner", false);
         _bindings.Set("Games.SceneTreeFloating", false);
@@ -1554,11 +1572,11 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ViewportColumnSpan", 1);
         // A floating Scene Tree is no longer docked in the editor grid: its column hands the
         // space to the live viewport, which is the point of floating it over the game.
-        var showTree = _showOutliner && !_treeFloating;
+        var showTree = ShowEditorTree && !_treeFloating;
         // The splitter belongs to the docked column only. A floating tree is not in the grid,
         // so its resize handle must not paint over the viewport's edge.
         _bindings.Set("Games.HierarchyResizeVisible", showTree && !narrow);
-        if (narrow && Bounds.Width >= 700 && showTree && _showDetails && !_maximisedViewport)
+        if (narrow && Bounds.Width >= 700 && showTree && ShowEditorDetails && !_maximisedViewport)
         {
             // At laptop widths stack the viewport above a single, taller row
             // shared by the tree and inspector. Very narrow windows still stack.
@@ -1574,9 +1592,9 @@ internal sealed partial class GamesWorkspacePage
             // A collapsed pane must hand its row back to the viewport; a static
             // three-row split would otherwise leave an empty band under the viewport.
             var stacked = _maximisedViewport ? "1fr 0 0"
-                : showTree && _showDetails ? "42fr 34fr 24fr"
+                : showTree && ShowEditorDetails ? "42fr 34fr 24fr"
                 : showTree ? "70fr 30fr 0"
-                : _showDetails ? "70fr 0 30fr"
+                : ShowEditorDetails ? "70fr 0 30fr"
                 : "1fr 0 0";
             _bindings.Set("Games.SceneColumns", "1fr");
             _bindings.Set("Games.SceneRows", stacked);
@@ -1587,7 +1605,7 @@ internal sealed partial class GamesWorkspacePage
         else
         {
             var hierarchy = showTree ? Math.Clamp((int)_hierarchyWidth, 170, 460) + " 4 " : "0 0 ";
-            var inspector = _showDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 300, 520) : " 0 0";
+            var inspector = ShowEditorDetails ? " 4 " + Math.Clamp((int)_inspectorWidth, 300, 520) : " 0 0";
             _bindings.Set("Games.SceneColumns", hierarchy + "1fr" + inspector);
             _bindings.Set("Games.SceneRows", "1fr");
             _bindings.Set("Games.HierarchyRow", 0); _bindings.Set("Games.HierarchyColumn", 0);
