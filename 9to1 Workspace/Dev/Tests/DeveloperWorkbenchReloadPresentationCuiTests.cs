@@ -30,9 +30,10 @@ public sealed class DeveloperWorkbenchReloadPresentationCuiTests
             key.Equals("Checked", StringComparison.OrdinalIgnoreCase));
         Assert.Empty(presentation.Children);
 
-        // The pre-existing status line is untouched and the new line sits immediately after it in
-        // the same existing Live Reload stack — no second panel, row or duplicate control appears.
-        var section = Assert.Single(nodes, node => node.Name == "dev-cui-designer-section");
+        // The status and evidence remain adjacent, now inside the collapsed Details region.
+        var section = Assert.Single(nodes, node => node.Name == "dev-static-preview-details");
+        Assert.Contains(section.Properties.Values, value =>
+            value is CuiBindingValue binding && binding.Path == "DraftPreviewShowDetails");
         var children = section.Children.ToArray();
         var statusIndex = Array.FindIndex(children, node => node.Name is null && node.Type == "Text" &&
             node.Properties.Values.Any(value => value is CuiBindingValue binding && binding.Path == "CuiLiveReloadStatus"));

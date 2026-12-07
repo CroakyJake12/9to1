@@ -29,8 +29,23 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool TryGetCuiPropertyValue(string path, out object? value)
     {
         var inspection = CurrentCuiPropertyInspection(); var property = SelectedCuiProperty();
+        var canReorder = inspection is { CanRemoveText: true } or { CanMoveTextUp: true } or { CanMoveTextDown: true };
+        var canAdd = inspection is { CanAddTextChild: true, UnavailableReason: null };
+        var note = inspection?.UnavailableReason ?? (inspection is not null && !inspection.Properties.Take(100).Any(item => item.CanEdit)
+            ? "No editable literal properties. Bindings and resources remain in source." : "");
         value = path switch
         {
+            "CuiInspectorHasSelection" => inspection is not null,
+            "CuiInspectorHeading" => inspection is null ? "" : $"{inspection.ComponentType} #{inspection.AuthoredId}",
+            "CuiInspectorNote" => note,
+            "CuiInspectorHasNote" => note.Length != 0,
+            "CuiInspectorHasProperty" => property is { CanEdit: true },
+            "CuiInspectorCanReorderText" => canReorder,
+            "CuiInspectorCanAddText" => canAdd,
+            "CuiInspectorHasTextTools" => canReorder || canAdd,
+            "CuiEditableProperties" => inspection is null ? Array.Empty<CuiPropertyItem>() : inspection.Properties.Take(100)
+                .Select((item, index) => (item, index)).Where(pair => pair.item.CanEdit).Select(pair => new CuiPropertyItem(
+                    PropertyKey(inspection, pair.index), pair.item.Name + " · " + pair.item.LanguageType, "Editable literal attribute", !_pending)).ToArray(),
             "CuiPropertyStatus" => CurrentSourceTab()?.Id == _cuiPropertyTabId && CurrentCuiAnalysis() is { } analysis && analysis.Id == _cuiPropertyAnalysisId
                 ? _cuiPropertyStatus : "Check the current CUI draft and select a uniquely named component in its outline. Existing literal attributes in XML-shaped CUI are editable; shorthand and bindings stay code-defined.",
             "CuiInspectableProperties" => inspection is null ? Array.Empty<CuiPropertyItem>() : inspection.Properties.Take(100).Select((item, index) => new CuiPropertyItem(
@@ -41,7 +56,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanChangeCuiProperty" => IsActionAvailable("dev.change-cui-property"),
             _ => null
         };
-        return path is "CuiPropertyStatus" or "CuiInspectableProperties" or "CuiSelectedProperty" or "CuiPropertyDraftValue" or "CanEditCuiProperty" or "CanChangeCuiProperty";
+        return value is not null;
     }
     private static string PropertyKey(DeveloperCuiPropertyInspection inspection, int index) =>
         inspection.Id.ToString("D") + ":" + index.ToString(CultureInfo.InvariantCulture);

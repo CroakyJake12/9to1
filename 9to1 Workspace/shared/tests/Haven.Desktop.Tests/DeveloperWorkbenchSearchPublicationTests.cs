@@ -1336,6 +1336,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(explorer, WorkbenchControl<Control>(page, "dev-explorer-search-inline").GetVisualAncestors());
             Assert.True(WorkbenchControl<Control>(page, "dev-explorer-search-inline").IsEffectivelyVisible);
+            Assert.True(WorkbenchControl<Control>(page, "dev-file-navigation-query").IsEffectivelyVisible);
+            Assert.False(WorkbenchControl<Control>(page, "dev-search-query").IsEffectivelyVisible);
+            await page.DispatchAsync("dev.layout.search-contents", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.False(WorkbenchControl<Control>(page, "dev-file-navigation-query").IsEffectivelyVisible);
+            Assert.True(WorkbenchControl<Control>(page, "dev-search-query").IsEffectivelyVisible);
             Assert.True(WorkbenchControl<Control>(page, "dev-source-path").IsEffectivelyVisible);
             await page.DispatchAsync("dev.layout.explorer-create", null, token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -1449,10 +1455,20 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     AssertWorkbenchControlInsideViewport(preview, update);
                     AssertWorkbenchControlInsideViewport(preview, slot);
                     AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Button>(page, "dev-view-code"));
+                    var details = WorkbenchControl<Control>(page, "dev-static-preview-details");
+                    var detailsToggle = WorkbenchControl<Button>(page, "dev-preview-toggle-details");
+                    Assert.False(details.IsEffectivelyVisible);
+                    AssertWorkbenchControlInsideViewport(preview, detailsToggle);
+                    detailsToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.True(details.IsEffectivelyVisible);
                     var previewStatus = Assert.Single(preview.GetVisualDescendants().OfType<TextBlock>(),
                         value => AutomationProperties.GetName(value) == "Preview status");
                     AssertWorkbenchControlInsideViewport(preview, previewStatus);
                     AssertPreviewEvidence(Assert.IsType<string>(previewStatus.Text), current: state == "current");
+                    detailsToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.False(details.IsEffectivelyVisible);
                     Assert.Same(host, slot.Content); Assert.Same(previewObservation, SearchPublicationField("_cuiPreviewLastValid").GetValue(page));
                     Assert.Same(selectedTab, Assert.Single(NativeSourceTabs(page)));
                     Assert.Same(stateEditor, SearchPublicationField("_editor").GetValue(page));

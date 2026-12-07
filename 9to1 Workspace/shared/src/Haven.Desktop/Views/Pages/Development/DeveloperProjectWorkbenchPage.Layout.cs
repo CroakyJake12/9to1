@@ -7,7 +7,8 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private string _workbenchPanel = "code", _workbenchExplorer = "files", _workbenchOutput = "output";
-    private bool _workbenchTools, _workbenchExplorerHidden;
+    private bool _workbenchTools, _workbenchExplorerHidden, _workbenchSearchContents;
+    private bool _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
 
@@ -49,6 +50,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutSplitSelected" => split,
             "LayoutTestSelected" => test,
             "LayoutToolsVisible" => _workbenchTools,
+            "DraftPreviewShowDetails" => _draftPreviewShowDetails,
+            "DraftPreviewShowComponents" => _draftPreviewShowComponents,
+            "DraftPreviewShowTextTools" => _draftPreviewShowTextTools,
             "LayoutPreviewVisible" => preview,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
             "LayoutProjectVisible" => _workbenchPanel == "project",
@@ -60,6 +64,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             // Search and Create reveal controls in Explorer without replacing its captured tree.
             "LayoutExplorerFiles" => true,
             "LayoutExplorerSearch" => _workbenchExplorer == "search",
+            "LayoutSearchFiles" => !_workbenchSearchContents,
+            "LayoutSearchContents" => _workbenchSearchContents,
+            "LayoutShowFilenameSearchStatus" => !string.IsNullOrWhiteSpace(_fileNavigationQuery),
+            "LayoutShowContentsSearchStatus" => !string.IsNullOrWhiteSpace(_searchQuery),
             "LayoutExplorerCreate" => _workbenchExplorer == "create",
             "LayoutOutputVisible" => outputVisible,
             "LayoutCanHideOutput" => outputVisible && !_pending && _manualRunStop is null,
@@ -91,6 +99,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         "dev.layout.code" or "dev.layout.split" or "dev.layout.test" or
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
+        "dev.layout.search-filenames" or "dev.layout.search-contents" or
+        "dev.preview.details" or "dev.preview.components" or "dev.preview.text-tools" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
 
@@ -126,6 +136,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;
                     case "dev.layout.explorer-search": _workbenchExplorer = _workbenchExplorer == "search" ? "files" : "search"; break;
+                    case "dev.preview.details": _draftPreviewShowDetails = !_draftPreviewShowDetails; break;
+                    case "dev.preview.components": _draftPreviewShowComponents = !_draftPreviewShowComponents; break;
+                    case "dev.preview.text-tools": _draftPreviewShowTextTools = !_draftPreviewShowTextTools; break;
+                    case "dev.layout.search-filenames": _workbenchSearchContents = false; break;
+                    case "dev.layout.search-contents": _workbenchSearchContents = true; break;
                     case "dev.layout.explorer-create": _workbenchExplorer = _workbenchExplorer == "create" ? "files" : "create"; break;
                     // A stale Hide click cannot conceal an admitted operation or its still
                     // settling process. This changes no execution or cancellation owner.

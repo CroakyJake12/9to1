@@ -36,8 +36,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private bool TryGetCuiPreviewValue(string path, out object? value)
     {
+        var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
+        var wide = _workbenchWidth >= 800;
         value = path switch
         {
+            "CuiDraftPreviewHasSource" => hasSource,
+            "CuiDraftPreviewNeedsOutline" => hasSource && CurrentCuiAnalysis() is null,
+            "CuiDraftPreviewHasDiagnostics" => _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
+            "CuiDraftPreviewShowHint" => !IsCurrentCuiPreviewMounted(),
+            "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
+                : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
+                : _cuiPreviewLastValid is not null ? "Showing the last valid preview. Refresh to show the current draft."
+                : _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
+                : "Refresh preview to render the current draft.",
+            "CuiDraftPreviewColumns" => wide ? "1fr Auto" : "1fr",
+            "CuiDraftPreviewRows" => wide ? "1fr" : "1fr Auto",
+            "CuiDraftPreviewRailColumn" => wide ? 1 : 0,
+            "CuiDraftPreviewRailRow" => wide ? 0 : 1,
+            "CuiDraftPreviewRailMaxHeight" => wide ? Math.Max(236d, _workbenchHeight) : Math.Max(96d, Math.Min(236d, _workbenchHeight / 3d)),
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),
@@ -45,7 +61,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewDiagnostics" => CuiPreviewDiagnostics(),
             _ => null
         };
-        return path is "CanPreviewCuiDraft" or "CuiDraftPreviewSubset" or "CuiDraftPreviewStatus" or "CuiDraftPreviewBadge" or "CuiDraftPreviewDiagnostics";
+        return value is not null;
     }
 
     private bool IsCurrentCuiPreviewMounted() => _cuiPreviewLastValid is { } valid &&
