@@ -821,8 +821,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
             identity, StringComparison.Ordinal))?.Root;
 
-    // True signifies an explicit declined Build READ, not a fallback-open or an error.
-    private async Task<bool> OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
+    // An explicit decline is ordinary feedback, not a fallback-open or an error.
+    private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
     {
         var project = _project;
         if (_navigate is not null && _resolveBuildScript is not null && project is not null
@@ -834,20 +834,21 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             var decision = await _resolveBuildScript(project.Root, relative, token);
             token.ThrowIfCancellationRequested();
-            if (_retiring || !ReferenceEquals(project, _project)) return false;
-            if (decision.ReadDeclined)
+            if (_retiring || !ReferenceEquals(project, _project)) return GamesBuildScriptHandoff.DeclinedApproval.None;
+            if (decision.Declined != GamesBuildScriptHandoff.DeclinedApproval.None)
             {
-                Label("status", "Build access declined. " + relative + " stays in your game project.");
-                return true;
+                Label("status", GamesBuildScriptHandoff.DeclineNotice(decision.Declined)
+                    + " " + relative + " stays in your game project.");
+                return decision.Declined;
             }
             if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
                 Label("status", "Opened " + relative + " in Build. The Games scene stays open.");
-                return false;
+                return GamesBuildScriptHandoff.DeclinedApproval.None;
             }
         }
         TryOpenCodeDocument(relative);
-        return false;
+        return GamesBuildScriptHandoff.DeclinedApproval.None;
     }
 
     /// <summary>Opening a project script or shader keeps its canonical Code

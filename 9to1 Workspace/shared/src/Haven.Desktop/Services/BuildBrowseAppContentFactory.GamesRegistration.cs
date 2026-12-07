@@ -48,6 +48,8 @@ internal sealed partial class BuildBrowseAppContentFactory
             // Reconcile a retained registration attempt before treating its rows as ready.
             // A genuine retained attempt may have written metadata without completing custody.
             var retained = _gamesRegistrationAttempts.GetValueOrDefault(key);
+            if (retained?.RetainedGamesSetupDeclined == true)
+                return new(existing.Address); // Reopen in Games, or use a separately completed canonical registration.
             if (retained is null && !existing.CanRegister) return new(existing.Address);
 
             if (_approvalHost is not { } window ||
@@ -67,8 +69,10 @@ internal sealed partial class BuildBrowseAppContentFactory
             {
                 var reference = await retained.TryRegisterGamesFolderAsync(configuration.StoreId, folder.Value, root, token);
                 await revalidateGames(token);
+                if (reference is null && retained.RetainedGamesSetupDeclined)
+                    return new(null, GamesBuildScriptHandoff.DeclinedApproval.Setup); // keep the same declined journal
                 _gamesRegistrationAttempts.Remove(key);
-                return reference is null ? new(null, ReadDeclined: true)
+                return reference is null ? new(null, GamesBuildScriptHandoff.DeclinedApproval.Read)
                     : new(BuildBrowseAppContentAddress.ForManualDocument(reference, script));
             }
             catch

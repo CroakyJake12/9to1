@@ -45,7 +45,24 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
         => AcquireOriginalAsync(intent, capture, token, presentReview: null);
 
     public Task<IDeveloperProjectOriginalSetupPermission> AcquireOriginalAsync(DeveloperProjectSetupIntent intent,
-        IDeveloperProjectOriginalSourceCapture capture, CancellationToken token, Func<string, CancellationToken, Task>? presentReview)
+        IDeveloperProjectOriginalSourceCapture capture, CancellationToken token, Func<string, CancellationToken, Task>? presentReview) =>
+        AcquireCore(intent, capture, token, presentReview, allowDeclinedOutcome: false).RequiredAcquisition;
+
+    /// <summary>Only for an interactive existing-project registration: exact explicit decline
+    /// is a terminal no-permission outcome, not a setup driver or shutdown failure.</summary>
+    public Task<IDeveloperProjectOriginalSetupPermission?> TryAcquireOriginalExistingProjectSetupAsync(
+        DeveloperProjectSetupIntent intent, IDeveloperProjectOriginalSourceCapture capture, CancellationToken token,
+        Func<string, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(presentReview);
+        if (intent.Mode != DeveloperProjectSetupMode.RegisterExisting)
+            throw new UnauthorizedAccessException("The optional setup decision is only for registering an existing project.");
+        return AcquireCore(intent, capture, token, presentReview, allowDeclinedOutcome: true).Acquisition;
+    }
+
+    private Permission AcquireCore(DeveloperProjectSetupIntent intent, IDeveloperProjectOriginalSourceCapture capture,
+        CancellationToken token, Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
     {
         ArgumentNullException.ThrowIfNull(intent); ArgumentNullException.ThrowIfNull(capture);
         DemandExternalOriginalSetupJoin();
@@ -54,12 +71,13 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
             if (_retiring) throw new ObjectDisposedException(nameof(HomeDeveloperProjectSetupPermissionSource));
             if (_originals.TryGetValue(intent, out var original))
             {
-                if (!ReferenceEquals(original.Capture, capture)) throw new UnauthorizedAccessException("Original setup capture cannot be replaced.");
-                return original.Acquisition;
+                if (!ReferenceEquals(original.Capture, capture) || !original.MatchesDeclineMode(allowDeclinedOutcome))
+                    throw new UnauthorizedAccessException("Original setup capture or decision mode cannot be replaced.");
+                return original;
             }
             if (_originals.Count >= 128) throw new InvalidOperationException("Retained original setup custody is full.");
-            var permission = new Permission(this, intent, capture, presentReview); _originals.Add(intent, permission);
-            return permission.Start(token);
+            var permission = new Permission(this, intent, capture, presentReview, allowDeclinedOutcome);
+            _originals.Add(intent, permission); permission.Start(token); return permission;
         }
     }
     public Task ValidateOriginalAsync(DeveloperProjectSetupIntent intent, IDeveloperProjectOriginalSetupPermission permission, CancellationToken token)
@@ -106,12 +124,16 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
 
     private sealed partial class Permission(HomeDeveloperProjectSetupPermissionSource owner,
         DeveloperProjectSetupIntent intent, IDeveloperProjectOriginalSourceCapture capture,
-        Func<string, CancellationToken, Task>? presentReview) : IDeveloperProjectOriginalSetupPermission
+        Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome) : IDeveloperProjectOriginalSetupPermission
     {
         private HomeDeveloperProjectSetupPermissionSource Owner => owner;
         private DeveloperProjectSetupIntent OriginalIntent => intent;
         internal IDeveloperProjectOriginalSourceCapture Capture => capture;
-        internal Task<IDeveloperProjectOriginalSetupPermission> Acquisition = null!;
+        internal Task<IDeveloperProjectOriginalSetupPermission?> Acquisition { get; private set; } = null!;
+        private Task<IDeveloperProjectOriginalSetupPermission>? _requiredAcquisition;
+        internal Task<IDeveloperProjectOriginalSetupPermission> RequiredAcquisition => _requiredAcquisition
+            ?? throw new InvalidOperationException("An optional setup decision does not expose a required acquisition.");
+        internal bool MatchesDeclineMode(bool allowDecline) => allowDeclinedOutcome == allowDecline;
         private readonly object _gate = new();
         private readonly CloudflareOriginalTaskLedger _sources = new();
         private readonly CloudflareOriginalTaskLedger _closing = new();
@@ -146,11 +168,16 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
             if (!intent.Steps.Any(original => ReferenceEquals(original, sameStep)))
                 throw new UnauthorizedAccessException("The SAME original declared step object is required; copied step IDs cannot issue an entry.");
         }
-        internal Task<IDeveloperProjectOriginalSetupPermission> Start(CancellationToken token)
+        internal void Start(CancellationToken token)
         {
             _sources.BindOriginalOwner(this); var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Acquisition = AcquirePublishedAsync(begin.Task, token); begin.SetResult(); return Acquisition;
+            Acquisition = AcquirePublishedAsync(begin.Task, token);
+            if (!allowDeclinedOutcome) _requiredAcquisition = RequirePermissionAsync(Acquisition);
+            begin.SetResult();
         }
+        private static async Task<IDeveloperProjectOriginalSetupPermission> RequirePermissionAsync(
+            Task<IDeveloperProjectOriginalSetupPermission?> original) =>
+            await original.ConfigureAwait(false) ?? throw new InvalidOperationException("A required original setup must be admitted.");
         private Task<AuthenticatedResourceActor> ActorAsync(CancellationToken token) => ActorPublishedAsync(token);
         private async Task<AuthenticatedResourceActor> ActorPublishedAsync(CancellationToken token) =>
             await _sources.AwaitAsync(_sources.Invoke(() => owner._profiles.GetCurrentAsync(token))).ConfigureAwait(false)
@@ -171,10 +198,10 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
                 throw new UnauthorizedAccessException("The original private destination scope changed during validation.");
             DemandLive();
         }
-        private async Task<IDeveloperProjectOriginalSetupPermission> AcquirePublishedAsync(Task begin, CancellationToken token)
+        private async Task<IDeveloperProjectOriginalSetupPermission?> AcquirePublishedAsync(Task begin, CancellationToken token)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-            return await _sources.RunToOriginalSettlementAsync(async () =>
+            return await _sources.RunToOriginalSettlementAsync<IDeveloperProjectOriginalSetupPermission?>(async () =>
             {
                 DemandLive(); if (intent.Validate() is { } invalid) throw new ArgumentException(invalid);
                 _scopeSource = _sources.Invoke(owner._scopes) ?? throw new InvalidOperationException("The actual journal-bound Files destination source is unavailable.");
@@ -206,6 +233,14 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
                     await _sources.AwaitAsync(Task.Delay(TimeSpan.FromSeconds(1), _stop.Token)).ConfigureAwait(false);
                     await ValidateSourcesAsync(_stop.Token).ConfigureAwait(false);
                     observed = await _sources.AwaitAsync(_sources.Invoke(() => owner._broker.ObservePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
+                }
+                if (allowDeclinedOutcome &&
+                    observed is { State: HomePreparedReviewState.RequestObserved,
+                        Request: { State: HomePermissionRequestState.Denied, ResultCode: "HOME_PERMISSION_DENIED" } denied }
+                    && string.Equals(denied.RequestId, _review.RequestId, StringComparison.Ordinal))
+                {
+                    lock (_gate) _scopes = [];
+                    return null; // no capability, setup step, or fabricated final journal ACK
                 }
                 if (observed.Request?.State != HomePermissionRequestState.Approved) throw new UnauthorizedAccessException("The original setup intent was not explicitly accepted.");
                 await ValidateSourcesAsync(_stop.Token).ConfigureAwait(false);
@@ -290,7 +325,7 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
                 }
                 catch (Exception cause) { _closing.Retain(cause); }
             }
-            foreach (var original in new Task[] { Acquisition }.Concat(validations))
+            foreach (var original in new Task[] { (Task?)_requiredAcquisition ?? Acquisition }.Concat(validations))
                 try { await _closing.AwaitAsync(original).ConfigureAwait(false); } catch (Exception cause) { _closing.Retain(cause); }
             Task[] stepCloses; lock (_gate) stepCloses = _stepCloseDrivers.ToArray();
             foreach (var actualClose in stepCloses)

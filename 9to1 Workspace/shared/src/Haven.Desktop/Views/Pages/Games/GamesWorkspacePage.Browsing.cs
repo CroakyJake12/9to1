@@ -673,12 +673,12 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
-                var buildReadDeclined = false;
+                var buildDecline = GamesBuildScriptHandoff.DeclinedApproval.None;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    buildReadDeclined = await OpenEditableCodeDocumentAsync(relative, token);
+                    buildDecline = await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
-                var summary = "Created " + relative + (buildReadDeclined
-                    ? "; Build access declined." : ". Existing files were preserved.") + paired;
+                var summary = "Created " + relative + (buildDecline != GamesBuildScriptHandoff.DeclinedApproval.None
+                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(buildDecline) : ". Existing files were preserved.") + paired;
                 Input("new-path").Text = "";
                 ContentsNotice(summary);
                 FocusContentsPath();
@@ -753,12 +753,12 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
-                var buildReadDeclined = false;
+                var buildDecline = GamesBuildScriptHandoff.DeclinedApproval.None;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    buildReadDeclined = await OpenEditableCodeDocumentAsync(relative, token);
+                    buildDecline = await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
-                Label("status", "Created " + relative + " in " + project.Name + (buildReadDeclined
-                    ? "; Build access declined." : " and opened it. Existing files were preserved.") + paired);
+                Label("status", "Created " + relative + " in " + project.Name + (buildDecline != GamesBuildScriptHandoff.DeclinedApproval.None
+                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(buildDecline) : " and opened it. Existing files were preserved.") + paired);
                 break;
             }
             case "contents-new-material":

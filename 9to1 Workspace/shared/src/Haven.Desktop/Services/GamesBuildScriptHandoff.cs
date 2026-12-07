@@ -11,7 +11,15 @@ internal static class GamesBuildScriptHandoff
         string gameRoot, string script, CancellationToken token) => Inspect(workspaces, gameRoot, script, token).Address;
 
     internal readonly record struct Resolution(AppContentAddress? Address, bool CanRegister);
-    internal readonly record struct OpenDecision(AppContentAddress? Address, bool ReadDeclined = false);
+    internal enum DeclinedApproval { None, Read, Setup }
+    internal readonly record struct OpenDecision(AppContentAddress? Address, DeclinedApproval Declined = DeclinedApproval.None);
+
+    internal static string DeclineNotice(DeclinedApproval result) => result switch
+    {
+        DeclinedApproval.Read => "Build access declined.",
+        DeclinedApproval.Setup => "Build registration declined. Reopen the script to edit it in Games.",
+        _ => throw new ArgumentOutOfRangeException(nameof(result))
+    };
 
     // Only the owning Games/Build composition gets this result, never a path-bearing URI.
     // A failed or ambiguous lookup must not trigger another canonical project registration.

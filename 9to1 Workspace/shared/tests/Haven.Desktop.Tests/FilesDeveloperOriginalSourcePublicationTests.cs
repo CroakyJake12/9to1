@@ -277,6 +277,49 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [LinuxPublicationFact]
+    public async Task Optional_Games_setup_decline_keeps_the_unstarted_journal_and_closes_without_replay()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "decline-game-setup")).FullName;
+        var source = Path.Combine(root, "Script.cs");
+        await File.WriteAllTextAsync(source, "// original independent source", token);
+        var graph = rig.Graph;
+        var workspace = (await graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var journal = graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var setups = graph.GetRequiredService<HomeDeveloperProjectSetupPermissionSource>();
+        var manual = new DeveloperManualProjectEntryAdapter(rig.Selections, rig.Reads,
+            graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>(), journal, setups,
+            graph.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(), rig.SavedStore,
+            (_, _) => Task.CompletedTask);
+        var id = workspace.Configuration.StoreId;
+        var folder = workspace.Configuration.AppFolders["write"].Value;
+        var operation = rig.Keep(manual.TryRegisterGamesFolderAsync(id, folder, root, token));
+        var read = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var setup = await rig.DecideNextAsync(operation, HomeDeveloperProjectSetupPermissionSource.SetupAction, HomeApprovalChoice.Decline);
+        Assert.Null(await operation);
+        Assert.True(manual.RetainedGamesSetupDeclined);
+        var setupId = Assert.IsType<Guid>(manual.RetainedSetupId);
+        var workspaceId = Assert.IsType<Guid>(manual.RetainedWorkspaceId);
+        var actor = Assert.IsType<AuthenticatedResourceActor>(await rig.Home.Profiles.GetCurrentAsync(token));
+        var checkpoint = Assert.IsType<DeveloperProjectSetupCheckpoint>(
+            await journal.ReadCheckpointAsync(setupId, actor, token));
+        Assert.All(checkpoint.Observations, step => Assert.Equal(DeveloperProjectSetupStepState.NotStarted, step.State));
+        Assert.False((await rig.SavedStore.GetAsync(workspaceId, token)).Succeeded);
+        Assert.Equal("// original independent source", await File.ReadAllTextAsync(source, token));
+        Assert.Equal(HomePermissionRequestState.Succeeded,
+            (await rig.Home.Permissions.ReadRequestObservationAsync(read.RequestId, token))!.State);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Home.Permissions.ReadRequestObservationAsync(setup.RequestId, token))!.State);
+        Assert.Null(await manual.TryRegisterGamesFolderAsync(id, folder, root, token));
+        Assert.Equal(setupId, manual.RetainedSetupId);
+        Assert.Equal(workspaceId, manual.RetainedWorkspaceId);
+        Assert.Equal(2, rig.Decisions.Count);
+        await rig.Keep(setups.CloseAndDrainOriginalSetupsAsync());
+        await rig.Keep(rig.Reads.CloseAndDrainOriginalReadsAsync());
+    }
+
+    [LinuxPublicationFact]
     public Task Accepted_create_uses_distinct_absent_write_and_cold_captured_read_preserves_exact_bytes() => Run(async rig =>
     {
         var source = await rig.OpenReadAsync();

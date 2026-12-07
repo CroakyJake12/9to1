@@ -52,6 +52,7 @@ public sealed class DeveloperManualProjectEntryAdapter(
     private bool _retainedCompletionConfirmed;   // positive terminal permission+READ completion proof for the retained attempt
     private bool _retainedCompletionUncertain;  // failure after acknowledged writes => explicit uncertain/blocked state
     private bool _retainedTemplateAttempt;
+    private bool _retainedGamesSetupDeclined;
 
     /// <summary>The retained once-created setup id of the current attempt, if any. Exposed to the
     /// visible landing so a partially effected attempt can be inspected rather than replaced.</summary>
@@ -60,6 +61,7 @@ public sealed class DeveloperManualProjectEntryAdapter(
     public Guid? RetainedWorkspaceId { get { lock (_gate) return _retainedWorkspaceId; } }
     /// <summary>The retained existing project root of the current attempt, if any.</summary>
     public string? RetainedProjectRoot { get { lock (_gate) return _retainedProjectRoot; } }
+    internal bool RetainedGamesSetupDeclined { get { lock (_gate) return _retainedGamesSetupDeclined; } }
     /// <summary>Registers the exact selected existing project root beneath the configured Files
     /// store as a fresh canonical workspace/project (no source copy, no overwrite), verifies the
     /// setup journal is fully acknowledged, and returns the saved project reference for the SAME
@@ -162,6 +164,8 @@ public sealed class DeveloperManualProjectEntryAdapter(
         var selection = await selections.SelectOriginalExistingProjectAsync(filesStoreId, root, token).ConfigureAwait(false);
         var destination = await scopes.CaptureOriginalDestinationAsync(filesStoreId, new HostedItemId(destinationFolderId), token).ConfigureAwait(false);
 
+        if (isRetry && allowDeclinedRead && RetainedGamesSetupDeclined) return null;
+
         // Generic manual retries preserve their established journal recovery path. Template retries
         // still acquire a fresh real capture and repeat the empty-target check before recovery.
         if (isRetry && preflight is null)
@@ -213,15 +217,30 @@ public sealed class DeveloperManualProjectEntryAdapter(
                 _retainedSetupId = setupId; _retainedWorkspaceId = workspaceId; _retainedProjectRoot = root;
                 _retainedCompletionConfirmed = false; _retainedCompletionUncertain = false;
                 _retainedTemplateAttempt = preflight is not null;
+                _retainedGamesSetupDeclined = false;
             }
             var prepared = await journal.PrepareExistingOriginalAsync(setupId,
                 destination.OriginalActor, destination.OriginalStoreId, destination.OriginalConfigurationDigest,
                 destination.OriginalFolderId, destination.OriginalFolderRevision, capture, workspaceId, 0,
                 Path.GetFileName(root), token).ConfigureAwait(false);
             await scopes.BindOriginalAsync(destination, prepared, capture, token).ConfigureAwait(false);
-            permission = await (presentReview is not null && permissions is HomeDeveloperProjectSetupPermissionSource homeSetup
-                ? homeSetup.AcquireOriginalAsync(prepared.Intent, capture, token, presentReview)
-                : permissions.AcquireOriginalAsync(prepared.Intent, capture, token)).ConfigureAwait(false);
+            if (presentReview is not null && permissions is HomeDeveloperProjectSetupPermissionSource homeSetup)
+                permission = allowDeclinedRead
+                    ? await homeSetup.TryAcquireOriginalExistingProjectSetupAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false)
+                    : await homeSetup.AcquireOriginalAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false);
+            else permission = await permissions.AcquireOriginalAsync(prepared.Intent, capture, token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The required setup owner did not return a permission.");
+            if (permission is null)
+            {
+                if (!allowDeclinedRead) throw new InvalidOperationException("The required original setup did not return a permission.");
+                // Denial happened before capability acquisition and before any effect. Join
+                // the admitted READ, but keep the same prepared journal and identities.
+                await CloseSuccessCustodyAsync(null, read).ConfigureAwait(false);
+                read = null;
+                lock (_gate)
+                    if (IsSameRetainedAttempt(setupId, workspaceId, root)) _retainedGamesSetupDeclined = true;
+                return null;
+            }
 
             FilesDeveloperOriginalFolderSetupProducer.WorkspaceMetadataStep? savedStep = null;
             foreach (var step in prepared.Intent.Steps)
