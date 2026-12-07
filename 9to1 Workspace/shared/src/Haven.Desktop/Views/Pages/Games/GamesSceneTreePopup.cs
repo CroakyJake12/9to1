@@ -52,7 +52,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private TopLevel? _owner;
     private IInputElement? _restoreFocus;
     private IPointer? _dragPointer;
-    private Point _dragOrigin;
+    private PixelPoint _dragOrigin;
     private double _dragStartX, _dragStartY;
     private double _width = 240;
     private bool _open, _dismissing, _disposed;
@@ -361,7 +361,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         // remaining header surface, which is the drag affordance the owner asked for.
         if (e.Source is Visual source && IsCommandControl(source)) return;
         _dragPointer = e.Pointer;
-        _dragOrigin = e.GetPosition(_owner ?? TopLevel.GetTopLevel(_header));
+        _dragOrigin = _header.PointToScreen(e.GetPosition(_header));
         _dragStartX = _popup.HorizontalOffset;
         _dragStartY = _popup.VerticalOffset;
         e.Pointer.Capture(_header);
@@ -373,7 +373,8 @@ internal sealed class GamesSceneTreePopup : IDisposable
         Visual? current = source;
         while (current is not null)
         {
-            if (current is Button or ToggleButton) return true;
+            if (current is Button button) return button.Name != "games-scene-tree-drag";
+            if (current is ToggleButton) return true;
             current = current.GetVisualParent();
         }
         return false;
@@ -382,11 +383,14 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private void OnHeaderPointerMoved(object? sender, PointerEventArgs e)
     {
         if (!_open || _dragPointer is null || !ReferenceEquals(e.Pointer, _dragPointer)) return;
-        var origin = TopLevel.GetTopLevel(_header);
-        if (origin is null) return;
-        var point = e.GetPosition(origin);
-        _popup.HorizontalOffset = Math.Max(0, _dragStartX + (point.X - _dragOrigin.X));
-        _popup.VerticalOffset = Math.Max(0, _dragStartY + (point.Y - _dragOrigin.Y));
+        if (TopLevel.GetTopLevel(_header) is not { } surface) return;
+        // Screen coordinates stay stable while the popup moves under the pointer.
+        var point = _header.PointToScreen(e.GetPosition(_header));
+        var scale = Math.Max(.01, _owner?.RenderScaling ?? surface.RenderScaling);
+        var maxX = Math.Max(0, _anchor.Bounds.Width - _frame.Width);
+        var maxY = Math.Max(0, _anchor.Bounds.Height - _frame.Bounds.Height);
+        _popup.HorizontalOffset = Math.Clamp(_dragStartX + (point.X - _dragOrigin.X) / scale, 0, maxX);
+        _popup.VerticalOffset = Math.Clamp(_dragStartY + (point.Y - _dragOrigin.Y) / scale, 0, maxY);
         e.Handled = true;
     }
 

@@ -144,8 +144,8 @@
               </Container>
               </Container>
 
-              <Container Row="1" Type="Grid" ColumnSizes="Auto 1fr Auto" Padding="10 1 10 4" CellGap="6" id="games-viewport-tools-band">
-                <Button id="games-outliner-toggle" Column="0" Content="Scene Tree" Padding="9 3" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
+              <Container Row="1" Type="Grid" ColumnSizes="94 1fr 94" Padding="10 1 10 4" CellGap="6" id="games-viewport-tools-band">
+                <Button id="games-outliner-toggle" Column="{Binding Games.SceneTreeLauncherColumn}" Content="Scene Tree" Padding="9 3" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
                   <Container Type="Horizontal Stack" CellGap="3" Padding="5" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}" AccessibleName="Scene tools" Column="1" id="games-auto-102">
                     <Button id="games-tool-select" Content="Select" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Select (Q)" AccessibleName="Select tool" Selected="{Binding Games.ToolSelect}" />
                     <Button id="games-tool-pan" Content="Pan" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Tooltip="Drag to move around the scene without moving objects" AccessibleName="Pan tool" Selected="{Binding Games.ToolPan}" IsVisible="{Binding Games.PanAvailable}" />

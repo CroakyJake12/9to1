@@ -157,7 +157,15 @@ internal sealed partial class GamesWorkspacePage
         Number("hud-height").Minimum = 0;
         foreach (var key in AuthoringActions.Where(x => x != "apply-viewport"))
         {
-            var button = new Button(); Mount(key, button);
+            var button = new Button();
+            if (key == "toggle-outliner")
+            {
+                // The authored launcher predates the dispatch key. Bind the visible button,
+                // keeping its existing identity for focus restoration and accessibility.
+                _controls[key] = button;
+                _loader.BindAuthoredControl("games-outliner-toggle", _ => button);
+            }
+            else Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
         Mount("hierarchy-resize", new GamesPanelSplitter(Avalonia.Layout.Orientation.Horizontal, invert: false)
@@ -295,7 +303,12 @@ internal sealed partial class GamesWorkspacePage
         var viewportFrame = AuthoredControl("games-scene-viewport-frame");
         if (treeHost is not null && treeHeader is not null && viewportFrame is not null)
             _sceneTreePopup = new GamesSceneTreePopup(treeHost, treeHeader, viewportFrame,
-                () => _treePinned, side => { _treeSide = side; PersistLayoutPreference(); },
+                () => _treePinned, side =>
+                {
+                    _treeSide = side;
+                    _bindings.Set("Games.SceneTreeLauncherColumn", side == "right" ? 2 : 0);
+                    PersistLayoutPreference();
+                },
                 toggle: AuthoredControl("games-outliner-toggle"), dismissed: OnSceneTreeDismissed);
         ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
         {
@@ -1339,6 +1352,7 @@ internal sealed partial class GamesWorkspacePage
         var floating = IsAuthoring && _showOutliner && _sceneTreePopup is not null
             && (_enginePreview || _authoringVisible);
         _bindings.Set("Games.SceneTreeFloating", floating);
+        _bindings.Set("Games.SceneTreeLauncherColumn", _treeSide == "right" ? 2 : 0);
         CuiPropertyPresentation.Set(_controls["scene-tree-pin"], "Selected", _treePinned,
             CuiPropertyLevel.Instance, "Games", order: 2);
         ToolTip.SetTip(_controls["scene-tree-pin"], _treePinned
