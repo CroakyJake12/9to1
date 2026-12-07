@@ -1326,6 +1326,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             await page.ActivateAsync(token);
             window = new Window { Width = 1440, Height = 900, Content = page }; window.Show();
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            bool Mounted(Control item) => item.IsEffectivelyVisible && item.GetVisualAncestors().Contains(window);
             var explorer = WorkbenchControl<Control>(page, "dev-explorer-section");
             var explorerToolbar = WorkbenchControl<Control>(page, "dev-explorer-toolbar");
             var search = WorkbenchControl<Button>(page, "dev-explorer-search-toggle");
@@ -1336,12 +1337,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(explorer, WorkbenchControl<Control>(page, "dev-explorer-search-inline").GetVisualAncestors());
             Assert.True(WorkbenchControl<Control>(page, "dev-explorer-search-inline").IsEffectivelyVisible);
-            Assert.True(WorkbenchControl<Control>(page, "dev-file-navigation-query").IsEffectivelyVisible);
-            Assert.False(WorkbenchControl<Control>(page, "dev-search-query").IsEffectivelyVisible);
+            Assert.True(Mounted(WorkbenchControl<Control>(page, "dev-file-navigation-query")));
+            Assert.False(Mounted(WorkbenchControl<Control>(page, "dev-search-query")));
             await page.DispatchAsync("dev.layout.search-contents", null, token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.False(WorkbenchControl<Control>(page, "dev-file-navigation-query").IsEffectivelyVisible);
-            Assert.True(WorkbenchControl<Control>(page, "dev-search-query").IsEffectivelyVisible);
+            Assert.False(Mounted(WorkbenchControl<Control>(page, "dev-file-navigation-query")));
+            Assert.True(Mounted(WorkbenchControl<Control>(page, "dev-search-query")));
             Assert.True(WorkbenchControl<Control>(page, "dev-source-path").IsEffectivelyVisible);
             await page.DispatchAsync("dev.layout.explorer-create", null, token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
