@@ -12,7 +12,7 @@ public sealed class GamesBuildScriptHandoffTests
         var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sample-game"));
         var saved = Project(root);
         var other = Project(root + "-copy");
-        var address = GamesBuildScriptHandoff.Resolve([saved, other], root, "Scripts/Main.cs", default);
+        var address = GamesBuildScriptHandoff.Resolve([saved, other], root, "Scripts/Main.cs", TestContext.Current.CancellationToken);
         var parsed = BuildBrowseAppContentAddress.Parse(Assert.IsType<Haven.Core.AppContentAddress>(address));
         Assert.True(parsed.IsManualProject);
         Assert.Equal(saved.WorkspaceId, parsed.ProjectReference!.WorkspaceId);
@@ -25,25 +25,25 @@ public sealed class GamesBuildScriptHandoffTests
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sample-game"));
         var saved = Project(root);
-        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root + "-other", "Main.cs", default));
-        Assert.Null(GamesBuildScriptHandoff.Resolve([saved, Project(root)], root, "Main.cs", default));
-        Assert.Null(GamesBuildScriptHandoff.Resolve([Project(root, "remote")], root, "Main.cs", default));
-        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root, "../Main.cs", default));
-        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root, "shader.gdshader", default));
+        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root + "-other", "Main.cs", TestContext.Current.CancellationToken));
+        Assert.Null(GamesBuildScriptHandoff.Resolve([saved, Project(root)], root, "Main.cs", TestContext.Current.CancellationToken));
+        Assert.Null(GamesBuildScriptHandoff.Resolve([Project(root, "remote")], root, "Main.cs", TestContext.Current.CancellationToken));
+        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root, "../Main.cs", TestContext.Current.CancellationToken));
+        Assert.Null(GamesBuildScriptHandoff.Resolve([saved], root, "shader.gdshader", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public void Only_an_exact_unregistered_authored_csharp_selection_can_request_registration()
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "new-authored-game"));
-        Assert.True(GamesBuildScriptHandoff.Inspect([Project(root + "-copy")], root, "Scripts/Main.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root), Project(root)], root, "Main.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root, "remote")], root, "Main.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Main.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/mono/Generated.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "/tmp/Main.cs", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "shader.gdshader", default).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root)], root, "Main.cs", default).CanRegister);
+        Assert.True(GamesBuildScriptHandoff.Inspect([Project(root + "-copy")], root, "Scripts/Main.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root), Project(root)], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root, "remote")], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Main.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/mono/Generated.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "/tmp/Main.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "shader.gdshader", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([Project(root)], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);
     }
 
     private static DeveloperWorkspace Project(string path, string environment = "local")
