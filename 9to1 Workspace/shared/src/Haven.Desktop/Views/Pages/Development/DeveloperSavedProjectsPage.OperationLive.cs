@@ -17,14 +17,46 @@ public sealed partial class DeveloperSavedProjectsPage
         var path = Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE");
         if (path is null || !Path.IsPathFullyQualified(path) || Path.GetFileName(path) != "DeveloperLanding.cui") return;
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
-        string? observed = null, completed = baseline;
+        string? completed = baseline;
         long detected = 0;
         var busy = false;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        const string debounceSetting = "HAVEN_OPERATION_LIVE_DEBOUNCE_MS";
+        var debounce = int.TryParse(Environment.GetEnvironmentVariable(debounceSetting), out var ms)
+            ? Math.Clamp(ms, 20, 500) : 32;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(debounce) };
+        FileSystemWatcher watcher;
+        try
+        {
+            watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!, Path.GetFileName(path))
+            { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("ERROR — Live Reload Stalled | LR009: cannot watch the selected CUI source.");
+            return;
+        }
+        var heartbeat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        void Schedule()
+        {
+            if (!IsCurrent(generation)) return;
+            detected = Stopwatch.GetTimestamp();
+            timer.Stop(); timer.Start();
+        }
+        void Queue() => Dispatcher.UIThread.Post(Schedule, DispatcherPriority.Normal);
+        watcher.Changed += (_, _) => Queue();
+        watcher.Created += (_, _) => Queue();
+        watcher.Renamed += (_, _) => Queue();
+        watcher.Error += (_, _) => Queue(); // Recover from missed events by reading the exact selected file again.
+        heartbeat.Tick += (_, _) =>
+        {
+            if (IsCurrent(generation)) return;
+            timer.Stop(); heartbeat.Stop(); watcher.Dispose();
+        };
         timer.Tick += async (_, _) =>
         {
             if (!IsCurrent(generation)) { timer.Stop(); return; }
             if (busy || _host is null) return;
+            timer.Stop();
             var buttons = _host.GetVisualDescendants().OfType<Button>().Where(control =>
                 AutomationProperties.GetAutomationId(control) == DeveloperLandingLiveCompiler.ButtonId && control.IsVisible).Take(2).ToArray();
             if (buttons.Length != 1) return;
@@ -33,12 +65,6 @@ public sealed partial class DeveloperSavedProjectsPage
             try
             {
                 var source = await Task.Run(() => ReadLiveSource(path));
-                if (source != observed)
-                {
-                    observed = source;
-                    detected = Stopwatch.GetTimestamp();
-                    return;
-                }
                 if (source is null || source == completed || !IsCurrent(generation)) return;
                 var outcome = await Task.Run(() => DeveloperLandingLiveCompiler.Compile(baseline, source));
                 if (!IsCurrent(generation) || !_host.GetVisualDescendants().Contains(button)) return;
@@ -70,11 +96,21 @@ public sealed partial class DeveloperSavedProjectsPage
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 // The source may be atomically replaced. Do not change the running component.
-                observed = null;
+                // The watcher will signal a complete write or rename.
             }
             finally { busy = false; }
         };
-        timer.Start();
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            heartbeat.Start();
+            Schedule(); // Apply a valid saved edit when reopening the debug page.
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            watcher.Dispose();
+            Console.Error.WriteLine("ERROR — Live Reload Stalled | LR009: cannot watch the selected CUI source.");
+        }
     }
 
     private static string? ReadLiveSource(string path)
