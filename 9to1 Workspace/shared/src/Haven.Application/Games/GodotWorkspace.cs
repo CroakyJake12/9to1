@@ -8,7 +8,12 @@ public sealed record GodotProjectFile(string RelativePath, GodotFileKind Kind, l
 public sealed record GodotProjectSnapshot(string Root, string Name, string? MainScene,
     IReadOnlyList<GodotProjectFile> Files, bool Truncated, IReadOnlyList<string>? Directories = null);
 public sealed record GodotSourceSnapshot(string RelativePath, string Text, string Sha256, bool Utf8Bom);
-public sealed record GodotRunResult(GodotLaunchMode Mode, int ProcessId, int ExitCode, string Output, bool Stopped, bool OutputTruncated = false);
+public sealed record GodotRunResult(GodotLaunchMode Mode, int ProcessId, int ExitCode, string Output, bool Stopped, bool OutputTruncated = false)
+{
+    /// <summary>The owned process returned the expected termination status after Games issued its kill.
+    /// A Stop request made after the engine exited does not qualify.</summary>
+    public bool ExpectedStopExit { get; init; }
+}
 /// <summary>Original encoded image bytes with bounded header dimensions; the UI owns decoding and disposal.</summary>
 public sealed record GodotAssetPreview(string RelativePath, string MimeType, byte[] Bytes, int Width, int Height);
 /// <summary>A live, owned native child window and its current pixel dimensions, held for the entire play process.</summary>

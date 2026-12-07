@@ -242,7 +242,12 @@ internal static class GamesNativeProjectTaskEditValidation
             await GamesEmbeddedWindowEvidence.VerifyStoppedAsync(activeRuntime, token);
             run = runs.RequireSingle(GodotLaunchMode.Run);
             Require(run.Stopped && run.ExitCode is not null, "The actual engine Stop did not settle its retained process.");
+            Require(Label("status")?.Contains("stopped on request.", StringComparison.Ordinal) == true
+                && Label("status")?.Contains("exit code", StringComparison.Ordinal) == false,
+                "Intentional Stop should not present the expected Linux kill status as an engine failure.");
             runtimeOutput = Output();
+            Require(runtimeOutput.Contains("Games stopped the owned process (exit code 137).", StringComparison.Ordinal),
+                "Run output must retain the raw stop exit code for troubleshooting.");
             Require(runtimeOutput.Split('\n').Any(line => line.TrimEnd('\r') == context.ExpectedOutput)
                 && GodotDiagnostics.Parse(runtimeOutput).ErrorCount == 0
                 && Label("diagnostic-summary")?.Contains("incomplete", StringComparison.OrdinalIgnoreCase) != true,

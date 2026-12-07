@@ -19,6 +19,7 @@ public sealed class GodotProcessRunner
         internal Process Process { get; } = process;
         internal CancellationTokenSource DrainCancellation { get; } = new();
         internal bool Stopped { get; set; }
+        internal bool KillIssued { get; set; }
         internal GodotLaunchMode Mode { get; } = mode;
         internal bool ReadyToPause { get; set; } = readyToPause;
         internal bool Paused { get; set; }
@@ -418,7 +419,16 @@ public sealed class GodotProcessRunner
             if (attachmentFailure is not null)
                 throw new InvalidOperationException("The game could not attach to the native Games viewport. The owned process was stopped: "
                     + attachmentFailure.Message, attachmentFailure);
-            lock (_gate) return new(mode, pid, process.ExitCode, output.ToString(), run.Stopped, outputTruncated);
+            lock (_gate)
+            {
+                var exitCode = process.ExitCode;
+                return new(mode, pid, exitCode, output.ToString(), run.Stopped, outputTruncated)
+                {
+                    // 128 + SIGKILL on Linux. A spontaneous exit with the same value
+                    // remains an ordinary engine failure, not an acknowledged Stop.
+                    ExpectedStopExit = run.KillIssued && OperatingSystem.IsLinux() && exitCode == 128 + 9
+                };
+            }
         }
         finally
         {
@@ -456,9 +466,16 @@ public sealed class GodotProcessRunner
     {
         run.Stopped = true;
         run.Paused = false;
+        // Cancel can enter here before the explicit Stop call. Let the first
+        // successful kill finish draining output instead of truncating it.
+        if (run.KillIssued) return;
         try
         {
-            if (!run.Process.HasExited) run.Process.Kill(entireProcessTree: true);
+            if (!run.Process.HasExited)
+            {
+                run.Process.Kill(entireProcessTree: true);
+                run.KillIssued = true;
+            }
             else run.DrainCancellation.Cancel();
         }
         catch (InvalidOperationException) { run.DrainCancellation.Cancel(); }

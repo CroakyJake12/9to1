@@ -246,16 +246,18 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         Assert.Equal(edited, File.ReadAllText(Path.Combine(rig.Root, "main.tscn")));
     }
 
-    [Fact(SkipUnless = nameof(IsLinux), Skip = "Real Linux child-process fixture; this is not a Godot engine qualification.")]
-    public async Task Real_child_output_and_nonzero_exit_are_retained()
+    [Theory(SkipUnless = nameof(IsLinux), Skip = "Real Linux child-process fixture; this is not a Godot engine qualification.")]
+    [InlineData(7)]
+    [InlineData(137)]
+    public async Task Real_child_output_and_nonzero_exit_are_retained(int expectedExitCode)
     {
         using var rig = new Rig();
         var executable = Path.Combine(rig.Root, "fixture-engine");
-        File.WriteAllText(executable, "#!/bin/sh\nprintf 'standard output\\n'\nprintf 'script error\\n' >&2\nexit 7\n");
+        File.WriteAllText(executable, $"#!/bin/sh\nprintf 'standard output\\n'\nprintf 'script error\\n' >&2\nexit {expectedExitCode}\n");
         if (OperatingSystem.IsLinux()) File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var runner = new GodotProcessRunner();
         var result = await runner.RunAsync(executable, rig.Root, GodotLaunchMode.Check, token: TestContext.Current.CancellationToken);
-        Assert.Equal(7, result.ExitCode); Assert.False(result.Stopped); Assert.True(result.ProcessId > 0);
+        Assert.Equal(expectedExitCode, result.ExitCode); Assert.False(result.Stopped); Assert.False(result.ExpectedStopExit); Assert.True(result.ProcessId > 0);
         Assert.Contains("standard output", result.Output); Assert.Contains("script error", result.Output);
         Assert.False(runner.IsRunning);
     }
@@ -293,7 +295,8 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         }
         finally { runner.Stop(); }
         var result = await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Assert.True(result.Stopped); Assert.NotEqual(0, result.ExitCode); Assert.False(runner.IsRunning);
+        Assert.True(result.Stopped); Assert.Equal(137, result.ExitCode); Assert.True(result.ExpectedStopExit);
+        Assert.False(runner.IsRunning);
     }
 
     [Theory(SkipUnless = nameof(IsLinux), Skip = "Real Linux inherited-pipe fixture; this is not a Godot engine qualification.")]
@@ -332,6 +335,7 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
             var result = await run.WaitAsync(intervention == "timeout" ? TimeSpan.FromSeconds(5) : TimeSpan.FromSeconds(1.5), token);
             Assert.Equal(0, result.ExitCode);
             Assert.Equal(intervention != "timeout", result.Stopped);
+            Assert.False(result.ExpectedStopExit);
             Assert.True(result.OutputTruncated);
             Assert.Contains("parent output retained", result.Output);
             Assert.Contains("Output capture incomplete", result.Output);

@@ -1265,7 +1265,9 @@ internal sealed partial class GamesWorkspacePage
     private void PresentRunResult(GodotRunResult result)
     {
         _receivingRunOutput = false;
-        Input("output").Text = result.Output;
+        Input("output").Text = result.ExpectedStopExit
+            ? result.Output + $"\n[9to1] Games stopped the owned process (exit code {result.ExitCode}).\n"
+            : result.Output;
         var report = GodotDiagnostics.Parse(result.Output);
         var diagnostics = report.Diagnostics.Select(x => new DiagnosticChoice(x)).ToArray();
         Select("diagnostics").ItemsSource = diagnostics;
@@ -1276,9 +1278,11 @@ internal sealed partial class GamesWorkspacePage
         if (report.Truncated) summary += " Diagnostic list capped; counts are incomplete.";
         if (result.OutputTruncated) summary += " Output capture is incomplete; some diagnostics may be absent.";
         Label("diagnostic-summary", summary);
-        var completion = result.Stopped
-            ? $"Run output ({result.Mode}): stopped on request. Process exit code {result.ExitCode}."
-            : $"Run output ({result.Mode}): exited with code {result.ExitCode}.";
+        var completion = result.ExpectedStopExit
+            ? $"Run output ({result.Mode}): stopped on request."
+            : result.Stopped
+                ? $"Run output ({result.Mode}): engine exited with code {result.ExitCode}; a Stop was requested."
+                : $"Run output ({result.Mode}): exited with code {result.ExitCode}.";
         Label("status", completion + " " +
             (report.ErrorCount > 0 ? $"{report.ErrorCount} reported errors require attention."
                 : result.Stopped ? "The owned run has ended." : "Review diagnostics and the actual game behaviour."));
