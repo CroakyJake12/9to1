@@ -42,7 +42,7 @@
           <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
         </Container>
       </Container>
-      <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="1fr Auto" Row="1" Background="{Resource CuiTransparentBrush}">
+      <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
         <Container id="dev-explorer-section" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="10 12" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutExplorerVisible}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container id="dev-explorer-toolbar" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="4" Padding="0 2">
             <Text Text="Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -237,12 +237,12 @@
             </Container>
           </Container>
         </Container>
-        <Container id="dev-test-section" Type="Grid" RowSizes="Auto 1fr" Column="{Binding LayoutTestColumn}" IsVisible="{Binding LayoutTestVisible}" Background="{Resource CuiPanelBrush}" Padding="14" Margin="6 0" CornerRadius="12">
+        <Container id="dev-test-section" Type="Grid" RowSizes="Auto 1fr" Column="{Binding LayoutTestColumn}" Row="{Binding LayoutTestRow}" IsVisible="{Binding LayoutTestVisible}" Background="{Resource CuiPanelBrush}" Padding="14" Margin="6 0" CornerRadius="12">
           <Text Text="{Binding OperationLiveTestStatus}" FontSize="15" FontWeight="SemiBold" />
           <Object id="dev-native-live-test-target" Type="DeveloperOperationLiveTestTarget" Row="1"
                   IsVisible="{Binding OperationLiveTestConnected}" AccessibleName="Running isolated application" />
           <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310" IsVisible="{Binding OperationLiveTestUnavailable}">
-            <Text Text="Run starts a console target. It doesn’t connect a live preview." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Text="Run target sends output to the console. A static CUI preview does not run the app." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Button id="dev-test-open-static-cui" action="dev.layout.preview-from-test" Content="Open CUI Draft Preview" MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding CanAnalyzeCuiDraft}" />
 
           </Container>
@@ -416,7 +416,7 @@
             <Button id="dev-switch-branch" action="dev.switch-branch" content="Switch branch" />
           </Container>
         </Container>
-        <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="1" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">
+        <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="{Binding LayoutOutputRow}" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">
           <Container id="dev-console-tab-strip" Type="Wrap" CellGap="3" Padding="12 0" MinHeight="36">
             <Button Content="Output" Action="dev.layout.output" id="dev-output-output" Selected="{Binding LayoutOutputSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
             <Button Content="Problems" Action="dev.layout.problems" id="dev-output-problems" Selected="{Binding LayoutProblemsSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />

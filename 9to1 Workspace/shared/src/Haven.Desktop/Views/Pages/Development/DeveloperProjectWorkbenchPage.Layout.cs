@@ -10,6 +10,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool _workbenchTools, _workbenchExplorerHidden, _workbenchSearchContents;
     private bool _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
+    private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, SingleExplorerWidth = 800;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
 
     private bool TryGetWorkbenchLayoutValue(string path, out object? value)
@@ -19,10 +20,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var split = _workbenchPanel == "split";
         var test = _workbenchPanel == "test";
         var workspace = code || split || test;
-        var explorer = !_workbenchExplorerHidden && _workbenchWidth >= (split ? 1050 : 800);
+        var splitAcross = split && _workbenchWidth >= SplitSideBySideWidth;
+        var splitDown = split && !splitAcross;
+        var explorer = !_workbenchExplorerHidden && _workbenchWidth >= (split ? SplitExplorerWidth : SingleExplorerWidth);
         var offset = workspace && explorer ? 1 : 0;
-        var columns = offset + (split ? 2 : 1);
-        var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? 232 : 0)) / (split ? 2 : 1);
+        var columns = offset + (splitAcross ? 2 : 1);
+        // At laptop widths the source editor gets the entire available width. The
+        // small no-target notice should not displace a second editor-sized pane.
+        var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? 232 : 0)) * (splitAcross ? 0.6 : 1);
         var compactEditorHeader = editorWidth < 560;
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
@@ -31,9 +36,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         value = path switch
         {
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
-            "LayoutMainColumns" => (offset == 1 ? "232 " : "") + (split ? "1fr 1fr" : "1fr"),
+            "LayoutMainColumns" => (offset == 1 ? "232 " : "") + (splitAcross ? "3fr 2fr" : "1fr"),
+            "LayoutMainRows" => splitDown ? _operationLiveTestView is null ? "1fr Auto Auto" : "3fr 2fr Auto" : "1fr Auto",
             "LayoutEditorColumn" => offset,
-            "LayoutTestColumn" => offset + (split ? 1 : 0),
+            "LayoutTestColumn" => offset + (splitAcross ? 1 : 0),
+            "LayoutTestRow" => splitDown ? 1 : 0,
+            "LayoutOutputRow" => splitDown ? 2 : 1,
             "LayoutConsoleSpan" => columns,
             "LayoutSideRowSpan" => 1,
             "LayoutOutputColumn" => 0,
@@ -120,7 +128,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.test": _workbenchPanel = "test"; _workbenchTools = false; break;
                     case "dev.layout.toggle-tools": _workbenchTools = !_workbenchTools; break;
                     case "dev.layout.toggle-explorer":
-                        if (_workbenchWidth < (_workbenchPanel == "split" ? 1050 : 800))
+                        if (_workbenchWidth < (_workbenchPanel == "split" ? SplitExplorerWidth : SingleExplorerWidth))
                         {
                             _workbenchPanel = _workbenchPanel == "files" ? "code" : "files";
                             _workbenchExplorerHidden = false;

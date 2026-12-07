@@ -1440,7 +1440,22 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     Assert.Same(nativeEditor, WorkbenchControl<TextBox>(page, "dev-code-editor"));
                     Assert.Equal(expectedDraft, nativeEditor.Text);
-                    AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Control>(page, "dev-test-section"));
+                    var splitTest = WorkbenchControl<Control>(page, "dev-test-section");
+                    var splitEditor = WorkbenchControl<Control>(page, "dev-editor-section");
+                    AssertWorkbenchControlInsideViewport(page, splitTest);
+                    AssertWorkbenchControlInsideViewport(page, nativeEditor);
+                    var testTopLeft = splitTest.TranslatePoint(default, page)!.Value;
+                    var editorTopLeft = splitEditor.TranslatePoint(default, page)!.Value;
+                    if (size.Width == 720)
+                    {
+                        Assert.True(testTopLeft.Y + 1 >= editorTopLeft.Y + splitEditor.Bounds.Height);
+                        Assert.True(nativeEditor.Bounds.Width > 600, "Code must not be squeezed into half the compact viewport.");
+                    }
+                    else
+                    {
+                        Assert.True(testTopLeft.X + 1 >= editorTopLeft.X + splitEditor.Bounds.Width);
+                        Assert.True(splitEditor.Bounds.Width > splitTest.Bounds.Width, "Side-by-side editing must prioritise the code pane.");
+                    }
                     CaptureMode("split", size);
                     await page.DispatchAsync("dev.layout.test", null, token);
                     window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
