@@ -502,6 +502,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                 throw new InvalidOperationException("The scene changed on disk. Reload and review it before starting the engine.");
                             _leavePreviewAfterEngine = false;
                             _enginePreview = true; Present();
+                            // C# gameplay loads from a built assembly, so a first
+                            // Play builds the project before the engine starts.
+                            await PrepareCsharpGameplayAsync(runCancellation.Token);
                             var deadline = DateTime.UtcNow.AddSeconds(8);
                             while (!_embeddedHost.IsReady && DateTime.UtcNow < deadline)
                                 await Task.Delay(25, runCancellation.Token);
@@ -948,8 +951,19 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private IStorageProvider Picker() => TopLevel.GetTopLevel(this)?.StorageProvider
         ?? throw new InvalidOperationException("The native file picker is unavailable.");
     private GodotProjectSnapshot Project() => _project ?? throw new InvalidOperationException("Open a game project first.");
-    private string Executable() => _preferences.Executable ?? throw new InvalidOperationException(
-        "No installed game engine was found automatically. Choose one from Engine override in the Run output drawer, then run the project.");
+    private string Executable()
+    {
+        // C# gameplay needs a distribution with its managed runtime, while an
+        // ordinary project keeps the saved engine choice. Resolution never rewrites
+        // that saved choice, and a missing compatible engine is reported here.
+        var requiresCsharp = _project is { } project && GamesCsharpGameplay.IsGameplayProject(project);
+        var executable = GodotProcessRunner.FindCompatibleExecutable(_preferences.Executable, requiresCsharp);
+        if (executable is not null) return executable;
+        throw new InvalidOperationException(requiresCsharp
+            ? "This project has C# gameplay, but no .NET-enabled game engine is installed. " +
+                "Install the .NET build of the game engine, or choose one from Engine override in the Run output drawer, then Play again."
+            : "No installed game engine was found automatically. Choose one from Engine override in the Run output drawer, then run the project.");
+    }
     private void DemandSaved()
     { if (HasDirtySource) throw new InvalidOperationException("Save the current draft before leaving it or running the disk version. If saving conflicts, copy your draft to preserve it before resolving the external change."); }
     private void DemandUnchangedSource(long revision)

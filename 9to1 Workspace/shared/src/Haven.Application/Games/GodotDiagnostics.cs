@@ -35,7 +35,15 @@ public static class GodotDiagnostics
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".godot", ".git", ".svn", ".import", "node_modules", "bin", "obj", ".9to1" };
 
-    public static GodotDiagnosticReport Parse(string output)
+    /// <summary>Interpret bounded engine output. A reported location is navigable
+    /// only when it is already a safe project-relative path.</summary>
+    public static GodotDiagnosticReport Parse(string output) => Parse(output, null);
+
+    /// <summary>Interpret bounded engine or compiler output. A C# compiler reports
+    /// the absolute path of a source file; a path inside the admitted project maps
+    /// to its project-relative form so the message can open that source. Any other
+    /// path stays unlocated rather than being presented as project content.</summary>
+    public static GodotDiagnosticReport Parse(string output, string? projectRoot)
     {
         ArgumentNullException.ThrowIfNull(output);
         var truncated = output.Length > MaximumOutputCharacters;
@@ -56,6 +64,8 @@ public static class GodotDiagnostics
             if (compiler.Success)
             {
                 var path = SafeProjectRelativePath(compiler.Groups["path"].Value);
+                if (path is null && projectRoot is not null)
+                    path = ProjectRelative(projectRoot, compiler.Groups["path"].Value);
                 var number = PositiveLine(compiler.Groups["line"].Value);
                 diagnostic = new(compiler.Groups["severity"].Value.Equals("error", StringComparison.OrdinalIgnoreCase)
                     ? GodotDiagnosticSeverity.Error : GodotDiagnosticSeverity.Warning,
@@ -130,6 +140,26 @@ public static class GodotDiagnostics
         var parts = reference.Split('/');
         if (parts.Any(x => x is "" or "." or ".." || ExcludedDirectories.Contains(x))) return null;
         return reference;
+    }
+
+    /// <summary>A compiler may name the absolute source path. Only a file inside the
+    /// admitted project becomes project-relative; a sibling or a parent escape stays
+    /// unlocated. This map reads no file, and opening a mapped source still passes
+    /// the project's own linked-path and exclusion checks.</summary>
+    private static string? ProjectRelative(string root, string reported)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(reported)) return null;
+            var relative = Path.GetRelativePath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
+                Path.GetFullPath(reported));
+            if (Path.IsPathRooted(relative) || relative is "." or ".."
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+            relative = relative.Replace(Path.DirectorySeparatorChar, '/');
+            return SafeProjectRelativePath(relative) == relative ? relative : null;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
+        { return null; }
     }
 
     private static (string? Path, int? Line) Location(string text)

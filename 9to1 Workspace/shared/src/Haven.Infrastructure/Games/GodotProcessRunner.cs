@@ -76,6 +76,11 @@ public sealed class GodotProcessRunner
     private bool CanPauseCore(RunState run) => _pauseAvailable && run.Mode == GodotLaunchMode.Run
         && run.ReadyToPause && !run.Stopped && !run.Process.HasExited;
 
+    /// <summary>The managed runtime directory a .NET-enabled engine distribution
+    /// ships beside its executable. Its absence is proof that this exact build
+    /// cannot load a C# script, whatever its version string says.</summary>
+    public const string ManagedRuntimeDirectory = "GodotSharp";
+
     public static string? FindExecutable()
     {
         foreach (var candidate in EnumerateExecutableCandidates())
@@ -141,6 +146,89 @@ public sealed class GodotProcessRunner
                 yield return entry;
             }
         }
+    }
+
+    /// <summary>True only when this exact engine distribution ships its managed
+    /// runtime. The check is structural so a custom build with the official version
+    /// string is not mistaken for a .NET build, and a linked launcher resolves to
+    /// the distribution it actually starts. No project input reaches this check and
+    /// no process is started.</summary>
+    public static bool SupportsCsharpGameplay(string executable)
+    {
+        if (string.IsNullOrWhiteSpace(executable) || !Path.IsPathFullyQualified(executable)) return false;
+        try
+        {
+            var path = Path.GetFullPath(executable);
+            try { if (File.ResolveLinkTarget(path, returnFinalTarget: true) is { } target) path = target.FullName; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            var directory = Path.GetDirectoryName(path);
+            if (directory is null) return false;
+            var managed = Path.Combine(directory, ManagedRuntimeDirectory);
+            return Directory.Exists(managed)
+                && (File.Exists(Path.Combine(managed, "Api", "Debug", "GodotSharp.dll"))
+                    || File.Exists(Path.Combine(managed, "Api", "Release", "GodotSharp.dll")));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        { return false; }
+    }
+
+    /// <summary>The compatible engine packaged beside this app, if it is installed.
+    /// This is the distribution the packaging recipe stages, so a mounted desktop and
+    /// a published package resolve one identity.</summary>
+    internal static string? PackagedExecutable()
+    {
+        var name = OperatingSystem.IsWindows() ? "godot.exe" : "godot";
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "engines", "godot", name);
+            return File.Exists(path) ? path : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The official engine's own NuGet feed, when this distribution ships
+    /// it. It lets a project restore the exact SDK version the engine runs while
+    /// offline, without replacing the project's own package sources.</summary>
+    internal static string? ManagedPackageFeed(string executable)
+    {
+        try
+        {
+            var path = Path.GetFullPath(executable);
+            try { if (File.ResolveLinkTarget(path, returnFinalTarget: true) is { } target) path = target.FullName; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            var directory = Path.GetDirectoryName(path);
+            if (directory is null) return null;
+            var feed = Path.Combine(directory, ManagedRuntimeDirectory, "Tools", "nupkgs");
+            if (!Directory.Exists(feed)) return null;
+            // A package source list is ';'-separated, so a path that contains the
+            // separator could add a source the engine distribution never had.
+            return feed.Contains(';') ? null : feed;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        { return null; }
+    }
+
+    /// <summary>
+    /// Resolve the engine for one launch. A saved engine choice is preserved for
+    /// ordinary projects. C# gameplay needs a distribution with its managed runtime,
+    /// so a saved ordinary build is not used for it: the packaged compatible engine
+    /// is preferred, then a discovered compatible one. The saved choice is never
+    /// overwritten, and a missing compatible engine returns null so the caller can
+    /// report the real reason instead of starting a run that cannot load the
+    /// project's scripts.
+    /// </summary>
+    /// <param name="candidates">Discovery override for one focused check. Production
+    /// callers omit it and use the same bounded standard-location discovery.</param>
+    public static string? FindCompatibleExecutable(string? preferred, bool requiresCsharpGameplay,
+        IEnumerable<string>? candidates = null)
+    {
+        if (!requiresCsharpGameplay) return preferred ?? FindExecutable();
+        if (preferred is not null && SupportsCsharpGameplay(preferred)) return preferred;
+        var searched = candidates ?? EnumerateExecutableCandidates();
+        var packaged = PackagedExecutable();
+        foreach (var candidate in packaged is null ? searched : searched.Prepend(packaged))
+            if (SupportsCsharpGameplay(candidate)) return candidate;
+        return null;
     }
 
     /// <summary>A discovered path is only accepted when it actually identifies a supported
