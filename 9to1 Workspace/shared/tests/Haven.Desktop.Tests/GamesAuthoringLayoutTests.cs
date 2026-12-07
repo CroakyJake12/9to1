@@ -259,6 +259,6 @@ public sealed partial class GamesNativeAuthoringTests
         var labels = hierarchy.GetVisualDescendants().OfType<TextBlock>()
             .Select(text => text.Text).ToArray();
         Assert.Contains("Player", labels);
-        Assert.Contains("Actor / Scene Component", labels);
+        Assert.Contains("Entity (3D)", labels);
     }
 }

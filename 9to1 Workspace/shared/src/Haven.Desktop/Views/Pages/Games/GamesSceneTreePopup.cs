@@ -102,6 +102,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         CuiPopupPresentation.RequestTransparency(_popup);
         _popup.BeforeShow += OnNativeBeforeShow;
         _popup.Closed += OnNativeClosed;
+        _frame.AddHandler(InputElement.PointerPressedEvent, FocusNativePopup, RoutingStrategies.Tunnel);
         _frame.AddHandler(InputElement.KeyDownEvent, _keyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.AddHandler(InputElement.PointerPressedEvent, _headerPointerPressed, RoutingStrategies.Tunnel);
         _header.AddHandler(InputElement.PointerMovedEvent, _headerPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -280,6 +281,11 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _frame.MaxHeight = box.Height;
         _popup.HorizontalOffset = box.X;
         _popup.VerticalOffset = box.Y;
+    }
+
+    private void FocusNativePopup(object? sender, PointerPressedEventArgs e)
+    {
+        if (_nativeSurface?.PlatformImpl is IPopupImpl native) native.TakeFocus();
     }
 
     private void OnNativeBeforeShow(object? sender, Popup.PopupBeforeShowEventArgs args)
@@ -465,6 +471,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _popup.BeforeShow -= OnNativeBeforeShow;
         _popup.Closed -= OnNativeClosed;
         OnNativeClosed(null, EventArgs.Empty);
+        _frame.RemoveHandler(InputElement.PointerPressedEvent, FocusNativePopup);
         _frame.RemoveHandler(InputElement.KeyDownEvent, _keyDown);
         _header.RemoveHandler(InputElement.PointerPressedEvent, _headerPointerPressed);
         _header.RemoveHandler(InputElement.PointerMovedEvent, _headerPointerMoved);
