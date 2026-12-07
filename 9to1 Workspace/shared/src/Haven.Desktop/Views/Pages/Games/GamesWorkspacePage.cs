@@ -323,7 +323,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _detailsExplicit = true;
                     _maximisedViewport = false;
                     break;
-                case "toggle-output": _showOutput = !_showOutput; break;
+                case "toggle-output": case "output-toggle": case "output-toggle-source":
+                    _showOutput = !_showOutput; break;
                 case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
                 case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;
                 case "picture-refresh":

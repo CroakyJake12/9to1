@@ -1639,11 +1639,45 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Scene_and_source_toolbar_buttons_control_the_same_run_output_drawer()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents"); mount.Refresh(); ChooseFile(page, "main.tscn");
+        await page.ActAsync("open-file"); await page.ActAsync("3d"); mount.Refresh();
+
+        bool OutputVisible() => page.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.Name == "games-output-close" && button.IsEffectivelyVisible);
+        Assert.False(OutputVisible());
+        mount.Click(Control<Button>(page, "output-toggle"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(OutputVisible());
+        mount.Click(Control<Button>(page, "output-close"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(OutputVisible());
+
+        await page.ActAsync("source-pane"); mount.Refresh();
+        Assert.False(OutputVisible());
+        mount.Click(Control<Button>(page, "output-toggle-source"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.True(OutputVisible());
+        mount.Click(Control<Button>(page, "output-close"));
+        await SettleActionsAsync(page, mount, token);
+        Assert.False(OutputVisible());
+    }
+
+    [AvaloniaFact]
     public async Task Generated_engine_metadata_is_hidden_from_contents_until_explicitly_revealed()
     {
         var token = TestContext.Current.CancellationToken;
         using var rig = new Rig();
         File.WriteAllText(Path.Combine(rig.Project, "main.gd.uid"), "uid://disposable");
+        var runtime = Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd");
+        Directory.CreateDirectory(Path.GetDirectoryName(runtime)!);
+        File.WriteAllText(runtime, "extends Node");
         using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
         using var mount = new Mount(page);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
@@ -1651,12 +1685,16 @@ public sealed class GamesWorkspaceSprintTests
 
         static bool Listed(GamesWorkspacePage page, string key) => Control<SelectingItemsControl>(page, key)
             .Items.Cast<object>().Any(item => item.ToString()!.Contains("main.gd.uid", StringComparison.Ordinal));
+        static bool RuntimeListed(GamesWorkspacePage page) => Control<SelectingItemsControl>(page, "files")
+            .Items.Cast<object>().Any(item => item.ToString()!.Contains("level_runtime.gd", StringComparison.Ordinal));
+        Assert.False(RuntimeListed(page));
         // The resource-UID file is engine metadata, not game content: it is listed
         // honestly behind an explicit reveal rather than shown as an editable asset.
         Assert.False(Listed(page, "files"));
         Assert.True(Control<Button>(page, "contents-generated").IsEffectivelyVisible);
         await page.ActAsync("contents-generated"); mount.Refresh();
         Assert.True(Listed(page, "files"));
+        Assert.True(RuntimeListed(page));
         Assert.Contains("Showing generated engine files", Control<TextBlock>(page, "status").Text);
 
         // The docked drawer reads the same project-scoped reveal, not a second filter.

@@ -47,12 +47,12 @@ public sealed partial class UnifiedHomeContentTests
         Func<BrowseAppContentRequest, HomeEventsDestinationPage>? events = null,
         Func<BrowseAppContentRequest, HomeSettingsDestinationPage>? settings = null,
         Func<BrowseAppContentRequest, string, CancellationToken, Task<AppContentAddress>>? prepareAiDraft = null,
-        Func<BrowseAppContentRequest, NewTabLayoutPreferences>? newTabLayout = null) => new(source,
+        Func<BrowseAppContentRequest, NewTabLayoutPreferences>? newTabLayout = null, bool filesAvailable = false) => new(source,
             dashboard ?? (() => throw new InvalidOperationException("Apps must not construct an unused dashboard.")),
             discover ?? (() => throw new InvalidOperationException("Apps must not construct an unused model catalogue.")),
             navigation ?? ((_, _) => true),
             prepareAiDraft ?? ((_, _, _) => throw new InvalidOperationException("Search must not implicitly invoke AI.")),
-            admission ?? ((_, _) => Task.CompletedTask), () => true, lifetime, aiAvailable, events, settings, newTabLayout: newTabLayout);
+            admission ?? ((_, _) => Task.CompletedTask), () => true, lifetime, aiAvailable, events, settings, newTabLayout: newTabLayout, filesAvailable: filesAvailable);
 
     // Merge inside the existing UnifiedHomeContentTests class. This is a component
     // control over the real Home/source-authority seam and real Browse retirement;
@@ -2621,6 +2621,30 @@ public sealed partial class UnifiedHomeContentTests
         Assert.Equal(2, source.Reads);
         await session.CloseAndDrainAsync();
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Authored_Files_sidebar_button_opens_native_Files_not_Home_Library()
+    {
+        using var lifetime = new CancellationTokenSource();
+        var request = Request();
+        var pending = new List<BrowseNavigationIntent>();
+        var session = Assert.IsAssignableFrom<IBrowseNativeAppContentSession>(
+            Factory(new(), lifetime.Token, (intent, _) => { pending.Add(intent); return true; }, filesAvailable: true)
+                .CreateSession(request));
+        await session.InitializeAsync();
+        var page = Assert.IsType<UnifiedHomePage>(Assert.IsType<OriginalTabTransientPresentation>(session.OriginalNativeView).OriginalContent);
+        var window = Show(session.OriginalNativeView);
+        try
+        {
+            var button = HomeRailButton(page, "home-library", "Files");
+            Assert.True(button.IsEffectivelyEnabled);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await page.WhenActionsIdleAsync();
+            var intent = Assert.Single(pending);
+            Assert.Equal(AppContentAddress.Parse("9to1://files"), intent.Address);
+        }
+        finally { await session.CloseAndDrainAsync(); window.Close(); }
     }
 
     [AvaloniaFact]

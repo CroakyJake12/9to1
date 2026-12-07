@@ -335,7 +335,7 @@ internal sealed partial class GamesWorkspacePage
         var meta = isFolder
             ? "Project folder"
             : $"{file!.Bytes:N0} bytes · {(file.CanEdit ? "Editable source" : "Binary asset")}";
-        if (file is not null && IsGeneratedProjectFile(file)) meta += " · Generated engine file";
+        if (file is not null && IsGeneratedProjectFile(file)) meta = $"{file.Bytes:N0} bytes · Generated engine file";
         if (item?.IsMainLevel == true) meta += " · Main level";
         Label("contents-detail-meta", meta);
         ContentsDetailIcon().Source = file is null
@@ -462,6 +462,7 @@ internal sealed partial class GamesWorkspacePage
     internal static bool IsGeneratedProjectFile(GodotProjectFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
+        if (string.Equals(file.RelativePath, "addons/9to1_level_runtime/level_runtime.gd", StringComparison.Ordinal)) return true;
         var name = Path.GetFileName(file.RelativePath);
         if (name is ".gdignore" or ".DS_Store") return true;
         if (name.StartsWith(".9to1-save-", StringComparison.Ordinal)) return true;

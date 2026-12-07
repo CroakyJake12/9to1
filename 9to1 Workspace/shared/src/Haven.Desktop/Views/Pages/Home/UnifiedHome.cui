@@ -56,13 +56,13 @@
             </Button>
             <Text id="home-rail-workspace" Text="Workspace" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
                   Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
-            <Button id="home-library" Action="home.library" AccessibleName="Files" Tooltip="Files" Selected="{Binding rail.librarySelected}" IsEnabled="{Binding rail.libraryAvailable, fallback=false}"
+            <Button id="home-library" Action="home.files" AccessibleName="Files" Tooltip="Files" IsEnabled="{Binding rail.filesAvailable, fallback=false}"
                     MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
                 <Image id="home-library-icon" Source="home-nav:library-shelves" Width="19" Height="19" VerticalAlignment="Center" />
-                <Text Text="Files" FontSize="13" FontRole="{Binding rail.libraryFontRole, fallback=Navigation}"
+                <Text Text="Files" FontSize="13" FontRole="Navigation"
                       VerticalAlignment="Center" IsVisible="{Binding rail.showLabels, fallback=false}" />
               </Container>
             </Button>
