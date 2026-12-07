@@ -31,8 +31,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanFindProjectFile" => IsActionAvailable("dev.find-project-file"),
             "CanFileNavigationPrevious" => IsActionAvailable("dev.file-navigation-previous"),
             "CanFileNavigationNext" => IsActionAvailable("dev.file-navigation-next"),
-            "FileNavigationStatus" => current is null ? _fileNavigationStatus :
-                $"{current.Result.Matches.Count} matches · page {_fileNavigationPage + 1} of {Math.Max(1, (current.Result.Matches.Count + FileNavigationPageSize - 1) / FileNavigationPageSize)}",
+            "FileNavigationStatus" => current is null ? _fileNavigationStatus : DescribeFileSearch(current.Result.Matches.Count),
             "FileNavigationMatches" => current is null ? Array.Empty<FileNavigationItem>() : current.Result.Matches
                 .Skip(_fileNavigationPage * FileNavigationPageSize).Take(FileNavigationPageSize)
                 .Select((match, index) => new FileNavigationItem(FileNavigationKey(current, _fileNavigationPage * FileNavigationPageSize + index),
@@ -40,6 +39,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _ => null
         };
         return path is "FileNavigationQuery" or "CanFindProjectFile" or "CanFileNavigationPrevious" or "CanFileNavigationNext" or "FileNavigationStatus" or "FileNavigationMatches";
+    }
+
+    private string DescribeFileSearch(int count)
+    {
+        var summary = count switch { 0 => "No files found.", 1 => "1 file found.", _ => $"{count} files found." };
+        return count <= FileNavigationPageSize ? summary
+            : $"{summary} Page {_fileNavigationPage + 1} of {(count + FileNavigationPageSize - 1) / FileNavigationPageSize}.";
     }
 
     private void ChangeFileNavigationQuery(string text)
@@ -133,7 +139,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         _fileNavigationObservation = result.Succeeded && result.Value is { } matches
                             ? new(Guid.NewGuid(), project, entries, queryVersion, matches) : null;
                         var count = _fileNavigationObservation?.Result.Matches.Count ?? 0;
-                        _fileNavigationStatus = result.Error?.Message ?? (count == 1 ? "1 file found." : $"{count} files found.");
+                        _fileNavigationStatus = result.Error?.Message ?? DescribeFileSearch(count);
                         _status = _fileNavigationStatus;
                     }).ConfigureAwait(false);
                 }
