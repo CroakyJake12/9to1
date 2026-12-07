@@ -9,6 +9,7 @@ using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.ViewModels;
+using Haven.Desktop.Views.Pages.Games;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Dev.Autonomous;
 using HavenOS.Files.NativeHost;
@@ -36,6 +37,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiControlRegistry _controls;
     private readonly CuiSceneHost _host;
+    private GamesCodeEditor? _presentationCodeEditor;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly object _gate = new();
     // Manual (no-AI) open: admits a resolved saved project by its real stored identity without a
@@ -190,6 +192,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         // The normal compiler admits the same typed properties without an app-specific factory.
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
+        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         // Host custody precedes actual property/content publication callbacks. If a later
@@ -267,6 +270,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         Document = DeveloperWorkbenchCuiDocument.Load();
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
+        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         if (retainOriginalAcquisition is not null)
@@ -1519,9 +1523,29 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         }).GetTask();
         return original.AwaitAsync(actual);
     }
+    // Borrow only the existing bounded native text decoration. CUI still binds the same
+    // TextBox selection and draft, and the workbench remains the only source/edit owner.
+    private GamesCodeEditor CreatePresentationCodeEditor()
+    {
+        var editor = _presentationCodeEditor = new GamesCodeEditor();
+        UpdatePresentationCodeLanguage();
+        return editor;
+    }
+
+    private void UpdatePresentationCodeLanguage()
+    {
+        if (_presentationCodeEditor is not { } editor || !Dispatcher.UIThread.CheckAccess()) return;
+        string? path; lock (_gate) path = CurrentSourceTab()?.Path;
+        editor.SetLanguage(path?.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) == true ? path : null);
+    }
+
     private void NotifyOriginal(DesktopOriginalWorkLifetime.Original original)
     {
-        if (original.IsPublicationCurrent) RefreshCuiLiveReload();
+        if (original.IsPublicationCurrent)
+        {
+            UpdatePresentationCodeLanguage();
+            RefreshCuiLiveReload();
+        }
         foreach (var callback in PropertyChanged?.GetInvocationList() ?? [])
         {
             if (!original.IsPublicationCurrent) break;

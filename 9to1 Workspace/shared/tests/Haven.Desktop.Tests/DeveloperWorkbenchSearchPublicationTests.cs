@@ -1268,11 +1268,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             page.TrySetValue("SourcePath", "Main.cui"); await page.DispatchAsync("dev.open-source", null, token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.True(page.TryGetValue("LayoutPreviewVisible", out var automaticPreview)); Assert.True(Assert.IsType<bool>(automaticPreview));
-            Assert.True(page.TryGetValue("LayoutMainColumns", out var columns)); Assert.Equal("214 1fr 300", columns);
+            Assert.True(page.TryGetValue("LayoutPreviewVisible", out var automaticPreview)); Assert.False(Assert.IsType<bool>(automaticPreview));
+            Assert.True(page.TryGetValue("LayoutMainColumns", out var columns)); Assert.Equal("232 1fr", columns);
             var editor = SearchPublicationField("_editor").GetValue(page);
             var selection = SearchPublicationField("_editorTextSelection").GetValue(page);
             var nativeEditor = WorkbenchControl<TextBox>(page, "dev-code-editor");
+            Assert.IsType<Haven.Desktop.Views.Pages.Games.GamesCodeEditor>(nativeEditor);
             Assert.True(nativeEditor.TryFindResource("CuiEffectiveThemeName", out var effectiveTheme)); Assert.Equal(themeName, effectiveTheme);
             Assert.True(nativeEditor.TryFindResource("CuiWorkspaceBrush", out var workspaceBrush));
             window.Background = Assert.IsAssignableFrom<IBrush>(workspaceBrush);
@@ -1309,6 +1310,15 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 }
                 var stateEditor = SearchPublicationField("_editor").GetValue(page);
                 var stateSelection = SearchPublicationField("_editorTextSelection").GetValue(page);
+                void CaptureMode(string mode, Size size)
+                {
+                    if (state != "current") return;
+                    var target = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR");
+                    if (string.IsNullOrWhiteSpace(target)) return;
+                    Directory.CreateDirectory(target);
+                    using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame);
+                    frame.Save(Path.Combine(target, $"build-v3-{mode}-{themeName}-{size.Width:0}x{size.Height:0}.png"));
+                }
                 foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
                 {
                     window.Width = size.Width; window.Height = size.Height;
@@ -1319,17 +1329,29 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     AssertWorkbenchControlInsideViewport(page, nativeEditor);
                     AssertWorkbenchEditActionsInsideViewport(page);
                     Assert.True(page.TryGetValue("LayoutMainColumns", out columns));
-                    Assert.Equal(size.Width >= 1180 ? "214 1fr 300" : "1fr", columns);
-                    Assert.Equal(size.Width >= 1180, WorkbenchControl<Control>(page, "dev-cui-designer-section").IsEffectivelyVisible);
-                    if (size.Width < 1180)
-                    {
-                        var previewAction = WorkbenchControl<Button>(page, "dev-view-preview");
-                        AssertWorkbenchControlInsideViewport(page, previewAction); Assert.True(previewAction.IsEffectivelyEnabled);
-                        await page.DispatchAsync("dev.layout.preview", null, token);
-                        window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                        Assert.False(WorkbenchControl<Control>(page, "dev-editor-section").IsVisible);
-                        Assert.DoesNotContain(nativeEditor.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, page));
-                    }
+                    Assert.Equal(size.Width >= 800 ? "232 1fr" : "1fr", columns);
+                    Assert.False(page.TryGetValue("LayoutPreviewVisible", out var draftTools) && Assert.IsType<bool>(draftTools));
+                    CaptureMode("code", size);
+                    await page.DispatchAsync("dev.layout.split", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.Same(nativeEditor, WorkbenchControl<TextBox>(page, "dev-code-editor"));
+                    Assert.Equal(expectedDraft, nativeEditor.Text);
+                    AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Control>(page, "dev-test-section"));
+                    CaptureMode("split", size);
+                    await page.DispatchAsync("dev.layout.test", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Control>(page, "dev-test-section"));
+                    Assert.True(page.TryGetValue("LayoutEditorVisible", out var editorVisible));
+                    Assert.False(Assert.IsType<bool>(editorVisible));
+                    Assert.Contains(WorkbenchControl<Control>(page, "dev-test-section").GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.Text == "No Test surface connected");
+                    CaptureMode("test", size);
+                    await page.DispatchAsync("dev.layout.toggle-tools", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    var previewAction = WorkbenchControl<Button>(page, "dev-view-preview");
+                    AssertWorkbenchControlInsideViewport(page, previewAction); Assert.True(previewAction.IsEffectivelyEnabled);
+                    await page.DispatchAsync("dev.layout.preview", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     var preview = WorkbenchControl<Control>(page, "dev-cui-designer-section");
                     var update = WorkbenchControl<Button>(page, "dev-preview-cui-draft");
                     update.BringIntoView(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

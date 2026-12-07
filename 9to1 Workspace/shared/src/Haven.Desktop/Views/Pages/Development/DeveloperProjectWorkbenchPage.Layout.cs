@@ -7,33 +7,48 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private string _workbenchPanel = "code", _workbenchExplorer = "files", _workbenchOutput = "output";
+    private bool _workbenchTools, _workbenchExplorerHidden;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
 
     private bool TryGetWorkbenchLayoutValue(string path, out object? value)
     {
+        // The context tools are not document modes; the normal workspace always starts in Code.
         var code = _workbenchPanel == "code";
-        var wide = _workbenchWidth >= 1180;
-        var explorer = _workbenchWidth >= 800;
-        // Keep a failed/older preview inspectable for a selected CUI draft; compilation
-        // success is not the source-selection authority. Explicit Preview also stays available.
-        var preview = code && wide && CurrentSourceTab()?.Path.EndsWith(".cui", StringComparison.OrdinalIgnoreCase) == true;
+        var split = _workbenchPanel == "split";
+        var test = _workbenchPanel == "test";
+        var workspace = code || split || test;
+        var explorer = !_workbenchExplorerHidden && _workbenchWidth >= (split ? 1050 : 800);
+        var offset = workspace && explorer ? 1 : 0;
+        var columns = offset + (split ? 2 : 1);
+        var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? 232 : 0)) / (split ? 2 : 1);
+        var compactEditorHeader = editorWidth < 560;
+        var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
-        var detailsBesideEditor = details && _workbenchWidth - (explorer ? 214 : 0) - (preview ? 300 : 0) >= 900;
+        var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? 232 : 0) >= 900;
         var outputVisible = _workbenchOutputVisible || _manualRunStop is not null;
         value = path switch
         {
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
-            "LayoutMainColumns" => code ? preview ? "214 1fr 300" : explorer ? "214 1fr" : "1fr" : "1fr",
-            "LayoutEditorColumn" => explorer ? 1 : 0,
-            // Atlas dev-body: explorer and preview flank the editor + console stack.
-            // Other modes have one column and must never overlap the output row.
-            "LayoutSideRowSpan" => code ? 2 : 1,
-            "LayoutOutputColumn" => code && explorer ? 1 : 0,
-            "LayoutPreviewColumn" => preview ? 2 : 0,
-            "LayoutExplorerVisible" => _workbenchPanel == "files" || code && explorer,
-            "LayoutEditorVisible" => code,
-            "LayoutPreviewVisible" => _workbenchPanel == "preview" || preview,
+            "LayoutMainColumns" => (offset == 1 ? "232 " : "") + (split ? "1fr 1fr" : "1fr"),
+            "LayoutEditorColumn" => offset,
+            "LayoutTestColumn" => offset + (split ? 1 : 0),
+            "LayoutConsoleSpan" => columns,
+            "LayoutSideRowSpan" => 1,
+            "LayoutOutputColumn" => 0,
+            "LayoutPreviewColumn" => 0,
+            "LayoutExplorerVisible" => _workbenchPanel == "files" || workspace && explorer,
+            "LayoutEditorVisible" => code || split,
+            "LayoutEditorContextColumns" => compactEditorHeader ? "1fr" : "1fr Auto",
+            "LayoutEditorContextRows" => compactEditorHeader ? "Auto Auto" : "Auto",
+            "LayoutEditorActionsRow" => compactEditorHeader ? 1 : 0,
+            "LayoutEditorActionsColumn" => compactEditorHeader ? 0 : 1,
+            "LayoutShowSourceTabsStatus" => _sourceTabs.Count > 1,
+            "LayoutTestVisible" => split || test,
+            "LayoutSplitSelected" => split,
+            "LayoutTestSelected" => test,
+            "LayoutToolsVisible" => _workbenchTools,
+            "LayoutPreviewVisible" => preview,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
             "LayoutProjectVisible" => _workbenchPanel == "project",
             "LayoutCodeSelected" => code,
@@ -71,7 +86,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private static bool IsWorkbenchLayoutCommand(string command) => command is
-        "dev.layout.code" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.mission" or "dev.layout.project" or
+        "dev.layout.code" or "dev.layout.split" or "dev.layout.test" or
+        "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
@@ -87,11 +103,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 if (IsActionAvailable(command) != true) throw new InvalidOperationException("The project view is no longer available.");
                 switch (command)
                 {
-                    case "dev.layout.code": _workbenchPanel = "code"; break;
-                    case "dev.layout.files": _workbenchPanel = "files"; break;
-                    case "dev.layout.preview": _workbenchPanel = "preview"; break;
-                    case "dev.layout.mission": _workbenchPanel = "mission"; break;
-                    case "dev.layout.project": _workbenchPanel = "project"; break;
+                    case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
+                    case "dev.layout.split": _workbenchPanel = "split"; _workbenchTools = false; break;
+                    case "dev.layout.test": _workbenchPanel = "test"; _workbenchTools = false; break;
+                    case "dev.layout.toggle-tools": _workbenchTools = !_workbenchTools; break;
+                    case "dev.layout.toggle-explorer":
+                        if (_workbenchWidth < (_workbenchPanel == "split" ? 1050 : 800))
+                        {
+                            _workbenchPanel = _workbenchPanel == "files" ? "code" : "files";
+                            _workbenchExplorerHidden = false;
+                        }
+                        else if (_workbenchPanel is "code" or "split" or "test")
+                            _workbenchExplorerHidden = !_workbenchExplorerHidden;
+                        else { _workbenchPanel = "code"; _workbenchExplorerHidden = false; }
+                        break;
+                    case "dev.layout.files": _workbenchPanel = "files"; _workbenchTools = false; break;
+                    case "dev.layout.preview": _workbenchPanel = "preview"; _workbenchTools = false; break;
+                    case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
+                    case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;
                     case "dev.layout.explorer-search": _workbenchExplorer = "search"; break;
                     case "dev.layout.explorer-create": _workbenchExplorer = "create"; break;
@@ -127,8 +156,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             lock (_gate)
             {
                 if (command == "dev.preview-edit") { _workbenchPanel = "code"; _workbenchReview = true; }
-                else if (command == "dev.preview-cui-draft") { if (_workbenchWidth < 1180) _workbenchPanel = "preview"; }
-                else if (command is "dev.open-source" or "dev.open-file-navigation-result" or "dev.open-search-result") _workbenchPanel = "code";
+                else if (command == "dev.preview-cui-draft") { _workbenchPanel = "preview"; }
+                else if (command is "dev.open-source" or "dev.open-file-navigation-result" or "dev.open-search-result")
+                { if (_workbenchPanel != "split") _workbenchPanel = "code"; }
                 else
                 {
                     _workbenchOutputVisible = true;
