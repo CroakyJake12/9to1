@@ -1358,7 +1358,10 @@ namespace Avalonia.X11
         public TouchDevice TouchDevice => _touch;
 
         public IPopupImpl? CreatePopup() 
-            => _platform.Options.OverlayPopups ? null : new X11Window(_platform, this);
+            // A native popup may have no Avalonia overlay layer. Keep its child
+            // menus native as well without changing the normal top-level policy.
+            => _focusAboveNativeChild ? CreatePopupAboveNativeChild()
+                : _platform.Options.OverlayPopups ? null : new X11Window(_platform, this);
 
         public IPopupImpl CreatePopupAboveNativeChild() =>
             new X11Window(_platform, this) { _focusAboveNativeChild = true };

@@ -354,7 +354,7 @@ internal sealed partial class GamesWorkspacePage
         duplicate.IsVisible = selected is not null;
         var duplicateBlocker = editable && _sceneDocument is not null
             ? _sceneDocument.DuplicateBlocker(selected!.NodePath) : null;
-        duplicate.IsEnabled = duplicateBlocker is null;
+        duplicate.IsEnabled = editable && duplicateBlocker is null;
         ToolTip.SetTip(duplicate, duplicateBlocker ?? "Duplicate this entity and its child hierarchy in the scene draft");
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
