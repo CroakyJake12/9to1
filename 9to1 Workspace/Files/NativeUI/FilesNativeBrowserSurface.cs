@@ -24,6 +24,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly AuthenticatedResourceActor _originalActor;
     private readonly ICuiSceneReadiness _readiness;
+    private readonly Func<string, CancellationToken, Task>? _presentCreateFolderReview;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _originalHostLifetime;
@@ -119,10 +120,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
 
     public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
         AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
-        CuiThemePreferenceContext? interfaceTheme = null, IFilesNativeBoardOpenHost? boards = null)
+        CuiThemePreferenceContext? interfaceTheme = null, IFilesNativeBoardOpenHost? boards = null,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null)
     {
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
         _boards = boards;
+        _presentCreateFolderReview = presentCreateFolderReview;
         _interfaceTheme = interfaceTheme; // Borrowed from the original host; this surface never disposes it.
         ArgumentNullException.ThrowIfNull(originalActor);
         _originalHostLifetime = hostLifetime;
@@ -470,6 +473,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var originalRename = _localRenameDraft;
         var originalMove = _moveSource;
         string? completedMessage = null;
+        var applyInlineFolder = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -518,7 +522,24 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
                     : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this change in Home, then choose Apply." : _pendingMutation.Approval.Message;
-                return;
+                if (command != "9to1.Files.CreateFolder" || _presentCreateFolderReview is null) return;
+                var originalMutation = _pendingMutation;
+                if (originalMutation.Approval.State == HomePermissionRequestState.PendingApproval)
+                {
+                    await _presentCreateFolderReview(originalMutation.Approval.RequestId, linked.Token);
+                    RequireRetainedPage();
+                    if (!ReferenceEquals(_pendingMutation, originalMutation))
+                        throw new InvalidOperationException("The original Files folder request changed during review.");
+                }
+                else if (!originalMutation.Approval.IsAllowed)
+                {
+                    _browser.RetireNativeMutationReview(originalMutation);
+                    _pendingMutation = null;
+                    return;
+                }
+                // The exact prepared request is still checked and claimed by Home.
+                // Finishing a popup does not grant execution or bypass its decision.
+                applyInlineFolder = true;
             }
             if (command == "9to1.Files.CancelReview")
             {
@@ -532,11 +553,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (!audit.Succeeded) return;
                 _pendingMutation = null; completedMessage = "Home audit recorded.";
             }
-            if (command == "9to1.Files.Apply")
+            if (command == "9to1.Files.Apply" || applyInlineFolder)
             {
                 var outcome = await _browser.ApplyNativeMutationAsync(_pendingMutation!, linked.Token);
                 RequireRetainedPage(); _status = outcome.Message;
-                if (outcome.AwaitingHomeReview) return;
+                if (outcome.AwaitingHomeReview)
+                {
+                    if (applyInlineFolder)
+                    {
+                        _browser.RetireNativeMutationReview(_pendingMutation!);
+                        _pendingMutation = null;
+                        _status = "Folder was not created. Home did not grant this request.";
+                    }
+                    return;
+                }
                 // A refused provider outcome or a successful unrelated action
                 // must not consume the previously captured cut item.
                 if (ReferenceEquals(_moveSource, originalMove) && originalMove is { } cut &&

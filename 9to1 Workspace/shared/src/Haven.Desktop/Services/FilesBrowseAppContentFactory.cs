@@ -22,13 +22,14 @@ internal sealed class FilesBrowseAppContentFactory : IBrowseAppContentFactory
     internal static FilesBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider originalProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
         CancellationToken originalHostLifetime, CuiThemePreferenceContext? interfaceTheme = null,
-        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null)
+        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         DemandLifetimes(originalAppLifetime, originalHostLifetime);
         return new((request, tab) => NativeFilesDesktopRoute.BindOriginalSameProcess(originalProvider, sameHome,
             originalAppLifetime, tab, interfaceTheme,
-            boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor)), originalHostLifetime);
+            boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor), presentCreateFolderReview), originalHostLifetime);
     }
 
     internal static FilesBrowseAppContentFactory BindOriginal(IServiceProvider originalProvider,

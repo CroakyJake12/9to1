@@ -395,7 +395,19 @@ public sealed partial class App
             var actualTheme = _homeTheme
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var files = FilesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
-                actualTheme.Context, CreateFilesBoardOpenHost);
+                actualTheme.Context, CreateFilesBoardOpenHost,
+                presentCreateFolderReview: async (requestId, token) =>
+                {
+                    var pending = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
+                    {
+                        token.ThrowIfCancellationRequested(); DemandCurrent();
+                        var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                        if (!approvals.IsBoundToOriginalComposition(_home))
+                            throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                        return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+                    }, DispatcherPriority.Normal, token);
+                    await pending;
+                });
             var spaces = SpacesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context);
