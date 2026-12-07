@@ -421,8 +421,14 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
 
     private static void AssertWorkbenchEditActionsInsideViewport(Control root)
     {
-        foreach (var id in new[] { "dev-preview-edit", "dev-apply-edit", "dev-save-reviewed" })
+        foreach (var id in new[] { "dev-preview-edit", "dev-save-reviewed" })
             AssertWorkbenchControlInsideViewport(root, WorkbenchControl<Button>(root, id));
+        foreach (var id in new[] { "dev-apply-edit", "dev-revert-pass" })
+        {
+            var action = WorkbenchControl<Button>(root, id);
+            if (action.IsHitTestVisible) AssertWorkbenchControlInsideViewport(root, action);
+            else Assert.False(action.IsEffectivelyVisible && action.GetVisualAncestors().Contains(root), id);
+        }
     }
 
     private static void AssertWorkbenchControlInsideViewport(Control root, Control control)
