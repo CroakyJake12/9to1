@@ -4,6 +4,7 @@ using Haven.Application;
 using HavenOS.Apps.Dev;
 using HavenOS.Files;
 using HavenOS.Files.NativeHost;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -86,9 +87,13 @@ public sealed class DeveloperManualSourceEditOwner(
     /// kernel owner (never raw path IO) and returns it with its current SHA-256 revision. The captured
     /// read itself refuses any stale/mutated source, so the returned hash is the exact current revision.</summary>
     public async Task<(string Text, string Sha256)> ReadAsync(DeveloperResolvedProject project, string relativePath, CancellationToken token)
+        => await ReadOriginalAsync(project, relativePath, token).ConfigureAwait(false);
+
+    private async Task<(string Text, string Sha256)> ReadOriginalAsync(DeveloperResolvedProject project,
+        string relativePath, CancellationToken token, Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
-        await using var lease = await AcquireReadAsync(project, token).ConfigureAwait(false);
+        await using var lease = await AcquireReadAsync(project, token, presentHumanRead).ConfigureAwait(false);
         var text = await capture.ReadOriginalCapturedFileTextAsync(lease.Capture, lease.ReadAdmission, relativePath, token).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The requested source file is not part of the genuine saved-project capture.", relativePath);
         return (text, Sha256(text));
@@ -110,14 +115,15 @@ public sealed class DeveloperManualSourceEditOwner(
         ApplyInOriginalScopeAsync(project, relativePath, expectedSha256, newText, true, token);
 
     private async Task<(string Sha256, string? ConflictingCurrentText)> ApplyInOriginalScopeAsync(DeveloperResolvedProject project,
-        string relativePath, string expectedSha256, string newText, bool reportConflict, CancellationToken token)
+        string relativePath, string expectedSha256, string newText, bool reportConflict, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (!IsHash(expectedSha256)) throw new ArgumentException("The exact reviewed current SHA-256 revision is required.", nameof(expectedSha256));
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
         var selection = await selections.SelectOriginalRegisteredProjectAsync(configuration.StoreId, project, token).ConfigureAwait(false);
-        var readAdmission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
             var captured = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
@@ -144,10 +150,12 @@ public sealed class DeveloperManualSourceEditOwner(
     // Every eligible file still enters this SAME owner's individual READ/WRITE
     // producer and shared atomic engine. No project-wide write grant is created.
     internal Task<IReadOnlyList<DeveloperManualSaveOutcome>> SaveReviewedAsync(DeveloperResolvedProject project,
-        IReadOnlyList<DeveloperManualSaveRequest> requests, Action<Action> sourceScope, CancellationToken businessToken)
+        IReadOnlyList<DeveloperManualSaveRequest> requests, Action<Action> sourceScope, CancellationToken businessToken,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
         => ExecuteReviewedBatchAsync(requests,
-            (request, token) => ApplyAsync(project, request.RelativePath, request.BeforeSha256, request.DraftText, token),
-            (request, token) => ReadAsync(project, request.RelativePath, token), sourceScope, businessToken);
+            async (request, token) => (await ApplyInOriginalScopeAsync(project, request.RelativePath,
+                request.BeforeSha256, request.DraftText, false, token, presentHumanRead).ConfigureAwait(false)).Sha256,
+            (request, token) => ReadOriginalAsync(project, request.RelativePath, token, presentHumanRead), sourceScope, businessToken);
 
     // An internal orchestration seam for focused unit fixtures. Production always
     // supplies the genuine methods above, not a replacement mutation/read owner.
@@ -254,12 +262,13 @@ public sealed class DeveloperManualSourceEditOwner(
         return new(request.DraftText, actualHash, newer ? liveDraft : request.DraftText, liveRevision + 1);
     }
 
-    private async Task<ReadLease> AcquireReadAsync(DeveloperResolvedProject project, CancellationToken token)
+    private async Task<ReadLease> AcquireReadAsync(DeveloperResolvedProject project, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
         var selection = await selections.SelectOriginalRegisteredProjectAsync(configuration.StoreId, project, token).ConfigureAwait(false);
-        var readAdmission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
             var captureValue = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
@@ -271,6 +280,23 @@ public sealed class DeveloperManualSourceEditOwner(
             catch (Exception disposeError) { throw new AggregateException("Manual source read acquisition failed and its genuine READ admission did not close cleanly.", error, disposeError); }
             throw;
         }
+    }
+
+    private Task<IDeveloperProjectOriginalReadAdmission> AcquireSaveReadAdmissionAsync(
+        IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task>? presentHumanRead,
+        CancellationToken token)
+    {
+        if (presentHumanRead is null)
+            return reads.AcquireOriginalAsync(selection, token);
+        if (reads is not HomeDeveloperProjectReadAdmissionSource home)
+            throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        // This explicit human Save Reviewed presenter may reuse only the previously
+        // affirmed exact Files registration. Every fresh read and the separate
+        // individual WRITE approval and native final fence still run as before.
+        var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+        return selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor)
+            ? home.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token, presentHumanRead)
+            : home.AcquireOriginalAsync(selection, token, presentHumanRead);
     }
 
     private sealed record ReadLease(IDeveloperProjectOriginalReadSelection Selection,

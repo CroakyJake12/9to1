@@ -1094,7 +1094,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     var requests = saveReviewed ?? throw new InvalidOperationException("No owned dirty-tab snapshot was captured.");
                     original.DemandPublication(); // Last UI admission; accepted business token is unchanged thereafter.
                     var batch = await original.AwaitAsync(InvokeOriginalSource(() => editor.SaveReviewedAsync(project, requests,
-                        body => InvokeOriginalSource(() => { body(); return true; }), _businessToken))).ConfigureAwait(false);
+                        body => InvokeOriginalSource(() => { body(); return true; }), _businessToken, _presentOriginalProjectRead))).ConfigureAwait(false);
                     // Private custody/reconciliation must survive presentation withdrawal.
                     // PublishAsync alone may skip an inactive view after a real commit.
                     lock (_gate)

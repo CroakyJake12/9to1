@@ -51,6 +51,81 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
 
     public static bool UsesLinuxManualApprovalFixture => OperatingSystem.IsLinux();
 
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Reviewed_save_reuses_only_existing_exact_read_scope_and_still_waits_for_its_own_write()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(rig.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        var token = deadline.Token;
+        var home = rig.Home;
+        var actor = (await home.Profiles.GetCurrentAsync(token))!;
+        var files = rig.Graph.GetRequiredService<NativeFilesWorkspaceService>();
+        var reader = new DeveloperManualSourceReadOwner(files, rig.Selections, rig.Reads, rig.Kernel);
+        var editor = new DeveloperManualSourceEditOwner(files, rig.Selections, rig.Reads, rig.Edits, rig.Kernel);
+        var baseline = await File.ReadAllTextAsync(rig.SeedPath, token);
+        const string draft = "reviewed read-trust test edit";
+        var firstPrompt = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalRead = rig.Keep(reader.ReadFileAsync(rig.Saved, "seed.txt", token,
+            (id, _) => { firstPrompt.TrySetResult(id); return Task.CompletedTask; }));
+        var presented = await firstPrompt.Task.WaitAsync(token);
+        var approvedRead = await rig.ObservePendingAsync(originalRead, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction);
+        Assert.Equal(presented, approvedRead.RequestId);
+        Assert.Equal(rig.ProjectRoot, approvedRead.Impact.ChangePreview);
+        // This fixture only establishes the existing exact grant; the separate
+        // native test verifies actual overlay presentation and the affirmative click.
+        var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(approvedRead)));
+        Assert.True((await home.Permissions.AcknowledgePromptDisplayedAsync(presented, digest, token)).Succeeded);
+        Assert.True((await home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
+            Assert.Single(approvedRead.Scope.Objects).ObjectId, digest, token)).Succeeded);
+        Assert.Equal(baseline, await originalRead.WaitAsync(token));
+        var knownAudit = (await home.Permissions.GetSnapshotAsync(cancellationToken: token))
+            .RecentAuditEvents.Select(a => a.AuditId).ToHashSet();
+
+        var readPrompts = 0;
+        Task UnexpectedReadPrompt(string _, CancellationToken __)
+        {
+            Interlocked.Increment(ref readPrompts);
+            throw new InvalidOperationException("An applicable pre-existing registered READ grant should not prompt again.");
+        }
+
+        var reviewed = new DeveloperManualSaveRequest(Guid.NewGuid(), "seed.txt", baseline, Hash(baseline),
+            draft, Hash(draft), 1, 1, true);
+        var save = rig.Keep(editor.SaveReviewedAsync(rig.Saved, [reviewed], action => action(), token, UnexpectedReadPrompt));
+        var write = await rig.ObservePendingAsync(save, HomeDeveloperProjectEditAdmissionSource.EditAction);
+        Assert.DoesNotContain((await home.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests,
+            value => value.Scope.ActionName != HomeDeveloperProjectEditAdmissionSource.EditAction);
+        Assert.False(save.IsCompleted);
+        Assert.Equal(baseline, await File.ReadAllTextAsync(rig.SeedPath, token));
+        Assert.False((await home.Permissions.DecideRegisteredProjectReadTrustAsync(write.RequestId, actor,
+            Assert.Single(approvedRead.Scope.Objects).ObjectId, digest, token)).Succeeded);
+        Assert.Equal(baseline, await File.ReadAllTextAsync(rig.SeedPath, token));
+
+        Assert.True((await home.Permissions.DecideAsync(write.RequestId, HomeApprovalChoice.Accept,
+            cancellationToken: token)).Succeeded);
+        var saved = Assert.Single(await save.WaitAsync(token));
+        Assert.Equal(DeveloperManualSaveState.Saved, saved.State);
+        Assert.Equal(Hash(draft), saved.SavedSha256);
+        Assert.Equal(draft, await File.ReadAllTextAsync(rig.SeedPath, token));
+        Assert.Equal(0, Volatile.Read(ref readPrompts));
+
+        var audit = (await home.Permissions.GetSnapshotAsync(cancellationToken: token))
+            .RecentAuditEvents.Where(a => !knownAudit.Contains(a.AuditId)).ToArray();
+        var completedReads = audit.Where(a => a.ActionName == HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction &&
+            a.Kind == HomePermissionAuditKind.ExecutionCompleted && a.RequestState == HomePermissionRequestState.Succeeded).ToArray();
+        Assert.Equal(3, completedReads.Select(a => a.RequestId).Distinct().Count());
+        Assert.All(completedReads, a => Assert.Equal(HavenOS.Home.PermissionsTrustNotifications.HomeTrustLevel.AlwaysTrust, a.TrustLevel));
+        Assert.Single(audit, a => a.RequestId == write.RequestId && a.Kind == HomePermissionAuditKind.ExecutionCompleted &&
+            a.RequestState == HomePermissionRequestState.Succeeded);
+
+        var conflict = Assert.Single(await rig.Keep(editor.SaveReviewedAsync(rig.Saved, [reviewed],
+            action => action(), token, UnexpectedReadPrompt)).WaitAsync(token));
+        Assert.Equal(DeveloperManualSaveState.Conflict, conflict.State);
+        Assert.False(conflict.WriteStarted);
+        Assert.Equal(draft, await File.ReadAllTextAsync(rig.SeedPath, token));
+        Assert.Equal(0, Volatile.Read(ref readPrompts));
+    }
+
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Manual_Build_empty_restore_skips_source_review_and_native_decisions_admit_edit_and_Run()
     {
