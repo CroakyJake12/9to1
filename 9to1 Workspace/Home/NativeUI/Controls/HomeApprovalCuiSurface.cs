@@ -47,6 +47,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     /// warning audit. This does not create a platform producer or transfer Home authority.</summary>
     public HomeApprovalOriginalWarningPresentationSource? OriginalWarningPresentationSource { get; init; }
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
+    internal string? InlineRequestId { get; init; }
     public void DemandExternalOriginalRetirementJoin() => CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
     private volatile bool _disposed;
     private readonly object _originalSync = new();
@@ -269,7 +270,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Actions", "5");
         SetOriginalModel("RetainTrust", false);
         SetOriginalModel("Status", "Checking Home permissions…");
-        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream("HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui")
+        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream(InlineRequestId is null
+            ? "HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui"
+            : "HavenOS.Home.NativeUI.Resources.Cui.HomeInlineApproval.cui")
             ?? throw new InvalidDataException("The canonical Home permissions scene is missing.");
         using var reader = new StreamReader(stream);
         var sceneText = await reader.ReadToEndAsync(cancellationToken);
@@ -375,7 +378,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var grant = snapshot.Grants.Count == 0 ? null : snapshot.Grants[_grantIndex];
         _shownDigest = request is null ? null : Digest(request);
         if (request?.RequestId != _warningRequest) _warningRequest = null;
-        SetOriginalModel("Status", "Review the caller, action and affected objects before deciding.");
+        SetOriginalModel("Status", InlineRequestId is null ? "Review the caller, action and affected objects before deciding." : "");
         SetOriginalModel("PendingCount", $"Pending requests: {snapshot.PendingRequests.Count}");
         SetOriginalModel("HasPending", request is not null);
         SetOriginalModel("Caller", request is null ? "" : "Requested by " + CallerName(request.Caller));
@@ -388,6 +391,13 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
         SetOriginalModel("Preview", request?.Impact.ChangePreview ?? "The change preview is unavailable. Review the impact carefully.");
+        SetOriginalModel("InlineAction", request?.Scope.ActionName switch
+        {
+            "dev.project.source.read" => "Read project files",
+            "dev.project.source.edit" => "Save the reviewed source edit",
+            "dev.project.setup.commit" => "Register this project in Build",
+            _ => request is null ? "" : request.Scope.ActionName
+        });
         SetOriginalModel("Impact", request is null ? "" : request.Impact.IsUnknown
             ? "The affected objects are unknown." : $"Affected objects: {request.Impact.AffectedObjectCount?.ToString(CultureInfo.CurrentCulture) ?? "unknown"}. " +
               (request.Impact.BackupId is null ? "No backup is identified." : "A backup is available."));
@@ -582,7 +592,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _originalPromptDisplay = null;
     }
 
-    private HomePermissionRequest? CurrentRequest => _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
+    private HomePermissionRequest? CurrentRequest => InlineRequestId is { } exact
+        ? _snapshot?.PendingRequests.SingleOrDefault(item => item.RequestId == exact)
+        : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
     private string CallerName(HomePermissionCallerIdentity caller) => caller.CallerId == _actor?.ActorId ? "You" : caller.DisplayName;
     private static int Clamp(int index, int count) => count == 0 ? 0 : Math.Clamp(index, 0, count - 1);
     private static string Digest(HomePermissionRequest request) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
@@ -1120,7 +1132,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private sealed class Decisions(HomeApprovalCuiSurface owner) : ICuiActionDispatcher, ICuiActionAvailability
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
-        public bool HasAction(string command) => command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
+        public bool HasAction(string command) => owner.InlineRequestId is not null ? (command is "Accept" or "Decline") :
+            command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);
     }

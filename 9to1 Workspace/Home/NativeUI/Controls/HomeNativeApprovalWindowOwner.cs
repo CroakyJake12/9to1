@@ -26,7 +26,7 @@ public sealed class HomeNativeApprovalDecisionObservation
 
 /// <summary>HOME-process-only native review windows over the original owner components.
 /// This creates no Home graph, app identity, permission policy or presentation receipt.</summary>
-public sealed class HomeNativeApprovalWindowOwner(
+public sealed partial class HomeNativeApprovalWindowOwner(
     HomeCoreRuntime originalRuntime, HomeLocalProfileIdentity originalProfiles,
     HomePermissionTrustService originalPermissions,
     HomeApprovalOriginalWarningPresentationSource? originalPresentation = null)
@@ -394,8 +394,15 @@ public sealed class HomeNativeApprovalWindowOwner(
         await start.ConfigureAwait(false);
         using var originalScope = CloudflareOriginalExecutionGuard.EnterOriginal(this);
         Review[] reviews;
-        lock (_sync) reviews = _reviews.ToArray();
+        Task? inline;
+        lock (_sync) { reviews = _reviews.ToArray(); inline = _inlineApproval; }
         List<Exception> errors = [];
+        try { _inlineLifetime.Cancel(); } catch (Exception error) { Add(errors, error); }
+        if (inline is not null && !inline.IsCanceled)
+            try { await inline.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (_inlineLifetime.IsCancellationRequested && inline.IsCanceled) { }
+            catch (Exception error) { Add(errors, error); }
+        _inlineLifetime.Dispose();
         // Start every actual owner stop before joining any acquisition that may need it to settle.
         foreach (var review in reviews)
             try { _ = CloseReviewOriginal(review); } catch (Exception error) { Add(errors, error); }

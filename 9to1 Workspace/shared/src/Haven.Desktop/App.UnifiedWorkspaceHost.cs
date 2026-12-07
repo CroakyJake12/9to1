@@ -400,7 +400,7 @@ public sealed partial class App
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context);
             var build = BuildBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
-                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context);
+                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context, approvalHost: _actualWindow);
             var boards = BoardsBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 () => actualTheme.Current.Accessibility.ReduceMotion, actualTheme.Context,
                 (token, store, folder, file, revision) => (_boardReadSource ?? throw new UnauthorizedAccessException(

@@ -82,10 +82,11 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _queueNavigation;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
+    private readonly Window? _approvalHost;
 
     private BuildBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime,
-        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme)
+        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme, Window? approvalHost)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _home = home ?? throw new ArgumentNullException(nameof(home));
@@ -93,12 +94,13 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         _hostLifetime = hostLifetime;
         _queueNavigation = queueNavigation;
         _interfaceTheme = interfaceTheme;
+        _approvalHost = approvalHost;
     }
 
     internal static BuildBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider originalProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
         CancellationToken originalHostLifetime, Func<BrowseNavigationIntent, Task, bool>? queueNavigation = null,
-        CuiThemePreferenceContext? interfaceTheme = null)
+        CuiThemePreferenceContext? interfaceTheme = null, Window? approvalHost = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         ArgumentNullException.ThrowIfNull(originalProvider);
@@ -106,7 +108,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         originalHostLifetime.ThrowIfCancellationRequested();
         if (!originalAppLifetime.CanBeCanceled || !originalHostLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual native app and host lifetimes.");
-        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme);
+        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme, approvalHost);
     }
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
@@ -203,7 +205,9 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
                     lifetime.Token.ThrowIfCancellationRequested();
                     if (!approvals!.IsBoundToOriginalComposition(_home))
                         throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                    return approvals.OpenOriginalAsync(requestId, _hostLifetime);
+                    return _approvalHost is { } owner
+                        ? approvals.PresentInlineOriginalAsync(owner, requestId, token)
+                        : approvals.OpenOriginalAsync(requestId, _hostLifetime);
                 }, DispatcherPriority.Normal, token).GetTask().Unwrap();
         }
         catch { lifetime.Dispose(); throw; }
