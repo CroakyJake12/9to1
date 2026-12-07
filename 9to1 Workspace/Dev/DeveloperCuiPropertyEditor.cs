@@ -146,12 +146,25 @@ public static partial class DeveloperCuiPropertyEditor
     /// meaning the compiler and runtime still own, so they remain code-defined here.</summary>
     private static bool OpaqueColour(string value) =>
         value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+    internal static bool TryParsePadding(string value, out Avalonia.Thickness padding)
+    {
+        padding = default;
+        if (value.Length is 0 or > 80) return false;
+        try { padding = Avalonia.Thickness.Parse(value); }
+        catch (FormatException) { return false; }
+        catch (OverflowException) { return false; }
+        return ValidSide(padding.Left) && ValidSide(padding.Top) && ValidSide(padding.Right) && ValidSide(padding.Bottom);
+        static bool ValidSide(double side) => double.IsFinite(side) && side is >= 0 and <= 256;
+    }
+
     private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property, string value) =>
-        property.LanguageType == "brush" ? OpaqueColour(value)
+        property.Name == "Padding" && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
+        : property.LanguageType == "brush" ? OpaqueColour(value)
         : property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
     private static bool ValidLiteral(CuiRuntimePropertyDescriptor property, string value) => property.AllowedValues.Count > 0 ? property.AllowedValues.Contains(value) : property.LanguageType switch
     {
         "brush" => OpaqueColour(value),
+        "thickness" when property.Name == "Padding" => TryParsePadding(value, out _),
         "text" or "content" => true,
         "boolean" => bool.TryParse(value, out _),
         "integer" => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),

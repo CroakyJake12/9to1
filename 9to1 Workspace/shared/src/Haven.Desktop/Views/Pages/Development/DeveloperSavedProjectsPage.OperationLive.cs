@@ -1,5 +1,6 @@
 #if HAVEN_OPERATION_LIVE
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -19,6 +20,9 @@ public sealed partial class DeveloperSavedProjectsPage
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
         string? completed = baseline;
         long detected = 0;
+        const string sourceLayer = "Operation Live: DeveloperLanding source";
+        SolidColorBrush? activeBackground = null;
+        Thickness? activePadding = null;
         var busy = false;
         const string debounceSetting = "HAVEN_OPERATION_LIVE_DEBOUNCE_MS";
         var debounce = int.TryParse(Environment.GetEnvironmentVariable(debounceSetting), out var ms)
@@ -77,18 +81,24 @@ public sealed partial class DeveloperSavedProjectsPage
                     return;
                 }
                 var apply = Stopwatch.GetTimestamp();
-                // CUI's template binds its effective paint store, not Avalonia's raw Button.Background.
-                const string sourceLayer = "Operation Live: DeveloperLanding source";
-                if (outcome.Background is { } colour)
+                var background = outcome.Background is { } colour ? new SolidColorBrush(Color.Parse(colour)) : null;
+                try
                 {
-                    if (!CuiPropertyPresentation.Set(button, "Background", new SolidColorBrush(Color.Parse(colour)),
-                        CuiPropertyLevel.Instance, sourceLayer))
-                    {
-                        Console.Error.WriteLine("ERROR — Live Reload Stalled | LR008: the mounted button did not accept its Background revision.");
-                        return;
-                    }
+                    ApplyOverride(button, "Background", background);
+                    ApplyOverride(button, "Padding", outcome.Padding);
                 }
-                else CuiPropertyPresentation.Remove(button, "Background", CuiPropertyLevel.Instance, sourceLayer);
+                catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+                {
+                    // Only this source layer's two in-memory values are recoverable. Never
+                    // attempt to roll back input events, file writes or arbitrary application state.
+                    var paddingRestored = TryRestore(button, "Padding", activePadding);
+                    var backgroundRestored = TryRestore(button, "Background", activeBackground);
+                    var result = paddingRestored && backgroundRestored ? "Previous overrides restored." : "Restoration incomplete.";
+                    Console.Error.WriteLine($"ERROR — Live Reload Stalled | LR008: the mounted button refused an override. {result}");
+                    return;
+                }
+                activeBackground = background;
+                activePadding = outcome.Padding;
                 // Time to native property application, not presented/composited pixels.
                 Console.Error.WriteLine(FormattableString.Invariant(
                     $"operation-live native target={DeveloperLandingLiveCompiler.ButtonId} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
@@ -100,6 +110,18 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             finally { busy = false; }
         };
+        void ApplyOverride(Button button, string property, object? value)
+        {
+            if (value is null) { CuiPropertyPresentation.Remove(button, property, CuiPropertyLevel.Instance, sourceLayer); return; }
+            if (!CuiPropertyPresentation.Set(button, property, value, CuiPropertyLevel.Instance, sourceLayer))
+                throw new InvalidOperationException("The scoped CUI presentation property is not writable.");
+        }
+        bool TryRestore(Button button, string property, object? value)
+        {
+            try { ApplyOverride(button, property, value); return true; }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException) { return false; }
+        }
+
         try
         {
             watcher.EnableRaisingEvents = true;
