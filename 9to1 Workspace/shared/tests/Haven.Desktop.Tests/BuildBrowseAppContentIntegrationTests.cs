@@ -84,6 +84,24 @@ public sealed class BuildBrowseAppContentIntegrationTests
     }
 
     [Fact]
+    public void Build_document_address_distinguishes_same_named_files_and_preserves_exact_project()
+    {
+        var project = new DeveloperProjectReference(Guid.NewGuid(), 7, Guid.NewGuid(), 3, Guid.NewGuid(), "Repo/α");
+        const string source = "Source/α/Main.cui";
+        var a = BuildBrowseAppContentAddress.ForManualDocument(project, source);
+        var b = BuildBrowseAppContentAddress.ForManualDocument(project, "Tests/Main.cui");
+        Assert.NotEqual(a, b);
+        Assert.NotEqual(a, BuildBrowseAppContentAddress.ForManual(project));
+        var parsed = BuildBrowseAppContentAddress.Parse(a);
+        Assert.Equal(project, parsed.ProjectReference);
+        Assert.Equal(source, parsed.DocumentPath);
+        Assert.Equal(a, BuildBrowseAppContentAddress.ForManualDocument(project, source));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForManualDocument(project, "../Main.cui"));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForManualDocument(project, "/Main.cui"));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForManualDocument(project, "Source//Main.cui"));
+    }
+
+    [Fact]
     public void Build_agent_project_address_preserves_the_selected_repository_binding()
     {
         var reference = new DeveloperProjectReference(Guid.NewGuid(), 7, Guid.NewGuid(), 3,

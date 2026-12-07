@@ -43,6 +43,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _token;
     private Func<string, CancellationToken, Task<DeveloperProjectReference>>? _manualEntryAgent;
+    private Func<string, CancellationToken, Task>? _presentSourceReview;
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
@@ -137,6 +138,12 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         }
     }
 
+    internal void AttachSourceReviewPresenter(Func<string, CancellationToken, Task> presenter)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        lock (_gate) _presentSourceReview = presenter;
+    }
+
     private IBuildBorrowedResources Borrowed
     {
         get { lock (_gate) return _borrowed ?? throw new InvalidOperationException("The Build borrowed native resources are not attached."); }
@@ -148,7 +155,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     }
 
     public AppContentAddress Address { get { lock (_gate) return _address; } }
-    public string Title => "Build";
+    public string Title => _location.DocumentPath is { } source ? "Build · " + source : "Build";
     public string IconKey => "code";
     public event EventHandler? StateChanged;
 
@@ -279,7 +286,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         {
             // Restore through exactly the same no-AI path as selecting this saved project.
             // The address supplies identity only; it does not replay template imports or commands.
-            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token);
+            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token, documentPath: _location.DocumentPath);
             return;
         }
 
@@ -396,6 +403,8 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         previousPage?.Deactivate();
         // The host persists the address observed from this same successful publication.
         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+        if (_presentSourceReview is { } presenter && _location.DocumentPath is null)
+            page.ArmOriginalExplorerAfterPublication(presenter);
     }
 
     private void RetainWorkbench(DeveloperProjectWorkbenchPage page)
@@ -451,20 +460,20 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     }
 
     private async Task OpenExistingManualProjectCoreAsync(DeveloperProjectReference reference, CancellationToken caller,
-        DeveloperProjectTemplateMaterialization? template = null)
+        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         DemandAlive();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, _token);
         var token = linked.Token;
-        var address = BuildBrowseAppContentAddress.ForManual(reference);
+        var address = documentPath is null ? BuildBrowseAppContentAddress.ForManual(reference) : BuildBrowseAppContentAddress.ForManualDocument(reference, documentPath);
         var openGeneration = BeginProjectOpen(token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
         DemandCurrentProjectOpen(openGeneration, token);
         var resolved = await ResolveAsync(reference, token);
         DemandCurrentProjectOpen(openGeneration, token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
-        var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template);
+        var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template, documentPath);
         try { await RecordSuccessfulOpenAsync(BuildProjectStartIdentity.ForManual(reference), openedPage, token); }
         finally { if (_landing is { } landing) landing.Deactivate(); }
     }
@@ -495,7 +504,7 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
     /// close; the published live page is set only after successful activation and swap.</summary>
     private async Task<DeveloperProjectWorkbenchPage> AcquireManualWorkbenchAsync(DeveloperResolvedProject resolved,
         AppContentAddress address, long openGeneration, CancellationToken token,
-        DeveloperProjectTemplateMaterialization? template = null)
+        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null)
     {
         DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
@@ -515,8 +524,29 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
 #if HAVEN_OPERATION_LIVE
         page.BindOperationLiveOutcome();
 #endif
+        if (_queueNavigation is not null)
+        {
+            page.BindHavenSourceDocuments(documentPath, (project, relativePath, settlement) =>
+            {
+                Dispatcher.UIThread.VerifyAccess();
+                DemandAlive();
+                if (!ReferenceEquals(_page, page) || !IsPublicationCurrent) return false;
+                Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+                return _queueNavigation(new BrowseNavigationIntent(_request.TabId,
+                    BuildBrowseAppContentAddress.ForManualDocument(project, relativePath), OpenInNewTab: true), settlement);
+            }, documentPath is null ? null : _presentSourceReview);
+        }
+        else if (documentPath is not null)
+            throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
+        if (documentPath is not null)
+        {
+            if (!page.TrySetValue("SourcePath", documentPath))
+                throw new InvalidOperationException("The source tab could not prepare its exact file.");
+            await page.DispatchAsync("dev.open-source", null, token);
+            DemandCurrentProjectOpen(openGeneration, token);
+        }
         if (template is not null)
         {
             try { await page.CreateTemplateProjectFilesAsync(template, token); }

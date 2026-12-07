@@ -1243,6 +1243,66 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Haven_file_workbench_views_keep_separate_drafts_and_request_the_other_haven_tab()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? first = null, second = null;
+        try
+        {
+            const string saved = "<Cui><Page><Text text='saved body' /></Page></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Main.cui"), saved, token);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Other.cui"), saved, token);
+            first = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            second = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness(), reuseOriginalDev: true);
+            var requested = new List<string>();
+            bool Queue(DeveloperProjectReference project, string path, Task settlement)
+            {
+                Assert.NotEqual(Guid.Empty, project.ProjectId);
+                Assert.NotSame(Task.CompletedTask, settlement);
+                requested.Add(path);
+                return true;
+            }
+            first.BindHavenSourceDocuments("Main.cui", Queue, null);
+            second.BindHavenSourceDocuments("Other.cui", Queue, null);
+            await first.ActivateAsync(token); await second.ActivateAsync(token);
+            Assert.True(first.TrySetValue("SourcePath", "Main.cui"));
+            var openFirst = first.DispatchAsync("dev.open-source", null, token).AsTask();
+            await reader.AcceptRead(openFirst); await openFirst;
+            Assert.True(second.TrySetValue("SourcePath", "Other.cui"));
+            var openSecond = second.DispatchAsync("dev.open-source", null, token).AsTask();
+            await reader.AcceptRead(openSecond); await openSecond;
+            Assert.True(first.TryGetValue("LayoutShowLegacySourceTabs", out var firstStrip));
+            Assert.True(second.TryGetValue("LayoutShowLegacySourceTabs", out var secondStrip));
+            Assert.Equal(false, firstStrip); Assert.Equal(false, secondStrip);
+            var firstTab = Assert.Single(NativeSourceTabs(first));
+            var secondTab = Assert.Single(NativeSourceTabs(second));
+            const string edited = "<Cui><Page><Text text='unsaved body' /></Page></Cui>";
+            Assert.True(first.TrySetValue("DraftText", edited));
+            Assert.True(first.HasUnsavedWork);
+            Assert.True(first.TrySetValue("SourcePath", "Other.cui"));
+            await first.DispatchAsync("dev.open-source", null, token);
+            Assert.Equal(new[] { "Other.cui" }, requested);
+            Assert.Same(firstTab, Assert.Single(NativeSourceTabs(first)));
+            Assert.Same(secondTab, Assert.Single(NativeSourceTabs(second)));
+            Assert.True(first.TryGetValue("DraftText", out var firstDraft)); Assert.Equal(edited, firstDraft);
+            Assert.True(second.TryGetValue("DraftText", out var secondDraft)); Assert.Equal(saved, secondDraft);
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try
+            {
+                if (second is not null) await second.CloseAndDrainAsync();
+                if (first is not null) await first.CloseAndDrainAsync();
+            }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("Glow")]
     [InlineData("Professional")]
@@ -2109,10 +2169,13 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     private static async Task<DeveloperProjectWorkbenchPage> ManualFileNavigationPage(Fixture fixture, ActualReaderFixture reader,
-        bool configureMetadata = false, ICuiSceneReadiness? componentReadiness = null)
+        bool configureMetadata = false, ICuiSceneReadiness? componentReadiness = null, bool reuseOriginalDev = false)
     {
-        await fixture.Dev.CloseAndDrainAsync();
-        fixture.Dev = new(reader.SavedStore!, new(fixture.ConversationSource, fixture.Containers), fixture.Tasks, fixture.Owner, new(fixture.Tools));
+        if (!reuseOriginalDev)
+        {
+            await fixture.Dev.CloseAndDrainAsync();
+            fixture.Dev = new(reader.SavedStore!, new(fixture.ConversationSource, fixture.Containers), fixture.Tasks, fixture.Owner, new(fixture.Tools));
+        }
         Func<DeveloperResolvedProject, string, CancellationToken, Task<DeveloperOperationResult<DeveloperCodeDocument>>> unused =
             (_, _, _) => throw new InvalidOperationException("Manual navigation must use the genuine Home/Files reader, not Task document identity.");
         var constructor = typeof(DeveloperProjectWorkbenchPage).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)

@@ -19,6 +19,10 @@ internal sealed record BuildBrowseAppContentAddress(
     Guid ContextId)
 {
     internal const string Authority = "dev";
+    private const int SourcePathCharacters = 2048;
+    private const int EncodedSegmentCharacters = 511;
+    internal string? DocumentPath { get; init; }
+
     private static readonly UTF8Encoding RepositoryEncoding = new(false, true);
 
     /// <summary>The plain Build landing (no specific project) opens the saved-project discovery entry.</summary>
@@ -59,9 +63,17 @@ internal sealed record BuildBrowseAppContentAddress(
         var projectId = RequireGuid(segments[1], "project identity");
         if (segments[10] == "manual")
         {
+            var offset = 11;
+            string? documentPath = null;
+            if (segments.Count > offset && segments[offset] == "source")
+            {
+                var begin = ++offset;
+                while (offset < segments.Count && segments[offset] != "repo") offset++;
+                documentPath = ReadDocumentPath(segments.Skip(begin).Take(offset - begin).ToArray());
+            }
             var manualReference = new DeveloperProjectReference(workspaceId, workspaceRevision,
-                projectId, projectRevision, rootId, ReadRepository(segments, 11));
-            return new(manualReference, Guid.Empty, Guid.Empty, Guid.Empty);
+                projectId, projectRevision, rootId, ReadRepository(segments, offset));
+            return new(manualReference, Guid.Empty, Guid.Empty, Guid.Empty) { DocumentPath = documentPath };
         }
 
         if (segments.Count < 16)
@@ -80,6 +92,47 @@ internal sealed record BuildBrowseAppContentAddress(
 
     internal static AppContentAddress ForManual(DeveloperProjectReference reference) =>
         CreateAddress(ProjectAddress(reference) + "/manual" + RepositorySuffix(reference.RepositoryBindingId));
+
+    /// <summary>One Haven address per exact registered project and canonical relative file.
+    /// The address carries no READ/WRITE grant and cannot select an unregistered disk root.</summary>
+    internal static AppContentAddress ForManualDocument(DeveloperProjectReference reference, string relativePath)
+    {
+        var encoded = EncodeRepository(ValidateDocumentPath(relativePath));
+        var pieces = Enumerable.Range(0, (encoded.Length + EncodedSegmentCharacters - 1) / EncodedSegmentCharacters)
+            .Select(i => encoded.Substring(i * EncodedSegmentCharacters,
+                Math.Min(EncodedSegmentCharacters, encoded.Length - i * EncodedSegmentCharacters)));
+        // The marker disambiguates an encoded path piece that happens to be named "repo".
+        return CreateAddress(ProjectAddress(reference) + "/manual/source/" + string.Join('/', pieces.Select(piece => "_" + piece))
+            + RepositorySuffix(reference.RepositoryBindingId));
+    }
+
+    private static string ValidateDocumentPath(string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath) || relativePath.Length > SourcePathCharacters ||
+            Path.IsPathRooted(relativePath) || relativePath.Contains('\\') || relativePath.Contains(':') ||
+            relativePath.Any(char.IsControl) || relativePath.Split('/').Any(part => part is "" or "." or ".."))
+            throw new FormatException("A Build document must identify one source inside the saved project.");
+        return relativePath;
+    }
+
+    private static string ReadDocumentPath(IReadOnlyList<string> segments)
+    {
+        if (segments.Count == 0 || segments.Count > 24 || segments.Any(segment => segment.Length < 2 || segment[0] != '_') ||
+            segments.SkipLast(1).Any(segment => segment.Length != EncodedSegmentCharacters + 1))
+            throw new FormatException("The Build document path is not canonically encoded.");
+        var encoded = string.Concat(segments.Select(segment => segment[1..]));
+        try
+        {
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '=');
+            var decoded = RepositoryEncoding.GetString(Convert.FromBase64String(base64));
+            if (!string.Equals(encoded, EncodeRepository(decoded), StringComparison.Ordinal))
+                throw new FormatException("The Build document path is not canonically encoded.");
+            return ValidateDocumentPath(decoded);
+        }
+        catch (DecoderFallbackException error)
+        { throw new FormatException("The Build document path is not valid UTF-8.", error); }
+    }
 
     internal static AppContentAddress For(DeveloperProjectReference reference, Guid taskId, Guid executionId, Guid contextId) =>
         CreateAddress(ProjectAddress(reference) + $"/task/{taskId:D}/run/{executionId:D}/ctx/{contextId:D}" +

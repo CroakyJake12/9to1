@@ -118,7 +118,7 @@
         </Container>
         <Container id="dev-editor-section" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="0" Background="{Resource CuiWorkspaceBrush}" CornerRadius="0" Padding="0" IsVisible="{Binding LayoutEditorVisible}" Column="{Binding LayoutEditorColumn}" Margin="4 3 4 0">
           <Container id="dev-editor-header" Type="Vertical Stack" CellGap="0" MaxHeight="160" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
-            <Container id="dev-editor-tab-strip" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" MinHeight="44" Padding="10 0" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" accessible-name="Open source documents">
+            <Container id="dev-editor-tab-strip" IsVisible="{Binding LayoutShowLegacySourceTabs}" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" MinHeight="44" Padding="10 0" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" accessible-name="Open source documents">
               <Container Column="0" Type="Wrap" CellGap="6" HorizontalAlignment="Left">
                 <Repeat id="dev-source-tabs" Source="{Binding SourceTabs}" As="item" Key="{Binding item.SelectionKey}">
                   <Container Type="Horizontal Stack" CellGap="2">

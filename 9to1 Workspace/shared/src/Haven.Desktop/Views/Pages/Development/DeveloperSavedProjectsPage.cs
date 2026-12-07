@@ -628,7 +628,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     await PublishAsync(original, () => _manualStatus = "Select or type an actual existing Files folder to open as a manual project.").ConfigureAwait(false);
                     return;
                 }
-                await PublishAsync(original, () => { _manualBusy = true; _manualStatus = "Creating and registering the manual project…"; }).ConfigureAwait(false);
+                await PublishAsync(original, () => { _manualBusy = true; _manualStatus = "Opening the existing project folder…"; }).ConfigureAwait(false);
                 try
                 {
                     // Create a fresh canonical manual workspace/project from the genuine selected Files
@@ -679,7 +679,14 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                             }
                             else
                             {
-                                _manualStatus = "The manual project could not be created: " + error.Message + " No project or workspace was published.";
+                                // The per-action Home READ decision can refuse this open BEFORE any setup id
+                                // is minted, so that refusal is the one known fail-closed outcome: nothing
+                                // was read, created, registered or written. Every other fault keeps its own
+                                // real message and is never reported as a refusal or a failed creation.
+                                _manualStatus = IsOriginalProjectReadRefusal(error)
+                                    ? "Read access wasn’t granted. Build didn’t open or register this project."
+                                    : "The existing project folder could not be opened: " + OriginalProjectOpenFailureMessage(error) +
+                                      " Inspect the same folder and saved project before opening it again.";
                             }
                         });
                         await original.AwaitAsync(status).ConfigureAwait(false);
@@ -713,6 +720,38 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             var enqueued = InvokeOriginalSource(() => _openExistingSpace!(current.Space.Id, original.Task));
             await original.AwaitAsync(enqueued).ConfigureAwait(false);
         }));
+    }
+
+    // The genuine Home project READ owner refuses an unaccepted per-action decision with this
+    // exact original message. The page receives the fail-closed custody aggregate, not that
+    // typed fault, so only this exact refusal text is trusted as the known explicit refusal.
+    private const string OriginalProjectReadRefusal = "The original selected-project READ was not accepted.";
+
+    private static bool IsOriginalProjectReadRefusal(Exception error)
+    {
+        if (error is AggregateException aggregate)
+            return aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsOriginalProjectReadRefusal);
+        return error is UnauthorizedAccessException &&
+            string.Equals(error.Message, OriginalProjectReadRefusal, StringComparison.Ordinal);
+    }
+
+    // Projects the retained original leaf messages without replacing the retained exception or
+    // its scope; the caller still retains and surfaces the actual fault exactly once.
+    private static string OriginalProjectOpenFailureMessage(Exception error)
+    {
+        var messages = new List<string>();
+        Add(error);
+        return messages.Count == 0 ? error.Message : string.Join(" ", messages);
+        void Add(Exception current)
+        {
+            if (current is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
+            {
+                foreach (var inner in aggregate.InnerExceptions) Add(inner);
+                return;
+            }
+            if (current.Message.Length != 0 && !messages.Contains(current.Message, StringComparer.Ordinal))
+                messages.Add(current.Message);
+        }
     }
 
     private sealed record ProjectItem(SpaceDevelopmentReferenceRow Original, bool CanOpen)

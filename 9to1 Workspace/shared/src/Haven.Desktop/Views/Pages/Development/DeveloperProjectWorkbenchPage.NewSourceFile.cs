@@ -114,6 +114,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     {
                         if (_project.Reference != reference || !HasNewFileSlot(file.RelativePath))
                             throw new InvalidOperationException("The file was created and verified, but this view changed. Open that existing source from its current project.");
+                        if (_queueHavenSourceDocument is not null)
+                        {
+                            _projectEntries = null;
+                            _newFileStatus = "File created and verified. Open it in a Haven tab from Explorer or Search.";
+                            _status = _newFileStatus;
+                            return;
+                        }
                         StoreSelectedTab(); var group = CurrentSourceTab()?.GroupId ?? "default";
                         // This Guid selects a view buffer only. Files identity is not invented.
                         var tab = new SourceTab(Guid.NewGuid(), file.RelativePath, null,

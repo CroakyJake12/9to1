@@ -164,6 +164,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
             // once-created setup/workspace identity across a user retry (no remint, no duplicate).
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var approvals = _services.GetService<HomeNativeApprovalWindowOwner>();
+            if (approvals is not null && _approvalHost is not null) session.AttachSourceReviewPresenter(PresentOriginalReviewAsync);
             var manualAdapter = new DeveloperManualProjectEntryAdapter(
                 _services.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
                 _services.GetRequiredService<IDeveloperProjectOriginalReadAdmissionSource>(),

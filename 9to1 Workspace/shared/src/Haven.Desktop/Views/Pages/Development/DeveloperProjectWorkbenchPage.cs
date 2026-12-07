@@ -365,8 +365,13 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             }).ConfigureAwait(false);
             if (_manual)
             {
-                await RestoreCleanSessionAsync(original, project, scope.Token).ConfigureAwait(false);
-                await RestoreManualRecoveryAsync(original, project, scope.Token).ConfigureAwait(false);
+                // Haven source tabs own separate open views. Do not load or overwrite the
+                // older whole-project nested-tab snapshot from any of these views.
+                if (_queueHavenSourceDocument is null)
+                {
+                    await RestoreCleanSessionAsync(original, project, scope.Token).ConfigureAwait(false);
+                    await RestoreManualRecoveryAsync(original, project, scope.Token).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -781,6 +786,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 return DispatchProjectFolderAsync(projectFolder, command, generation);
             if (command is "dev.close-source-tab" or "dev.toggle-source-tab-pin")
                 return DispatchTabPresentationAsync(command, requestedTab, generation);
+            if (_manual && command == "dev.open-source" && _queueHavenSourceDocument is not null &&
+                !StringComparer.Ordinal.Equals(_havenSourceDocumentPath, path))
+                return DispatchHavenSourceDocumentAsync(path, generation, cancellationToken);
             if (_manual)
                 return DispatchManualAsync(command, path, query, manualBeforeText, manualDraftText, manualBeforeSha256,
                     manualAfterSha256, manualReviewed, manualReviewRevision, saveReviewed, generation,
@@ -990,7 +998,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 { await PublishAsync(original, () => { _project = project; _status = "Existing project descriptors refreshed."; }).ConfigureAwait(false); return; }
                 if (command == "dev.tree")
                 {
-                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, cancellationToken))).ConfigureAwait(false);
+                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSource(project, read)).ConfigureAwait(false); return;
                 }
                 if (command == "dev.search")
@@ -1003,7 +1011,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
-                    var text = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(project, path, cancellationToken))).ConfigureAwait(false);
+                    var text = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false);
                     if (searchSelection is not null) DemandSearchOpenedContent(searchSelection, project, text);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
@@ -1442,6 +1450,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private async Task SaveCleanSessionAsync(DesktopOriginalWorkLifetime.Original original,
         DeveloperResolvedProject project, CancellationToken token)
     {
+        if (_queueHavenSourceDocument is not null) return;
         // Coalesce the same current tab payload after open/pin/close/apply. Its driver
         // waits for this command fence, so the two canonical metadata writes cannot race.
         ScheduleManualRecoverySave(); ScheduleTaskRecoverySave();

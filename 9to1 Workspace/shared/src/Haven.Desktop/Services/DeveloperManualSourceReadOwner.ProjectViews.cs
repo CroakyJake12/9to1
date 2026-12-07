@@ -32,7 +32,7 @@ public sealed partial class DeveloperManualSourceReadOwner
     /// Caller paths and returned observations never become identity or permission grants.
     /// </summary>
     public async Task<DeveloperProjectViewRead> CaptureProjectViewsAsync(DeveloperResolvedProject project,
-        IReadOnlyCollection<string> requestedTextPaths, CancellationToken token)
+        IReadOnlyCollection<string> requestedTextPaths, CancellationToken token, Func<string, CancellationToken, Task>? presentReview = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var requested = DeveloperProjectViewSourceObservation.CopyRequestedTextPaths(requestedTextPaths, token);
@@ -41,7 +41,7 @@ public sealed partial class DeveloperManualSourceReadOwner
         var errors = new List<Exception>();
         try
         {
-            lease = await AcquireAsync(project, token).ConfigureAwait(false);
+            lease = await AcquireAsync(project, token, presentReview).ConfigureAwait(false);
             var descriptor = selections.GetOriginalRegisteredDescriptor(lease.Selection);
             var reference = project.Reference;
             if (!selections.IsIssuedOriginalRegisteredDescriptor(lease.Selection, descriptor) ||
