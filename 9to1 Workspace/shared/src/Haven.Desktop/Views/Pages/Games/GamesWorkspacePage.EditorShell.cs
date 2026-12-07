@@ -319,8 +319,8 @@ internal sealed partial class GamesWorkspacePage
     private void AttachHierarchyContextMenu(SelectingItemsControl list)
     {
         var menu = new HavenContextMenu();
-        var empty = new HavenMenuItem { Header = "Select an object in the hierarchy", IsEnabled = false };
-        var add = new HavenMenuItem { Header = "Add child object…", Icon = GamesMenuIcon("square-plus", list) };
+        var empty = new HavenMenuItem { Header = "Select an entity in the Scene Tree", IsEnabled = false };
+        var add = new HavenMenuItem { Header = "Add child entity…", Icon = GamesMenuIcon("square-plus", list) };
         add.Click += (_, _) =>
         {
             if (!IsSceneSource || IsPreview || SelectedSceneNode()?.IsEditable != true)
@@ -929,11 +929,11 @@ internal sealed partial class GamesWorkspacePage
     // Closing a dialog is often itself an action, so the opener is still
     // transiently disabled when the dialog hides. Keep one pending focus
     // request and apply it from the action's completion path.
-    private (string Key, Func<bool> StillClosed)? _pendingFocus;
+    private (string Key, Func<bool> StillRelevant)? _pendingFocus;
 
-    private void FocusWhenAvailable(string key, Func<bool> stillClosed)
+    private void FocusWhenAvailable(string key, Func<bool> stillRelevant)
     {
-        _pendingFocus = (key, stillClosed);
+        _pendingFocus = (key, stillRelevant);
         Avalonia.Threading.Dispatcher.UIThread.Post(TryApplyPendingFocus,
             Avalonia.Threading.DispatcherPriority.Loaded);
     }
@@ -941,11 +941,11 @@ internal sealed partial class GamesWorkspacePage
     internal void TryApplyPendingFocus()
     {
         if (_pendingFocus is not { } pending) return;
-        if (_disposed || _retiring || !pending.StillClosed()) { _pendingFocus = null; return; }
-        if (!_controls.TryGetValue(pending.Key, out var control) || control is not Button button
-            || !button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
+        if (_disposed || _retiring || !pending.StillRelevant()) { _pendingFocus = null; return; }
+        if (!_controls.TryGetValue(pending.Key, out var control)
+            || !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled) return;
         _pendingFocus = null;
-        button.Focus();
+        control.Focus();
     }
 
     private void PushUndo(string previous, string? coalesceKey = null)

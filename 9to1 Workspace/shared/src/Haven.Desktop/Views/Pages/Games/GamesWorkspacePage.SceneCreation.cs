@@ -68,9 +68,10 @@ internal sealed partial class GamesWorkspacePage
         SceneCreateNotice("");
         _showSceneCreation = true;
         Present();
+        FocusSceneCreatePath();
         Label("status", HasDirtySource
-            ? "Save the current source before creating a level."
-            : "Choose the new level's name, folder, dimensionality and lighting, then create it.");
+            ? "Save the current source before creating a scene."
+            : "Choose the new scene's name, folder, dimensionality and lighting, then create it.");
         return true;
     }
 
@@ -89,6 +90,7 @@ internal sealed partial class GamesWorkspacePage
         SuggestSceneCreationPath(file);
         _showSceneCreation = true; _showContentsCreate = false;
         Present();
+        FocusSceneCreatePath();
     }
 
     /// <summary>Suggest a level path inside the dialog's current folder. Only the
@@ -160,7 +162,7 @@ internal sealed partial class GamesWorkspacePage
             : "Save in " + _project.Name + " · "
                 + (_sceneCreationFolder is { Length: > 0 } folder ? folder : "Project root"));
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
-            : "Use a .tscn path, or a bare level name to save in "
+            : "Use a .tscn path, or a bare scene name to save in "
                 + (_sceneCreationFolder is { Length: > 0 } ? "the current Contents folder" : "the project root")
                 + "; a bare name gains .tscn. Creates and opens one scene; the project's main scene setting stays as authored.");
     }
@@ -173,14 +175,9 @@ internal sealed partial class GamesWorkspacePage
 
     private void FocusSceneCreatePath()
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (_disposed || !_showSceneCreation) return;
-            var input = Input("scene-create-path");
-            if (!input.IsEffectivelyVisible) return;
-            input.Focus();
-            input.CaretIndex = input.Text?.Length ?? 0;
-        }, Avalonia.Threading.DispatcherPriority.Loaded);
+        var projectRoot = _project?.Root;
+        FocusWhenAvailable("scene-create-path", () => _showSceneCreation
+            && projectRoot is not null && string.Equals(_project?.Root, projectRoot, StringComparison.Ordinal));
     }
 
     // Capture before authorization and renderer shutdown can yield. A delayed action

@@ -951,6 +951,11 @@ public sealed class GamesWorkspaceSprintTests
         await SettleActionsAsync(page, mount, token);
         Assert.True(page.IsSceneCreationOpen);
 
+        var name = Control<TextBox>(page, "scene-create-path");
+        Assert.True(name.IsFocused, "Opening Create scene must focus its name field after the busy action completes.");
+        mount.Type("keyboard_scene");
+        Assert.Equal("keyboard_scene", name.Text);
+
         // The Create scene panel had the same non-hit-test-visible ancestor:
         // its path field focused but its Create scene button could not be
         // clicked. Hit-test and click the real controls.
