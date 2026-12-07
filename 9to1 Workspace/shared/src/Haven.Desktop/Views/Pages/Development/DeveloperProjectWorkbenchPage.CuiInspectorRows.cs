@@ -12,6 +12,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : ICuiRepeatItemBindin
         {
             (ProjectEntryItem row, nameof(ProjectEntryItem.SelectionKey)) => row.SelectionKey,
             (ProjectEntryItem row, nameof(ProjectEntryItem.Name)) => row.Name,
+            (ProjectEntryItem row, nameof(ProjectEntryItem.Indent)) => row.Indent,
             (ProjectEntryItem row, nameof(ProjectEntryItem.AccessibleName)) => row.AccessibleName,
             (ProjectEntryItem row, nameof(ProjectEntryItem.CanOpen)) => row.CanOpen,
             (FileNavigationItem row, nameof(FileNavigationItem.SelectionKey)) => row.SelectionKey,

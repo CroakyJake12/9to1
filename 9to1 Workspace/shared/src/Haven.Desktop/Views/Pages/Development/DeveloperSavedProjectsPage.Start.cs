@@ -168,7 +168,9 @@ public sealed partial class DeveloperSavedProjectsPage
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
         "dev.start.template-filters" or "dev.start.browse-folder";
 
-    private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking && (command switch
+    private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking &&
+        (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
+        (command switch
     {
         "dev.start.details" => MergeProjectItems().Length > 0,
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,

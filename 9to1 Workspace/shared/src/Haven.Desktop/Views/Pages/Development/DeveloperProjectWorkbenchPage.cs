@@ -104,7 +104,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private IReadOnlyList<DeveloperProjectTreeEntry> _projectDirectoryEntries = [];
     private readonly HashSet<string> _collapsedProjectFolders = new(StringComparer.Ordinal);
     private int _projectEntryPage;
-    private sealed record ProjectEntryItem(string SelectionKey, string Name, string AccessibleName, bool CanOpen, int Depth);
+    private sealed record ProjectEntryItem(string SelectionKey, string Name, string AccessibleName, bool CanOpen, string Indent);
     [ThreadStatic] private static List<DeveloperProjectWorkbenchPage>? _sourceCallbacks;
     private DeveloperResolvedProject _project;
     private DeveloperEditorSnapshot? _editor;
@@ -192,6 +192,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         // The normal compiler admits the same typed properties without an app-specific factory.
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
+        RegisterOperationLiveTestTarget();
         _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
@@ -270,6 +271,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         Document = DeveloperWorkbenchCuiDocument.Load();
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
+        RegisterOperationLiveTestTarget();
         _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
@@ -407,6 +409,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             // Preserve source/outcome evidence in its actual owner; a withdrawn binding cannot disclose it.
             if (!_active || _work.IsRetiring) { value = null; return false; }
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
+        if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
             if (TryGetSavedSourceConflictValue(path, out value)) return true;
             if (TryGetNewFileValue(path, out value)) return true;
@@ -483,10 +486,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     {
                         var collapsed = _collapsedProjectFolders.Contains(entry.RelativePath);
                         var depth = entry.RelativePath.Count(character => character == '/');
-                        var label = new string('\u00a0', Math.Min(depth, 10) * 3) +
-                            (entry.IsDirectory ? (collapsed ? "▸ " : "▾ ") : "  ") + entry.Name;
+                        var label = (entry.IsDirectory ? (collapsed ? "▸ " : "▾ ") : "") + entry.Name;
+                        var indent = $"{Math.Min(depth, 10) * 10 + (entry.IsDirectory ? 0 : 10)} 0 0 0";
                         return new ProjectEntryItem(entry.SelectionKey, label, entry.RelativePath +
-                            (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, depth);
+                            (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, indent);
                     }).ToArray(),
                 "ProjectFolder" => "Project files",
                 "ProjectExplorerStatus" => _projectEntries is null ? "Refresh project files to browse the genuine captured tree."

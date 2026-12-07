@@ -164,6 +164,24 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     public static DeveloperSavedProjectsPage CreateSetupRequired(Action<DeveloperSavedProjectsPage> retainActualPartial) =>
         new("Connect Home and sign in to open saved development projects. Your existing tasks and project access will be checked when you open a project.", retainActualPartial);
 
+    private string? _operationLiveTestRoot = null;
+#if HAVEN_OPERATION_LIVE
+    internal bool OperationLiveTestReady => _host?.Availability?.State == CuiSceneAvailabilityState.Ready;
+
+    internal void BindOperationLiveTestRoot(string admittedRoot)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            _work.DemandAdmission();
+            if (_active || _operationLiveTestRoot is not null ||
+                !OperationLiveTestTargetScope.Matches(admittedRoot, Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE")))
+                throw new InvalidOperationException("The isolated operation-live target is no longer admissible.");
+            _operationLiveTestRoot = admittedRoot;
+        }
+    }
+#endif
+
     public CuiDocument? Document { get; }
     public new event PropertyChangedEventHandler? PropertyChanged;
     private bool IsCurrent(long generation)
@@ -194,9 +212,13 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             original.BindPublicationGuard(() => IsCurrent(generation));
             if (_catalog is null) { original.DemandPublication(); return; } // Honest setup state, no producer or Ready fallback.
             using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken, _connectionLifetime, _windowLifetime);
-            var refresh = RefreshOriginalAsync(original, scope.Token);
-            try { await original.AwaitAsync(refresh).ConfigureAwait(false); }
-            catch (Exception error) { original.Capture(refresh, error); }
+            // The preview runs the real landing scene, but must not census other projects.
+            if (_operationLiveTestRoot is null)
+            {
+                var refresh = RefreshOriginalAsync(original, scope.Token);
+                try { await original.AwaitAsync(refresh).ConfigureAwait(false); }
+                catch (Exception error) { original.Capture(refresh, error); }
+            }
             Task? show = null;
             var dispatcher = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -559,6 +581,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         lock (_gate)
         {
             if (!_active || _work.IsRetiring || _catalog is null || !IsCurrent(_generation)) return false;
+            if (_operationLiveTestRoot is not null)
+                return IsStartCommand(command) && IsStartActionAvailable(command);
             if (IsStartCommand(command)) return IsStartActionAvailable(command);
             if (IsSetupCommand(command)) return IsSetupActionAvailable(command);
             if (_startFolderPicking) return false;

@@ -100,7 +100,7 @@
               <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
                 <Container id="dev-explorer-entry" Type="Vertical Stack" CellGap="2">
                   <Button id="dev-open-project-entry" action="dev.open-project-entry" accessible-name="{Binding item.AccessibleName}" Interactive="{Binding item.CanOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="10 7" CornerRadius="8" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
-                    <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontSize="14" />
+                    <Text Text="{Binding item.Name}" Margin="{Binding item.Indent}" TextTrimming="CharacterEllipsis" FontSize="13" />
                   </Button>
                 </Container>
               </Repeat>
@@ -226,9 +226,10 @@
           </Container>
         </Container>
         <Container id="dev-test-section" Type="Grid" RowSizes="Auto 1fr" Column="{Binding LayoutTestColumn}" IsVisible="{Binding LayoutTestVisible}" Background="{Resource CuiPanelBrush}" Padding="14" Margin="6 0" CornerRadius="12">
-          <Text Text="Test" FontSize="15" FontWeight="SemiBold" />
-          <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310">
-            <Text Text="No Test surface connected" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text Text="{Binding OperationLiveTestStatus}" FontSize="15" FontWeight="SemiBold" />
+          <Object id="dev-native-live-test-target" Type="DeveloperOperationLiveTestTarget" Row="1"
+                  IsVisible="{Binding OperationLiveTestConnected}" AccessibleName="Running isolated application" />
+          <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310" IsVisible="{Binding OperationLiveTestUnavailable}">
             <Text Text="Run starts a console target. It doesn’t connect a live preview." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Button id="dev-test-open-static-cui" action="dev.layout.preview-from-test" Content="Open CUI Draft Preview" MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding CanAnalyzeCuiDraft}" />
 

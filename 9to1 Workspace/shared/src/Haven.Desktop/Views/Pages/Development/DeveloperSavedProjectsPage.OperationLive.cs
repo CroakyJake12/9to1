@@ -17,6 +17,9 @@ public sealed partial class DeveloperSavedProjectsPage
     {
         var path = Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE");
         if (path is null || !Path.IsPathFullyQualified(path) || Path.GetFileName(path) != "DeveloperLanding.cui") return;
+        string? ReadCurrentTargetSource() =>
+            _operationLiveTestRoot is null || OperationLiveTestTargetScope.Matches(_operationLiveTestRoot, path)
+                ? ReadLiveSource(path) : null;
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
         string? completed = baseline;
         long detected = 0;
@@ -63,10 +66,10 @@ public sealed partial class DeveloperSavedProjectsPage
             busy = true;
             try
             {
-                var source = await Task.Run(() => ReadLiveSource(path));
+                var source = await Task.Run(ReadCurrentTargetSource);
                 if (source is null || source == completed || !IsCurrent(generation)) return;
                 var batch = await Task.Run(() => DeveloperLandingLiveCompiler.CompileIndependent(baseline, source));
-                if (!IsCurrent(generation) || source != await Task.Run(() => ReadLiveSource(path)) || !IsCurrent(generation)) return;
+                if (!IsCurrent(generation) || source != await Task.Run(ReadCurrentTargetSource) || !IsCurrent(generation)) return;
                 if (batch.DocumentDiagnostic is { } diagnostic)
                 {
                     completed = source;

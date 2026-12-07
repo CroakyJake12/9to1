@@ -29,7 +29,7 @@ namespace Haven.Desktop.Services;
 /// borrowed native route is attached last through a non-throwing <see cref="AttachBorrowed"/> so the
 /// session is its retained external owner and settles its cleanup asynchronously.
 /// </summary>
-internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSession
+internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppContentSession
 {
     private readonly BrowseAppContentRequest _request;
     private readonly BuildBrowseAppContentAddress _location;
@@ -401,6 +401,10 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             throw;
         }
         previousPage?.Deactivate();
+#if HAVEN_OPERATION_LIVE
+        if (previousPage is not null && _operationLiveTargets.TryGetValue(previousPage, out var previousTarget))
+            previousTarget.Deactivate();
+#endif
         // The host persists the address observed from this same successful publication.
         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
         if (_presentSourceReview is { } presenter && _location.DocumentPath is null)
@@ -565,6 +569,9 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             await page.DispatchAsync("dev.layout.mission", null, token);
         }
         await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
+#if HAVEN_OPERATION_LIVE
+        await BindOperationLiveTestAsync(page, resolved, openGeneration, token);
+#endif
         PublishWorkbench(page, address, openGeneration, token);
         return page;
     }
@@ -711,6 +718,13 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
             {
                 Task close; try { close = page.CloseAndDrainAsync(); } catch (Exception error) { failures.Add(error); close = Task.CompletedTask; }
                 await JoinClose(failures, close);
+#if HAVEN_OPERATION_LIVE
+                if (_operationLiveTargets.Remove(page, out var target))
+                {
+                    try { await JoinClose(failures, target.CloseAndDrainAsync()); }
+                    catch (Exception error) { failures.Add(error); }
+                }
+#endif
                 drained.Add(page);
             }
         }
