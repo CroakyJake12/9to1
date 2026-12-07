@@ -290,8 +290,11 @@ internal sealed partial class GamesWorkspacePage
         // the header drag are independent of the docked layout and never hide the engine.
         var treeHost = AuthoredControl("games-scene-tree-panel");
         var treeHeader = AuthoredControl("games-scene-tree-header");
-        if (treeHost is not null && treeHeader is not null)
-            _sceneTreePopup = new GamesSceneTreePopup(treeHost, treeHeader, _sceneViewportHost,
+        // The data viewport is hidden when the native engine is active. Anchor to the
+        // containing frame that is arranged in both renderer modes.
+        var viewportFrame = AuthoredControl("games-scene-viewport-frame");
+        if (treeHost is not null && treeHeader is not null && viewportFrame is not null)
+            _sceneTreePopup = new GamesSceneTreePopup(treeHost, treeHeader, viewportFrame,
                 () => _treePinned, side => { _treeSide = side; PersistLayoutPreference(); },
                 toggle: AuthoredControl("games-outliner-toggle"), dismissed: OnSceneTreeDismissed);
         ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
