@@ -273,7 +273,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             try
             {
                 window.Show(); await page.ActivateAsync(token); StartLayout(window);
-                await PressStartButtonAsync(page, window, "dev-start-new", "StartIsNew", token);
+                await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
                 var folder = Path.Combine(rig.Root, "Current project draft");
                 Assert.True(page.TrySetValue("ManualFolderPath", folder));
                 Assert.True(page.TryGetValue("Templates", out var templates));
@@ -284,11 +284,12 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 Assert.True(page.IsActionAvailable("dev.templates.create"));
                 Assert.True(page.TryGetValue("TemplateReviewStatus", out var originalReview));
 
-                await PressStartButtonAsync(page, window, "dev-start-open", "StartIsOpen", token);
+                await PressStartButtonAsync(page, window, "dev-start-projects", "StartIsProjects", token);
+                await PressStartButtonAsync(page, window, "dev-heading-open", "StartIsOpen", token);
                 Assert.True(StartControl<Button>(page, "dev-create-manual").IsEffectivelyVisible);
                 await PressStartButtonAsync(page, window, "dev-start-projects", "StartIsProjects", token);
                 Assert.False(StartControl<Button>(page, "dev-create-manual").IsEffectivelyVisible);
-                await PressStartButtonAsync(page, window, "dev-start-new", "StartIsNew", token);
+                await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
                 Assert.True(page.TryGetValue("ManualFolderPath", out var retainedFolder)); Assert.Equal(folder, retainedFolder);
                 Assert.True(page.TryGetValue("TemplateReviewStatus", out var retainedReview)); Assert.Equal(originalReview, retainedReview);
                 Assert.True(page.IsActionAvailable("dev.templates.create"));
@@ -306,7 +307,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     [AvaloniaTheory]
     [InlineData("Glow")]
     [InlineData("Professional")]
-    public async Task Atlas_Build_start_uses_actual_compiled_controls_at_720_and_1440(string themeName)
+    public async Task Atlas_Build_start_uses_actual_compiled_controls_at_compact_and_desktop_widths(string themeName)
     {
         await Run(async rig =>
         {
@@ -336,8 +337,8 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                     window.Width = size.Width; window.Height = size.Height; StartLayout(window);
                     await page.DispatchAsync("dev.start.projects", null, token); StartLayout(window);
                     Assert.Equal(size.Width == 1440 ? 210 : 72, StartControl<Control>(page, "dev-start-sidebar").Bounds.Width);
-                    Assert.True(StartControl<Button>(page, "dev-start-new-card").IsEffectivelyVisible);
-                    AssertStartFits(page, "dev-project-query", "dev-start-new-card", "dev-start-open-card", "dev-start-extension-card");
+                    AssertStartFits(page, "dev-project-query", "dev-heading-new", "dev-heading-open", "dev-heading-extension");
+                    Assert.False(StartControl<Button>(page, "dev-start-back").IsEffectivelyVisible);
                     Assert.True(page.TryGetValue("Projects", out var value));
                     var row = Assert.Single(Assert.IsAssignableFrom<object[]>(value));
                     Assert.True(((ICuiRepeatItemBindingContext)page).TryGetItemValue(row, "DisplaySummary", out var location));
@@ -359,6 +360,16 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                     AssertStartFits(page, "dev-manual-folder", "dev-project-query");
                     CaptureStartFrame(window, $"build-open-project-{themeName}-{size.Width:0}x{size.Height:0}");
                 }
+                window.Width = 420; window.Height = 650; StartLayout(window);
+                await page.DispatchAsync("dev.start.projects", null, token); StartLayout(window);
+                Assert.False(StartControl<Control>(page, "dev-start-sidebar").IsEffectivelyVisible);
+                AssertStartFits(page, "dev-heading-new", "dev-heading-open", "dev-heading-extension");
+                CaptureStartFrame(window, $"build-projects-{themeName}-420x650");
+                await PressStartButtonAsync(page, window, "dev-heading-open", "StartIsOpen", token);
+                AssertStartFits(page, "dev-start-back");
+                await PressStartButtonAsync(page, window, "dev-start-back", "StartIsProjects", token);
+                await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
+                AssertStartFits(page, "dev-start-back", "dev-project-name");
                 Assert.Equal(0, store.Writes);
             }
             finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); }
@@ -437,7 +448,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         try
         {
             window.Show(); await page.ActivateAsync(token); StartLayout(window);
-            await PressStartButtonAsync(page, window, "dev-start-new", "StartIsNew", token);
+            await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
             Assert.True(page.TrySetValue("TemplateProjectName", "Revision dashboard"));
             Assert.True(page.TrySetValue("TemplateDestinationParent", rig.Root));
             Assert.True(page.TryGetValue("ManualFolderPath", out var derived));
@@ -516,7 +527,7 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         try
         {
             window.Show(); await page.ActivateAsync(token); StartLayout(window);
-            await PressStartButtonAsync(page, window, "dev-start-new", "StartIsNew", token);
+            await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
             Assert.True(page.TrySetValue("TemplateProjectName", "First use project"));
             Assert.True(page.TrySetValue("TemplateDestinationParent", rig.Root));
             Assert.True(page.TryGetValue("Templates", out var options));

@@ -14,9 +14,9 @@ public sealed class DeveloperLandingCuiDocumentTests
             "dev.setup.drafts", "dev.setup.new", "dev.setup.pin-draft", "dev.setup.pinned", "dev.setup.pin-project",
             "dev.setup.recent", "dev.setup.resume", "dev.setup.save",
             "dev.templates.select", "dev.templates.review", "dev.templates.create", "dev.templates.check-and-create",
-            "dev.start.projects", "dev.start.projects", "dev.start.projects",
-            "dev.start.new", "dev.start.new", "dev.start.new",
-            "dev.start.open", "dev.start.open", "dev.start.open", "dev.start.open",
+            "dev.start.projects", "dev.start.projects",
+            "dev.start.new",
+            "dev.start.open", "dev.start.open",
             "dev.start.extension", "dev.start.browse-folder", "dev.start.browse-folder", "dev.start.template-filters",
             "dev.start.diagnostics", "dev.start.details"];
         Assert.Equal(expected.OrderBy(value => value), nodes.SelectMany(node => node.Actions.Values).Select(action => action.Name).OrderBy(value => value));
@@ -34,13 +34,13 @@ public sealed class DeveloperLandingCuiDocumentTests
     }
 
     [Fact]
-    public void Compiled_landing_keeps_the_source_backed_background_edit_of_the_named_new_project_button()
+    public void Compiled_landing_keeps_the_live_reload_button_identity_and_uses_the_shared_primary_style()
     {
         var button = Assert.Single(Descendants(DeveloperLandingCuiDocument.Load().Components), node => node.Name == "dev-heading-new");
         Assert.Equal("Button", button.Type);
-        var background = Assert.Single(button.Properties, pair => pair.Key.Equals("Background", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal("#F6D47A", Assert.IsType<CuiLiteralValue>(background.Value).Value);
-        Assert.Contains(button.Properties, pair => pair.Key.Equals("AccentRole", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(button.Properties, pair => pair.Key.Equals("Background", StringComparison.OrdinalIgnoreCase));
+        var accent = Assert.Single(button.Properties, pair => pair.Key.Equals("AccentRole", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Primary", Assert.IsType<CuiLiteralValue>(accent.Value).Value);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class DeveloperLandingCuiDocumentTests
         foreach (var (id, binding) in new[]
         {
             ("dev-saved-projects-root", "StartColumns"), ("dev-start-sidebar", "StartSidebarVisible"),
-            ("dev-start-main", "StartPagePadding"), ("dev-start-cards", "StartCardColumns"),
+            ("dev-start-main", "StartPagePadding"), ("dev-landing-heading-actions", "StartHeadingActionAlignment"),
             ("dev-landing-saved-section", "StartShowsProjects"), ("dev-landing-template-section", "StartIsNew"),
             ("dev-landing-identity", "StartIsNew"), ("dev-project-name", "TemplateProjectName"),
             ("dev-destination-parent", "TemplateDestinationParent"), ("dev-creation-hint", "StartCreationHint"),
