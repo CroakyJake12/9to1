@@ -76,7 +76,8 @@ internal sealed partial class GamesWorkspacePage
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
     private bool _detailsExplicit, _treeExplicit;
-    private bool UseViewportFirst => HasNativeAuthoringPlatform && WantsEngineAuthoring;
+    // Starting or stopping Play should not reopen docked editor panes on a live viewport.
+    private bool UseViewportFirst => HasNativeAuthoringPlatform && (WantsEngineAuthoring || IsPreview || _enginePreview);
     private bool ShowEditorTree => _showOutliner && !_maximisedViewport
         && (_treePinned || _treeExplicit || !UseViewportFirst);
     // The real editor starts viewport-first. Keep the standalone fallback's familiar
