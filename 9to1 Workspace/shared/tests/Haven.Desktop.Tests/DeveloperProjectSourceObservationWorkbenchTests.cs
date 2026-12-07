@@ -165,6 +165,50 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workbench_reopening_shared_file_refreshes_only_clean_tab(bool typeWhileReadAwaitsApproval)
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var file = Path.Combine(saved.Root.Location, "seed.txt");
+            page = await ManualFileNavigationPage(f, reader);
+            Assert.True(page.TrySetValue("SourcePath", "seed.txt"));
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            var tab = Assert.Single(NativeSourceTabs(page));
+            const string peerText = "Saved by another editor.\n";
+            const string localDraft = "Local uncommitted draft.\n";
+            await File.WriteAllTextAsync(file, peerText, OriginalTestBodyToken);
+
+            var pending = page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken).AsTask();
+            await reader.ObserveRead(pending);
+            try
+            {
+                Assert.False(pending.IsCompleted);
+                if (typeWhileReadAwaitsApproval)
+                    Assert.True(page.TrySetValue("DraftText", localDraft));
+            }
+            finally { await reader.AcceptRead(pending); await pending; }
+
+            Assert.Same(tab, Assert.Single(NativeSourceTabs(page)));
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(typeWhileReadAwaitsApproval ? localDraft : peerText, draft);
+            Assert.Equal(typeWhileReadAwaitsApproval, page.HasUnsavedWork);
+            Assert.Equal(peerText, await File.ReadAllTextAsync(file, OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     private static DeveloperProjectViewSourceObservation? CapturedProjectViewSource(DeveloperProjectWorkbenchPage page) =>
         (DeveloperProjectViewSourceObservation?)typeof(DeveloperProjectWorkbenchPage)
             .GetProperty("OriginalProjectViewSourceObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);

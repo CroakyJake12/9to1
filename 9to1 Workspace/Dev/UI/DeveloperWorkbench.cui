@@ -67,7 +67,7 @@
               <Text text="{Binding ProjectExplorerStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Input id="dev-source-path" placeholdertext="Select an existing project file" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
-            <Button id="dev-open-source" action="dev.open-source" content="Open source" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
+            <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
           </Container>
           <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding LayoutExplorerCreate}">
             <Text text="New source file" font-size="16" font-weight="700" Margin="0 4 0 0" />

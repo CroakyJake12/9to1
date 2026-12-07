@@ -1006,8 +1006,25 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
                         StoreSelectedTab();
                         var tab = _sourceTabs.SingleOrDefault(item => StringComparer.Ordinal.Equals(item.Path, path));
+                        var refreshedSavedSource = false;
                         if (tab?.Manual is { } retained && !StringComparer.Ordinal.Equals(retained.Baseline, text))
-                            throw new InvalidOperationException("The source changed outside this tab. Its retained draft and review were preserved; reopen after resolving the conflict.");
+                        {
+                            // Compare at publication, after storing the active tab: a draft may
+                            // have changed while the original Home read was awaiting approval.
+                            if (!StringComparer.Ordinal.Equals(retained.Draft, retained.Baseline))
+                            {
+                                _status = "The saved file changed elsewhere. Your unsaved draft is intact; review the saved version before trying to apply it.";
+                                return;
+                            }
+
+                            tab.Manual = new(text, text, text, "", beforeSha, "",
+                                checked(retained.DraftRevision + 1), -1, false);
+                            tab.Pass = null;
+                            tab.DraftHistory = null; tab.DraftHistoryBasis = null;
+                            tab.CuiAnalysis = null; tab.CuiAnalysisText = null;
+                            tab.CuiAnalysisRevision = 0; tab.CuiProblemOffset = 0;
+                            refreshedSavedSource = true;
+                        }
                         if (tab is null)
                         {
                             var group = CurrentSourceTab()?.GroupId ?? "default";
@@ -1020,7 +1037,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         var previousBuildSelection = _selectedSourceTab == tab.Id ? _editorTextSelection : null;
                         _project = project; SelectTab(tab);
                         if (searchSelection is not null) NavigateOpenedSearchMatch(searchSelection);
-                        _status = searchSelection is null ? "Source opened. Other unsaved drafts are kept."
+                        _status = refreshedSavedSource ? "Reloaded the latest saved file. Other unsaved drafts are kept."
+                            : searchSelection is null ? "Source opened. Other unsaved drafts are kept."
                             : $"Opened matched saved source at line {searchSelection.Match.LineNumber}; any existing unsaved draft is preserved and may differ from the saved match.";
                         if (buildProblemSelection is not null) NavigateOpenedBuildProblem(buildProblemSelection, text, previousBuildSelection);
                     }).ConfigureAwait(false);
