@@ -1309,7 +1309,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     [AvaloniaTheory]
     [InlineData("Glow", CuiAppearance.Dark)]
     [InlineData("Professional", CuiAppearance.Dark)]
-    [InlineData("Professional", CuiAppearance.Light)]
+    [InlineData("Professional", CuiAppearance.Bright)]
     public async Task Native_static_CUI_preview_retains_last_valid_scene_without_source_effects(string themeName, CuiAppearance appearance)
     {
         // Keep the test body's token before native layout pumps the dispatcher. Later work
