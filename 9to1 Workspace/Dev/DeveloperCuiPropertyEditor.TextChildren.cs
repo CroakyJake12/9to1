@@ -20,7 +20,7 @@ public static partial class DeveloperCuiPropertyEditor
         component.List is null && component.Repeat is null && component.PropertyRegion is null &&
         component.Properties.Values.All(value => value is CuiLiteralValue) && component.TryGetLiteralAttribute("text", out _) &&
         element.Attributes().All(attribute => attribute.Name.Namespace == XNamespace.None && (IdentityAttribute(attribute) ||
-            CuiControlRegistry.Default.TryGetProperty(attribute.Name.LocalName, out var property) && SupportedLiteral(property))) &&
+            CuiControlRegistry.Default.TryGetProperty(attribute.Name.LocalName, out var property) && SupportedLiteral(property, attribute.Value))) &&
         element.Attributes().Count(IdentityAttribute) == 1 && element.Attributes().Any(attribute => IdentityAttribute(attribute) && attribute.Value == component.AuthoredId) &&
         element.Document!.Root!.DescendantsAndSelf().Count(node => node.Attributes().Any(attribute => IdentityAttribute(attribute) && attribute.Value == component.AuthoredId)) == 1;
 

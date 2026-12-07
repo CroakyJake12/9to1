@@ -127,7 +127,7 @@ public static partial class DeveloperCuiPropertyEditor
                 : literal is null ? "Bindings, resources and expressions remain code-defined."
                 : literal.Value != attribute.Value ? "The original attribute and CUI value could not be matched exactly."
                 : !descriptor.IsWritable || !registry.SupportsProperty(elementDescriptor, type?.Value, descriptor) ? "This property is not a writable registered visual property."
-                : !SupportedLiteral(descriptor) ? "This property's structured value requires its own editor; use source."
+                : !SupportedLiteral(descriptor, attribute.Value) ? "This property's structured value requires its own editor; use source."
                 : attribute.Value.Length > MaximumPropertyCharacters ? "This literal exceeds the bounded property editor limit." : null;
             properties.Add(new(attribute.Name.LocalName, attribute.Value, descriptor.LanguageType, reason is null, reason));
         }
@@ -141,9 +141,17 @@ public static partial class DeveloperCuiPropertyEditor
             { Component = selectedComponent, Document = document };
     }
 
-    private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property) => property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
+    /// <summary>A brush literal is editable only in the form the live development target accepts:
+    /// one opaque #RRGGBB value. Theme resources, gradients, named colours and alpha forms carry
+    /// meaning the compiler and runtime still own, so they remain code-defined here.</summary>
+    private static bool OpaqueColour(string value) =>
+        value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+    private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property, string value) =>
+        property.LanguageType == "brush" ? OpaqueColour(value)
+        : property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
     private static bool ValidLiteral(CuiRuntimePropertyDescriptor property, string value) => property.AllowedValues.Count > 0 ? property.AllowedValues.Contains(value) : property.LanguageType switch
     {
+        "brush" => OpaqueColour(value),
         "text" or "content" => true,
         "boolean" => bool.TryParse(value, out _),
         "integer" => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),

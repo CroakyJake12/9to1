@@ -151,6 +151,31 @@ public sealed class DeveloperCuiPropertyEditorTests
     }
 
     [Fact]
+    public void Opaque_background_literal_is_editable_while_other_brush_forms_stay_code_defined()
+    {
+        const string source = "<Cui><Page><Button id='dev-heading-new' Content='New project' Background='#F6D47A' AccentRole='Primary' /></Page></Cui>";
+        var inspection = DeveloperCuiPropertyEditor.Inspect("DeveloperLanding.cui", source, "dev-heading-new");
+        Assert.Null(inspection.UnavailableReason);
+        var background = Assert.Single(inspection.Properties, property => property.Name == "Background");
+        Assert.True(background.CanEdit, background.UnavailableReason); Assert.Equal("#F6D47A", background.Value);
+        Assert.Equal("brush", background.LanguageType);
+        var changed = DeveloperCuiPropertyEditor.Change(inspection, source, "Background", "#7CE7BA");
+        Assert.Null(changed.Error); Assert.Equal(source.Replace("#F6D47A", "#7CE7BA", StringComparison.Ordinal), changed.Text);
+        Assert.Null(DeveloperCuiPropertyEditor.Inspect("DeveloperLanding.cui", changed.Text, "dev-heading-new").UnavailableReason);
+        // Only an opaque #RRGGBB value is the supported edit; every other brush form keeps its meaning in source.
+        foreach (var invalid in new[] { "Transparent", "Red", "#FFF", "#F6D47A80", "rgba(0,0,0,0.5)", "LinearGradient(#000,#FFF)", "{Resource CuiAccentBrush}" })
+        {
+            var refused = DeveloperCuiPropertyEditor.Change(inspection, source, "Background", invalid);
+            Assert.NotNull(refused.Error); Assert.Equal(source, refused.Text);
+        }
+        const string themeOwned = "<Cui><Page><Button id='accent' Background='{Resource CuiAccentBrush}' /></Page></Cui>";
+        var themed = DeveloperCuiPropertyEditor.Inspect("Main.cui", themeOwned, "accent");
+        var themedBackground = Assert.Single(themed.Properties, property => property.Name == "Background");
+        Assert.False(themedBackground.CanEdit); Assert.Contains("code-defined", themedBackground.UnavailableReason!);
+        Assert.Equal(themeOwned, DeveloperCuiPropertyEditor.Change(themed, themeOwned, "Background", "#7CE7BA").Text);
+    }
+
+    [Fact]
     public void Cancellation_and_unchanged_values_preserve_the_complete_original_text()
     {
         const string source = "<Cui><Page><Text id='title' text='A &amp; B' /></Page></Cui>";

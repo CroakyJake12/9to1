@@ -55,7 +55,7 @@
           <Container id="dev-landing-heading-actions" Type="Wrap" CellGap="9" Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" VerticalAlignment="Center" HorizontalAlignment="Right">
             <Button Content="Back to projects" Action="dev.start.projects" id="dev-start-back" IsVisible="{Binding StartShowsBack}" IsEnabled="{Binding StartCanNavigate}" MinHeight="40" Padding="16 9" CornerRadius="14" Chromeless="True" />
             <Button id="dev-heading-open" Content="Open project" Action="dev.start.open" IsVisible="{Binding StartIsProjects}" IsEnabled="{Binding StartCanNavigate}" MinHeight="40" Padding="16 9" CornerRadius="14" />
-            <Button id="dev-heading-new" Content="New project" Action="dev.start.new" IsVisible="{Binding StartIsProjects}" IsEnabled="{Binding StartCanNavigate}" MinHeight="40" Padding="16 9" CornerRadius="14" AccentRole="Primary" />
+            <Button id="dev-heading-new" Content="New project" Action="dev.start.new" IsVisible="{Binding StartIsProjects}" IsEnabled="{Binding StartCanNavigate}" MinHeight="40" Padding="16 9" CornerRadius="14" Background="#F6D47A" AccentRole="Primary" />
           </Container>
         </Container>
         <Container id="dev-start-cards" Type="Grid" ColumnSizes="{Binding StartCardColumns}" RowSizes="{Binding StartCardRows}" CellGap="14" IsVisible="{Binding StartIsProjects}">

@@ -34,6 +34,16 @@ public sealed class DeveloperLandingCuiDocumentTests
     }
 
     [Fact]
+    public void Compiled_landing_keeps_the_source_backed_background_edit_of_the_named_new_project_button()
+    {
+        var button = Assert.Single(Descendants(DeveloperLandingCuiDocument.Load().Components), node => node.Name == "dev-heading-new");
+        Assert.Equal("Button", button.Type);
+        var background = Assert.Single(button.Properties, pair => pair.Key.Equals("Background", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("#F6D47A", Assert.IsType<CuiLiteralValue>(background.Value).Value);
+        Assert.Contains(button.Properties, pair => pair.Key.Equals("AccentRole", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Compiled_start_surface_separates_actual_projects_folder_setup_and_issued_template_review()
     {
         var nodes = Descendants(DeveloperLandingCuiDocument.Load().Components).ToArray();

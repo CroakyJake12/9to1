@@ -1098,6 +1098,53 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaFact]
+    public async Task Cui_property_inspector_changes_only_the_opaque_background_literal_of_the_named_live_button()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string saved = "<Cui>\r\n<!-- keep this comment -->\r\n<Page><Button id='dev-heading-new' Content='New project' Background='#F6D47A' AccentRole='Primary' /><Button id='theme-button' Background='{Resource CuiAccentBrush}' /></Page>\r\n</Cui>";
+            f.Tools.TextValue = saved; page = await SearchPublicationPage(f, reader.Owner);
+            page.TrySetValue("SourcePath", "DeveloperLanding.cui"); await page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken);
+            object[] Rows(string binding)
+            {
+                Assert.True(page.TryGetValue(binding, out var value)); return Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>().ToArray();
+            }
+            string Key(object row) => Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            string Label(object row) => Assert.IsType<string>(row.GetType().GetProperty("Label")!.GetValue(row));
+            bool CanSelect(object row) => Assert.IsType<bool>(row.GetType().GetProperty("CanSelect")!.GetValue(row));
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            var component = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Trim() == "dev-heading-new — Button");
+            await page.DispatchAsync("dev.go-to-cui-element", Key(component), OriginalTestBodyToken);
+            var background = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "Background — brush");
+            Assert.True(CanSelect(background));
+            await page.DispatchAsync("dev.select-cui-property", Key(background), OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("CuiPropertyDraftValue", out var value)); Assert.Equal("#F6D47A", value);
+            page.TrySetValue("CuiPropertyDraftValue", "#7CE7BA");
+            Assert.True(page.IsActionAvailable("dev.change-cui-property"));
+            await page.DispatchAsync("dev.change-cui-property", null, OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(saved.Replace("#F6D47A", "#7CE7BA", StringComparison.Ordinal), draft);
+            Assert.True(page.HasUnsavedWork);
+            // The theme-resource button keeps its brush meaning in source: it is listed but not selectable.
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            var themeButton = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Trim() == "theme-button — Button");
+            await page.DispatchAsync("dev.go-to-cui-element", Key(themeButton), OriginalTestBodyToken);
+            var themed = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "Background — brush");
+            Assert.False(CanSelect(themed)); Assert.Contains("code-defined", Assert.IsType<string>(themed.GetType().GetProperty("Details")!.GetValue(themed)!));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.select-cui-property", Key(themed), OriginalTestBodyToken).AsTask());
+            Assert.Equal(saved, f.Tools.TextValue); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Declared_Run_target_selection_pins_configuration_and_preserves_real_command_observation_in_same_task()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
