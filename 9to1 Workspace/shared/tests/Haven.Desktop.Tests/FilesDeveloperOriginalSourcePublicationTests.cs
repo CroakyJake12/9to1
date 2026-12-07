@@ -280,6 +280,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False(File.Exists(rig.TargetPath));
         var operation = rig.Keep(rig.Edits.AcquireOriginalCreateAsync(source.Selection, source.Capture, Target, Reviewed, rig.Token));
         var request = await rig.DecideNextAsync(operation, HomeDeveloperProjectEditAdmissionSource.CreateAction, HomeApprovalChoice.Decline);
+        Assert.Contains(Target, request.Impact.ChangePreview);
+        Assert.Contains(Reviewed, request.Impact.ChangePreview);
         await rig.RefusesAsync(() => operation);
         Assert.False(File.Exists(rig.TargetPath));
         var observed = await rig.Keep(rig.Home.Permissions.ReadRequestObservationAsync(request.RequestId, rig.Token));

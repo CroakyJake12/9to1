@@ -171,7 +171,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (tab.Manual is { } manual) tab.Manual = manual with { Reviewed = false, ReviewRevision = -1, After = "", AfterSha256 = "" };
         if (CurrentSourceTab() is { } selected) SelectTab(selected);
         _manualReviewed = false; _manualReviewRevision = -1; _manualAfterText = ""; _manualAfterSha256 = "";
-        _newFileReview = null; _runEditReview = null; _stageEditReview = null;
+        _newFileStatus = ""; _runEditReview = null; _stageEditReview = null;
         InvalidateProjectSearch(); _projectEntries = null;
     }
     private void AdoptSavedRunTarget(DeveloperRunConfigurationEditResult saved)

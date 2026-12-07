@@ -1341,6 +1341,9 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(explorer, WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").GetVisualAncestors());
             Assert.True(WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").IsEffectivelyVisible);
+            Assert.Contains(explorer, WorkbenchControl<Button>(page, "dev-create-new-source-file").GetVisualAncestors());
+            Assert.DoesNotContain(explorer.GetVisualDescendants(), visual =>
+                (visual as StyledElement)?.Name is "dev-new-file-source" or "dev-review-new-source-file");
             Assert.True(WorkbenchControl<Control>(page, "dev-source-path").IsEffectivelyVisible);
             Assert.True(WorkbenchControl<Control>(page, "dev-editor-section").IsEffectivelyVisible);
             await page.DispatchAsync("dev.layout.explorer-create", null, token);
@@ -1355,6 +1358,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(nativeEditor.TryFindResource("CuiEffectiveThemeName", out var effectiveTheme)); Assert.Equal(themeName, effectiveTheme);
             Assert.True(nativeEditor.TryFindResource("CuiWorkspaceBrush", out var workspaceBrush));
             window.Background = Assert.IsAssignableFrom<IBrush>(workspaceBrush);
+            var outline = WorkbenchControl<Control>(page, "dev-explorer-outline");
+            Assert.Contains(explorer, outline.GetVisualAncestors());
+            Assert.True(outline.IsEffectivelyVisible);
+            await page.DispatchAsync("dev.analyze-cui-draft", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(outline.GetVisualDescendants().OfType<Button>(), button => (button.Content as string)?.Contains("Text") == true);
             var selectedTab = Assert.Single(NativeSourceTabs(page));
             var reads = f.Tools.ReadCalls; var preparations = f.Owner.PrepareCalls;
             var slot = Assert.IsType<ContentControl>(SearchPublicationField("_cuiPreviewSlot").GetValue(page));
@@ -1704,6 +1713,42 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         {
             if (HoldNext) { HoldNext = false; Entered.TrySetResult(); await Release.Task.WaitAsync(token); }
             return new(CuiSceneAvailabilityState.Ready, "TEST_COMPONENT_ONLY", "Controlled component readiness; no native frame or authority witness.");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Admitted_project_tree_renders_actual_file_while_inline_create_is_open()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The Home/Files read-admission fixture requires Linux.");
+        var fixture = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(canonicalSavedProject: true);
+        var token = OriginalTestBodyToken;
+        DeveloperProjectWorkbenchPage? page = null;
+        Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(fixture, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1100, Height = 760, Content = page };
+            window.Show();
+            await page.ActivateAsync(token);
+            var refresh = page.DispatchAsync("dev.tree", null, token).AsTask();
+            await reader.AcceptRead(refresh);
+            await refresh;
+            await page.DispatchAsync("dev.layout.explorer-create", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var explorer = WorkbenchControl<Control>(page, "dev-explorer-section");
+            var row = Assert.Single(explorer.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetName(button) == "seed.txt, open source");
+            Assert.True(row.IsEffectivelyVisible);
+            Assert.True(row.IsEffectivelyEnabled);
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "seed.txt");
+            Assert.True(WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").IsEffectivelyVisible);
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await fixture.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
         }
     }
 

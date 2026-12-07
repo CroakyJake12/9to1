@@ -395,6 +395,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         {
             "dev.project.source.read" => "Read project files",
             "dev.project.source.edit" => "Save the reviewed source edit",
+            "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" => "Register this project in Build",
             _ => request is null ? "" : request.Scope.ActionName
         });

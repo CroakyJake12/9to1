@@ -483,7 +483,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         entry.IsDirectory ? "Folder" : $"{entry.SizeBytes:N0} bytes", entry.RelativePath + (entry.IsDirectory ? ", open folder" : ", open source"), !_pending)).ToArray(),
                 "ProjectFolder" => string.IsNullOrEmpty(_projectFolder) ? "Project files" : "Project / " + _projectFolder,
                 "ProjectExplorerStatus" => _projectEntries is null ? "Refresh project files to browse the genuine captured tree."
-                    : $"{ProjectFolderEntries().Count()} entries in this folder; showing page {_projectEntryPage + 1} ({ProjectExplorerPageSize} per page).",
+                    : _projectDirectoryEntries.Count == 0 ? "No files here."
+                    : _projectDirectoryEntries.Count <= ProjectExplorerPageSize ? ""
+                    : $"Page {_projectEntryPage + 1} of {(_projectDirectoryEntries.Count + ProjectExplorerPageSize - 1) / ProjectExplorerPageSize}",
                 "ShowProjectExplorer" => _manualReader is not null,
                 "ShowLegacyFiles" => _manualReader is null,
                 "CanProjectFolderUp" => IsActionAvailable("dev.project-folder-up"),
@@ -607,8 +609,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.save-run-target") return CanConfigureRunTarget() && CurrentRunTargetEditReview();
             if (command == "dev.select-run-target") return DeveloperRunConfigurationSelection.Observe(_project) is { Succeeded: true, Value.Count: > 0 };
             if (command == "dev.run-selected-target") return (!_manual || _manualProcessOwner is not null) && IsSelectedRunTargetCurrent(_project);
-            if (command == "dev.review-new-source-file") return _manual && _manualEditor is not null && _project.Root.EnvironmentId == "local" && HasNewFileSlot(_newFileName) && DeveloperNewSourceFile.Prepare(_newFileName, _newFileCuiTemplate).Succeeded;
-            if (command == "dev.create-new-source-file") return _manual && _manualEditor is not null && _project.Root.EnvironmentId == "local" && CurrentNewFileReview();
+            if (command == "dev.create-new-source-file") return _manual && _manualEditor is not null && _project.Root.EnvironmentId == "local" && HasNewFileSlot(_newFileName) && DeveloperNewSourceFile.Prepare(_newFileName, _newFileCuiTemplate).Succeeded;
             if (command == "dev.move-cui-text-up") return CurrentCuiPropertyInspection() is { CanMoveTextUp: true };
             if (command == "dev.move-cui-text-down") return CurrentCuiPropertyInspection() is { CanMoveTextDown: true };
             if (command == "dev.remove-cui-text") return CurrentCuiPropertyInspection() is { CanRemoveText: true };
@@ -686,7 +687,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.select-run-target") return SelectRunTarget(parameter);
         if (command == "dev.run-selected-target") return RunSelectedTargetAsync(cancellationToken);
         if (command == "dev.stop-manual-run") return StopManualRun();
-        if (command is "dev.review-new-source-file" or "dev.create-new-source-file") return DispatchNewSourceFileAsync(command, cancellationToken);
+        if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
         if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text") return DispatchCuiTextEditingAsync(command, cancellationToken);

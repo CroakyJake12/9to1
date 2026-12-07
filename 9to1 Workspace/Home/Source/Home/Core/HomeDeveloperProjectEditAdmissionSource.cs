@@ -316,7 +316,13 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
                         : "single file; 4 MiB per file; exact reviewed SHA-256; atomic replace" });
                 _review = _stages.Invoke(() => owner._broker.PrepareReviewForActor(_actor, "dev", Action, scopes, arguments,
                     requiresAbsentTarget
-                        ? $"Create {relativePath} in {capture.OriginalExistingProjectRoot} with the reviewed text. Create requires an absent destination."
+                        ? $"Create {relativePath} in {capture.OriginalExistingProjectRoot}. This won’t overwrite an existing file." +
+                          (ReviewedAfterText.Length switch
+                          {
+                              0 => "\n\nEmpty file.",
+                              <= 1024 => "\n\nInitial contents:\n" + ReviewedAfterText,
+                              _ => $"\n\nExact content revision: {ReviewedAfterSha256}."
+                          })
                         : $"Replace {relativePath} in {capture.OriginalExistingProjectRoot} with the reviewed text. Expected revision: {expectedSha256}.", null,
                     (requiresAbsentTarget ? "dev:create:" : "dev:edit:") + _actor.AuthenticationRevision));
                 var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
