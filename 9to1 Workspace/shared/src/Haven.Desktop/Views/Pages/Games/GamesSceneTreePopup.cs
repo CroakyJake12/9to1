@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
@@ -49,6 +50,8 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private Control? _dock;
     private int _dockIndex;
     private TopLevel? _owner;
+    private PopupRoot? _nativeSurface;
+    private (PixelRect Bounds, int Radius)? _lastClip;
     private IInputElement? _restoreFocus;
     private IPointer? _dragPointer;
     private PixelPoint _dragOrigin;
@@ -100,6 +103,8 @@ internal sealed class GamesSceneTreePopup : IDisposable
             Child = _frame,
         };
         CuiPopupPresentation.RequestTransparency(_popup);
+        _popup.BeforeShow += OnNativeBeforeShow;
+        _popup.Closed += OnNativeClosed;
         _frame.AddHandler(InputElement.KeyDownEvent, _keyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.AddHandler(InputElement.PointerPressedEvent, _headerPointerPressed, RoutingStrategies.Tunnel);
         _header.AddHandler(InputElement.PointerMovedEvent, _headerPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -280,6 +285,33 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _popup.VerticalOffset = box.Y;
     }
 
+    private void OnNativeBeforeShow(object? sender, Popup.PopupBeforeShowEventArgs args)
+    {
+        if (args.Destination.TryGetPlatformHandle()?.HandleDescriptor != "XID") return;
+        OnNativeClosed(sender, EventArgs.Empty);
+        _nativeSurface = args.Destination;
+        _nativeSurface.LayoutUpdated += UpdateNativeClip;
+    }
+
+    private void UpdateNativeClip(object? sender, EventArgs e)
+    {
+        if (_nativeSurface?.PlatformImpl is not IPopupImpl native || _frame.Bounds.Size == default
+            || _frame.TranslatePoint(default, _nativeSurface) is not { } position) return;
+        var scale = _nativeSurface.RenderScaling;
+        var bounds = new PixelRect((int)Math.Round(position.X * scale), (int)Math.Round(position.Y * scale),
+            (int)Math.Round(_frame.Bounds.Width * scale), (int)Math.Round(_frame.Bounds.Height * scale));
+        var radius = (int)Math.Round(_frame.CornerRadius.TopLeft * scale);
+        var clip = (bounds, radius);
+        if (_lastClip != clip && native.TrySetRoundedClip(bounds, radius)) _lastClip = clip;
+    }
+
+    private void OnNativeClosed(object? sender, EventArgs e)
+    {
+        if (_nativeSurface is not null) _nativeSurface.LayoutUpdated -= UpdateNativeClip;
+        _nativeSurface = null;
+        _lastClip = null;
+    }
+
     private void OnAnchorSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (_open && _dragPointer is null) Place();
@@ -433,6 +465,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
         if (_disposed) return;
         Dismiss();
         _disposed = true;
+        _popup.BeforeShow -= OnNativeBeforeShow;
+        _popup.Closed -= OnNativeClosed;
+        OnNativeClosed(null, EventArgs.Empty);
         _frame.RemoveHandler(InputElement.KeyDownEvent, _keyDown);
         _header.RemoveHandler(InputElement.PointerPressedEvent, _headerPointerPressed);
         _header.RemoveHandler(InputElement.PointerMovedEvent, _headerPointerMoved);

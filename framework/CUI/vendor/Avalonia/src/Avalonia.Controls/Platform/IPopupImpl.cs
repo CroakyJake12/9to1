@@ -13,5 +13,8 @@ namespace Avalonia.Platform
 
         void SetWindowManagerAddShadowHint(bool enabled);
         void TakeFocus();
+
+        /// <summary>Optionally exclude transparent native-window margins from a standalone popup.</summary>
+        bool TrySetRoundedClip(PixelRect bounds, int radius) => false;
     }
 }

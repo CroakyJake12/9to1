@@ -23,9 +23,9 @@ internal sealed partial class GamesWorkspacePage
     { public override string ToString() => RelativePath; }
     private static string SceneGraphType(string? type) => type switch
     {
-        "Node3D" => "Actor / Scene Component", "Node2D" => "2D Actor", "CharacterBody3D" or "CharacterBody2D" => "Character",
+        "Node3D" => "Entity (3D)", "Node2D" => "Entity (2D)", "CharacterBody3D" or "CharacterBody2D" => "Character",
         "MeshInstance3D" => "Mesh Component", "Camera3D" or "Camera2D" => "Camera Component",
-        "StaticBody3D" or "StaticBody2D" => "Static Actor", "RigidBody3D" or "RigidBody2D" => "Physics Actor",
+        "StaticBody3D" or "StaticBody2D" => "Static Entity", "RigidBody3D" or "RigidBody2D" => "Physics Entity",
         "CollisionShape3D" or "CollisionShape2D" => "Collision Component", "Area3D" or "Area2D" => "Trigger Volume",
         "DirectionalLight3D" => "Directional Light", "OmniLight3D" => "Point Light", "SpotLight3D" => "Spot Light",
         "Marker3D" or "Marker2D" => "Marker", "SpringArm3D" => "Spring Arm Component",
