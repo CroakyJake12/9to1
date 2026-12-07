@@ -122,7 +122,7 @@
                     <Container id="onboarding-local-choice" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="0">
                       <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-atlas-text-12" Text="Your documents save locally. You can add an account and AI models whenever you’re ready." Margin="0 12 0 22" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                      <Text id="onboarding-files-quick-guide" Text="Before your first project, set up an empty workspace folder in Files." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Text id="onboarding-files-quick-guide" Text="Files opens your local 9to1 workspace automatically." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
                       <Button id="onboarding-continue-local" Action="notnow" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
                         <Container id="onboarding-atlas-container-13" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="false" VerticalAlignment="Center">
                           <Image id="onboarding-atlas-image-14" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" />
@@ -138,8 +138,8 @@
                     </Container>
                     <Text id="onboarding-atlas-text-19" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                     <Container id="onboarding-files-guidance" Type="Vertical Stack" Margin="0 18 0 0" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" CellGap="6">
-                      <Text id="onboarding-atlas-text-20" Text="Set up your local Files workspace" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                      <Text id="onboarding-atlas-text-21" Text="After setup, open Files from Home and select an existing empty folder for your workspace. Choose project destinations inside that folder. Build can also offer Files setup when you create your first project. No folder access is granted automatically." FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text id="onboarding-atlas-text-20" Text="Your local Files workspace" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
+                      <Text id="onboarding-atlas-text-21" Text="When you first open Files, 9to1 opens or creates your workspace in Documents. Existing files stay in place. Choose project destinations inside that workspace. Access to other locations is separate." FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                   </Container>
                 </If>

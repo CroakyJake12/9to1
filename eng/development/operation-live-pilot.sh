@@ -7,26 +7,34 @@ repo=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 base="${XDG_STATE_HOME:-$owner_home/.local/state}/9to1-live-pilot"
 profile="$base/profile"
 dedicated_root="$base/files"
-default_root="$profile/home/9to1Files"
-if [[ -L "$base" || -L "$dedicated_root" || -L "$profile" || -L "$profile/home" || -L "$default_root" ]]; then
-    printf >&2 'The pilot folders must not be symbolic links. No files were changed.\n'
-    exit 2
-fi
-relative='9to1 Workspace/Dev/UI/DeveloperLanding.cui'
-mkdir -p -- "$profile"/{home,config,data,cache} "$dedicated_root"
-is_files_workspace() {
-    [[ -f "$1/.9to1-files/drive.json" && -d "$1/Boards" && -d "$1/Canvas" && -d "$1/Games" ]]
-}
-root="$dedicated_root"
-# First-run Haven may choose its native default inside the private pilot HOME.
-# Only recognise these two known, isolated roots; never adopt an external root.
-if is_files_workspace "$default_root"; then
-    if is_files_workspace "$dedicated_root"; then
-        printf >&2 'Both pilot Files folders are configured. Neither was selected automatically.\n'
+legacy_root="$profile/home/9to1Files"
+documents="$profile/home/Documents"
+default_root="$documents/9to1"
+for folder in "$base" "$dedicated_root" "$profile" "$profile/home" "$documents" "$default_root" "$legacy_root"; do
+    if [[ -L "$folder" ]]; then
+        printf >&2 'The pilot folders must not be symbolic links. No files were changed.\n'
         exit 2
     fi
-    root="$default_root"
-fi
+done
+relative='9to1 Workspace/Dev/UI/DeveloperLanding.cui'
+mkdir -p -- "$profile"/{home,config,data,cache}
+is_files_workspace() {
+    [[ -f "$1/.9to1-files/drive.json" &&
+        ( -d "$1/Boards" || -d "$1/Apps/Boards" ) ]]
+}
+root="$default_root"
+configured=""
+for candidate in "$default_root" "$legacy_root" "$dedicated_root"; do
+    if is_files_workspace "$candidate"; then
+        if [[ -n "$configured" ]]; then
+            printf >&2 'Multiple pilot Files folders are configured. None was selected automatically.\n'
+            exit 2
+        fi
+        configured="$candidate"
+    fi
+done
+if [[ -n "$configured" ]]; then root="$configured"; fi
+mkdir -p -- "$root"
 project="$root/9to1-live-check"
 case "${1:-paths}" in
     paths)

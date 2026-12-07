@@ -19,6 +19,7 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly CancellationToken _token;
     private readonly object _gate = new();
     private readonly Func<Control, Task<string?>> _chooseFolder;
+    private readonly bool _useDefaultOnFirstOpen;
     private Task? _initialization, _close;
     private Task<bool>? _preparation;
     private Task<Task>? _initializationDispatch, _closeDispatch;
@@ -39,6 +40,7 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
     {
         _request = request; _location = location; _route = route; _lifetime = lifetime; _token = lifetime.Token;
         _address = request.Address; _chooseFolder = chooseFolder ?? FilesWorkspaceSetupPage.ChooseFolderAsync;
+        _useDefaultOnFirstOpen = chooseFolder is null;
     }
 
     public AppContentAddress Address => _address;
@@ -100,8 +102,9 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
         _route.CheckOriginalAppContentProfile(_request.ProfileId); DemandAlive();
         // A workspace that was registered and then disappeared must give the owner the choice they asked
         // for - re-locate or create new - instead of failing or silently making a second 9to1 folder. A
-        // profile that never had one still gets the historic setup path, and a new install is never shown
-        // this screen.
+        // profile that never had one gets the existing default 9to1 workspace. The picker
+        // remains a fallback (or the explicitly supplied picker flow), not the first step.
+        string? provisionFailure = null;
         if (_location.StoreId is null && _route.SupportsOriginalWorkspaceSetup)
         {
             var rootState = await ObserveWorkspaceRootQuietlyAsync(linked.Token);
@@ -118,6 +121,8 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
                 return;
             }
+            if (_useDefaultOnFirstOpen && rootState?.State == HavenOS.Files.NativeHost.FilesWorkspaceRootState.NotRegistered)
+                provisionFailure = await _route.OpenOrProvisionOriginalDefaultWorkspaceAsync(linked.Token);
         }
         if (_location.StoreId is null && _route.SupportsOriginalWorkspaceSetup
             && await _route.ReadOriginalSetupConfigurationAsync(linked.Token) is null)
@@ -125,6 +130,7 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
             _route.CheckOriginalAppContentProfile(_request.ProfileId); DemandAlive(); linked.Token.ThrowIfCancellationRequested();
             _setupPage = new FilesWorkspaceSetupPage(ChooseWorkspaceAsync);
             _setupPage.Initialize();
+            if (provisionFailure is { } failure) _setupPage.SetStatus(failure);
             _published = true;
             CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
             return;
