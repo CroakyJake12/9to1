@@ -459,10 +459,10 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     private static T WorkbenchControl<T>(Control root, string id) where T : Control => Assert.Single(
         global::Haven.Desktop.Tests.AuthoredCuiControls.Enumerate(root).OfType<T>(), control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
 
-    private sealed class WorkbenchPresentationTheme(string name) : ICuiThemePreferenceSource
+    private sealed class WorkbenchPresentationTheme(string name, CuiAppearance appearance = CuiAppearance.Dark) : ICuiThemePreferenceSource
     {
         public CuiThemePreferenceSnapshot Current { get; } = new(name, 1, "build-renderer-component", true,
-            CuiAccessibilitySettings.Default, CuiAppearance.Dark);
+            CuiAccessibilitySettings.Default, appearance);
         public event EventHandler? Changed { add { } remove { } }
     }
 
@@ -1307,9 +1307,10 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaTheory]
-    [InlineData("Glow")]
-    [InlineData("Professional")]
-    public async Task Native_static_CUI_preview_retains_last_valid_scene_without_source_effects(string themeName)
+    [InlineData("Glow", CuiAppearance.Dark)]
+    [InlineData("Professional", CuiAppearance.Dark)]
+    [InlineData("Professional", CuiAppearance.Light)]
+    public async Task Native_static_CUI_preview_retains_last_valid_scene_without_source_effects(string themeName, CuiAppearance appearance)
     {
         // Keep the test body's token before native layout pumps the dispatcher. Later work
         // continues through this captured owner, never a transient ambient TestContext.
@@ -1317,7 +1318,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
         var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
         DeveloperProjectWorkbenchPage? page = null; Window? window = null;
-        using var theme = new CuiThemePreferenceContext(new WorkbenchPresentationTheme(themeName));
+        using var theme = new CuiThemePreferenceContext(new WorkbenchPresentationTheme(themeName, appearance));
         try
         {
             const string saved = "<Cui><Page><Container Type='Vertical Stack'><Text text='compiled &amp; literal' /></Container></Page></Cui>";
@@ -1414,7 +1415,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     if (string.IsNullOrWhiteSpace(target)) return;
                     Directory.CreateDirectory(target);
                     using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame);
-                    frame.Save(Path.Combine(target, $"build-v3-{mode}-{themeName}-{size.Width:0}x{size.Height:0}.png"));
+                    frame.Save(Path.Combine(target, $"build-v3-{mode}-{themeName}-{appearance}-{size.Width:0}x{size.Height:0}.png"));
                 }
                 foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
                 {
