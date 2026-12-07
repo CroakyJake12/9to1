@@ -1268,12 +1268,13 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             first = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
             second = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness(), reuseOriginalDev: true);
             var requested = new List<string>();
+            var admit = false;
             bool Queue(DeveloperProjectReference project, string path, Task settlement)
             {
                 Assert.NotEqual(Guid.Empty, project.ProjectId);
                 Assert.NotSame(Task.CompletedTask, settlement);
                 requested.Add(path);
-                return true;
+                return admit;
             }
             first.BindHavenSourceDocuments("Main.cui", Queue, null);
             second.BindHavenSourceDocuments("Other.cui", Queue, null);
@@ -1294,7 +1295,13 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(first.HasUnsavedWork);
             Assert.True(first.TrySetValue("SourcePath", "Other.cui"));
             await first.DispatchAsync("dev.open-source", null, token);
-            Assert.Equal(new[] { "Other.cui" }, requested);
+            Assert.True(first.TryGetValue("Status", out var refused));
+            Assert.Contains("Could not open Other.cui", Assert.IsType<string>(refused));
+            Assert.True(first.TryGetValue("DraftText", out var refusedDraft));
+            Assert.Equal(edited, refusedDraft);
+            admit = true;
+            await first.DispatchAsync("dev.open-source", null, token);
+            Assert.Equal(new[] { "Other.cui", "Other.cui" }, requested);
             Assert.Same(firstTab, Assert.Single(NativeSourceTabs(first)));
             Assert.Same(secondTab, Assert.Single(NativeSourceTabs(second)));
             Assert.True(first.TryGetValue("DraftText", out var firstDraft)); Assert.Equal(edited, firstDraft);

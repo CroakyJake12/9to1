@@ -34,8 +34,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 {
                     token.ThrowIfCancellationRequested();
                     if (_project.Reference != project.Reference || settlement is not { } actual ||
-                        _queueHavenSourceDocument?.Invoke(project.Reference, path, actual) != true)
-                        throw new InvalidOperationException("Haven could not open the selected source tab.");
+                        _queueHavenSourceDocument is not { } queue)
+                        throw new InvalidOperationException("Haven could not bind the selected source tab to this workbench.");
+                    // A false return is an admission refusal: the host did not acquire a
+                    // new tab or source read. Report it here without retaining it as a
+                    // shutdown failure. A throwing callback or an admitted failure keeps
+                    // its original custody and is not covered by this branch.
+                    if (!queue(project.Reference, path, actual))
+                        _status = $"Could not open {path} in a new Build tab. No file was changed. Try again from the active Build tab.";
                 }).ConfigureAwait(false);
             }
             catch (Exception error) { original.Retain(error); }
