@@ -200,4 +200,7 @@
     <AvaloniaResource Remove="MainWindow.axaml" />
     <AvaloniaXaml Remove="MainWindow.axaml" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(EnableOperationLiveDevelopment)' == 'true'">
+    <DefineConstants>$(DefineConstants);HAVEN_OPERATION_LIVE</DefineConstants>
+  </PropertyGroup>
 </Project>

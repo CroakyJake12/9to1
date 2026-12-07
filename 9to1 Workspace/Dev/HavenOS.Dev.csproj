@@ -37,4 +37,10 @@
          output here; the typed Dev loader consumes only the compiled bundle. -->
   </ItemGroup>
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.targets" />
+  <PropertyGroup Condition="'$(EnableOperationLiveDevelopment)' == 'true'">
+    <DefineConstants>$(DefineConstants);HAVEN_OPERATION_LIVE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EnableOperationLiveDevelopment)' == 'true'">
+    <EmbeddedResource Include="UI/DeveloperLanding.cui" LogicalName="OperationLive.DeveloperLanding.cui" />
+  </ItemGroup>
 </Project>

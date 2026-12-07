@@ -211,8 +211,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 catch (Exception error) { original.Capture(show, error); }
             else original.Retain(new InvalidOperationException("No original saved-project host Show was acquired."));
             original.ThrowRetained();
+#if HAVEN_OPERATION_LIVE
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrent(generation)) EnableOperationLiveDevelopment(generation); });
+#endif
         });
     }
+    partial void EnableOperationLiveDevelopment(long generation);
     public void Deactivate() { lock (_gate) { _active = false; _generation++; _metadataAvailable = false; _projectProjection = null; } }
 
     private async Task<CuiSceneAvailability> ObserveOriginalHomeAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
