@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using CakeOS.Cui.Runtime;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
@@ -244,10 +246,17 @@ internal sealed partial class GamesWorkspacePage
     /// clickable. Opening is immediate; closing waits one dispatcher turn so a
     /// command that opens a dialog and closes the menu never restores the
     /// engine between the two reasons.</summary>
-    private void TrackMenuOcclusion(HavenContextMenu menu)
+    private void TrackMenuOcclusion(HavenContextMenu menu, Control? nativeMenuAnchor = null)
     {
         menu.Opened += (_, _) =>
         {
+            // The nested menu has its own real window. Hiding the live scene is
+            // only needed for an Avalonia overlay sharing the engine's top level.
+            if (nativeMenuAnchor is not null
+                && TopLevel.GetTopLevel(nativeMenuAnchor) is PopupRoot anchor
+                && TopLevel.GetTopLevel(menu) is PopupRoot popupRoot && popupRoot != anchor
+                && popupRoot.TryGetPlatformHandle()?.HandleDescriptor == "XID")
+                return;
             _openGamesMenus.Add(menu);
             UpdateSurfaceOcclusion();
         };
@@ -276,6 +285,35 @@ internal sealed partial class GamesWorkspacePage
         _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Modal, modal);
         _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Menu, _openGamesMenus.Count > 0);
         if (modal) _sceneViewport.InvalidateVisual();
+    }
+
+    private static void ConfigureHierarchyMenuPopup(HavenContextMenu menu, Popup popup)
+    {
+        CuiPopupPresentation.RequestTransparency(popup);
+        popup.BeforeShow += (_, args) =>
+        {
+            var root = args.Destination;
+            if (root.TryGetPlatformHandle()?.HandleDescriptor != "XID" || root.PlatformImpl is not IPopupImpl native)
+                return;
+            (PixelRect Bounds, int Radius)? previous = null;
+            void Clip(object? sender, EventArgs e)
+            {
+                if (root.Bounds.Size == default) return;
+                var scale = root.RenderScaling;
+                var bounds = new PixelRect(0, 0, (int)Math.Round(root.Bounds.Width * scale), (int)Math.Round(root.Bounds.Height * scale));
+                var radius = menu.TryFindResource("CuiPopupRadius", out var resource) && resource is CornerRadius corners
+                    ? (int)Math.Round(corners.TopLeft * scale) : 8;
+                if (previous != (bounds, radius) && native.TrySetRoundedClip(bounds, radius))
+                    previous = (bounds, radius);
+            }
+            void Closed(object? sender, EventArgs e)
+            {
+                root.LayoutUpdated -= Clip;
+                popup.Closed -= Closed;
+            }
+            root.LayoutUpdated += Clip;
+            popup.Closed += Closed;
+        };
     }
 
     private void AttachHierarchyContextMenu(SelectingItemsControl list)
@@ -321,7 +359,10 @@ internal sealed partial class GamesWorkspacePage
         _hierarchyMenuSource = source; _hierarchyMenuDuplicate = duplicate; _hierarchyMenuCopy = copy;
         menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, copy };
         CompactMenu(menu);
-        TrackMenuOcclusion(menu);
+        menu.Resources["CuiPopupShadowMargin"] = default(Thickness);
+        menu.Resources["CuiPopupShadow"] = default(BoxShadows);
+        menu.ConfigurePopup = popup => ConfigureHierarchyMenuPopup(menu, popup);
+        TrackMenuOcclusion(menu, list);
         menu.Opening += (_, _) => UpdateHierarchyContextMenu();
         list.ContextMenu = menu;
         UpdateHierarchyContextMenu();
