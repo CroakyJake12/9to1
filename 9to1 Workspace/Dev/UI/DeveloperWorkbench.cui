@@ -43,38 +43,16 @@
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="1fr Auto" Row="1" Background="{Resource CuiTransparentBrush}">
         <Container id="dev-explorer-section" Type="Vertical Stack" CellGap="10" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="10 12" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutExplorerVisible}" RowSpan="{Binding LayoutSideRowSpan}">
-          <Container Type="Wrap" CellGap="4">
-            <Button Content="Files" Action="dev.layout.explorer-files" Selected="{Binding LayoutExplorerFiles}" Padding="8 6" FontSize="11" />
-            <Button Content="Search" Action="dev.layout.explorer-search" Selected="{Binding LayoutExplorerSearch}" Padding="8 6" FontSize="11" />
-            <Button Content="New file" Action="dev.layout.explorer-create" Selected="{Binding LayoutExplorerCreate}" Padding="8 6" FontSize="11" />
+          <Container id="dev-explorer-toolbar" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="4" Padding="0 2">
+            <Text Text="Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Column="1" id="dev-explorer-search-toggle" Content="⌕" Action="dev.layout.explorer-search" Selected="{Binding LayoutExplorerSearch}"
+                    AccessibleName="Search project files" ToolTip="Search project files" MinHeight="36" Width="36" FontSize="15" Padding="0" CornerRadius="6" BorderWidth="0" />
+            <Button Column="2" id="dev-explorer-new-file-toggle" Content="+" Action="dev.layout.explorer-create" Selected="{Binding LayoutExplorerCreate}"
+                    AccessibleName="New file" ToolTip="New file" MinHeight="36" Width="36" FontSize="16" Padding="0" CornerRadius="6" BorderWidth="0" />
           </Container>
-          <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding LayoutExplorerFiles}">
-            <Text text="{Binding Files}" text-wrapping="Wrap" accessible-name="Observed project file tree" IsVisible="{Binding ShowLegacyFiles}" />
-            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowProjectExplorer}" accessible-name="Project explorer">
-              <Container Type="Wrap" CellGap="6">
-                <Text text="{Binding ProjectFolder}" font-size="16" font-weight="700" />
-                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="Up a folder" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
-              </Container>
-              <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
-                <Container id="dev-explorer-entry" Type="Vertical Stack" CellGap="2">
-                  <Button id="dev-open-project-entry" action="dev.open-project-entry" accessible-name="{Binding item.AccessibleName}" Interactive="{Binding item.CanOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="10 7" CornerRadius="8" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
-                    <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontSize="14" />
-                  </Button>
-                  <Text text="{Binding item.Details}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="11" Margin="10 0 10 3" />
-                </Container>
-              </Repeat>
-              <Container Type="Wrap" CellGap="6">
-                <Button id="dev-project-entries-previous" action="dev.project-entries-previous" content="Previous files" Interactive="{Binding CanProjectEntriesPrevious}" IsVisible="{Binding CanProjectEntriesPrevious}" />
-                <Button id="dev-project-entries-next" action="dev.project-entries-next" content="Next files" Interactive="{Binding CanProjectEntriesNext}" IsVisible="{Binding CanProjectEntriesNext}" />
-              </Container>
-              <Text text="{Binding ProjectExplorerStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
-            </Container>
-            <Input id="dev-source-path" placeholdertext="Select an existing project file" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
-            <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
-          </Container>
-          <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding LayoutExplorerCreate}">
+          <Container id="dev-explorer-new-file-inline" Type="Vertical Stack" CellGap="7" IsVisible="{Binding LayoutExplorerCreate}">
             <Text text="New source file" font-size="16" font-weight="700" Margin="0 4 0 0" />
-            <Text text="Create one file directly in the selected project root. New directories, nested paths and multi-file project templates are not supported here." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+            <Text text="Create a file in this project’s root." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             <Input id="dev-new-file-name" Type="Text" Value="{Binding NewFileName}" placeholdertext="Page.cui" accessible-name="New direct-root file name" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
             <Input id="dev-new-file-cui-template" Type="Checkbox" Checked="{Binding NewFileCuiTemplate}" content="Use a CUI starter" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
             <Button id="dev-review-new-source-file" action="dev.review-new-source-file" content="Review new file" HorizontalAlignment="Left" Interactive="{Binding CanReviewNewFile}" />
@@ -84,7 +62,7 @@
             <Text id="dev-template-import-status" text="{Binding TemplateImportStatus}" text-wrapping="Wrap" accessible-name="Template file creation outcomes" />
             <Text text="{Binding NewFileStatus}" text-wrapping="Wrap" accessible-name="Actual reviewed CREATE and cold source open status" />
           </Container>
-          <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding LayoutExplorerSearch}">
+          <Container id="dev-explorer-search-inline" Type="Vertical Stack" CellGap="7" IsVisible="{Binding LayoutExplorerSearch}">
             <Text text="Go to file" font-size="16" font-weight="700" Margin="0 4 0 0" />
             <Input id="dev-file-navigation-query" Type="Text" Value="{Binding FileNavigationQuery}" placeholdertext="Literal filename or path fragment" accessible-name="Find an existing file across the current project" MinWidth="0" />
             <Button id="dev-find-project-file" action="dev.find-project-file" content="Find files" HorizontalAlignment="Left" Interactive="{Binding CanFindProjectFile}" />
@@ -114,6 +92,30 @@
                 </Button>
               </Repeat>
             </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding LayoutExplorerFiles}">
+            <Text text="{Binding Files}" text-wrapping="Wrap" accessible-name="Observed project file tree" IsVisible="{Binding ShowLegacyFiles}" />
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowProjectExplorer}" accessible-name="Project explorer">
+              <Container Type="Wrap" CellGap="6">
+                <Text text="{Binding ProjectFolder}" font-size="16" font-weight="700" />
+                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="Up a folder" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
+              </Container>
+              <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
+                <Container id="dev-explorer-entry" Type="Vertical Stack" CellGap="2">
+                  <Button id="dev-open-project-entry" action="dev.open-project-entry" accessible-name="{Binding item.AccessibleName}" Interactive="{Binding item.CanOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="10 7" CornerRadius="8" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+                    <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontSize="14" />
+                  </Button>
+                  <Text text="{Binding item.Details}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="11" Margin="10 0 10 3" />
+                </Container>
+              </Repeat>
+              <Container Type="Wrap" CellGap="6">
+                <Button id="dev-project-entries-previous" action="dev.project-entries-previous" content="Previous files" Interactive="{Binding CanProjectEntriesPrevious}" IsVisible="{Binding CanProjectEntriesPrevious}" />
+                <Button id="dev-project-entries-next" action="dev.project-entries-next" content="Next files" Interactive="{Binding CanProjectEntriesNext}" IsVisible="{Binding CanProjectEntriesNext}" />
+              </Container>
+              <Text text="{Binding ProjectExplorerStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Input id="dev-source-path" placeholdertext="Select an existing project file" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
+            <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
           </Container>
         </Container>
         <Container id="dev-editor-section" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="0" Background="{Resource CuiWorkspaceBrush}" CornerRadius="0" Padding="0" IsVisible="{Binding LayoutEditorVisible}" Column="{Binding LayoutEditorColumn}" Margin="4 3 4 0">

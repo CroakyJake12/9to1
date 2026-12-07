@@ -57,7 +57,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutPreviewSelected" => _workbenchPanel == "preview",
             "LayoutMissionSelected" => _workbenchPanel == "mission",
             "LayoutProjectSelected" => _workbenchPanel == "project",
-            "LayoutExplorerFiles" => _workbenchExplorer == "files",
+            // Search and Create reveal controls in Explorer without replacing its captured tree.
+            "LayoutExplorerFiles" => true,
             "LayoutExplorerSearch" => _workbenchExplorer == "search",
             "LayoutExplorerCreate" => _workbenchExplorer == "create",
             "LayoutOutputVisible" => outputVisible,
@@ -123,8 +124,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;
-                    case "dev.layout.explorer-search": _workbenchExplorer = "search"; break;
-                    case "dev.layout.explorer-create": _workbenchExplorer = "create"; break;
+                    case "dev.layout.explorer-search": _workbenchExplorer = _workbenchExplorer == "search" ? "files" : "search"; break;
+                    case "dev.layout.explorer-create": _workbenchExplorer = _workbenchExplorer == "create" ? "files" : "create"; break;
                     // A stale Hide click cannot conceal an admitted operation or its still
                     // settling process. This changes no execution or cancellation owner.
                     case "dev.layout.hide-output":

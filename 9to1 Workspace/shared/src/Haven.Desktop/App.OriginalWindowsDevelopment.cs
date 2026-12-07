@@ -1,4 +1,5 @@
 #if !ANDROID
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Desktop.Services;
@@ -154,7 +155,13 @@ public sealed partial class App
                 token.ThrowIfCancellationRequested();
                 if (_actualNativeHomeApprovals is not { } approvals || !approvals.IsBoundToOriginalComposition(home))
                     throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                return approvals.OpenOriginalAsync(requestId);
+                // This is the default for genuine Build reads, writes and manual runs.
+                // Registration and source navigation may provide an exact tab-bound
+                // presenter, but other Dev actions still belong to the same Haven window.
+                if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime
+                    { MainWindow: MainWindow owner } || !owner.IsVisible)
+                    throw new InvalidOperationException("Open Haven to review the Build permission.");
+                return approvals.PresentInlineOriginalAsync(owner, requestId, token);
             }, DispatcherPriority.Normal, token).GetTask().Unwrap();
     }
 
