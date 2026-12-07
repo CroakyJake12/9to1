@@ -163,7 +163,7 @@
           </Container>
           <Container id="dev-editor-body" Type="Grid" ColumnSizes="{Binding LayoutEditorBodyColumns}" RowSizes="{Binding LayoutEditorBodyRows}" CellGap="0" Row="1">
             <Input id="dev-code-editor" font-family="monospace" min-height="0" min-width="0" accessible-name="Complete source editor" Type="Text" Value="{Binding DraftText}" TextSelection="{Binding EditorTextSelection}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
-            <Container id="dev-editor-details" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutEditorDetailsVisible}" Column="{Binding LayoutEditorDetailsColumn}" Row="{Binding LayoutEditorDetailsRow}" AccessibleName="Current draft tools and review">
+            <Container id="dev-editor-details" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutEditorDetailsVisible}" Column="{Binding LayoutEditorDetailsColumn}" Row="{Binding LayoutEditorDetailsRow}" Padding="12" Margin="8 0 0 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Current draft tools and review">
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasRecoveredConflicts}" accessible-name="Protected drafts requiring explicit reconciliation" Padding="10 8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="8">
                 <Text text="Your saved drafts are safe. Source changed while they were closed." font-size="16" font-weight="750" text-wrapping="Wrap" />
                 <Repeat id="dev-recovered-drafts" Source="{Binding RecoveredDraftCandidates}" As="recovered" Key="{Binding recovered.SelectionKey}">
@@ -216,10 +216,10 @@
                   <Button id="dev-use-saved-source-base" action="dev.use-saved-source-base" content="Use saved version as base" Interactive="{Binding CanUseSavedSourceBase}" />
                 </Container>
                 <Text text="{Binding ReviewSummary}" text-wrapping="Wrap" accessible-name="This edit pass only" />
-                <Text text="Before this pass" font-weight="700" />
-                <Object type="ReadOnlyText" id="dev-pass-before" text="{Binding BeforeText}" font-family="monospace" min-height="80" accessible-name="Exact source before this pass" />
-                <Text text="After this pass" font-weight="700" />
-                <Object type="ReadOnlyText" id="dev-pass-after" text="{Binding AfterText}" font-family="monospace" min-height="80" accessible-name="Exact proposed source after this pass" />
+                <Text text="Original" FontWeight="SemiBold" />
+                <Object type="ReadOnlyText" id="dev-pass-before" text="{Binding BeforeText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact source before this pass" />
+                <Text text="Proposed" FontWeight="SemiBold" />
+                <Object type="ReadOnlyText" id="dev-pass-after" text="{Binding AfterText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact proposed source after this pass" />
               </Container>
             </Container>
           </Container>
