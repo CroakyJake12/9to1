@@ -107,8 +107,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     }
                     var project = await ResolveProjectAsync(original, token).ConfigureAwait(false);
                     original.DemandPublication();
-                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, token))).ConfigureAwait(false);
-                    var entries = read.Entries;
+                    ProjectSourceObservation? displayed;
+                    lock (_gate)
+                        displayed = CurrentProjectSourceObservation() is not null && _projectSource is { } current &&
+                            current.Project.Reference == project.Reference && current.Project.Root == project.Root &&
+                            current.Project.Repository == project.Repository ? current : null;
+                    // Searching visible filenames uses the already observed manifest. It
+                    // accesses no new bytes. Opening the result still needs its own read.
+                    var read = displayed is null
+                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
+                            project, Array.Empty<string>(), token, _presentOriginalProjectRead))).ConfigureAwait(false)
+                        : null;
+                    var entries = displayed?.Entries ?? read!.Entries;
                     var paths = entries.Where(value => !value.IsDirectory).Select(value => value.RelativePath).ToArray();
                     var result = await original.AwaitAsync(Task.Run(() => DeveloperProjectFileNavigation.Search(paths, query, token), token)).ConfigureAwait(false);
                     await PublishAsync(original, () =>
@@ -116,12 +126,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         token.ThrowIfCancellationRequested();
                         if (queryVersion != _fileNavigationQueryVersion || query != _fileNavigationQuery)
                         { _status = "Search changed. Find files again."; return; }
-                        PublishProjectSource(project, read);
+                        if (displayed is not null && (!ReferenceEquals(_projectSource, displayed) || CurrentProjectSourceObservation() is null))
+                        { _status = "Project files changed. Find files again."; return; }
+                        if (read is not null) PublishProjectSource(project, read);
                         _fileNavigationPage = 0;
                         _fileNavigationObservation = result.Succeeded && result.Value is { } matches
                             ? new(Guid.NewGuid(), project, entries, queryVersion, matches) : null;
-                        _fileNavigationStatus = result.Error?.Message ?? "File search finished.";
-                        _status = "File search finished.";
+                        var count = _fileNavigationObservation?.Result.Matches.Count ?? 0;
+                        _fileNavigationStatus = result.Error?.Message ?? (count == 1 ? "1 file found." : $"{count} files found.");
+                        _status = _fileNavigationStatus;
                     }).ConfigureAwait(false);
                 }
                 catch (Exception error) { original.Retain(error); }

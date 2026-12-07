@@ -1015,7 +1015,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 }
                 if (command == "dev.search")
                 {
-                    var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SearchMatchesAsync(project, query, searchOptions, cancellationToken, searchContinuation))).ConfigureAwait(false);
+                    var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SearchMatchesAsync(project, query,
+                        searchOptions, cancellationToken, searchContinuation, _presentOriginalProjectRead))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSearch(project, results, searchGeneration)).ConfigureAwait(false); return;
                 }
                 if (command is "dev.open-source" or "dev.select-source-tab")

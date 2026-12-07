@@ -108,14 +108,15 @@ public sealed partial class DeveloperManualSourceReadOwner(
     /// A failed/denied/timed-out source never returns truncated or fabricated successful results.</summary>
     public async Task<DeveloperProjectSearchResult> SearchMatchesAsync(DeveloperResolvedProject project,
         string query, DeveloperProjectSearchOptions options, CancellationToken token,
-        DeveloperProjectSearchResult? previousPage = null)
+        DeveloperProjectSearchResult? previousPage = null,
+        Func<string, CancellationToken, Task>? presentReview = null)
     {
         if (previousPage is not null && (previousPage.Project != project.Reference ||
             previousPage.Query != query || previousPage.Options != options || !previousPage.HasMore ||
             previousPage.Matches.Count != MaximumSearchResults || previousPage.SourceRevisionSha256 is null))
             throw new InvalidOperationException("The previous search page is not a continuation of this project and query.");
         var matcher = new DeveloperProjectSearchMatcher(query, options); // validate before acquiring permission
-        var lease = await AcquireAsync(project, token).ConfigureAwait(false);
+        var lease = await AcquireAsync(project, token, presentReview).ConfigureAwait(false);
         Exception? originalFailure = null;
         try
         {
