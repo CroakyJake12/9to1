@@ -11,6 +11,19 @@ namespace Haven.Desktop.Tests;
 
 public sealed class GamesSceneTreePopupTests
 {
+    [Theory]
+    [InlineData(800, 286, false)]
+    [InlineData(800, 286, true)]
+    [InlineData(270, 125, true)]
+    public void Includes_the_shadow_in_the_popup_bounds(double width, double height, bool right)
+    {
+        var shadow = new Thickness(24);
+        var box = GamesSceneTreePopup.ResolvePlacement(width, height, 248, shadow, right);
+        Assert.InRange(box.X, 10, width);
+        Assert.InRange(box.Right + shadow.Left + shadow.Right, box.X, width - 10);
+        Assert.InRange(box.Bottom + shadow.Top + shadow.Bottom, box.Y, height - 10);
+    }
+
     private static (Window Window, Grid Dock, Border Host, Border Header, Border Anchor) Build()
     {
         var header = new Border { Height = 28 };

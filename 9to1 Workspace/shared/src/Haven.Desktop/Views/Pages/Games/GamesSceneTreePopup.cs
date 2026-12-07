@@ -31,7 +31,6 @@ namespace Haven.Desktop.Views.Pages.Games;
 internal sealed class GamesSceneTreePopup : IDisposable
 {
     private const double EdgeMargin = 10;
-    private const double MinimumHeight = 180;
 
     private readonly Control _host;
     private readonly Control _header;
@@ -106,6 +105,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.AddHandler(InputElement.PointerMovedEvent, _headerPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.AddHandler(InputElement.PointerReleasedEvent, _headerPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.PointerCaptureLost += OnHeaderCaptureLost;
+        _anchor.SizeChanged += OnAnchorSizeChanged;
         _header.Cursor = new Cursor(StandardCursorType.SizeAll);
     }
 
@@ -272,15 +272,30 @@ internal sealed class GamesSceneTreePopup : IDisposable
         if (_disposed) return;
         var anchorWidth = _anchor.Bounds.Width > 0 ? _anchor.Bounds.Width : BoundsFallbackWidth();
         var anchorHeight = _anchor.Bounds.Height > 0 ? _anchor.Bounds.Height : BoundsFallbackHeight();
-        var width = Math.Min(_width, Math.Max(210, anchorWidth - EdgeMargin * 2));
-        _frame.Width = width;
-        _frame.MinWidth = 210;
-        // The height is content-aware: the panel sizes to the tree, but never grows past the
-        // live viewport, so its own list scrolls while the viewport stays usable.
-        _frame.MaxHeight = Math.Max(MinimumHeight, anchorHeight - EdgeMargin * 2);
-        var x = Side == "right" ? anchorWidth - width - EdgeMargin : EdgeMargin;
-        _popup.HorizontalOffset = Math.Max(0, x);
-        _popup.VerticalOffset = EdgeMargin;
+        var box = ResolvePlacement(anchorWidth, anchorHeight, _width, _frame.Margin, Side == "right");
+        _frame.Width = box.Width;
+        _frame.MinWidth = Math.Min(210, box.Width);
+        _frame.MaxHeight = box.Height;
+        _popup.HorizontalOffset = box.X;
+        _popup.VerticalOffset = box.Y;
+    }
+
+    private void OnAnchorSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_open && _dragPointer is null) Place();
+    }
+
+    internal static Rect ResolvePlacement(double viewportWidth, double viewportHeight, double requestedWidth,
+        Thickness shadowMargin, bool right)
+    {
+        // CUI's shadow reserve is outside the card: fit the whole X11 window,
+        // not just the visible panel, so it never straddles a narrow editor.
+        var chromeX = shadowMargin.Left + shadowMargin.Right;
+        var chromeY = shadowMargin.Top + shadowMargin.Bottom;
+        var width = Math.Min(requestedWidth, Math.Max(0, viewportWidth - 2 * EdgeMargin - chromeX));
+        var height = Math.Max(0, viewportHeight - 2 * EdgeMargin - chromeY);
+        return new Rect(right ? Math.Max(EdgeMargin, viewportWidth - width - chromeX - EdgeMargin) : EdgeMargin,
+            EdgeMargin, width, height);
     }
 
     private double BoundsFallbackWidth() => _owner?.ClientSize.Width > 0 ? _owner.ClientSize.Width : 900;
@@ -387,8 +402,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
         // Screen coordinates stay stable while the popup moves under the pointer.
         var point = _header.PointToScreen(e.GetPosition(_header));
         var scale = Math.Max(.01, _owner?.RenderScaling ?? surface.RenderScaling);
-        var maxX = Math.Max(0, _anchor.Bounds.Width - _frame.Width);
-        var maxY = Math.Max(0, _anchor.Bounds.Height - _frame.Bounds.Height);
+        var margin = _frame.Margin;
+        var maxX = Math.Max(0, _anchor.Bounds.Width - _frame.Width - margin.Left - margin.Right);
+        var maxY = Math.Max(0, _anchor.Bounds.Height - _frame.Bounds.Height - margin.Top - margin.Bottom);
         _popup.HorizontalOffset = Math.Clamp(_dragStartX + (point.X - _dragOrigin.X) / scale, 0, maxX);
         _popup.VerticalOffset = Math.Clamp(_dragStartY + (point.Y - _dragOrigin.Y) / scale, 0, maxY);
         e.Handled = true;
@@ -422,6 +438,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.RemoveHandler(InputElement.PointerMovedEvent, _headerPointerMoved);
         _header.RemoveHandler(InputElement.PointerReleasedEvent, _headerPointerReleased);
         _header.PointerCaptureLost -= OnHeaderCaptureLost;
+        _anchor.SizeChanged -= OnAnchorSizeChanged;
         _popup.Child = null;
     }
 }
