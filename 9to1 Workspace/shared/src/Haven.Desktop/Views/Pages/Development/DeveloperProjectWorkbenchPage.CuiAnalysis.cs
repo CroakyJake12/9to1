@@ -10,7 +10,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     // Bound native row construction, not the total diagnostic set. The immutable analysis
     // retains every reported problem; paging does not reparse or change the draft.
     private const int CuiProblemPageSize = 200;
-    private sealed record CuiSourceItem(string SelectionKey, string Label, string AccessibleName, bool CanNavigate);
+    private sealed record CuiSourceItem(string SelectionKey, string Label, string AccessibleName, bool CanNavigate, bool IsSelected = false);
+    private string? _cuiSelectedOutlineKey;
     private long CurrentDraftRevision() => _manual && _editor is null ? _manualDraftRevision : _editor?.DraftRevision ?? -1;
     private DeveloperCuiSourceObservation? CurrentCuiAnalysis() => CurrentSourceTab() is { CuiAnalysis: { } analysis } tab &&
         tab.CuiAnalysisRevision == CurrentDraftRevision() && StringComparer.Ordinal.Equals(tab.Path, analysis.RelativePath) &&
@@ -37,7 +38,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanCuiProblemsNext" => IsActionAvailable("dev.cui-problems-next"),
             "CuiDraftOutline" => current is null ? Array.Empty<CuiSourceItem>() : current.Outline.Select((element, index) => new CuiSourceItem(Key(current, "e", index),
                 new string(' ', Math.Min(element.Depth, 16) * 2) + element.Name + " — " + element.Type,
-                $"Go to CUI {element.Type} {element.Name}, line {element.Range.Start.Line + 1}", !_pending)).ToArray(),
+                $"Select CUI {element.Type} {element.Name}, line {element.Range.Start.Line + 1}", !_pending,
+                _cuiSelectedOutlineKey == Key(current, "e", index))).ToArray(),
             _ => null
         };
         return path is "CanAnalyzeCuiDraft" or "CuiDraftAnalysisStatus" or "CuiDraftProblems" or "CuiDraftOutline" or "CuiProblemPageVisible" or "CuiProblemPageKey" or "CanCuiProblemsPrevious" or "CanCuiProblemsNext";
@@ -156,7 +158,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         token.ThrowIfCancellationRequested();
                         if (CurrentSourceTab()?.Id != tabId || !ReferenceEquals(CurrentCuiAnalysis(), analysis) || !StringComparer.Ordinal.Equals(text, CurrentEditorText()))
                         { _status = "The draft analysis changed. Check the current draft again before navigating."; return; }
-                        if (command == "dev.go-to-cui-element") SetCuiPropertyInspection(tabId, analysis.Id, inspection);
+                        if (command == "dev.go-to-cui-element")
+                        {
+                            _cuiSelectedOutlineKey = (string?)parameter;
+                            SetCuiPropertyInspection(tabId, analysis.Id, inspection);
+                        }
                         var location = FormattableString.Invariant($"{range.Start.Line + 1}:{range.Start.Character + 1}");
                         if (!DeveloperTextNavigation.TryResolve(text, location, out var offset, token))
                         { _status = "This parser location cannot be mapped to the current source text. Inspect the reported line and column."; return; }

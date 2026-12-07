@@ -37,7 +37,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool TryGetCuiPreviewValue(string path, out object? value)
     {
         var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
-        var wide = _workbenchWidth >= 800;
+        var wide = _workbenchWidth >= 940;
+        var railWidth = Math.Clamp(_workbenchWidth * .30, 320, 480);
         value = path switch
         {
             "CuiDraftPreviewHasSource" => hasSource,
@@ -49,11 +50,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 : _cuiPreviewLastValid is not null ? "Showing the last valid preview. Refresh to show the current draft."
                 : _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
                 : "Refresh preview to render the current draft.",
-            "CuiDraftPreviewColumns" => wide ? "1fr Auto" : "1fr",
+            "CuiDraftPreviewColumns" => wide ? $"1fr {railWidth:0}" : "1fr",
             "CuiDraftPreviewRows" => wide ? "1fr" : "1fr Auto",
             "CuiDraftPreviewRailColumn" => wide ? 1 : 0,
             "CuiDraftPreviewRailRow" => wide ? 0 : 1,
-            "CuiDraftPreviewRailMaxHeight" => wide ? Math.Max(236d, _workbenchHeight) : Math.Max(96d, Math.Min(236d, _workbenchHeight / 3d)),
+            "CuiDraftPreviewTreeMaxHeight" => wide ? Math.Clamp(_workbenchHeight * .4, 240, 420) : 160d,
+            "CuiDraftPreviewRailMaxHeight" => wide ? Math.Max(236d, _workbenchHeight) : Math.Clamp(_workbenchHeight * .42, 180, 300),
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),
