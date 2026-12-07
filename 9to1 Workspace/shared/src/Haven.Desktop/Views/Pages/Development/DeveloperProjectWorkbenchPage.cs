@@ -1104,7 +1104,24 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         !StringComparer.Ordinal.Equals(DeveloperManualSourceEditOwner.Sha256(manualDraftText), manualAfterSha256))
                         throw new InvalidOperationException("The reviewed edit is stale; source or draft changed after review — preview again before applying.");
                     var editor = _manualEditor ?? throw new InvalidOperationException("The genuine manual edit owners are not configured.");
-                    var after = await original.AwaitAsync(InvokeOriginalSource(() => editor.ApplyAsync(project, path, manualBeforeSha256, manualDraftText, cancellationToken))).ConfigureAwait(false);
+                    var outcome = await original.AwaitAsync(InvokeOriginalSource(() =>
+                        editor.ApplyReviewedIfCurrentAsync(project, path, manualBeforeSha256, manualDraftText, cancellationToken))).ConfigureAwait(false);
+                    if (outcome.ConflictingCurrentText is { } fresh)
+                    {
+                        await PublishAsync(original, () =>
+                        {
+                            StoreSelectedTab();
+                            if (_project.Reference != project.Reference || CurrentSourceTab() is not { Manual: { } live } tab ||
+                                !StringComparer.Ordinal.Equals(tab.Path, path)) return;
+                            tab.SavedConflict = new(project.Reference, project.Root.Location, fresh, outcome.Sha256);
+                            tab.Manual = live with { After = "", AfterSha256 = "", Reviewed = false, ReviewRevision = -1 };
+                            SelectTab(tab);
+                            _workbenchReview = true;
+                            _status = "Another edit was saved first. No write was requested; compare the saved file with your draft.";
+                        }).ConfigureAwait(false);
+                        return;
+                    }
+                    var after = outcome.Sha256;
                     // Reopen verification: read the committed inode again through the genuine owner and
                     // confirm the exact reviewed text persisted with the same canonical identities.
                     var reopened = await original.AwaitAsync(InvokeOriginalSource(() => editor.ReadAsync(project, path, cancellationToken))).ConfigureAwait(false);

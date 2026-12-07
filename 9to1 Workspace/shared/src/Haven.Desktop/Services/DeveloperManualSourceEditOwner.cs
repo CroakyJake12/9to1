@@ -100,7 +100,17 @@ public sealed class DeveloperManualSourceEditOwner(
     /// kernel re-reads the committed inode and verifies it. READ approval never substitutes for the
     /// required WRITE approval.</summary>
     public async Task<string> ApplyAsync(DeveloperResolvedProject project, string relativePath,
-        string expectedSha256, string newText, CancellationToken token)
+        string expectedSha256, string newText, CancellationToken token) =>
+        (await ApplyInOriginalScopeAsync(project, relativePath, expectedSha256, newText, false, token).ConfigureAwait(false)).Sha256;
+
+    // An ordinary competing save that predates this capture is a recoverable
+    // no-write outcome. Physical custody failures and a later CAS failure still fault.
+    internal Task<(string Sha256, string? ConflictingCurrentText)> ApplyReviewedIfCurrentAsync(DeveloperResolvedProject project,
+        string relativePath, string expectedSha256, string newText, CancellationToken token) =>
+        ApplyInOriginalScopeAsync(project, relativePath, expectedSha256, newText, true, token);
+
+    private async Task<(string Sha256, string? ConflictingCurrentText)> ApplyInOriginalScopeAsync(DeveloperResolvedProject project,
+        string relativePath, string expectedSha256, string newText, bool reportConflict, CancellationToken token)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (!IsHash(expectedSha256)) throw new ArgumentException("The exact reviewed current SHA-256 revision is required.", nameof(expectedSha256));
@@ -111,11 +121,19 @@ public sealed class DeveloperManualSourceEditOwner(
         try
         {
             var captured = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
+            if (reportConflict)
+            {
+                var current = await capture.ReadOriginalCapturedFileTextAsync(captured, readAdmission, relativePath, token).ConfigureAwait(false)
+                    ?? throw new FileNotFoundException("The file is no longer part of this project capture.", relativePath);
+                var currentHash = Sha256(current);
+                if (!StringComparer.Ordinal.Equals(currentHash, expectedSha256)) return (currentHash, current);
+            }
             var edit = await edits.AcquireOriginalEditAsync(selection, captured, relativePath, expectedSha256, newText, token).ConfigureAwait(false);
             try
             {
-                return await capture.ApplyOriginalCapturedFileEditAsync(captured, readAdmission, edit,
+                var saved = await capture.ApplyOriginalCapturedFileEditAsync(captured, readAdmission, edit,
                     relativePath, expectedSha256, newText, token).ConfigureAwait(false);
+                return (saved, null);
             }
             finally { await edit.DisposeAsync().ConfigureAwait(false); }
         }

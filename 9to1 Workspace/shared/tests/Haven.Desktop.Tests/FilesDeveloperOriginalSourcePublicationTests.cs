@@ -95,6 +95,16 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             Assert.Equal(Hash(edited), await apply.WaitAsync(token));
             Assert.Equal(edited, await File.ReadAllTextAsync(rig.SeedPath, token));
 
+            // Another process saved a different revision before the new attempt.
+            // The non-destructive conflict returns normally and never requests WRITE.
+            var conflicts = rig.Keep(editor.ApplyReviewedIfCurrentAsync(rig.Saved, "seed.txt", Hash(baseline), "stale write", token));
+            await AcceptAsync(conflicts, HomeDeveloperProjectReadAdmissionSource.ReadAction, rig.ProjectRoot);
+            var conflict = await conflicts.WaitAsync(token);
+            Assert.Equal(Hash(edited), conflict.Sha256);
+            Assert.Equal(edited, conflict.ConflictingCurrentText);
+            Assert.Empty((await home.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
+            Assert.Equal(edited, await File.ReadAllTextAsync(rig.SeedPath, token));
+
             var target = Assert.Single(DeveloperRunConfigurationSelection.Observe(rig.Saved).Value!);
             var run = rig.Keep(rig.ProcessOwner.RunAsync(rig.Saved, target, action => action(), token));
             await AcceptAsync(run, HomeDeveloperProjectReadAdmissionSource.ReadAction, rig.ProjectRoot);
