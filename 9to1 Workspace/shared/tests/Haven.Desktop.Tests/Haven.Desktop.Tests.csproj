@@ -102,7 +102,7 @@
     <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs;GamesTransformInspectorGroupingTests.cs;GamesEditorDensityTests.cs" />
     <Compile Include="GamesFooterLayoutTests.cs" />
     <Compile Include="GamesAssetPickerAdmissionTests.cs" />
-    <Compile Include="GamesGraphAttachmentTests.cs" />
+    <Compile Include="GamesGraphAttachmentTests.cs;GamesBuildScriptHandoffTests.cs" />
     <Compile Include="GamesNativeGameplayAttachmentProbe.cs" />
     <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesLevelDocumentTests.cs;GamesLevelMediaTests.cs;GamesCodeDocumentTests.cs;GamesPictureDocumentTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesEmbeddedWindowEvidence.cs;GamesNativeAuthoringTests.cs;GamesNativeAuthoringSafetyTests.cs;GamesSceneViewportTests.cs;GamesHudEditorTests.cs;GamesNativeAssetAssignmentTests.cs;GamesCodeEditorTests.cs;GamesNativeUiDesignerTests.cs;GamesAuthoringProjectionTests.cs;GamesNativeAuthoringProbe.cs;GamesAuthoringCameraTests.cs;GamesAuthoringControlGeometryTests.cs;GamesUiPlacementSafetyTests.cs;GamesAuthoringViewStateTests.cs;GamesAuthoringShortcutTests.cs;GamesAuthoringCompatibilityTests.cs;GamesSceneCreationTests.cs;GamesNativeEmptyProjectProbe.cs;GamesProjectSettingsTests.cs;GamesDialogPointerTests.cs" />
     <Compile Include="SpacesUnavailableConversationTests.cs" />
