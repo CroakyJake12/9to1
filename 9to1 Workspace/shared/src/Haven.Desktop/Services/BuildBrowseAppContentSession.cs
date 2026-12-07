@@ -326,6 +326,9 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         if (!ReferenceEquals(retained, page))
             throw new InvalidOperationException("The SAME Build workbench page was not retained before publication.");
         page.BindInterfaceTheme(_interfaceTheme);
+#if HAVEN_OPERATION_LIVE
+        page.BindOperationLiveOutcome();
+#endif
         await page.ActivateAsync(token);
         await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
         PublishWorkbench(page, address, openGeneration, token);
@@ -509,6 +512,9 @@ internal sealed class BuildBrowseAppContentSession : IBrowseNativeAppContentSess
         if (!ReferenceEquals(retained, page))
             throw new InvalidOperationException("The SAME Build manual workbench page was not retained before publication.");
         page.BindInterfaceTheme(_interfaceTheme);
+#if HAVEN_OPERATION_LIVE
+        page.BindOperationLiveOutcome();
+#endif
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (template is not null)

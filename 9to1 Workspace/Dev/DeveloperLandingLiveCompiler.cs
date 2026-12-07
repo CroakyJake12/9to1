@@ -30,8 +30,8 @@ public static class DeveloperLandingLiveCompiler
         return reader.ReadToEnd();
     }
 
-    public sealed record Group(string Id, Result Outcome);
-    public sealed record Batch(IReadOnlyList<Group> Groups, string? DocumentDiagnostic);
+    public sealed record Group(string Id, Result Outcome, int Line = 0, int Column = 0);
+    public sealed record Batch(IReadOnlyList<Group> Groups, string? DocumentDiagnostic, int Line = 0, int Column = 0);
 
     public static Batch CompileIndependent(string baseline, string source)
     {
@@ -41,15 +41,20 @@ public static class DeveloperLandingLiveCompiler
             var basis = Parse(baseline);
             var proposed = Parse(source);
             var normalized = new XDocument(proposed);
+            var normalizedBasis = new XDocument(basis);
             foreach (var id in Targets)
             {
-                var owned = Button(basis, id);
+                var owned = Button(normalizedBasis, id);
                 var updated = Button(normalized, id);
                 if (owned is null || updated is null)
                     return new([], "LR002: cannot resolve the two independent buttons by stable source ID.");
-                foreach (var property in Properties) updated.SetAttributeValue(property, owned.Attribute(property)?.Value);
+                foreach (var property in Properties)
+                {
+                    updated.Attribute(property)?.Remove();
+                    owned.Attribute(property)?.Remove();
+                }
             }
-            if (!XNode.DeepEquals(basis, normalized))
+            if (!XNode.DeepEquals(normalizedBasis, normalized))
                 return new([], "LR003: cannot isolate a structural or shared edit; the document's last valid version remains active.");
 
             var results = new List<Group>(Targets.Length);
@@ -67,13 +72,18 @@ public static class DeveloperLandingLiveCompiler
                 var unit = new XDocument(basis);
                 var unitTarget = Button(unit, id)!;
                 foreach (var property in Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
-                results.Add(new(id, Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), id)));
+                var outcome = Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), id);
+                var propertyName = outcome.Diagnostic.StartsWith("LR010", StringComparison.Ordinal) ? "Padding" :
+                    outcome.Diagnostic.StartsWith("LR004", StringComparison.Ordinal) ? "Background" :
+                    Properties.First(property => original.Attribute(property)?.Value != candidate.Attribute(property)?.Value);
+                var location = (IXmlLineInfo?)candidate.Attribute(propertyName) ?? (IXmlLineInfo)candidate;
+                results.Add(new(id, outcome, location.LineNumber, location.LinePosition));
             }
             return new(results, null);
         }
         catch (XmlException error)
         {
-            return new([], $"LR006 {Source}:{error.LineNumber}:{error.LinePosition}: invalid CUI markup; component boundaries cannot be read.");
+            return new([], $"LR006 {Source}:{error.LineNumber}:{error.LinePosition}: invalid CUI markup; component boundaries cannot be read.", error.LineNumber, error.LinePosition);
         }
         catch (InvalidOperationException)
         {
@@ -137,7 +147,7 @@ public static class DeveloperLandingLiveCompiler
         using var text = new StringReader(source);
         using var reader = XmlReader.Create(text, new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
             MaxCharactersInDocument = MaximumSourceChars });
-        return XDocument.Load(reader);
+        return XDocument.Load(reader, LoadOptions.SetLineInfo);
     }
 
     private static XElement? Button(XDocument source, string targetId) =>

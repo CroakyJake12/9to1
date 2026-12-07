@@ -224,6 +224,7 @@
             <Button id="dev-live-reload-pause" action="dev.live-reload-pause" content="Paused" Selected="{Binding CuiLiveReloadPaused}" Padding="8 6" MinHeight="32" />
           </Container>
           <Text text="{Binding CuiLiveReloadStatus}" text-wrapping="Wrap" accessible-name="Live Reload status" />
+          <Text id="dev-live-reload-presentation" text="{Binding CuiReloadPresentation}" text-wrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextBrush}" accessible-name="Live Reload state, exact source line and retained outcome" />
           <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Preview current draft" HorizontalAlignment="Left" Interactive="{Binding CanPreviewCuiDraft}" />
           <Text text="{Binding CuiDraftPreviewStatus}" text-wrapping="Wrap" accessible-name="Preview status" />
           <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" min-height="{Binding LayoutCuiPreviewMinimumHeight}" max-height="500" accessible-name="Static CUI draft preview" />

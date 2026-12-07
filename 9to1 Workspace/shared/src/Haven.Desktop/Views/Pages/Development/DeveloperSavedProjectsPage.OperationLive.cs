@@ -71,15 +71,21 @@ public sealed partial class DeveloperSavedProjectsPage
                 {
                     completed = source;
                     Console.Error.WriteLine($"ERROR — Live Reload Stalled | {diagnostic}");
+                    Publish(DeveloperReloadState.Stalled, batch.Line, batch.Column,
+                        $"ERROR — Live Reload Stalled. Cannot reload the document because its component boundaries or source are invalid. {diagnostic}");
                     return;
                 }
                 var awaitingTargets = false;
+                DeveloperLandingLiveCompiler.Group? stalled = null;
+                DeveloperLandingLiveCompiler.Group? appliedGroup = null;
+                var runtimeRefused = false;
                 foreach (var group in batch.Groups)
                 {
                     if (!IsCurrent(generation)) return;
                     var outcome = group.Outcome;
                     if (!outcome.Applicable)
                     {
+                        stalled ??= group;
                         Console.Error.WriteLine($"ERROR — Live Reload Stalled | target={group.Id} {outcome.Diagnostic} Previous valid revision retained.");
                         continue;
                     }
@@ -106,17 +112,30 @@ public sealed partial class DeveloperSavedProjectsPage
                     }
                     catch (Exception error) when (error is InvalidOperationException or ArgumentException)
                     {
+                        runtimeRefused = true;
                         var paddingRestored = TryRestore(button, "Padding", previous.Padding);
                         var backgroundRestored = TryRestore(button, "Background", previous.Background);
                         var result = paddingRestored && backgroundRestored ? "Previous overrides restored." : "Restoration incomplete.";
                         Console.Error.WriteLine($"ERROR — Live Reload Stalled | target={group.Id} LR008: the mounted button refused an override. {result}");
                         continue;
                     }
+                    appliedGroup = group;
                     applied[group.Id] = (button, background, padding);
                     Console.Error.WriteLine(FormattableString.Invariant(
                         $"operation-live native target={group.Id} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
                 }
-                if (!awaitingTargets) completed = source;
+                if (!awaitingTargets)
+                {
+                    completed = source;
+                    if (stalled is not null)
+                        Publish(DeveloperReloadState.Stalled, stalled.Line, stalled.Column,
+                            $"ERROR — Live Reload Stalled. Cannot reload {stalled.Id} because its property revision is invalid. {stalled.Outcome.Diagnostic} Previous valid revision retained. Independent components can continue.");
+                    else if (runtimeRefused)
+                        Publish(DeveloperReloadState.Stalled, 0, 0, "ERROR — Live Reload Stalled. Cannot apply the revision because a mounted control refused its property. LR008.");
+                    else
+                        Publish(DeveloperReloadState.Saved, appliedGroup?.Line ?? 0, appliedGroup?.Column ?? 0,
+                            "The actual running Build landing has the valid saved revision.");
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -125,6 +144,10 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             finally { busy = false; }
         };
+        void Publish(DeveloperReloadState state, int line, int column, string detail) =>
+            DeveloperProjectWorkbenchPage.PublishOperationLiveOutcome(path,
+                new(state, Path.GetFileName(path), line, column, detail));
+
         void ApplyOverride(Button button, string property, object? value)
         {
             if (value is null) { CuiPropertyPresentation.Remove(button, property, CuiPropertyLevel.Instance, sourceLayer); return; }

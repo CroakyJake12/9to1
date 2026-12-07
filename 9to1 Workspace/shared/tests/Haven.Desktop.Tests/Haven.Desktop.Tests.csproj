@@ -293,6 +293,7 @@
     <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
     <Compile Include="DeveloperWorkbenchSearchPublicationTests.cs" />
     <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs;DataChartInsertionTests.cs" />
+    <Compile Include="DeveloperReloadPresentationWorkbenchTests.cs" />
     <Compile Include="DeveloperProjectSourceObservationWorkbenchTests.cs" />
     <Compile Include="BuildManualProjectAddressSessionTests.cs" />
     <Compile Include="SitesNativeAuthoringSessionTests.cs;PowerShellTerminalSessionCancellationTests.cs" />

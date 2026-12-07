@@ -412,6 +412,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetCuiAnalysisValue(path, out value)) return true;
             if (TryGetCuiPreviewValue(path, out value)) return true;
             if (TryGetCuiLiveReloadValue(path, out value)) return true;
+            if (TryGetReloadPresentationValue(path, out value)) return true;
             if (TryGetFileNavigationValue(path, out value)) return true;
             if (TryGetProjectSourceValue(path, out value)) return true;
             if (TryGetBuildProblemsValue(path, out value)) return true;
