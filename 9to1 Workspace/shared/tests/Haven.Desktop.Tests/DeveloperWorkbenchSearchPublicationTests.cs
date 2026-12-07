@@ -1787,6 +1787,12 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             await page.DispatchAsync("dev.open-project-entry", "folder:src", token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.True(Has("src/components/App.cui, open source"));
+            Assert.True(page.TrySetValue("FileNavigationQuery", "App.cui"));
+            // Deliberately do not approve another Home request: this function works
+            // only from the already published manifest on this registered project.
+            await page.DispatchAsync("dev.find-project-file", null, token).AsTask().WaitAsync(TimeSpan.FromSeconds(3), token);
+            Assert.True(page.TryGetValue("FileNavigationStatus", out var status));
+            Assert.Equal("1 file found.", status);
         }
         finally
         {
