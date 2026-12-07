@@ -227,10 +227,10 @@
             <Container Type="Wrap" CellGap="6">
               <Button id="dev-undo-source-edit" action="dev.undo-source-edit" content="Undo" accessible-name="Undo the last edit in this document; saving still requires review" Interactive="{Binding CanUndoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
               <Button id="dev-redo-source-edit" action="dev.redo-source-edit" content="Redo" accessible-name="Redo the next edit in this document; saving still requires review" Interactive="{Binding CanRedoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-preview-edit" action="dev.preview-edit" content="Review edit" Interactive="{Binding CanPreview}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-apply-edit" action="dev.apply-edit" content="Apply reviewed" Interactive="{Binding CanApply}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-save-reviewed" action="dev.save-reviewed" content="Save reviewed" accessible-name="Save all current reviewed drafts through individual Home write approvals" Interactive="{Binding CanSaveReviewed}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-revert-pass" action="dev.revert-pass" content="Revert last pass" Interactive="{Binding CanRevert}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-preview-edit" action="dev.preview-edit" content="Review changes" Interactive="{Binding CanPreview}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-apply-edit" action="dev.apply-edit" content="Apply reviewed" Interactive="{Binding CanApply}" IsVisible="{Binding CanApply}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-save-reviewed" action="dev.save-reviewed" content="Save changes" AccentRole="Primary" accessible-name="Save all current reviewed drafts through individual Home write approvals" Interactive="{Binding CanSaveReviewed}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-revert-pass" action="dev.revert-pass" content="Revert last pass" Interactive="{Binding CanRevert}" IsVisible="{Binding CanRevert}" FontSize="11" Padding="9 6" MinHeight="30" />
             </Container>
             <Container id="dev-save-reviewed-outcomes" Type="Vertical Stack" MaxHeight="48" VerticalScrolling="True" HorizontalScrolling="False">
               <Text text="{Binding SaveReviewedStatus}" text-wrapping="Wrap" accessible-name="Actual per-file save outcomes" FontSize="11" />
