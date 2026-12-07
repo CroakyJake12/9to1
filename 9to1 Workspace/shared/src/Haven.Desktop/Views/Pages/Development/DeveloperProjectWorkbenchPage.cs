@@ -69,6 +69,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         public string GroupId = "default";
         public DeveloperDraftHistory? DraftHistory;
         public string? DraftHistoryBasis;
+        public SavedSourceConflict? SavedConflict;
         public DeveloperCuiSourceObservation? CuiAnalysis;
         public string? CuiAnalysisText;
         public long CuiAnalysisRevision;
@@ -398,6 +399,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (!_active || _work.IsRetiring) { value = null; return false; }
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
+            if (TryGetSavedSourceConflictValue(path, out value)) return true;
             if (TryGetNewFileValue(path, out value)) return true;
             if (TryGetRunTargetValue(path, out value)) return true;
             if (TryGetRunEditValue(path, out value)) return true;
@@ -615,6 +617,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.replace-source-match") return CanReplaceSourceMatch();
             if (command == "dev.run-stage" && _manual) return _manualProcessOwner is { SupportsSavedStages: true } && IsSelectedSavedStageCurrent(_project);
             if (command == "dev.select-build-stage") return SavedStageChoices(_project).Count != 0;
+            if (command == "dev.use-saved-source-base") return _manualReader is not null && CurrentSavedSourceConflict() is not null;
             if (command == "dev.inspect-recovered-draft") return (_manual ? _manualReader is not null : _taskRecoveryOwner is not null) && _manualRecoveryCandidates.Count > 0;
             if (command == "dev.reconcile-recovered-draft") return (_manual ? _manualReader is not null : _taskRecoveryOwner is not null) && SelectedManualRecoveryCandidate() is not null;
             if (command == "dev.use-merged-recovered-draft") return (_manual ? _manualReader is not null : _taskRecoveryOwner is not null) && SelectedManualRecoveryCandidate() is { MergedDraftText: not null };
@@ -638,9 +641,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     "dev.tree" => true,
                     "dev.search" => !string.IsNullOrWhiteSpace(_searchQuery),
                     "dev.open-source" => !string.IsNullOrWhiteSpace(_sourcePath),
-                    "dev.preview-edit" => _manualEditor is not null && CurrentSourceTab() is { } previewTab && StringComparer.Ordinal.Equals(previewTab.Path, _sourcePath) &&
+                    "dev.preview-edit" => _manualEditor is not null && CurrentSourceTab() is { SavedConflict: null } previewTab && StringComparer.Ordinal.Equals(previewTab.Path, _sourcePath) &&
                         !StringComparer.Ordinal.Equals(_manualDraftText, _manualDraftBaseline),
-                    "dev.apply-edit" => _manualEditor is not null && _manualReviewed && CurrentSourceTab() is { } applyTab && StringComparer.Ordinal.Equals(applyTab.Path, _sourcePath),
+                    "dev.apply-edit" => _manualEditor is not null && _manualReviewed && CurrentSourceTab() is { SavedConflict: null } applyTab && StringComparer.Ordinal.Equals(applyTab.Path, _sourcePath),
                     "dev.save-reviewed" => _manualEditor is not null && _originalManualSaveBatches.Count < 64 && _sourceTabs.Any(IsTabDirty),
                     _ => false
                 };
@@ -692,6 +695,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.select-build-stage") return SelectSavedBuildStage(parameter);
         if (_manual && command == "dev.run-stage") return RunManualSavedStageAsync(cancellationToken);
         if (command == "dev.go-to-source-location") return DispatchSourceLocationAsync(cancellationToken);
+        if (command == "dev.use-saved-source-base") return UseSavedSourceBaseAsync(cancellationToken);
         if (command is "dev.inspect-recovered-draft" or "dev.reconcile-recovered-draft" or "dev.use-merged-recovered-draft")
             return DispatchManualRecoveryConflictAsync(command, parameter, cancellationToken);
         long generation; string path, query, terminal, test, stageTask, stage, branch; DeveloperEditorSnapshot? editor; DeveloperSourceChangePass? pass;
@@ -1013,7 +1017,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             // have changed while the original Home read was awaiting approval.
                             if (!StringComparer.Ordinal.Equals(retained.Draft, retained.Baseline))
                             {
-                                _status = "The saved file changed elsewhere. Your unsaved draft is intact; review the saved version before trying to apply it.";
+                                tab.SavedConflict = new(project.Reference, project.Root.Location, text, beforeSha);
+                                tab.Manual = retained with { After = "", AfterSha256 = "", Reviewed = false, ReviewRevision = -1 };
+                                _project = project;
+                                SelectTab(tab);
+                                _workbenchReview = true;
+                                _status = "Compare the saved version with your draft. Nothing was changed on disk.";
                                 return;
                             }
 
@@ -1034,6 +1043,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             tab = new(Guid.NewGuid(), path, null, new(text, text, text, "", beforeSha, "", 1, -1, false)) { GroupId = group };
                             _sourceTabs.Add(tab);
                         }
+                        tab.SavedConflict = null;
                         var previousBuildSelection = _selectedSourceTab == tab.Id ? _editorTextSelection : null;
                         _project = project; SelectTab(tab);
                         if (searchSelection is not null) NavigateOpenedSearchMatch(searchSelection);
@@ -1106,6 +1116,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         // baseline advances, but a newer unsaved draft stays in its own tab.
                         var newerDraft = _manualDraftRevision != manualReviewRevision;
                         var retainedDraft = _manualDraftText;
+                        if (CurrentSourceTab() is { } justSaved) justSaved.SavedConflict = null;
                         _manualDraftBaseline = reopened.Text; _manualBeforeText = reopened.Text; _manualBeforeSha256 = after;
                         _manualDraftText = newerDraft ? retainedDraft : reopened.Text;
                         _manualAfterText = ""; _manualAfterSha256 = ""; _manualReviewed = false; _manualDraftRevision++; _manualReviewRevision = -1;
@@ -1187,6 +1198,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 live.Baseline, live.BeforeSha256, live.Draft, live.DraftRevision) is not { } confirmed) continue;
             // Only actual exact reopened commits advance the baseline. Typing
             // during another file's approval preserves the newer draft verbatim.
+            tab.SavedConflict = null;
             tab.Manual = live with
             {
                 Baseline = confirmed.Baseline, Before = confirmed.Baseline, BeforeSha256 = confirmed.BeforeSha256,

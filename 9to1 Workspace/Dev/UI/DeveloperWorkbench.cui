@@ -185,6 +185,12 @@
                 </Container>
               </Container>
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutReviewVisible}">
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasSavedSourceConflict}" AccessibleName="Saved file changed while you worked">
+                  <Text text="Saved version when last checked" font-weight="750" text-wrapping="Wrap" />
+                  <Object type="ReadOnlyText" id="dev-conflicting-saved-source" text="{Binding ConflictingSavedSource}" font-family="monospace" min-height="100" max-height="280" accessible-name="Latest authoritatively read saved source, separate from your editor draft" />
+                  <Text text="Merge in the editor, then choose this version as the review base. This does not save." text-wrapping="Wrap" />
+                  <Button id="dev-use-saved-source-base" action="dev.use-saved-source-base" content="Use saved version as base" Interactive="{Binding CanUseSavedSourceBase}" />
+                </Container>
                 <Text text="{Binding ReviewSummary}" text-wrapping="Wrap" accessible-name="This edit pass only" />
                 <Text text="Before this pass" font-weight="700" />
                 <Object type="ReadOnlyText" id="dev-pass-before" text="{Binding BeforeText}" font-family="monospace" min-height="80" accessible-name="Exact source before this pass" />

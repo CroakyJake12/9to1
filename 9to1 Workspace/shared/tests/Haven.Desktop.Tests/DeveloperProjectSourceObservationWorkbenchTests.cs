@@ -209,6 +209,52 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Workbench_compares_and_adopts_only_the_exact_reviewed_saved_version()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var file = Path.Combine(saved.Root.Location, "seed.txt");
+            page = await ManualFileNavigationPage(f, reader);
+            Assert.True(page.TrySetValue("SourcePath", "seed.txt"));
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            var tab = Assert.Single(NativeSourceTabs(page));
+            const string local = "Keep my unsaved change.\n";
+            const string first = "First peer update.\n";
+            const string second = "Second peer update.\n";
+            Assert.True(page.TrySetValue("DraftText", local));
+            await File.WriteAllTextAsync(file, first, OriginalTestBodyToken);
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            Assert.True(page.TryGetValue("ConflictingSavedSource", out var peer)); Assert.Equal(first, peer);
+            Assert.True(page.TryGetValue("LayoutReviewVisible", out var review)); Assert.Equal(true, review);
+
+            await File.WriteAllTextAsync(file, second, OriginalTestBodyToken);
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.use-saved-source-base");
+            Assert.True(page.TryGetValue("ConflictingSavedSource", out peer)); Assert.Equal(second, peer);
+            Assert.True(page.TryGetValue("DraftText", out var draft)); Assert.Equal(local, draft);
+            Assert.True(page.IsActionAvailable("dev.use-saved-source-base"));
+
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.use-saved-source-base");
+            Assert.True(page.TryGetValue("HasSavedSourceConflict", out var conflict)); Assert.Equal(false, conflict);
+            Assert.True(page.TryGetValue("BeforeText", out var basis)); Assert.Equal(second, basis);
+            Assert.True(page.TryGetValue("DraftText", out draft)); Assert.Equal(local, draft);
+            Assert.False(page.IsActionAvailable("dev.apply-edit"));
+            Assert.True(page.HasUnsavedWork);
+            Assert.Same(tab, Assert.Single(NativeSourceTabs(page)));
+            Assert.Equal(second, await File.ReadAllTextAsync(file, OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     private static DeveloperProjectViewSourceObservation? CapturedProjectViewSource(DeveloperProjectWorkbenchPage page) =>
         (DeveloperProjectViewSourceObservation?)typeof(DeveloperProjectWorkbenchPage)
             .GetProperty("OriginalProjectViewSourceObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
