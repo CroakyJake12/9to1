@@ -722,7 +722,10 @@ internal sealed partial class GamesWorkspacePage
         // canonical Code document. It must not replace this level's source.
         if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(tile.RelativePath))
         {
-            TryOpenCodeDocument(tile.RelativePath);
+            try { await OpenEditableCodeDocumentAsync(tile.RelativePath, _lifetime.Token); }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or FormatException)
+            { Label("status", error.Message); }
             return;
         }
         // An image keeps its canonical Picture document instead of replacing

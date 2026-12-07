@@ -14,6 +14,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Application.Games;
+using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Infrastructure.Games;
 using HavenOS.Files.Browsing;
@@ -37,6 +38,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly string _statePath;
     private readonly Func<CancellationToken, Task> _authorize;
     private readonly Func<string, Task, bool>? _navigate;
+    private readonly Func<string, string, CancellationToken, Task<AppContentAddress?>>? _resolveBuildScript;
     private readonly Func<GodotHelpRequest, CancellationToken, Task<string>>? _prepareHelp;
     private readonly GamesLevelDocumentRoute? _levelDocument;
     private readonly GamesCodeDocumentRoute? _codeDocument;
@@ -77,10 +79,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<GodotHelpRequest, CancellationToken, Task<string>>? prepareHelp = null,
         IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
         GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
-        GamesPictureDocumentRoute? pictureDocument = null)
+        GamesPictureDocumentRoute? pictureDocument = null,
+        Func<string, string, CancellationToken, Task<AppContentAddress?>>? resolveBuildScript = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
-        _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp;
+        _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
         _pictureDocument = pictureDocument;
@@ -431,7 +434,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         if (choice.File.CanEdit && _navigate is not null
                             && GamesCodeDocumentRoute.IsCodePath(choice.File.RelativePath))
                         {
-                            TryOpenCodeDocument(choice.File.RelativePath);
+                            await OpenEditableCodeDocumentAsync(choice.File.RelativePath, token);
                             await RememberSceneSelectionAsync();
                             break;
                         }
@@ -817,6 +820,24 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private string? SavedProjectRoot(string identity) => (_preferences.Projects ?? [])
         .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
             identity, StringComparison.Ordinal))?.Root;
+
+    private async Task OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
+    {
+        var project = _project;
+        if (_navigate is not null && _resolveBuildScript is not null && project is not null
+            && string.Equals(Path.GetExtension(relative), ".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            var address = await _resolveBuildScript(project.Root, relative, token);
+            token.ThrowIfCancellationRequested();
+            if (_retiring || !ReferenceEquals(project, _project)) return;
+            if (address is not null && _navigate(address.Value, _action ?? Task.CompletedTask))
+            {
+                Label("status", "Opened " + relative + " in Build. The Games scene stays open.");
+                return;
+            }
+        }
+        TryOpenCodeDocument(relative);
+    }
 
     /// <summary>Opening a project script or shader keeps its canonical Code
     /// document tab rather than replacing a level or Manage Game. Hosts without

@@ -619,7 +619,7 @@ internal sealed partial class GamesWorkspacePage
                     // The entity's script is its own code document. Opening it
                     // here would replace the level's scene with the script.
                     if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(script))
-                        TryOpenCodeDocument(script);
+                        await OpenEditableCodeDocumentAsync(script, token);
                     else { await OpenSourceAsync(script, token); SetWorkspaceView("development"); }
                 }
                 else

@@ -8,6 +8,7 @@ using Haven.Browser;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Games;
 using HavenOS.Apps.Browse;
+using HavenOS.Apps.Dev;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,7 +71,8 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
         {
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
-                projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture);
+                projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture,
+                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>());
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
@@ -91,6 +93,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly string? _projectTaskUnavailable;
     private IGamesProjectTaskSession? _projectTasks;
     private readonly IGodotProjectWorkspace? _workspace;
+    private readonly IDeveloperWorkspaceStore? _buildWorkspaces;
     private readonly GamesLevelDocumentRoute? _level;
     private readonly GamesCodeDocumentRoute? _code;
     private readonly GamesPictureDocumentRoute? _picture;
@@ -106,11 +109,12 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         IConversationProductionRepository? conversations = null, SpaceRegistry? spaces = null,
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
         IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
-        GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null)
+        GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null,
+        IDeveloperWorkspaceStore? buildWorkspaces = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace; _level = level; _code = code; _picture = picture;
+        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
@@ -143,6 +147,17 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             if (!IsPublicationCurrent || !ReferenceEquals(_page, page) || !page.IsProjectTaskSelectionCurrent(selection))
                 throw new UnauthorizedAccessException("The original Games route or saved source changed during project task admission.");
         }).GetTask().Unwrap();
+    private async Task<AppContentAddress?> ResolveBuildScriptAsync(string root, string relative, CancellationToken token)
+    {
+        if (_buildWorkspaces is null || !IsPublicationCurrent) return null;
+        await AuthorizeAsync(token);
+        var listed = await _buildWorkspaces.ListAsync(token);
+        await AuthorizeAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (!IsPublicationCurrent || !listed.Succeeded || listed.Value is null) return null;
+        return GamesBuildScriptHandoff.Resolve(listed.Value, root, relative, token);
+    }
+
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;
     private IBuildBorrowedResources Borrowed => _borrowed ?? throw new InvalidOperationException("Games Home admission is unavailable.");
     public AppContentAddress Address => _request.Address;
@@ -208,7 +223,8 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 workspace: _workspace,
                 prepareHelp: _helpDrafts?.IsAvailable == true ? _helpDrafts.PrepareAsync : null,
                 projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage,
-                levelDocument: _level, codeDocument: _code, pictureDocument: _picture);
+                levelDocument: _level, codeDocument: _code, pictureDocument: _picture,
+                resolveBuildScript: ResolveBuildScriptAsync);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;

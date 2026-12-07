@@ -674,7 +674,7 @@ internal sealed partial class GamesWorkspacePage
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    TryOpenCodeDocument(relative);
+                    await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
                 Input("new-path").Text = "";
                 ContentsNotice("Created " + relative + " and opened it. Existing files were preserved." + paired);
@@ -751,7 +751,7 @@ internal sealed partial class GamesWorkspacePage
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    TryOpenCodeDocument(relative);
+                    await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
                 Label("status", "Created " + relative + " in " + project.Name
                     + " and opened it. Existing files were preserved." + paired);
@@ -881,7 +881,7 @@ internal sealed partial class GamesWorkspacePage
                 // The node's script is a code document of its own; the level
                 // document keeps its scene rather than becoming that script.
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    TryOpenCodeDocument(relative);
+                    await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
                 break;
             }
