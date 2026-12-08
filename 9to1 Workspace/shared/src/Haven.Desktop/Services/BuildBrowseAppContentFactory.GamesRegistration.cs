@@ -59,7 +59,9 @@ internal sealed partial class BuildBrowseAppContentFactory
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var configuration = await files.GetConfigurationAsync(token);
             await revalidateGames(token);
-            if (configuration is null || !configuration.AppFolders.TryGetValue("write", out var folder)
+            if (configuration is null)
+                return GamesBuildScriptHandoff.IsCuiDocument(script) ? default : new(null, FilesNotInitialized: true);
+            if (!configuration.AppFolders.TryGetValue("write", out var folder)
                 || folder.Value == Guid.Empty || ValidateProjectDestination(configuration.RootDirectory, root, create: false) is not null)
                 return default;
 

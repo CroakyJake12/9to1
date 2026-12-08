@@ -12,7 +12,9 @@ internal static class GamesBuildScriptHandoff
 
     internal readonly record struct Resolution(AppContentAddress? Address, bool CanRegister);
     internal enum DeclinedApproval { None, Read, Setup }
-    internal readonly record struct OpenDecision(AppContentAddress? Address, DeclinedApproval Declined = DeclinedApproval.None);
+    internal readonly record struct OpenDecision(AppContentAddress? Address, DeclinedApproval Declined = DeclinedApproval.None,
+        bool FilesNotInitialized = false);
+    internal const string FilesSetupNotice = "To edit in Build, open Files from Home, then reopen this script from Games.";
 
     internal static string DeclineNotice(DeclinedApproval result) => result switch
     {

@@ -674,7 +674,7 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(Project().Root, relative, text, token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
-                var buildDecline = GamesBuildScriptHandoff.DeclinedApproval.None;
+                GamesBuildScriptHandoff.OpenDecision handoff = default;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
                 {
                     // The file is already saved. Release the originating modal
@@ -682,11 +682,12 @@ internal sealed partial class GamesWorkspacePage
                     // Leave focus to the document tab, not the scene's + Add.
                     if (GamesCsharpGameplay.IsScript(relative) && _showContentsCreate)
                         CloseContentsCreate(restoreFocus: false);
-                    buildDecline = await OpenEditableCodeDocumentAsync(relative, token);
+                    handoff = await OpenEditableCodeDocumentAsync(relative, token);
                 }
                 else await OpenSourceAsync(relative, token);
-                var summary = "Created " + relative + (buildDecline != GamesBuildScriptHandoff.DeclinedApproval.None
-                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(buildDecline) : ". Existing files were preserved.") + paired;
+                var summary = "Created " + relative + (handoff.Declined != GamesBuildScriptHandoff.DeclinedApproval.None
+                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(handoff.Declined) : ". Existing files were preserved.") + paired;
+                if (handoff.FilesNotInitialized) summary = GamesBuildScriptHandoff.FilesSetupNotice + " " + summary;
                 Input("new-path").Text = "";
                 if (_showContentsCreate)
                 {
@@ -764,12 +765,13 @@ internal sealed partial class GamesWorkspacePage
                 await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
                 var paired = await ScaffoldCsharpProjectAsync(relative, token);
                 await RefreshFilesAsync(token);
-                var buildDecline = GamesBuildScriptHandoff.DeclinedApproval.None;
+                GamesBuildScriptHandoff.OpenDecision handoff = default;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    buildDecline = await OpenEditableCodeDocumentAsync(relative, token);
+                    handoff = await OpenEditableCodeDocumentAsync(relative, token);
                 else await OpenSourceAsync(relative, token);
-                Label("status", "Created " + relative + " in " + project.Name + (buildDecline != GamesBuildScriptHandoff.DeclinedApproval.None
-                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(buildDecline) : " and opened it. Existing files were preserved.") + paired);
+                Label("status", (handoff.FilesNotInitialized ? GamesBuildScriptHandoff.FilesSetupNotice + " " : "")
+                    + "Created " + relative + " in " + project.Name + (handoff.Declined != GamesBuildScriptHandoff.DeclinedApproval.None
+                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(handoff.Declined) : " and opened it. Existing files were preserved.") + paired);
                 break;
             }
             case "contents-new-material":

@@ -861,7 +861,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             identity, StringComparison.Ordinal))?.Root;
 
     // An explicit decline is ordinary feedback, not a fallback-open or an error.
-    private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token,
+    private async Task<GamesBuildScriptHandoff.OpenDecision> OpenEditableCodeDocumentAsync(string relative, CancellationToken token,
         string? buildDiagnosticLocation = null, string? buildDiagnosticPosition = null)
     {
         var project = _project;
@@ -875,14 +875,22 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             var decision = await _resolveBuildScript(project.Root, relative, token);
             token.ThrowIfCancellationRequested();
-            if (_retiring || !ReferenceEquals(project, _project)) return GamesBuildScriptHandoff.DeclinedApproval.None;
+            if (_retiring || !ReferenceEquals(project, _project)) return default;
             if (decision.Declined != GamesBuildScriptHandoff.DeclinedApproval.None)
             {
                 Label("status", buildDiagnosticLocation is not null
                     ? "Build access was declined. The scene stays open; the error is at " + buildDiagnosticLocation + "."
                     : (isUiDocument ? "The UI editor wasn’t opened." : GamesBuildScriptHandoff.DeclineNotice(decision.Declined))
                         + " " + relative + " stays in your game project.");
-                return decision.Declined;
+                return decision;
+            }
+            if (decision.FilesNotInitialized)
+            {
+                if (buildDiagnosticLocation is null)
+                    TryOpenCodeDocument(relative);
+                Label("status", GamesBuildScriptHandoff.FilesSetupNotice
+                    + (buildDiagnosticLocation is null ? "" : " The error is at " + buildDiagnosticLocation + "."));
+                return decision;
             }
             if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
@@ -891,7 +899,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         ? " In Find and go to, enter " + buildDiagnosticPosition + "."
                         : "")
                     : "Opened " + relative + (isUiDocument ? " in the shared UI editor." : " in Build.") + " The Games scene stays open.");
-                return GamesBuildScriptHandoff.DeclinedApproval.None;
+                return default;
             }
         }
         if (isUiDocument)
@@ -901,7 +909,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 + buildDiagnosticLocation + ".");
         else
             TryOpenCodeDocument(relative);
-        return GamesBuildScriptHandoff.DeclinedApproval.None;
+        return default;
     }
 
     /// <summary>Opening a project script or shader keeps its canonical Code
