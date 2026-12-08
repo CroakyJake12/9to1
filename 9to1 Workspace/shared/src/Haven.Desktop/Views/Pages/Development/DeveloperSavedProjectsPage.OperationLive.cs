@@ -102,6 +102,7 @@ public sealed partial class DeveloperSavedProjectsPage
         }, DispatcherPriority.Normal);
         watcher.Changed += (_, _) => Queue();
         watcher.Created += (_, _) => Queue();
+        watcher.Deleted += (_, _) => Queue(); // Withdraw the same source receipt even before a replacement exists.
         watcher.Renamed += (_, _) => Queue();
         watcher.Error += (_, _) => Queue(); // Recover from missed events by reading the exact selected file again.
         heartbeat.Tick += (_, _) =>
