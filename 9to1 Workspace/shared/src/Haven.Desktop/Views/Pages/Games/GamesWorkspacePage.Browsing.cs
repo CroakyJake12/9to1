@@ -533,13 +533,14 @@ internal sealed partial class GamesWorkspacePage
         }
     }
 
-    private void CloseContentsCreate()
+    private void CloseContentsCreate(bool restoreFocus = true)
     {
         _showContentsCreate = false;
         _contentsRelocation = null;
         ContentsNotice("");
         _bindings.Set("Games.ContentsRelocate", false);
         Present();
+        if (!restoreFocus) return;
         // The dialog's name field owns keyboard focus while it is open. Hiding
         // the dialog must return focus to the visible control that opens it,
         // not leave focus on a now-invisible text field. Closing is itself an
@@ -675,13 +676,23 @@ internal sealed partial class GamesWorkspacePage
                 await RefreshFilesAsync(token);
                 var buildDecline = GamesBuildScriptHandoff.DeclinedApproval.None;
                 if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
+                {
+                    // The file is already saved. Release the originating modal
+                    // before handing off so the scene remains usable on return.
+                    // Leave focus to the document tab, not the scene's + Add.
+                    if (GamesCsharpGameplay.IsScript(relative) && _showContentsCreate)
+                        CloseContentsCreate(restoreFocus: false);
                     buildDecline = await OpenEditableCodeDocumentAsync(relative, token);
+                }
                 else await OpenSourceAsync(relative, token);
                 var summary = "Created " + relative + (buildDecline != GamesBuildScriptHandoff.DeclinedApproval.None
                     ? ". " + GamesBuildScriptHandoff.DeclineNotice(buildDecline) : ". Existing files were preserved.") + paired;
                 Input("new-path").Text = "";
-                ContentsNotice(summary);
-                FocusContentsPath();
+                if (_showContentsCreate)
+                {
+                    ContentsNotice(summary);
+                    FocusContentsPath();
+                }
                 Label("status", summary);
                 break;
             }
