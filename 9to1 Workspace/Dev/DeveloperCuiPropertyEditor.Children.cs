@@ -90,7 +90,7 @@ public static partial class DeveloperCuiPropertyEditor
         {
             ChildKind.VerticalStack => "<Container id=\"" + Escape(childId) + "\" Type=\"Vertical Stack\">" + textChild + "</Container>",
             ChildKind.Canvas when bounds is not null => "<Container id=\"" + Escape(childId) + "\" Type=\"Canvas\" Width=\"" +
-                bounds.Width + "\" Height=\"" + bounds.Height + "\" BorderBrush=\"" + CanvasStarterOutline + "\" BorderThickness=\"1\" />",
+                bounds.Width + "\" Height=\"" + bounds.Height + "\" border-brush=\"" + CanvasStarterOutline + "\" border-thickness=\"1\" />",
             _ => textChild
         };
         var insertion = anchor.Empty ? ">" + child + "</" + anchor.ElementName + ">" : child;
@@ -132,7 +132,7 @@ public static partial class DeveloperCuiPropertyEditor
                 inserted.Children is [var starter] && starter.AuthoredId == starterId && MatchesText(starter),
             ChildKind.Canvas => bounds is not null && IsLiteralCanvas(inserted) && inserted.Children.Count == 0 &&
                 ExactLiteral(inserted, "Width", bounds.Width) && ExactLiteral(inserted, "Height", bounds.Height) &&
-                ExactLiteral(inserted, "BorderBrush", CanvasStarterOutline) && ExactLiteral(inserted, "BorderThickness", "1"),
+                ExactRegisteredLiteral(inserted, "BorderBrush", CanvasStarterOutline) && ExactRegisteredLiteral(inserted, "BorderThickness", "1"),
             _ => MatchesText(inserted)
         };
         if (!matches) return Unverified();
@@ -141,6 +141,10 @@ public static partial class DeveloperCuiPropertyEditor
             new(currentText, "The compiler could not verify the new component in the selected parent. The draft is unchanged.");
         static bool ExactLiteral(CuiComponent component, string property, string expected) =>
             component.TryGetLiteralAttribute(property, out var actual) && actual == expected;
+        static bool ExactRegisteredLiteral(CuiComponent component, string canonicalName, string expected) =>
+            component.Properties.Where(pair => CuiControlRegistry.Default.TryGetProperty(pair.Key, out var descriptor) &&
+                descriptor.Name == canonicalName).Select(pair => pair.Value).Take(2).ToArray() is [CuiLiteralValue literal] &&
+            literal.Value == expected;
         bool MatchesText(CuiComponent component) => component.Type == "Text" &&
             component.TryGetLiteralAttribute("text", out var actual) && actual == value;
         return new(revised);
