@@ -21,7 +21,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         // The same UI-owned overlay that handles selecting and moving owns resize. Background
         // notifications must not touch native controls; layout/attach will refresh its adorners.
-        if (!Dispatcher.UIThread.CheckAccess() || _cuiGestureOverlay is not { } overlay) return;
+        if (!Dispatcher.UIThread.CheckAccess()) return;
+        RefreshCuiStaticSelectionAdornment();
+        if (_cuiGestureOverlay is not { } overlay) return;
         if (_canvasPress is { Resize: { } } active && !IsOriginalCanvasResizeFrame(active))
             EndCuiCanvasGesture(active);
         var frame = _canvasPress is null && _cuiPreviewHost?.Content is Control scene

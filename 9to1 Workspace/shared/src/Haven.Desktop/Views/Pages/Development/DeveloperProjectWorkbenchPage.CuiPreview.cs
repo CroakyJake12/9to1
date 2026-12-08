@@ -25,6 +25,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         private readonly CanvasDragGuide _guide = new() { IsHitTestVisible = false, Focusable = false };
         public CanvasGestureOverlay() => Child = _guide;
         public void ShowGuide(Rect? bounds) => _guide.ShowGuide(bounds);
+        public void ShowSelection(Rect? bounds) => _guide.ShowSelection(bounds);
         public Rect? ResizeHandle => _guide.ResizeHandle;
         public void ShowResizeHandle(Rect? bounds) => _guide.ShowResizeHandle(bounds);
     }
@@ -32,6 +33,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private sealed class CanvasDragGuide : Control
     {
         private Rect? _guide;
+        private Rect? _selection;
+        public void ShowSelection(Rect? selection)
+        {
+            if (_selection == selection) return;
+            _selection = selection;
+            InvalidateVisual();
+        }
+
         public Rect? ResizeHandle { get; private set; }
         public void ShowResizeHandle(Rect? bounds)
         {
@@ -50,9 +59,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (_guide is null && ResizeHandle is null) return;
+            if (_selection is null && _guide is null && ResizeHandle is null) return;
             var contrast = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush textBrush ? textBrush : Brushes.White;
             var accent = this.TryFindResource("CuiAccentBrush", out var paint) && paint is IBrush accentBrush ? accentBrush : Brushes.DodgerBlue;
+            if (_selection is { } selection)
+            {
+                // Keep the authoring emphasis above the real scene and inside its
+                // clip. This does not set the preview control's runtime Selected state.
+                context.DrawRectangle(null, new Pen(contrast, 3), selection);
+                context.DrawRectangle(null, new Pen(accent, 1.5), selection);
+            }
             if (_guide is { } guide)
             {
                 context.DrawRectangle(null, new Pen(contrast, 3), guide);
@@ -104,6 +120,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 if (_canvasPress is { } press && ReferenceEquals(press.Overlay, overlay))
                     EndCuiCanvasGesture(press);
                 overlay.ShowResizeHandle(null);
+                overlay.ShowSelection(null);
                 if (ReferenceEquals(_cuiGestureOverlay, overlay)) _cuiGestureOverlay = null;
             };
             var canvas = new Grid { ClipToBounds = true };
@@ -323,6 +340,51 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (item.GetVisualParent() is Border cell && cell.GetVisualParent() is CuiRelativeCanvasPanel panel)
                 return (item, panel);
         return null;
+    }
+
+    private string? CurrentCuiAuthoringSelectionId()
+    {
+        if (CurrentCuiAnalysis() is not { } outline || _cuiSelectedOutlineKey is not { } key) return null;
+        var colon = key.LastIndexOf(':');
+        if (colon < 0 || !int.TryParse(key.AsSpan(colon + 1), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var index) ||
+            index < 0 || index >= outline.Outline.Count || key != Key(outline, "e", index) ||
+            outline.Outline[index].AuthoredId is not { Length: > 0 } id)
+            return null;
+        return outline.Outline.Where(element => StringComparer.Ordinal.Equals(element.AuthoredId, id)).Take(2).Count() == 1
+            ? id : null;
+    }
+
+    private void RefreshCuiStaticSelectionAdornment()
+    {
+        if (_cuiGestureOverlay is not { } overlay) return;
+        var frame = _active && !_work.IsRetiring && ShowsCuiVisualEditor && overlay.IsEffectivelyVisible &&
+            !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
+            _cuiPreviewHost?.Content is Control scene && CurrentCuiAuthoringSelectionId() is { } id
+            ? FindCuiAuthoringSelectionFrame(scene, overlay, id) : null;
+        overlay.ShowSelection(frame);
+    }
+
+    private static Rect? FindCuiAuthoringSelectionFrame(Control scene, CanvasGestureOverlay overlay, string authoredId)
+    {
+        // A coincident generated or duplicated control must not impersonate one
+        // exact authored element. Follow the real mounted native bounds, not text rows.
+        var candidates = scene.GetVisualDescendants().OfType<Control>().Prepend(scene)
+            .Where(candidate => candidate.IsEffectivelyVisible && StringComparer.Ordinal.Equals(candidate.Name, authoredId))
+            .Take(2).ToArray();
+        if (candidates is not [var selected] || VisualBoundsInOverlay(selected) is not { } bounds) return null;
+        bounds = bounds.Intersect(new Rect(overlay.Bounds.Size));
+        foreach (var ancestor in selected.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent()))
+        {
+            if (!ancestor.ClipToBounds) continue;
+            if (VisualBoundsInOverlay(ancestor) is not { } clip) return null;
+            bounds = bounds.Intersect(clip);
+        }
+        return bounds.Width > 3 && bounds.Height > 3 ? bounds.Deflate(1.5) : null;
+
+        Rect? VisualBoundsInOverlay(Visual visual) => visual.TransformToVisual(overlay) is { } transform &&
+            visual.Bounds.Width > 0 && visual.Bounds.Height > 0
+            ? new Rect(visual.Bounds.Size).TransformToAABB(transform) : null;
     }
 
     private static Control? PickCuiPreviewComponent(Control scene, Control overlay, Point point, Func<string, bool> containsId) =>
