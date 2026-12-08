@@ -709,7 +709,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.inspect-saved-test-report") return DispatchSavedTestReportAsync(cancellationToken);
         if (command is "dev.find-project-file" or "dev.file-navigation-previous" or "dev.file-navigation-next") return DispatchFileNavigationAsync(command, cancellationToken);
         if (command is "dev.go-to-cui-problem" or "dev.go-to-cui-element") return DispatchCuiSourceNavigationAsync(command, parameter, cancellationToken);
-        if (command is "dev.undo-source-edit" or "dev.redo-source-edit") return DispatchDraftHistoryAsync(command, cancellationToken);
+        if (command is "dev.undo-source-edit" or "dev.redo-source-edit") return DispatchDraftHistoryWithVisualRefreshAsync(command, cancellationToken);
         if (command is "dev.find-next-source" or "dev.find-previous-source" or "dev.replace-source-match" or "dev.replace-all-source")
             return DispatchSourceFindAsync(command, cancellationToken);
         if (command == "dev.select-build-stage") return SelectSavedBuildStage(parameter);

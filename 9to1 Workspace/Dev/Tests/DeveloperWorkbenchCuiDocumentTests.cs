@@ -158,7 +158,8 @@ public sealed class DeveloperWorkbenchCuiDocumentTests
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
             "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
-            "dev.preview.components", "dev.preview.details", "dev.preview.text-tools"];
+            "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
+            "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit"];
         Assert.Equal(expected.OrderBy(value => value), commands.OrderBy(value => value));
         Assert.Equal(nodes.Length, nodes.Select(value => value.StableId).Distinct().Count());
     }

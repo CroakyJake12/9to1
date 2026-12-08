@@ -18,6 +18,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return tab.DraftHistory;
     }
 
+    private async ValueTask DispatchDraftHistoryWithVisualRefreshAsync(string command, CancellationToken token)
+    {
+        if (_workbenchPanel != "preview")
+        {
+            await DispatchDraftHistoryAsync(command, token);
+            return;
+        }
+        var tabId = CurrentSourceTab()?.Id;
+        var revision = CurrentDraftRevision();
+        var selectedId = CurrentCuiPropertyInspection()?.AuthoredId;
+        await DispatchDraftHistoryAsync(command, token);
+        // The same guarded refresh used by Add/Move/Property edit; failure,
+        // switched tabs and Pause never promote the wrong draft or render result.
+        await RefreshVisualAfterDraftChangeAsync(tabId, revision, selectedId, token);
+    }
+
     private ValueTask DispatchDraftHistoryAsync(string command, CancellationToken token)
     {
         long generation; Guid tabId; string text; DeveloperDraftHistory history;

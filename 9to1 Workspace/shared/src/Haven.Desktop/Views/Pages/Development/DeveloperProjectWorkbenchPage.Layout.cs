@@ -8,7 +8,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
 {
     private string _workbenchPanel = "code", _workbenchExplorer = "files", _workbenchOutput = "output";
     private bool _workbenchTools, _workbenchExplorerHidden, _workbenchSearchContents;
-    private bool _draftPreviewOpened, _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools;
+    private bool _draftPreviewOpened, _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools,
+        _draftPreviewInspectorProperties;
+    private const double CuiDesignerWideWidth = 940;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
     private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, SingleExplorerWidth = 800;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
@@ -108,7 +110,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.search-filenames" or "dev.layout.search-contents" or
-        "dev.preview.details" or "dev.preview.components" or "dev.preview.text-tools" or
+        "dev.preview.details" or "dev.preview.components" or "dev.preview.text-tools" or "dev.preview.toggle-inspector" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
 
@@ -141,7 +143,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.preview":
                     case "dev.layout.preview-from-test":
                         _workbenchPanel = "preview"; _workbenchTools = false;
-                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = _workbenchWidth >= 940; }
+                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = _workbenchWidth >= CuiDesignerWideWidth; }
                         break;
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
@@ -150,6 +152,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.preview.details": _draftPreviewShowDetails = !_draftPreviewShowDetails; break;
                     case "dev.preview.components": _draftPreviewShowComponents = !_draftPreviewShowComponents; break;
                     case "dev.preview.text-tools": _draftPreviewShowTextTools = !_draftPreviewShowTextTools; break;
+                    case "dev.preview.toggle-inspector":
+                        if (_workbenchPanel == "preview" && _workbenchWidth < CuiDesignerWideWidth &&
+                            CurrentCuiPropertyInspection() is not null)
+                            _draftPreviewInspectorProperties = !_draftPreviewInspectorProperties;
+                        break;
                     case "dev.layout.search-filenames": _workbenchSearchContents = false; break;
                     case "dev.layout.search-contents": _workbenchSearchContents = true; break;
                     case "dev.layout.explorer-create": _workbenchExplorer = _workbenchExplorer == "create" ? "files" : "create"; break;
@@ -205,8 +212,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
             _ => DispatchCuiTextEditingAsync(command, token)
         });
+        await RefreshVisualAfterDraftChangeAsync(tabId, revision, selectedId, token);
+    }
+
+    private async ValueTask RefreshVisualAfterDraftChangeAsync(Guid? tabId, long priorRevision, string? selectedId, CancellationToken token)
+    {
         bool SameEditedDraft() => _workbenchPanel == "preview" && tabId is not null &&
-            CurrentSourceTab()?.Id == tabId && CurrentDraftRevision() == revision + 1;
+            CurrentSourceTab()?.Id == tabId && CurrentDraftRevision() == priorRevision + 1;
         if (!SameEditedDraft()) return;
         await PopulateVisibleCuiOutlineAsync(token);
         if (SameEditedDraft() && selectedId is not null && CurrentCuiAnalysis() is { } outline)

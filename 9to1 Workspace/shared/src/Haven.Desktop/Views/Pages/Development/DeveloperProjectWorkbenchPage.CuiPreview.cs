@@ -148,9 +148,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool TryGetCuiPreviewValue(string path, out object? value)
     {
         var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
-        var wide = _workbenchWidth >= 940;
+        var wide = _workbenchWidth >= CuiDesignerWideWidth;
         var showRail = hasSource && _draftPreviewShowComponents;
         var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
+        var hasInspection = CurrentCuiPropertyInspection() is not null;
+        var compactProperties = !wide && hasInspection && _draftPreviewInspectorProperties;
         var railWidth = Math.Clamp(_workbenchWidth * .30, 320, 480);
         value = path switch
         {
@@ -173,10 +175,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : "3fr 2fr",
             "CuiDraftPreviewRailColumn" => wide && showRail ? 1 : 0,
             "CuiDraftPreviewRailRow" => wide || !showRail ? 0 : 1,
-            "CuiDraftPreviewInspectorRows" => showAdd || CurrentCuiPropertyInspection() is null ? "Auto 1fr Auto" : "Auto 4fr 5fr",
+            "CuiDraftPreviewInspectorRows" => !wide || showAdd || !hasInspection ? "Auto 1fr Auto" : "Auto 4fr 5fr",
+            "CuiDraftPreviewInspectorPropertiesRow" => wide ? 2 : 1,
             "CuiDraftPreviewShowAdd" => showAdd,
-            "CuiDraftPreviewShowOutline" => !showAdd,
-            "CuiDraftPreviewShowProperties" => !showAdd && CurrentCuiPropertyInspection() is not null,
+            "CuiDraftPreviewShowOutline" => !showAdd && !compactProperties,
+            "CuiDraftPreviewShowProperties" => !showAdd && hasInspection && (wide || compactProperties),
+            "CuiDraftPreviewShowInspectorSwitch" => !wide && hasInspection && !showAdd,
+            "CuiDraftPreviewInspectorSwitchLabel" => compactProperties ? "Tree" : "Properties",
+            "CuiDraftPreviewInspectorHeading" => compactProperties && !showAdd ? "Properties" : "Component tree",
             "CuiDraftPreviewAddLabel" => showAdd ? "Cancel" : "+ Add Text",
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
