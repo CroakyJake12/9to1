@@ -1253,6 +1253,49 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaFact]
+    public async Task Duplicate_visible_Haven_source_row_while_the_original_read_is_pending_does_not_fault_retirement()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string saved = "<Cui><Page id='page' /></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Main.cui"), saved, token);
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            var routed = 0;
+            page.BindHavenSourceDocuments("Main.cui", (_, _, _) => { routed++; return false; }, null);
+            await page.ActivateAsync(token);
+            var tree = page.DispatchAsync("dev.tree", null, token).AsTask();
+            await reader.AcceptRead(tree);
+            await tree;
+
+            var key = new DeveloperProjectTreeEntry("Main.cui", false, null).SelectionKey;
+            var original = page.DispatchAsync("dev.open-project-entry", key, token).AsTask();
+            Assert.False(original.IsCompleted);
+            await page.DispatchAsync("dev.open-project-entry", key, token);
+            Assert.Throws<InvalidOperationException>((Action)(() =>
+            {
+                _ = page.DispatchAsync("dev.open-project-entry", "file:never-captured.cui", token);
+            }));
+            await reader.AcceptRead(original);
+            await original;
+            Assert.Equal(0, routed); // This tab's own source read stays on its existing canonical route.
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(saved, draft);
+            await page.CloseAndDrainAsync();
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Haven_file_workbench_views_keep_separate_drafts_and_request_the_other_haven_tab()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");

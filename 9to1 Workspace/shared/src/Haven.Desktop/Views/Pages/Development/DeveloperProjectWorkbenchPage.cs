@@ -754,7 +754,17 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         DeveloperProjectSearchOptions searchOptions; long searchGeneration;
         lock (_gate)
         {
-            if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Dev operation is unavailable.");
+            if (IsActionAvailable(command) != true)
+            {
+                // Another click can already be queued for this real file row when the
+                // first Open marks the page busy or Haven transfers focus. Nothing has
+                // been admitted for this second activation; do not turn it into an
+                // original CUI failure that the host would retain through retirement.
+                if (command == "dev.open-project-entry" && _manual && _queueHavenSourceDocument is not null &&
+                    (_pending || !_active || _work.IsRetiring) && FindVisibleProjectEntry(parameter) is { IsDirectory: false })
+                    return ValueTask.CompletedTask;
+                throw new InvalidOperationException("This Dev operation is unavailable.");
+            }
             if (command is "dev.select-source-tab" or "dev.close-source-tab")
             {
                 if (parameter is not string key || !Guid.TryParse(key, out var tabId) || _sourceTabs.All(tab => tab.Id != tabId))
@@ -773,9 +783,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             }
             if (command == "dev.open-project-entry")
             {
-                if (parameter is not string entryKey || _projectEntries?.SingleOrDefault(entry => entry.SelectionKey == entryKey) is not { } entry ||
-                    !_projectDirectoryEntries.Skip(_projectEntryPage * ProjectExplorerPageSize)
-                        .Take(ProjectExplorerPageSize).Contains(entry))
+                if (FindVisibleProjectEntry(parameter) is not { } entry)
                     throw new InvalidOperationException("The selected entry is not in this captured project folder. Refresh the project files.");
                 if (entry.IsDirectory) projectFolder = entry.RelativePath;
                 else { entryPath = entry.RelativePath; command = "dev.open-source"; }
@@ -1215,6 +1223,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             }
         }));
     }
+
+    private DeveloperProjectTreeEntry? FindVisibleProjectEntry(object? parameter) =>
+        parameter is string entryKey && _projectEntries?.SingleOrDefault(entry => entry.SelectionKey == entryKey) is { } entry &&
+        _projectDirectoryEntries.Skip(_projectEntryPage * ProjectExplorerPageSize)
+            .Take(ProjectExplorerPageSize).Contains(entry) ? entry : null;
 
     private IEnumerable<DeveloperProjectTreeEntry> ProjectFolderEntries() => _projectDirectoryEntries;
     // A presentation rule over actual authorized observations: collapse the whole
