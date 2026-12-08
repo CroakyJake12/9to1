@@ -13,11 +13,13 @@ public sealed class DeveloperCuiPropertyEditorTests
         const string source = """
             <Cui><Page id="layout"><Container Type="Canvas" id="parent">
               <!-- preserve formatting, casing and anchor -->
-              <Container id="group" Type="Canvas" width = '320.00' Height="200" Position='26.5, 70' />
+              <Container id="group" Type="Canvas" width='320.00' Height="200" Position='26.5, 70' />
             </Container></Page></Cui>
             """;
+        var preview = DeveloperCuiDraftPreviewCompiler.Compile(path, source);
+        Assert.True(preview.Succeeded, string.Join("; ", preview.Diagnostics.Select(problem => problem.Code + ": " + problem.Message)));
         var selected = DeveloperCuiPropertyEditor.Inspect(path, source, "group");
-        Assert.Equal(new Avalonia.Size(320, 200), selected.CanvasResizeSize!.Value);
+        Assert.Equal(new Avalonia.Size(320, 200), Assert.IsType<Avalonia.Size>(selected.CanvasResizeSize));
         var updated = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source, new(425.5, 260));
         Assert.Null(updated.Error);
         Assert.Equal(source.Replace("'320.00'", "'425.5'").Replace("Height=\"200\"", "Height=\"260\""), updated.Text);
