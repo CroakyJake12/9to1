@@ -23,8 +23,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool ShowsCodeAndVisual => _workbenchPanel == "split-visual";
     private bool ShowsEditorSplit => _workbenchPanel == "split" || ShowsCodeAndVisual;
     private bool ShowsCuiVisualEditor => _workbenchPanel == "preview" || ShowsCodeAndVisual;
+    private bool ShowsWorkbenchOutput => _workbenchOutputVisible || _manualRunStop is not null;
+    private double WorkbenchOutputHeight => _workbenchHeight <= 650 ? 150d : 210d;
     private bool NeedsFullVisualForComponents => ShowsCodeAndVisual && _workbenchWidth < SplitSideBySideWidth &&
-        _workbenchHeight < MinimumStackedSplitInspectorWorkbenchHeight;
+        _workbenchHeight - (ShowsWorkbenchOutput ? WorkbenchOutputHeight : 0) < MinimumStackedSplitInspectorWorkbenchHeight;
     private bool ShowsCuiComponentsRail => _draftPreviewShowComponents && !NeedsFullVisualForComponents;
     private bool HasCuiDesignerSource() => CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
     private double WorkbenchExplorerThreshold => ShowsCodeAndVisual ? VisualSplitExplorerWidth :
@@ -57,7 +59,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
         var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;
-        var outputVisible = _workbenchOutputVisible || _manualRunStop is not null;
+        var outputVisible = ShowsWorkbenchOutput;
         value = path switch
         {
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
@@ -112,7 +114,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutExplorerCreate" => _workbenchExplorer == "create",
             "LayoutOutputVisible" => outputVisible,
             "LayoutCanHideOutput" => outputVisible && !_pending && _manualRunStop is null,
-            "LayoutOutputHeight" => _workbenchHeight <= 650 ? 150d : 210d,
+            "LayoutOutputHeight" => WorkbenchOutputHeight,
             // Keep the current-draft action and revision status beside the scene when
             // Problems shares a short viewport. The scene remains independently scrollable.
             "LayoutCuiPreviewMinimumHeight" => outputVisible && _workbenchHeight <= 650 ? 120d : 200d,

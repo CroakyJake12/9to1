@@ -600,6 +600,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (!_active || _work.IsRetiring) return false;
             if (IsCuiLiveReloadCommand(command)) return true;
             if (command == "dev.layout.split-visual") return HasCuiDesignerSource();
+            if (command == "dev.preview.open-components-full")
+                return NeedsFullVisualForComponents && HasCuiDesignerSource();
             if (IsWorkbenchLayoutCommand(command)) return true;
             if (IsAutonomousCommand(command)) return IsAutonomousActionAvailable(command);
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
