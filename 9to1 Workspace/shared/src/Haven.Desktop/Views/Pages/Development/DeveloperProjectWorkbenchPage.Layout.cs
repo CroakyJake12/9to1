@@ -186,7 +186,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             await DispatchCuiAnalysisAsync(token);
     }
 
-    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token)
+    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token, Avalonia.Point? canvasDelta = null)
     {
         var tabId = CurrentSourceTab()?.Id;
         var revision = CurrentDraftRevision();
@@ -199,7 +199,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         await (command switch
         {
             "dev.add-cui-text-child" => DispatchCuiTextChildAsync(token),
-            "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token),
+            "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
             _ => DispatchCuiTextEditingAsync(command, token)
         });
         bool SameEditedDraft() => _workbenchPanel == "preview" && tabId is not null &&

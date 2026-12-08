@@ -92,7 +92,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text;
         lock (_gate)
         {
-            if (CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab || _pending ||
+            if (!_active || _work.IsRetiring || _pending || CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab ||
                 (canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
                     : IsActionAvailable("dev.change-cui-property") != true || _cuiPropertyName is null))
                 throw new InvalidOperationException("Select an editable current literal before updating the draft.");

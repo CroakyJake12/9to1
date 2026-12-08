@@ -110,7 +110,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (positionDelta is { } delta)
             {
                 if (selected.CanDragCanvasChild)
-                    await DispatchCuiPropertyChangeAsync(token, delta);
+                    await DispatchVisualDraftMutationAsync("dev.change-cui-property", token, delta);
                 return;
             }
             // Only a drop on the exact adjacent movable Text qualifies. The existing
