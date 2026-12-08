@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
@@ -159,6 +160,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             }).ConfigureAwait(false);
         }
         catch { lock (_gate) _pending = false; throw; }
-        await RefreshVisualAfterDraftChangeAsync(press.TabId, press.Revision, stack.ChildId, token);
+        // The source original can finish on a worker. The common visual refresh
+        // reads the mounted Avalonia slot and must reenter its native dispatcher.
+        await Dispatcher.UIThread.InvokeAsync<Task>(() =>
+            RefreshVisualAfterDraftChangeAsync(press.TabId, press.Revision, stack.ChildId, token).AsTask()).GetTask().Unwrap();
     }
 }
