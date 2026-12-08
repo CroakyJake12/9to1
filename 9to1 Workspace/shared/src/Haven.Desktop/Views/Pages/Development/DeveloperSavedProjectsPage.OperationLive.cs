@@ -50,6 +50,33 @@ public sealed partial class DeveloperSavedProjectsPage
             Console.Error.WriteLine("ERROR — Live Reload Stalled | LR009: cannot watch the selected CUI source.");
             return;
         }
+        // A valid saved revision may be observed while the real Test slot is still
+        // detached or its responsive controls are not yet mounted. A file watcher
+        // cannot see that later layout change; retain only the exact reviewed IDs.
+        HashSet<string>? awaitingMount = null;
+        void TrackMount(HashSet<string>? ids)
+        {
+            if (_operationLiveTestRoot is null || _host is not { } host) return;
+            if (awaitingMount is not null) host.LayoutUpdated -= OnPendingTargetLayout;
+            awaitingMount = ids is { Count: > 0 } ? ids : null;
+            if (awaitingMount is not null) host.LayoutUpdated += OnPendingTargetLayout;
+        }
+
+        void OnPendingTargetLayout(object? sender, EventArgs args)
+        {
+            if (!IsCurrent(generation)) { TrackMount(null); return; }
+            if (awaitingMount is not { } ids || _host is not { } host ||
+                !ReferenceEquals(sender, host) || !OperationLiveTestReady ||
+                !host.IsAttachedToVisualTree() || !host.IsEffectivelyVisible) return;
+            if (!MountedButtons(host).GroupBy(button => AutomationProperties.GetAutomationId(button))
+                .Any(group => group.Key is { } id && ids.Contains(id) && group.Count() == 1)) return;
+            // Disarm before queuing. If other IDs still aren't ready, only a fresh
+            // exact-source compile can re-arm for that remaining subset.
+            TrackMount(null);
+            if (!timer.IsEnabled) Schedule();
+        }
+        static IEnumerable<Button> MountedButtons(CuiSceneHost host) => host.GetVisualDescendants().OfType<Button>();
+
         var heartbeat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         void Schedule()
         {
@@ -65,6 +92,7 @@ public sealed partial class DeveloperSavedProjectsPage
         heartbeat.Tick += (_, _) =>
         {
             if (IsCurrent(generation)) return;
+            TrackMount(null);
             timer.Stop(); heartbeat.Stop(); watcher.Dispose();
         };
         timer.Tick += async (_, _) =>
@@ -82,13 +110,14 @@ public sealed partial class DeveloperSavedProjectsPage
                 if (batch.DocumentDiagnostic is { } diagnostic)
                 {
                     completed = source;
+                    TrackMount(null);
                     PublishProblems(source, []);
                     Console.Error.WriteLine($"ERROR — Live Reload Stalled | {diagnostic}");
                     Publish(DeveloperReloadState.Stalled, batch.Line, batch.Column,
                         $"ERROR — Live Reload Stalled. Cannot reload the document because its component boundaries or source are invalid. {diagnostic}");
                     return;
                 }
-                var awaitingTargets = false;
+                var awaitingTargets = new HashSet<string>(StringComparer.Ordinal);
                 DeveloperLandingLiveCompiler.Group? stalled = null;
                 DeveloperLandingLiveCompiler.Group? appliedGroup = null;
                 var runtimeRefused = false;
@@ -103,15 +132,16 @@ public sealed partial class DeveloperSavedProjectsPage
                         continue;
                     }
 
-                    var matches = _host.GetVisualDescendants().OfType<Button>().Where(control =>
+                    var matches = MountedButtons(_host).Where(control =>
                         AutomationProperties.GetAutomationId(control) == group.Id).Take(2).ToArray();
                     if (matches.Length != 1)
                     {
                         // A target with no requested or retained override cannot block unrelated
                         // mounted targets, for example when the sidebar is not in this layout.
-                        awaitingTargets |= outcome.Background is not null || outcome.Padding is not null ||
+                        if (outcome.Background is not null || outcome.Padding is not null ||
                             applied.TryGetValue(group.Id, out var retained) &&
-                            (retained.Background is not null || retained.Padding is not null);
+                            (retained.Background is not null || retained.Padding is not null))
+                            awaitingTargets.Add(group.Id);
                         continue;
                     }
                     var button = matches[0];
@@ -141,8 +171,9 @@ public sealed partial class DeveloperSavedProjectsPage
                     Console.Error.WriteLine(FormattableString.Invariant(
                         $"operation-live native target={group.Id} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
                 }
+                TrackMount(awaitingTargets);
                 PublishProblems(source, batch.Groups);
-                if (!awaitingTargets)
+                if (awaitingTargets.Count == 0)
                 {
                     completed = source;
                     if (stalled is not null)
