@@ -31,6 +31,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : ICuiRepeatItemBindin
             (CuiPropertyItem row, nameof(CuiPropertyItem.Label)) => row.Label,
             (CuiPropertyItem row, nameof(CuiPropertyItem.Details)) => row.Details,
             (CuiPropertyItem row, nameof(CuiPropertyItem.CanSelect)) => row.CanSelect,
+            (LayoutRemovalConfirmation row, nameof(LayoutRemovalConfirmation.Key)) => row.Key,
+            (LayoutRemovalConfirmation row, nameof(LayoutRemovalConfirmation.Label)) => row.Label,
+            (LayoutRemovalConfirmation row, nameof(LayoutRemovalConfirmation.Detail)) => row.Detail,
             _ => null
         };
         return value is not null;
