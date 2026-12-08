@@ -401,7 +401,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     // Withdraw the published bindings synchronously when the enclosing route closes, even if
     // its original picker action is still awaiting metadata settlement. This is only a state
     // fence; the normal owning close still stops timers and drains every original.
-    internal void WithdrawPublication() { lock (_gate) { _active = false; _generation++; } }
+    internal void WithdrawPublication() { lock (_gate) { _active = false; _layoutRemoval = null; _generation++; } }
     public void Deactivate() { WithdrawPublication(); StopCuiLiveReload(); }
 
     public bool TryGetValue(string path, out object? value)
@@ -1710,7 +1710,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     public Task CloseAndDrainAsync() { DemandExternalOriginalRetirementJoin(); return _work.CloseAndDrainAsync(); }
     private Task StopOriginalPresentationAsync()
     {
-        lock (_gate) { _active = false; _generation++; }
+        WithdrawPublication();
         StopCuiLiveReload();
         // These are presentation owners only; no global Dev/canonical retirement or token cancellation.
         var errors = new List<Exception>();

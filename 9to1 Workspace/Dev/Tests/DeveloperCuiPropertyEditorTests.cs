@@ -33,6 +33,7 @@ public sealed class DeveloperCuiPropertyEditorTests
     [InlineData("<Text id='same' Text='inside' />", "<Text id='same' Text='outside' />")]
     [InlineData("<Text id='bound' Text='{Binding Value}' />", "")]
     [InlineData("<Text id='action' Text='external' Action='external.run' />", "")]
+    [InlineData("<Text id='child' Text='inside' />", "<Text id='reference' Text='outside' TargetId='target' />")]
     public void Static_layout_removal_declines_unproved_subtrees_and_keeps_original_source(string children, string siblings)
     {
         const string path = "UI/Main.cui";

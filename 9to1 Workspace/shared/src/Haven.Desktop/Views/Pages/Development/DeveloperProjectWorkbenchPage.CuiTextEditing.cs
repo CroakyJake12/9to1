@@ -97,7 +97,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         if (CurrentSourceTab()?.Id != tabId || CurrentDraftRevision() != revision ||
                             !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || CurrentEditorText() != text ||
                             removingLayout && !ReferenceEquals(CurrentLayoutRemoval(), removal))
-                        { SetCuiTextEditingStatus("The draft changed. Check CUI and select the current Text again."); return; }
+                        { SetCuiTextEditingStatus(removingLayout ? "The draft changed. Select the current container again."
+                            : "The draft changed. Check CUI and select the current Text again."); return; }
                         if (removingLayout) _layoutRemoval = null;
                         if (result.Error is { } error) { SetCuiTextEditingStatus(error); return; }
                         if (result.Text == text) { SetCuiTextEditingStatus("The draft is unchanged."); return; }

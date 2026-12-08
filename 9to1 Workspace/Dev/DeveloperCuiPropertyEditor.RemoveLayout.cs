@@ -16,6 +16,9 @@ public static partial class DeveloperCuiPropertyEditor
             document.Actions.Count != 0 || document.Effects.Count != 0)
             return null;
         var compiled = Descendants(document.Components).ToArray();
+        var semanticIds = CountIds(compiled.Select(node => node.AuthoredId));
+        var syntaxIds = CountIds(target.Document!.Root!.DescendantsAndSelf()
+            .SelectMany(node => node.Attributes().Where(IdentityAttribute).Select(attribute => attribute.Value)));
         var parents = compiled.Where(node => node.Children.Any(child => ReferenceEquals(child, selected))).ToArray();
         if (parents is not [var parent] || parent.AuthoredId is not { } parentId ||
             xmlParent.Name != parent.Type || !ExactlyNamed(xmlParent, parentId) || !Unique(parentId))
@@ -40,9 +43,14 @@ public static partial class DeveloperCuiPropertyEditor
         }
         return new(parent, index, descendants);
 
-        bool Unique(string id) => compiled.Count(node => node.AuthoredId == id) == 1 &&
-            target.Document!.Root!.DescendantsAndSelf().Count(node =>
-                node.Attributes().Any(attribute => IdentityAttribute(attribute) && attribute.Value == id)) == 1;
+        bool Unique(string id) => semanticIds.GetValueOrDefault(id) == 1 && syntaxIds.GetValueOrDefault(id) == 1;
+        static Dictionary<string, int> CountIds(IEnumerable<string?> ids)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var id in ids)
+                if (id is not null) counts[id] = counts.GetValueOrDefault(id) + 1;
+            return counts;
+        }
         static bool ExactlyNamed(XElement node, string id) => node.Attributes().Count(IdentityAttribute) == 1 &&
             node.Attributes().Any(attribute => IdentityAttribute(attribute) && attribute.Value == id);
     }
