@@ -7,6 +7,57 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Grid_properties_replace_only_the_existing_token_and_preserve_structural_admission()
+    {
+        const string path = "UI/Grid.cui";
+        const string original = """
+            <Cui><Page id="page"><Container Type="Grid" Rows="3" ColumnSizes="Auto, 1fr, 24">
+              <Text id="other" Row='0' Column="0" Text="Other" />
+              <!-- keep spacing, quotes, and spans -->
+              <Text id="target" Row = '0' Column="0" RowSpan="2" Text="Target" />
+            </Container></Page></Cui>
+            """;
+        var selected = DeveloperCuiPropertyEditor.Inspect(path, original, "target");
+        Assert.True(Assert.Single(selected.Properties, property => property.Name == "Row").CanEdit);
+        Assert.True(Assert.Single(selected.Properties, property => property.Name == "Column").CanEdit);
+        Assert.False(selected.CanDragCanvasChild);
+        Assert.False(selected.CanAddStaticLayoutChild);
+
+        var movedRow = DeveloperCuiPropertyEditor.Change(selected, original, "Row", "1");
+        Assert.Null(movedRow.Error);
+        Assert.Equal(original.Replace("Row = '0'", "Row = '1'"), movedRow.Text);
+        var movedColumn = DeveloperCuiPropertyEditor.Change(selected, original, "Column", "2");
+        Assert.Null(movedColumn.Error);
+        Assert.Equal(original.Replace("Column=\"0\" RowSpan", "Column=\"2\" RowSpan"), movedColumn.Text);
+        Assert.True(DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, movedColumn.Text).Succeeded);
+        Assert.False(DeveloperCuiDraftPreviewCompiler.Compile(path, movedColumn.Text).Succeeded);
+
+        var overflow = DeveloperCuiPropertyEditor.Change(selected, original, "Row", "2");
+        Assert.NotNull(overflow.Error);
+        Assert.Equal(original, overflow.Text);
+        var stale = DeveloperCuiPropertyEditor.Change(selected, original + "\n", "Row", "1");
+        Assert.NotNull(stale.Error);
+        Assert.Equal(original + "\n", stale.Text);
+    }
+
+    [Theory]
+    [InlineData("Type='Grid' Rows='2'", "row='0'")]
+    [InlineData("Type='Grid' Rows='2'", "Row='0' row='0'")]
+    [InlineData("Type='Grid' Rows='2'", "Row='2'")]
+    [InlineData("Type='Grid' Rows='2' RowSizes='Auto, 1fr'", "Row='0'")]
+    [InlineData("Type='Vertical Stack'", "Row='0'")]
+    [InlineData("Type='Grid' Rows='2'", "")]
+    public void Grid_property_mutation_refuses_unproved_or_implicit_source(string parent, string placement)
+    {
+        var source = $"<Cui><Page><Container {parent}><Text id='target' {placement} Text='Target' /></Container></Page></Cui>";
+        var selected = DeveloperCuiPropertyEditor.Inspect("Grid.cui", source, "target");
+        Assert.DoesNotContain(selected.Properties, property => property.Name.Equals("Row", StringComparison.OrdinalIgnoreCase) && property.CanEdit);
+        var refused = DeveloperCuiPropertyEditor.Change(selected, source, "Row", "1");
+        Assert.NotNull(refused.Error);
+        Assert.Equal(source, refused.Text);
+    }
+
+    [Fact]
     public void Static_layout_removal_splices_only_the_confirmed_multiline_layout_and_named_descendants()
     {
         const string path = "UI/Main.cui";

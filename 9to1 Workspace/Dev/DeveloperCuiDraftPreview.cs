@@ -105,6 +105,14 @@ public static class DeveloperCuiDraftPreviewCompiler
         catch (NotSupportedException) { return false; }
     }
 
+    // Row/Column validation only; never structural authoring or write authority.
+    internal static bool HasLiteralGridPlacementSyntax(string source, CancellationToken token)
+    {
+        try { Preflight(source, admitLiteralGrid: true, token); return true; }
+        catch (XmlException) { return false; }
+        catch (NotSupportedException) { return false; }
+    }
+
     private static void Preflight(string source, bool admitLiteralGrid, CancellationToken token)
     {
         using var input = new StringReader(source);
