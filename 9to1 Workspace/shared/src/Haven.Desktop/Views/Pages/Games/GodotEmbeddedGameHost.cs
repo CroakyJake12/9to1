@@ -19,7 +19,8 @@ internal enum SurfaceOcclusionReason
 {
     None = 0,
     Modal = 1,
-    Menu = 2
+    Menu = 2,
+    HomeApproval = 4
 }
 
 /// <summary>

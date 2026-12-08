@@ -860,6 +860,44 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         .FirstOrDefault(project => string.Equals(GamesLevelDocumentRoute.ProjectIdentityOf(project.Root),
             identity, StringComparison.Ordinal))?.Root;
 
+    private int _buildHandoffOcclusionDepth;
+
+    private async Task<GamesBuildScriptHandoff.OpenDecision> ResolveBuildScriptWithSceneOcclusionAsync(
+        Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>> resolve,
+        string root, string relative, CancellationToken token)
+    {
+        if (!OperatingSystem.IsLinux() || !WantsEngineAuthoring)
+            return await resolve(root, relative, token);
+
+        // Home's inline review is drawn inside Haven, underneath a raised X11
+        // authoring child. Hide only the child owned by this page while the
+        // canonical handoff may present a review. It still owns every decision.
+        // Direct Contents opens can overlap; one completion cannot reveal the
+        // child while a sibling handoff is still presenting Home's review.
+        Dispatcher.UIThread.VerifyAccess();
+        var first = ++_buildHandoffOcclusionDepth == 1;
+        try
+        {
+            if (first)
+            {
+                _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, true);
+                _sceneViewport.InvalidateVisual();
+            }
+            return await resolve(root, relative, token);
+        }
+        finally
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (--_buildHandoffOcclusionDepth == 0 && !_retiring && !_disposed)
+            {
+                // The host checks current native ancestry and effective
+                // visibility. Other modal/menu reasons remain independent.
+                _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, false);
+                _sceneViewport.InvalidateVisual();
+            }
+        }
+    }
+
     // An explicit decline is ordinary feedback, not a fallback-open or an error.
     private async Task<GamesBuildScriptHandoff.OpenDecision> OpenEditableCodeDocumentAsync(string relative, CancellationToken token,
         string? buildDiagnosticLocation = null, string? buildDiagnosticPosition = null)
@@ -873,7 +911,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             && (_preferencesBaseline.Projects ?? []).Any(saved => string.Equals(saved.Root, project.Root,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
         {
-            var decision = await _resolveBuildScript(project.Root, relative, token);
+            var decision = await ResolveBuildScriptWithSceneOcclusionAsync(
+                _resolveBuildScript, project.Root, relative, token);
             token.ThrowIfCancellationRequested();
             if (_retiring || !ReferenceEquals(project, _project)) return default;
             if (decision.Declined != GamesBuildScriptHandoff.DeclinedApproval.None)
