@@ -63,6 +63,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             file = DeveloperNewSourceFile.Prepare(_newFileName, _newFileCuiTemplate).Value!;
             reference = _project.Reference; generation = _generation; inputRevision = _newFileInputRevision; _pending = true; OriginalNewSourceFilePublication = null;
         }
+        Task? settlement = null;
         try
         {
             return new(_work.RunAsync(async original =>
@@ -101,11 +102,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     {
                         if (_project.Reference != reference || !HasNewFileSlot(file.RelativePath))
                             throw new InvalidOperationException("The file was created and verified, but this view changed. Open that existing source from its current project.");
-                        if (_queueHavenSourceDocument is not null)
+                        if (_queueHavenSourceDocument is { } queue)
                         {
                             if (tree is not null) PublishProjectSource(project, tree);
                             _workbenchExplorer = "files";
-                            _status = $"Created {file.RelativePath}.";
+                            _newFileStatus = _status = $"Created {file.RelativePath}.";
+                            // The normal Haven driver waits for this actual original to settle,
+                            // then the new tab independently admits its registered project read.
+                            // A verified capture is not a reusable grant or a destination buffer.
+                            if (tree is not null && settlement is { } actual &&
+                                !queue(project.Reference, file.RelativePath, actual))
+                                _newFileStatus = _status =
+                                    $"Created {file.RelativePath}. To edit it, open it from the project tree.";
                             return;
                         }
                         StoreSelectedTab(); var group = CurrentSourceTab()?.GroupId ?? "default";
@@ -141,7 +149,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         catch (Exception error) { original.Retain(error); }
                     original.ThrowRetained();
                 }
-            }));
+            }, actual => settlement = actual));
         }
         catch { lock (_gate) _pending = false; throw; }
     }
