@@ -8,7 +8,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 {
     private string _workbenchPanel = "code", _workbenchExplorer = "files", _workbenchOutput = "output";
     private bool _workbenchTools, _workbenchExplorerHidden, _workbenchSearchContents;
-    private bool _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools;
+    private bool _draftPreviewOpened, _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
     private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, SingleExplorerWidth = 800;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
@@ -139,7 +139,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         break;
                     case "dev.layout.files": _workbenchPanel = "files"; _workbenchTools = false; break;
                     case "dev.layout.preview":
-                    case "dev.layout.preview-from-test": _workbenchPanel = "preview"; _workbenchTools = false; break;
+                    case "dev.layout.preview-from-test":
+                        _workbenchPanel = "preview"; _workbenchTools = false;
+                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = _workbenchWidth >= 940; }
+                        break;
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;
