@@ -385,14 +385,21 @@
                      the hierarchy, palette or viewport, and its controls receive
                      real pointer input. -->
                 <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDialog}" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 26 0 0" id="games-component-dialog-layer">
-                  <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="300" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-component-dialog-panel">
+                  <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="386" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-component-dialog-panel">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-319">
                       <Text Text="Add scene object" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-auto-320" />
                       <Button id="games-component-dialog-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add object dialog">
                         <Image Source="icon:close" Width="14" Height="14" id="games-auto-322" />
                       </Button>
                     </Container>
-                    <Input id="games-component-type" Type="Select" AccessibleName="Registered node type" HorizontalAlignment="Stretch" MinHeight="30" />
+                    <Container Type="Grid" ColumnSizes="1fr 108" CellGap="8" id="games-component-search-row">
+                      <Input id="games-component-query" Type="Text" AccessibleName="Search scene object types" PlaceholderText="Search object types" MinHeight="30" />
+                      <Input id="games-component-category" Column="1" Type="Select" AccessibleName="Scene object category" MinHeight="30" />
+                    </Container>
+                    <Container Type="Grid" Height="158" id="games-component-results">
+                      <Input id="games-component-type" Type="List" AccessibleName="Scene object types" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                      <Text id="games-component-no-results" IsVisible="{Binding Games.NoComponentMatches}" Text="No object types match this search." HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+                    </Container>
                     <Input id="games-component-name" Type="Text" AccessibleName="New child component name" PlaceholderText="Object name" MinHeight="30" />
                     <Container Type="Wrap" CellGap="8" id="games-auto-339">
                       <Button id="games-add-component" Content="Add object" AccentRole="Primary" FontSize="12" FontWeight="650" Padding="12 5" MinHeight="30" />

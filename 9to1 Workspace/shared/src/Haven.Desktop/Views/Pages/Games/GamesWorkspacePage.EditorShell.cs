@@ -874,16 +874,16 @@ internal sealed partial class GamesWorkspacePage
         Label("status", "Added " + path + " with " + drop.Tile.RelativePath + ". Save scene to publish it.");
     }
 
-    private void ShowComponentDialog()
+    private void ShowComponentDialog(string? requestedType = null)
     {
         if (!IsSceneSource || IsPreview) { Label("status", "Open a scene before adding an object."); return; }
         _showComponentDialog = true;
-        var type = Select("component-type").SelectedItem as string ?? "Node3D";
-        var suggested = SceneGraphType(type).Split(' ')[0];
-        Input("component-name").Text = suggested;
+        var type = requestedType ?? Select("component-type").SelectedItem as string ?? ComponentDefaultFor(_activeView);
+        Input("component-name").Text = "";
+        ResetComponentPicker(_activeView, type);
+        SuggestComponentName();
         Present();
-        Input("component-name").Focus();
-        Input("component-name").SelectAll();
+        FocusWhenAvailable("component-query", () => _showComponentDialog);
     }
 
     private void CloseComponentDialog()

@@ -160,6 +160,44 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task Scene_object_search_prefers_current_dimension_without_hiding_other_types()
+    {
+        using var rig = EmptySceneCreationRig();
+        await using var host = new Mounted(rig);
+        await OpenEmptySceneProjectAsync(host, rig);
+        ConfigureSceneCreation(host, "picker.tscn", "2D · Node2D");
+        await ClickAuthoringControlAsync(host, "create-scene");
+        await host.Act("hierarchy-add");
+
+        var search = host.Get<TextBox>("component-query");
+        var types = host.Get<SelectingItemsControl>("component-type");
+        var category = host.Get<ComboBox>("component-category");
+        search.Text = "camera";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { "Camera2D", "Camera3D" }, types.Items.OfType<string>().ToArray());
+        Assert.Null(types.SelectedItem);
+        Assert.False(host.Get<Button>("add-component").IsEffectivelyEnabled);
+
+        category.SelectedItem = "3D";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Camera3D", Assert.Single(types.Items.OfType<string>()));
+        search.Text = "not an object type";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(types.Items);
+        Assert.False(host.Get<Button>("add-component").IsEffectivelyEnabled);
+
+        category.SelectedItem = "All types";
+        search.Text = "Camera2D";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Camera2D", Assert.Single(types.Items.OfType<string>()));
+        types.SelectedItem = "Camera2D";
+        host.Get<TextBox>("component-name").Text = "FoundCamera";
+        await ClickAuthoringControlAsync(host, "add-component");
+        Assert.True(host.Page.HasDirtySource);
+        Assert.Contains(host.Viewport.Nodes, node => node.NodePath == "FoundCamera" && node.Type == "Camera2D");
+    }
+
+    [AvaloniaFact]
     public async Task Scene_creation_is_disabled_for_a_dirty_draft_and_the_action_also_refuses_without_losing_it()
     {
         using var rig = EmptySceneCreationRig(); await using var host = new Mounted(rig);

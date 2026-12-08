@@ -135,8 +135,9 @@ internal sealed partial class GamesWorkspacePage
     private void MountAuthoringControls()
     {
         foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note attachment-current-script".Split(' ')) Mount(key, new TextBlock());
-        foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
-        foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting attachment-script".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "hud-text component-value component-name component-query".Split(' ')) Mount(key, new TextBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-category level-lighting attachment-script".Split(' ')) Mount(key, new ComboBox());
+        Mount("component-type", new ListBox());
         Mount("authoring-nodes", CreateSceneHierarchyList());
         AttachHierarchyContextMenu(Select("authoring-nodes"));
         Mount("scene-assets", new ListBox());
@@ -144,7 +145,7 @@ internal sealed partial class GamesWorkspacePage
         // rows use the compact list role; other apps keep the shared rhythm.
         // The override sits on each list, the nearest resource scope an item
         // reads, so it survives later theme publication.
-        foreach (var key in "authoring-nodes files contents-list contents-folders asset-tiles asset-folders scene-assets".Split(' '))
+        foreach (var key in "authoring-nodes files contents-list contents-folders asset-tiles asset-folders scene-assets component-type".Split(' '))
             if (_controls.TryGetValue(key, out var list)) CompactList(list);
         foreach (var key in "position-x position-y position-z rotation-x rotation-y rotation-z scale-x scale-y scale-z hud-x hud-y hud-width hud-height".Split(' '))
         {
@@ -301,11 +302,7 @@ internal sealed partial class GamesWorkspacePage
     private void InitializeAuthoring()
     {
         Select("hud-anchor").ItemsSource = new[] { "Top left", "Top right", "Bottom left", "Bottom right", "Keep authored anchors" };
-        Select("component-type").ItemsSource = GodotSceneDocument.RegisteredNodeTypes;
-        ((ComboBox)_controls["component-type"]).ItemTemplate = new FuncDataTemplate<string>((type, _) =>
-            new TextBlock { FontFamily = EditorInterfaceFont(_controls["component-type"]), Text = SceneGraphType(type) + (SceneGraphType(type) == type ? "" : " · " + type) });
-
-        Select("component-type").SelectedItem = "Node3D";
+        InitializeComponentPicker();
         Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
         Select("level-lighting").SelectedIndex = 0;
         Input("hierarchy-search").TextChanged += (_, _) => { if (!_presentingAuthoring) PresentAuthoringSelection(); };
@@ -419,8 +416,7 @@ internal sealed partial class GamesWorkspacePage
             if ((_activeView is "2d" or "3d" or "ui") && Select("component-type").SelectedItem is string previous)
                 _componentTypesByView[_activeView] = previous;
             if (view is "2d" or "3d" or "ui")
-                Select("component-type").SelectedItem = _componentTypesByView.GetValueOrDefault(view)
-                    ?? (view == "ui" ? "Control" : view == "2d" ? "Node2D" : "Node3D");
+                ResetComponentPicker(view, ComponentDefaultFor(view));
         }
         if (_activeView == "preview" && view != "preview")
         { _previewDocument = null; }
@@ -574,7 +570,7 @@ internal sealed partial class GamesWorkspacePage
             case "hierarchy-add": ShowComponentDialog(); break;
             case "component-dialog-close": CloseComponentDialog(); break;
             case "component-add-ui":
-                Select("component-type").SelectedItem = "Label"; ShowComponentDialog(); break;
+                ShowComponentDialog("Label"); break;
             case "asset-drawer-toggle":
                 _showAssetDrawer = !_showAssetDrawer; PersistLayoutPreference(); Present();
                 if (_showAssetDrawer) await RefreshAssetTilesAsync(token);
@@ -1302,8 +1298,10 @@ internal sealed partial class GamesWorkspacePage
         Input("component-value").IsReadOnly = !editable;
         Enabled("component-property", editable);
         Enabled("component-type", editable);
+        Enabled("component-query", editable);
+        Enabled("component-category", editable);
         Input("component-name").IsReadOnly = !editable;
-        Enabled("add-component", editable);
+        Enabled("add-component", editable && Select("component-type").SelectedItem is string);
         Enabled("authoring-nodes", ready);
         Enabled("toggle-branch", ready && selected is not null && _sceneDocument!.Nodes.Any(node => node.Parent == selected.NodePath));
         Enabled("scene-picker", ready);
