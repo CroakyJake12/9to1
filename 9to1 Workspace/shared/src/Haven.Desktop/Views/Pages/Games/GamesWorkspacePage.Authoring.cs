@@ -275,8 +275,12 @@ internal sealed partial class GamesWorkspacePage
                 AutomationProperties.SetName(grid,
                     (node?.Name ?? "") + (type.Length > 0 ? ", " + type : ""));
                 if (node is not null)
+                {
+                    // This runtime-built row needs the same per-target native popup backing as authored CUI tooltips.
+                    ToolTip.SetConfigurePopup(grid, CuiPopupPresentation.RequestTransparency);
                     ToolTip.SetTip(grid, node.Name + " · " + type +
                         (node.NodePath is "." or "" ? "" : "\n" + node.NodePath));
+                }
                 return grid;
             })
         };
