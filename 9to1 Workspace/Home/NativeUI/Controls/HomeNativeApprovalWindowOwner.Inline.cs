@@ -1,3 +1,4 @@
+using Avalonia.Reactive;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -14,6 +15,20 @@ public sealed partial class HomeNativeApprovalWindowOwner
 {
     private readonly CancellationTokenSource _inlineLifetime = new();
     private Task? _inlineApproval;
+    private static readonly AttachedProperty<int> InlineReviewShieldCountProperty =
+        AvaloniaProperty.RegisterAttached<HomeNativeApprovalWindowOwner, Window, int>("InlineReviewShieldCount");
+
+    /// <summary>Observes only the actual inline review shield in this window.
+    /// Native children in the visual tree can yield their airspace while it is open.
+    /// This is presentation state, never a permission or a decision.</summary>
+    public static IDisposable ObserveInlineReviewVisibility(Window window, Action<bool> changed)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(changed);
+        return window.GetObservable(InlineReviewShieldCountProperty)
+            .Subscribe(new AnonymousObserver<int>(count => changed(count > 0)));
+    }
 
     /// <summary>Presents the exact Home request in the originating Haven window. This method
     /// cannot approve anything; its only decision source is the canonical Home surface.</summary>
@@ -45,6 +60,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
         HomeApprovalCuiSurface? surface = null;
         OverlayLayer? overlay = null;
         Grid? shield = null;
+        var shieldCounted = false;
         InputElement? focus = null;
         void OnOwnerClosed(object? sender, EventArgs args) => lifetime.Cancel();
 
@@ -93,6 +109,9 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 lifetime.Token.ThrowIfCancellationRequested();
                 if (!owner.IsVisible || !ReferenceEquals(overlay, OverlayLayer.GetOverlayLayer(owner)))
                     throw new InvalidOperationException("The Haven window closed before this request could be reviewed.");
+                var shieldCount = checked(owner.GetValue(InlineReviewShieldCountProperty) + 1);
+                shieldCounted = true;
+                owner.SetValue(InlineReviewShieldCountProperty, shieldCount);
                 overlay!.Children.Add(shield!);
                 surface!.Focus();
                 return surface.ObserveOriginalDecisionAsync(requestId, lifetime.Token);
@@ -113,6 +132,11 @@ public sealed partial class HomeNativeApprovalWindowOwner
                     await OnUi(() =>
                     {
                         if (shield is not null) overlay?.Children.Remove(shield);
+                        if (shieldCounted)
+                        {
+                            shieldCounted = false;
+                            owner.SetValue(InlineReviewShieldCountProperty, owner.GetValue(InlineReviewShieldCountProperty) - 1);
+                        }
                         owner.Closed -= OnOwnerClosed;
                         if (focus is { IsEffectivelyVisible: true }) focus.Focus();
                         return true;

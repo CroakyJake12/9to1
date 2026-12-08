@@ -6,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using HavenOS.Home.NativeUI;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -38,6 +39,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private PixelRect? _lastClip;
     private bool _shapeUnavailable;
     private SurfaceOcclusionReason _surfaceOcclusion;
+    private IDisposable? _homeReviewVisibility;
     private nint _hiddenHolder;
     private bool _inputTransparent, _clippedInputTransparent;
 
@@ -184,12 +186,22 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         _attached = true;
         _lastClip = null;
         base.OnAttachedToVisualTree(e);
+        if (OperatingSystem.IsLinux() && TopLevel.GetTopLevel(this) is Window window)
+        {
+            var observe = HomeNativeApprovalWindowOwner.ObserveInlineReviewVisibility(window, visible =>
+            {
+                if (!_disposed && _attached && ReferenceEquals(TopLevel.GetTopLevel(this), window))
+                    SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, visible);
+            });
+            _homeReviewVisibility = observe;
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
+        StopObservingHomeReview();
         if (_run is not null) StopRequested?.Invoke(this, EventArgs.Empty);
         CloseNativeClip();
         base.OnDetachedFromVisualTree(e);
@@ -398,12 +410,22 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private void StopObservingHomeReview()
+    {
+        _homeReviewVisibility?.Dispose();
+        _homeReviewVisibility = null;
+        // Call only after detachment or disposal, so clearing a bit cannot
+        // remap a retired holder or affect a different Window.
+        SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, false);
+    }
+
     public void Dispose()
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed) return;
         if (_run is not null) throw new InvalidOperationException("Observe the owned game's exit before disposing its embedded window.");
         _disposed = true;
+        StopObservingHomeReview();
         CloseNativeClip();
         // NativeControlHost retains the handle until visual detachment; destroying
         // it here would leave its live platform attachment with a stale handle.
