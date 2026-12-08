@@ -2,7 +2,7 @@
 
 ## Overview
 
-This file lists non-negotiable rules that all agents must follow when developing 9to1. A rule can only be broken if the owner gives explicit permission to break that rule.
+This file lists non-negotiable rules that must be followed when developing 9to1. Rules may only be broken where the owner has given explicit permission to break the rule. The use of "must", "should" or "may" does not imply that one rule is less mandatory or more mandatory than another.
 
 These rules apply to all 9to1 applications, services, libraries, runtimes, platforms and development agents.
 
