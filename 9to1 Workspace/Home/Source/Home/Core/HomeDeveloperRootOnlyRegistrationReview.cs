@@ -42,7 +42,7 @@ internal sealed class HomeDeveloperRootOnlyRegistrationReview(
     // and journal-bound step sequence. Do not install a generic destination-write rule.
     internal static HomePermissionActionPolicy? ReviewPolicy(string app, string action) =>
         StringComparer.Ordinal.Equals(app, TargetApp) && StringComparer.Ordinal.Equals(action, Action)
-            ? new(HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
+            ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
 
     internal sealed class Binding
     {
