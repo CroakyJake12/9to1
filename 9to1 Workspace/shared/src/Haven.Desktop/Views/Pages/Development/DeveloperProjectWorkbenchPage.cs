@@ -1292,9 +1292,13 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     private void SelectTab(SourceTab tab)
     {
-        _workbenchPanel = "code"; // A successfully selected existing source is shown in its editor.
+        var sameDocument = _selectedSourceTab == tab.Id;
+        var retainedText = sameDocument ? CurrentEditorText() : null;
+        // Save/recovery metadata may rebind the current source without changing the
+        // user-selected view. Opening a different source retains the explicitly chosen
+        // Split editor; other views reveal Code until the user opens Visual or Test again.
+        if (!sameDocument && _workbenchPanel != "split") _workbenchPanel = "code";
         _selectedSourceTab = tab.Id; _sourcePath = tab.Path; _pass = tab.Pass;
-        _editorTextSelection = null; InvalidateSourceFind();
         _editor = tab.Editor;
         if (tab.Manual is { } state)
         {
@@ -1302,6 +1306,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _manualBeforeText = state.Before; _manualAfterText = state.After;
             _manualBeforeSha256 = state.BeforeSha256; _manualAfterSha256 = state.AfterSha256;
             _manualDraftRevision = state.DraftRevision; _manualReviewRevision = state.ReviewRevision; _manualReviewed = state.Reviewed;
+        }
+        if (!sameDocument || !StringComparer.Ordinal.Equals(retainedText, CurrentEditorText()))
+        {
+            _editorTextSelection = null;
+            InvalidateSourceFind();
         }
     }
     private string CurrentEditorText() => _manual ? _manualDraftText : _editor?.DraftText ?? "";
