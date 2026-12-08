@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Haven.Application;
 using Xunit;
 
@@ -101,6 +102,68 @@ public sealed class DeveloperProjectRootOnlySetupIntentTests
         Assert.NotNull((original with { Mode = DeveloperProjectSetupMode.CopyIntoFiles, OriginalExistingProjectRoot = null }).Validate());
         Assert.NotNull((original with { OriginalRootIdentity = candidate.OriginalRootIdentity }).Validate());
         Assert.NotNull((candidate with { Steps = original.Steps }).Validate());
+    }
+
+    [Fact]
+    public void Raw_root_only_journal_shape_accepts_canonical_metadata_but_leaves_legacy_validation_to_its_owner()
+    {
+        Assert.True(DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(BuildRawCheckpoint()));
+        using var legacy = JsonDocument.Parse("""{"Intent":{"Mode":1,"LegacyExtra":"unchanged"},"OuterExtra":true}""");
+        Assert.False(DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(legacy.RootElement));
+    }
+
+    [Theory]
+    [InlineData("\"Mode\":2,\"Mode\":1")]
+    [InlineData("\"Mode\":1,\"Mode\":2")]
+    [InlineData("\"mode\":2,\"Mode\":1")]
+    [InlineData("\"Mode\":2.0")]
+    [InlineData("\"Mode\":\"RegisterExistingRootOnly\"")]
+    public void Raw_root_only_marker_cannot_be_shadowed_or_retyped_before_routing(string replacement)
+    {
+        var source = BuildRawCheckpoint().GetRawText().Replace("\"Mode\":2", replacement, StringComparison.Ordinal);
+        using var parsed = JsonDocument.Parse(source);
+        Assert.Throws<InvalidDataException>(() => DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(parsed.RootElement));
+    }
+
+    [Theory]
+    [InlineData("Intent")]
+    [InlineData("intent")]
+    public void Raw_root_only_nested_intent_cannot_hide_behind_legacy_intent(string key)
+    {
+        var legacy = BuildRawCheckpoint().GetRawText().Replace("\"Mode\":2", "\"Mode\":1", StringComparison.Ordinal);
+        using var parsed = JsonDocument.Parse("{\"" + key + "\":{\"Mode\":2}," + legacy[1..]);
+        Assert.Throws<InvalidDataException>(() => DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(parsed.RootElement));
+    }
+
+    [Fact]
+    public void Raw_root_only_journal_rejects_missing_unknown_duplicate_nested_and_overbound_data()
+    {
+        Reject(node => node["Intent"]!.AsObject().Remove("OriginalRootIdentity"));
+        Reject(node => node["Intent"]!["OriginalRootIdentity"]!["UncheckedPath"] = "/other/root");
+        Reject(node => node["Intent"]!["OriginalActor"]!["ExtraAccountScope"] = "unreviewed");
+        Reject(node => node["Intent"]!["Files"] = new JsonArray(new JsonObject { ["Bytes"] = "hidden" }));
+        Reject(node => node["Intent"]!["Steps"] = null);
+        Reject(node => node["Observations"]![0]!["State"] = (int)DeveloperProjectSetupStepState.Acknowledged);
+        Reject(node => node["Intent"]!["OriginalExistingProjectRoot"] = "/" + new string('x', 17 * 1024));
+        var repeated = BuildRawCheckpoint().GetRawText().Replace("\"Sha256\":", "\"Sha256\":\"shadowed\",\"Sha256\":", StringComparison.Ordinal);
+        using var parsed = JsonDocument.Parse(repeated);
+        Assert.Throws<InvalidDataException>(() => DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(parsed.RootElement));
+
+        static void Reject(Action<JsonNode> change)
+        {
+            var root = JsonNode.Parse(BuildRawCheckpoint().GetRawText())!;
+            change(root);
+            Assert.Throws<InvalidDataException>(() =>
+                DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(JsonSerializer.SerializeToElement(root)));
+        }
+    }
+
+    private static JsonElement BuildRawCheckpoint()
+    {
+        var intent = RootOnly();
+        var observations = intent.Steps.Select(step => new DeveloperProjectSetupStepObservation(
+            step.StepId, DeveloperProjectSetupStepState.NotStarted, null, null, null)).ToImmutableArray();
+        return JsonSerializer.SerializeToElement(new DeveloperProjectSetupCheckpoint(intent, 1, observations));
     }
 
     private static DeveloperProjectSetupIntent RootOnly()
