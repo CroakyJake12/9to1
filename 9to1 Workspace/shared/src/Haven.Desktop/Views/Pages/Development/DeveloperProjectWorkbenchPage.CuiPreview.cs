@@ -456,9 +456,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewHasDiagnostics" => attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
             "CuiDraftPreviewShowScene" => !ShowsSavedLandingInVisual() && retainedForSource,
             "CuiDraftPreviewShowHint" => !IsCurrentCuiPreviewMounted(),
-            "CuiDraftPreviewCanDragSelectedText" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
-                CurrentCuiPropertyInspection() is { } pickedText &&
-                (pickedText.PreviousMovableTextId is not null || pickedText.NextMovableTextId is not null),
+            "CuiDraftPreviewShowReorderHint" => CurrentCuiPreviewReorderHint().Length != 0,
+            "CuiDraftPreviewReorderHint" => CurrentCuiPreviewReorderHint(),
             "CuiDraftPreviewCanDragCanvasItem" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
                 CurrentCuiPropertyInspection()?.CanDragCanvasChild == true,
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
@@ -488,6 +487,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _ => null
         };
         return value is not null;
+    }
+
+    private string CurrentCuiPreviewReorderHint()
+    {
+        if (ShowsSavedLandingInVisual() || !IsCurrentCuiPreviewMounted() || CurrentCuiPropertyInspection() is not { } selection)
+            return "";
+        if (CanShowExactStackDragHint(selection))
+            return "Drag this item up or down within its Vertical Stack. The line shows where it will go.";
+        return selection.PreviousMovableTextId is not null || selection.NextMovableTextId is not null
+            ? "Drag this Text onto its neighbour to swap their order." : "";
     }
 
     // Last-valid rendering belongs to the source document that produced it. Keep

@@ -17,6 +17,23 @@ public sealed partial class DeveloperProjectWorkbenchPage
         StackPanel Panel, CanvasStackRow[] Rows, Rect Frame, Size OverlaySize, Size ClientSize);
     private sealed record CanvasStackDrop(string SiblingId, DeveloperCuiStackDropPlacement Placement, Rect Line);
 
+    private bool CanShowExactStackDragHint(DeveloperCuiPropertyInspection inspection)
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || inspection.UnavailableReason is not null ||
+            _cuiGestureOverlay is not { } overlay || _cuiPreviewHost?.Content is not Control scene ||
+            _cuiPreviewLastValid?.Document is not { } document)
+            return false;
+        var id = inspection.AuthoredId;
+        var visible = scene.GetVisualDescendants().OfType<Control>().Prepend(scene)
+            .Where(control => control.IsEffectivelyVisible && StringComparer.Ordinal.Equals(control.Name, id)).Take(2).ToArray();
+        if (visible is not [var selected]) return false;
+        var authored = document.Components.SelectMany(node => node.DescendantsAndSelf())
+            .Where(node => !string.IsNullOrEmpty(node.AuthoredId))
+            .GroupBy(node => node.AuthoredId!, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+        return CaptureCanvasStackFrame(selected, overlay, authored)?.ChildId == id;
+    }
+
     private static CanvasStackFrame? CaptureCanvasStackFrame(Control? picked, CanvasGestureOverlay overlay,
         IReadOnlyDictionary<string, CuiComponent> authored)
     {
