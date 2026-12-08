@@ -28,7 +28,7 @@ public sealed class DeveloperCuiPropertyEditorTests
 
         var movedRow = DeveloperCuiPropertyEditor.Change(selected, original, "Row", "1");
         Assert.Null(movedRow.Error);
-        Assert.Equal(original.Replace("id=\"target\" Row='0'", "id=\"target\" Row='1'", StringComparison.Ordinal), movedRow.Text);
+        Assert.Equal(original.Replace("Row='0'", "Row='1'"), movedRow.Text);
         var movedColumn = DeveloperCuiPropertyEditor.Change(selected, original, "Column", "2");
         Assert.Null(movedColumn.Error);
         Assert.Equal(original.Replace("Column=\"0\" RowSpan", "Column=\"2\" RowSpan"), movedColumn.Text);
