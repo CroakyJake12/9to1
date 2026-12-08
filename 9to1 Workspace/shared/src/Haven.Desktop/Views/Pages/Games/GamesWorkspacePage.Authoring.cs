@@ -1125,9 +1125,7 @@ internal sealed partial class GamesWorkspacePage
         _sceneViewport.ShowHudOverlay = IsPreview;
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
-        _bindings.Set("Games.MoveSpaceVisible", IsAuthoring && !IsPreview && !_enginePreview && !_authoringVisible &&
-            _sceneViewport.Tool == GamesSceneTool.Move && SelectedSceneNode()?.TransformKind == GodotSceneTransformKind.Spatial3D &&
-            _sceneViewport.CanConstrainMove(_selectedSceneNode));
+        PresentMoveSpaceVisibility(SelectedSceneNode());
         var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
             ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
         Label("viewport-mode", (IsPreview ? (_enginePreview
@@ -1230,9 +1228,15 @@ internal sealed partial class GamesWorkspacePage
         }
         finally { _presentingAuthoring = false; }
     }
+    private void PresentMoveSpaceVisibility(GodotSceneDocumentNode? selected) =>
+        _bindings.Set("Games.MoveSpaceVisible", IsAuthoring && !IsPreview && !_enginePreview && !_authoringVisible &&
+            _sceneViewport.Tool == GamesSceneTool.Move && selected?.TransformKind == GodotSceneTransformKind.Spatial3D &&
+            _sceneViewport.CanConstrainMove(selected.NodePath));
+
     private void PresentAuthoringInspector()
     {
         var selected = SelectedSceneNode();
+        PresentMoveSpaceVisibility(selected);
         _bindings.Set("Games.SelectedPropertiesAction", IsAuthoring && !IsPreview && selected is not null);
         PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
