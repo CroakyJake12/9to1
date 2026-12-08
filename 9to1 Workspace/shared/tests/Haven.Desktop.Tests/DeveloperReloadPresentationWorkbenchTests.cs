@@ -129,6 +129,55 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Static_reload_details_do_not_transfer_another_file_s_retained_scene_or_diagnostic()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "Uses the established Linux Home/Files fixture.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            const string body = "<Cui><Page><Text text='saved draft' /></Page></Cui>";
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Main.cui"), body, token);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Other.cui"), body, token);
+            var workbench = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            page = workbench;
+            await workbench.ActivateAsync(token);
+            await Open("Main.cui");
+            await page.DispatchAsync("dev.preview-cui-draft", null, token);
+            Assert.True(page.TrySetValue("DraftText", "<Cui>\n<Page><Text text='broken'></Page></Cui>"));
+            await page.DispatchAsync("dev.preview-cui-draft", null, token);
+            Assert.True(page.TryGetValue("CuiReloadPresentation", out var broken));
+            Assert.Contains("DEVCP002", Assert.IsType<string>(broken));
+
+            await Open("Other.cui");
+            Assert.True(page.TryGetValue("CuiReloadPresentation", out var next));
+            var presentation = Assert.IsType<string>(next);
+            Assert.Contains("Other.cui", presentation);
+            Assert.DoesNotContain("Main.cui", presentation);
+            Assert.DoesNotContain("DEVCP002", presentation);
+            Assert.DoesNotContain("Retained", presentation);
+            await page.DispatchAsync("dev.preview-cui-draft", null, token);
+            Assert.True(page.TryGetValue("CuiReloadPresentation", out next));
+            Assert.Contains("STATIC DRAFT · Saved · Other.cui", Assert.IsType<string>(next));
+
+            async Task Open(string source)
+            {
+                Assert.True(workbench.TrySetValue("SourcePath", source));
+                var opened = workbench.DispatchAsync("dev.open-source", null, token).AsTask();
+                await reader.AcceptRead(opened);
+                await opened;
+            }
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     [Fact]
     public void Reported_outcome_refuses_an_inconsistent_or_unbounded_source_position()
     {

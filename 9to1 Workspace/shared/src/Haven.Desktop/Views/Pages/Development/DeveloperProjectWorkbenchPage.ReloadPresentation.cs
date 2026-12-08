@@ -92,23 +92,29 @@ public sealed partial class DeveloperProjectWorkbenchPage
             !DeveloperCuiDraftPreviewCompiler.Supports(tab.Path, CurrentEditorText()))
             return new(DeveloperReloadState.Unavailable, "", 0, 0, "open a supported CUI draft to connect Live Reload.");
         var path = tab.Path;
+        var retainedForSource = HasMountedCuiPreviewForCurrentSource();
         if (_cuiLiveReloadMode == DeveloperLiveReloadMode.Paused)
-            return new(DeveloperReloadState.Paused, path, 0, 0, "the draft and the last valid preview are retained.");
-        if (_cuiLiveReload is not { } coordinator)
-            return new(DeveloperReloadState.Unavailable, path, 0, 0, "choose Automatic or Manual to connect this draft.");
-        if (_cuiLiveReloadMode == DeveloperLiveReloadMode.Automatic && coordinator.PendingRevision is not null &&
+            return new(DeveloperReloadState.Paused, path, 0, 0, retainedForSource
+                ? "the draft and the last valid preview are retained."
+                : "the draft is retained. Resume Live Reload to render this source.");
+        if (ShowsSavedLandingInVisual())
+            return new(DeveloperReloadState.Unavailable, path, 0, 0, "Visual shows the read-only saved rendering, not a static draft preview.");
+        if (_cuiLiveReload is not { } coordinator || !IsCurrentStaticReloadCapture(tab.Id, path))
+            return new(DeveloperReloadState.Unavailable, path, 0, 0, "this draft has no current preview attempt.");
+        var accepted = coordinator.LastBuildResult is { } result && result.SourceRevision == _cuiLiveReloadSequence ? result : null;
+        if (_cuiLiveReloadMode == DeveloperLiveReloadMode.Automatic && coordinator.PendingRevision == _cuiLiveReloadSequence &&
             (coordinator.AutomaticRetryBlocked || _cuiLiveReloadTimer is not { IsEnabled: true }))
-            return Problem(DeveloperReloadState.Stalled, coordinator, path,
+            return Problem(DeveloperReloadState.Stalled, accepted, path,
                 "Cannot preview this revision because the automatic attempt is stopped");
-        if (coordinator.LastBuildResult is { Succeeded: false } && coordinator.LastValidPreview is null)
-            return Problem(DeveloperReloadState.Stalled, coordinator, path,
+        if (accepted is { Succeeded: false } && !retainedForSource)
+            return Problem(DeveloperReloadState.Stalled, accepted, path,
                 "Cannot preview this revision because the static draft preview failed and no valid preview is retained");
-        if (coordinator.LastValidPreview is not null && IsCurrentCuiPreviewMounted() && !IsTabDirty(tab))
+        if (retainedForSource && IsCurrentCuiPreviewMounted() && !IsTabDirty(tab))
             return new(DeveloperReloadState.Saved, path, 0, 0, "the compiled draft preview matches the saved source.");
-        if (coordinator.LastValidPreview is not null && IsCurrentCuiPreviewMounted())
+        if (retainedForSource && IsCurrentCuiPreviewMounted())
             return new(DeveloperReloadState.Watching, path, 0, 0, "the compiled draft preview is the current unsaved draft.");
-        if (coordinator.LastValidPreview is not null)
-            return Problem(DeveloperReloadState.Retained, coordinator, path,
+        if (retainedForSource)
+            return Problem(DeveloperReloadState.Retained, accepted, path,
                 "Cannot preview the current draft because it has not produced a valid preview; the last valid preview is retained");
         return new(DeveloperReloadState.Watching, path, 0, 0,
             _cuiLiveReloadMode == DeveloperLiveReloadMode.Manual
@@ -118,13 +124,19 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     : "automatic preview is watching this draft.");
     }
 
+    private bool IsCurrentStaticReloadCapture(Guid tabId, string path) =>
+        _cuiLiveReloadTab == tabId && _cuiLiveReloadGeneration == _generation &&
+        ReferenceEquals(_cuiLiveReloadSlot, _cuiPreviewSlot) && StringComparer.Ordinal.Equals(_cuiLiveReloadPath, path) &&
+        _cuiLiveReloadDraft == CurrentDraftRevision() && StringComparer.Ordinal.Equals(_cuiLiveReloadSource, CurrentEditorText());
+
     /// <summary>A reported problem keeps its state and its stable diagnostic id. When the draft
     /// preview genuinely has an exact markup position (DEVCP002 from the XML preflight), that exact
     /// line and column are printed. A diagnostic with no observed position is still shown, with
     /// <c>Unknown location</c>; it is never hidden and never given an invented line.</summary>
-    private DeveloperReloadOutcome Problem(DeveloperReloadState state, DeveloperLiveReloadCoordinator coordinator, string path, string detail)
+    private DeveloperReloadOutcome Problem(DeveloperReloadState state, DeveloperBuildResult? accepted, string path, string detail)
     {
-        IReadOnlyList<CuiDiagnostic> preview = _cuiPreviewAttempt?.Diagnostics ?? Array.Empty<CuiDiagnostic>();
+        IReadOnlyList<CuiDiagnostic> preview = HasCuiPreviewAttemptForCurrentSource()
+            ? _cuiPreviewAttempt?.Diagnostics ?? Array.Empty<CuiDiagnostic>() : Array.Empty<CuiDiagnostic>();
         // The reported diagnostic belongs to the current draft only when the attempt still names
         // this exact tab, revision and text; otherwise it is labelled as an earlier attempt.
         var current = _cuiPreviewAttempt is { } attempt && CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewAttemptTab &&
@@ -133,7 +145,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewAttemptText);
         var failure = preview.FirstOrDefault(item => item.Severity == CuiDiagnosticSeverity.Error);
         var reported = failure is null
-            ? coordinator.LastBuildResult?.Diagnostics.FirstOrDefault(item =>
+            ? accepted?.Diagnostics.FirstOrDefault(item =>
                 string.Equals(item.Severity, "error", StringComparison.OrdinalIgnoreCase))
             : null;
         var code = failure?.Code ?? reported?.Code;
