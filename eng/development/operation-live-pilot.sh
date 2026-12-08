@@ -3,6 +3,14 @@
 set -euo pipefail
 umask 077
 owner_home=$HOME
+# The retained Linux x64 runtime is opt-in at packaging, not inherited from
+# the caller. The app still verifies the manifest's complete engine inventory.
+chromium_rel=engines/chromium/runtime-manifest.json
+chromium_manifest_sha=edc4a0a8f29cc9d57f708bac52e78c0dac6c32b7e8bcf969d2c43dcc07921c13
+pinned_chromium_manifest() {
+    [[ -f "$1" && ! -L "$1" ]] &&
+        [[ "$(sha256sum <"$1")" == "$chromium_manifest_sha  -" ]]
+}
 repo=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 base="${XDG_STATE_HOME:-$owner_home/.local/state}/9to1-live-pilot"
 profile="$base/profile"
@@ -59,6 +67,24 @@ case "${1:-paths}" in
         fi
         printf 'Seeded the current tracked CUI sources. Open %s in Build.\n' "$project"
         ;;
+    stage-chromium)
+        [[ $# -eq 3 ]] || { printf >&2 'Usage: %s stage-chromium /path/to/unstamped-publish /path/to/verified-runtime-manifest.json\n' "$0"; exit 2; }
+        stage=$(realpath -e -- "$2")
+        manifest=$(realpath -e -- "$3")
+        [[ -x "$stage/Haven" && -f "$stage/Haven.deps.json" && ! -e "$stage/preview-source-commit.txt" ]] ||
+            { printf >&2 'Expected an unstamped private publish. No runtime files were changed.\n'; exit 2; }
+        [[ ! -L "$3" && "$(basename -- "$manifest")" == runtime-manifest.json ]] && pinned_chromium_manifest "$manifest" ||
+            { printf >&2 'This Chromium manifest does not match the pinned Linux x64 runtime.\n'; exit 2; }
+        donor=$(dirname -- "$manifest")
+        [[ -x "$donor/chrome-linux64/chrome" && ! -L "$donor/chrome-linux64" && ! -L "$stage/engines" &&
+            ! -e "$stage/engines/chromium" && ! -L "$stage/engines/chromium" ]] ||
+            { printf >&2 'The pinned engine is missing or the destination is already occupied.\n'; exit 2; }
+        mkdir -p -- "$stage/engines"
+        staging=$(mktemp -d "$stage/engines/.chromium.XXXXXXXX")
+        cp -a --reflink=auto -- "$manifest" "$donor/chrome-linux64" "$staging/"
+        mv -T --no-clobber -- "$staging" "$stage/engines/chromium"
+        [[ ! -e "$staging" ]] || { printf >&2 'The destination changed. The prepared copy was kept separate.\n'; exit 2; }
+        ;;
     launch)
         [[ $# -eq 2 ]] || { printf >&2 'Usage: %s launch /path/to/opt-in-publish\n' "$0"; exit 2; }
         [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { printf >&2 'Run this from a graphical desktop terminal.\n'; exit 2; }
@@ -68,11 +94,15 @@ case "${1:-paths}" in
         exec 9>"$base/session.lock"
         flock -n 9 || { printf >&2 'A pilot is already open for this profile.\n'; exit 2; }
         cd -- "$stage"
+        chromium_env=()
+        if pinned_chromium_manifest "$stage/$chromium_rel"; then
+            chromium_env+=( "HAVEN_CHROMIUM_RUNTIME_MANIFEST=$stage/$chromium_rel" )
+        fi
         # Keep normal input/display access but do not inherit provider keys or the regular Home profile.
-        exec env -i PATH=/usr/bin:/bin LANG="${LANG:-C.UTF-8}"             HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache"             XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"             XAUTHORITY="${XAUTHORITY:-$owner_home/.Xauthority}" DBUS_SESSION_BUS_ADDRESS="unix:path=$base/no-host-session-bus"             DOTNET_ROOT="$owner_home/.dotnet" HAVEN_OPERATION_LIVE_SOURCE="$project/$relative"             "$stage/Haven"
+        exec env -i PATH=/usr/bin:/bin LANG="${LANG:-C.UTF-8}"             HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache"             XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"             XAUTHORITY="${XAUTHORITY:-$owner_home/.Xauthority}" DBUS_SESSION_BUS_ADDRESS="unix:path=$base/no-host-session-bus"             DOTNET_ROOT="$owner_home/.dotnet" HAVEN_OPERATION_LIVE_SOURCE="$project/$relative"             "${chromium_env[@]}"             "$stage/Haven"
         ;;
     *)
-        printf >&2 'Use paths, seed, or launch.\n'
+        printf >&2 'Use paths, seed, stage-chromium, or launch.\n'
         exit 2
         ;;
 esac

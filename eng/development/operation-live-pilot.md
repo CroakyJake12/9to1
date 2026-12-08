@@ -20,6 +20,15 @@ try one real source-to-Haven development flow while the general C# and CUI plumb
    Use **Accept once** for this test project only. Open the relative source shown by `paths`;
    approve the exact source read.
 
+## Include Chromium in the private preview
+
+Before stamping a new private Linux x64 publish, run
+`./eng/development/operation-live-pilot.sh stage-chromium /path/to/unstamped-publish /path/to/verified-runtime-manifest.json`.
+Use the reviewed retained x64 runtime. The command refuses a stamped publish or an existing
+destination and pins the exact manifest; the app still verifies every runtime file on launch.
+The launcher uses only the runtime packaged with that preview, not a caller-supplied environment
+setting, and it keeps its isolated profile and Chromium sandbox. This does not add Gecko support.
+
 ## Make a real edit
 
 Keep a second tab at `9to1://dev` as the actual running target. In the project tab open
