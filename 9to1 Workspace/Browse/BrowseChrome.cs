@@ -300,7 +300,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (!Enum.IsDefined(engine)) throw new ArgumentOutOfRangeException(nameof(engine));
         var tab = SelectedRuntime();
         if (!tab.Address.IsWeb) throw new InvalidOperationException("Native Browse pages do not use a web engine.");
-        return RetainContentTransition(() => SetTabEngineAsync(tab, engine, cancellationToken), cancellationToken);
+        // An explicit Chromium switch acquires or retires real renderer ownership.
+        // Its unresolved original must still be joined after a completed failure.
+        return RetainContentTransition(() => SetTabEngineAsync(tab, engine, cancellationToken), cancellationToken,
+            blocksRetirement: engine == BrowseEngineKind.Chromium);
     }
 
     private async Task<BrowseChromeSnapshot> SetTabEngineAsync(TabRuntime tab, BrowseEngineKind engine, CancellationToken cancellationToken, bool persistTabOverride = true, Uri? initialAddress = null)
