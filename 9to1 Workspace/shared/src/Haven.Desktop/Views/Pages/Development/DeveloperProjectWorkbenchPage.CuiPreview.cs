@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
@@ -13,7 +14,38 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private const int MaximumPreviewScenes = 128;
-    private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene);
+    private sealed record CanvasDragVisual(Control Item, CuiRelativeCanvasPanel Panel, Point Anchor);
+    private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene,
+        CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual);
+
+    // The guide has no layout footprint, never receives input and cannot change the authored tree.
+    private sealed class CanvasGestureOverlay : Border
+    {
+        private readonly CanvasDragGuide _guide = new() { IsHitTestVisible = false, Focusable = false };
+        public CanvasGestureOverlay() => Child = _guide;
+        public void ShowGuide(Rect? bounds) => _guide.ShowGuide(bounds);
+    }
+
+    private sealed class CanvasDragGuide : Control
+    {
+        private Rect? _guide;
+        public void ShowGuide(Rect? guide)
+        {
+            if (_guide == guide) return;
+            _guide = guide;
+            InvalidateVisual();
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            if (_guide is not { } guide) return;
+            if (this.TryFindResource("CuiTextBrush", out var text) && text is IBrush contrast)
+                context.DrawRectangle(null, new Pen(contrast, 3), guide);
+            if (this.TryFindResource("CuiAccentBrush", out var accent) && accent is IBrush brush)
+                context.DrawRectangle(null, new Pen(brush, 1), guide);
+        }
+    }
     private CanvasPress? _canvasPress;
     private ContentControl? _cuiPreviewSlot;
     private CuiSceneHost? _cuiPreviewHost;
@@ -38,13 +70,20 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _cuiPreviewSlot = slot;
             // Keep the admitted draft scene inert. Only our overlay receives pointer
             // input and can select or reorder supported authored components, never invoke actions.
-            var overlay = new Border { Background = Brushes.Transparent, Focusable = false };
-            ToolTip.SetTip(overlay, "Click a component to select it");
+            var overlay = new CanvasGestureOverlay { Background = Brushes.Transparent, Focusable = false };
+            ToolTip.SetTip(overlay, "Click to select. Drag a Canvas item to move it.");
             overlay.PointerPressed += BeginCuiCanvasGesture;
+            overlay.PointerMoved += UpdateCuiCanvasGesture;
             overlay.PointerReleased += CompleteCuiCanvasGesture;
             overlay.PointerCaptureLost += (_, args) =>
             {
-                if (ReferenceEquals(_canvasPress?.Pointer, args.Pointer)) _canvasPress = null;
+                if (_canvasPress is { } press && ReferenceEquals(press.Overlay, overlay) && ReferenceEquals(press.Pointer, args.Pointer))
+                    EndCuiCanvasGesture(press, releaseCapture: false);
+            };
+            overlay.DetachedFromVisualTree += (_, _) =>
+            {
+                if (_canvasPress is { } press && ReferenceEquals(press.Overlay, overlay))
+                    EndCuiCanvasGesture(press);
             };
             var canvas = new Grid { ClipToBounds = true };
             canvas.Children.Add(slot);
@@ -55,49 +94,105 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private void BeginCuiCanvasGesture(object? sender, PointerPressedEventArgs args)
     {
-        if (sender is not Border overlay ||
+        if (sender is not CanvasGestureOverlay overlay || _canvasPress is not null ||
             !args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed ||
             !ShowsCuiVisualEditor || _pending || !IsCurrentCuiPreviewMounted() ||
             _cuiPreviewHost is not { Content: Control scene } || CurrentSourceTab() is not { } tab)
             return;
-        _canvasPress = new(args.Pointer, args.GetPosition(overlay), tab.Id, CurrentDraftRevision(), scene);
+        var origin = args.GetPosition(overlay);
+        CanvasDragVisual? visual = null;
+        if (args.Pointer.Type == PointerType.Mouse && _cuiPreviewLastValid?.Document is { } document)
+        {
+            // The mounted preview is already pinned to these exact source bytes and
+            // admits literal static components only. The final edit still revalidates source.
+            var named = document.Components.SelectMany(node => node.DescendantsAndSelf())
+                .Where(node => !string.IsNullOrEmpty(node.AuthoredId))
+                .GroupBy(node => node.AuthoredId!, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+            if (FindCuiCanvasItem(PickCuiPreviewComponent(scene, overlay, origin, named.ContainsKey)) is { } direct &&
+                direct.Item.Name is { } id && named.TryGetValue(id, out var node))
+            {
+                var anchor = CuiCanvasCoordinates.DefaultAnchor;
+                var positions = node.Properties.Where(pair => pair.Key.Equals("Position", StringComparison.OrdinalIgnoreCase))
+                    .Select(pair => pair.Value).Take(2).ToArray();
+                if (positions.Length == 0 || positions is [CuiLiteralValue literal] && CuiCanvasCoordinates.TryParse(literal.Value, out anchor))
+                    visual = new(direct.Item, direct.Panel, anchor);
+            }
+        }
+        var root = TopLevel.GetTopLevel(overlay);
+        _canvasPress = new(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual);
+        if (root is not null) root.AddHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
         args.Pointer.Capture(overlay);
         args.Handled = true;
     }
 
+    private void UpdateCuiCanvasGesture(object? sender, PointerEventArgs args)
+    {
+        if (_canvasPress is not { } press || !ReferenceEquals(sender, press.Overlay) ||
+            !ReferenceEquals(args.Pointer, press.Pointer)) return;
+        if (!IsCurrentCuiCanvasGesture(press)) { EndCuiCanvasGesture(press); return; }
+        var overlay = press.Overlay;
+        var end = args.GetPosition(overlay);
+        if (press.DragVisual is not { } visual || !IsCuiCanvasDrag(press, end) ||
+            GetCuiCanvasDelta(overlay, visual.Panel, press.Position, end) is not { } delta ||
+            visual.Item.TranslatePoint(default, overlay) is not { } itemStart)
+        {
+            overlay.ShowGuide(null);
+            return;
+        }
+
+        var anchor = visual.Anchor;
+        var nextX = Math.Clamp(anchor.X + delta.X, 0, 100);
+        var nextY = Math.Clamp(anchor.Y + delta.Y, 0, 100);
+        var size = visual.Panel.Bounds.Size;
+        var offset = new Vector((nextX - anchor.X) * size.Width / 100, (nextY - anchor.Y) * size.Height / 100);
+        overlay.ShowGuide(new Rect(itemStart + offset, visual.Item.Bounds.Size));
+        args.Handled = true;
+    }
+
+    private void CancelCuiCanvasGestureOnEscape(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape || _canvasPress is not { } press || !ReferenceEquals(sender, press.KeyRoot)) return;
+        EndCuiCanvasGesture(press);
+        args.Handled = true;
+    }
+
+    private void EndCuiCanvasGesture(CanvasPress press, bool releaseCapture = true)
+    {
+        if (!ReferenceEquals(_canvasPress, press)) return;
+        _canvasPress = null;
+        press.KeyRoot?.RemoveHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape);
+        press.Overlay.ShowGuide(null);
+        if (releaseCapture && ReferenceEquals(press.Pointer.Captured, press.Overlay)) press.Pointer.Capture(null);
+    }
+
     private async void CompleteCuiCanvasGesture(object? sender, PointerReleasedEventArgs args)
     {
-        if (sender is not Border overlay || args.InitialPressMouseButton != MouseButton.Left ||
-            _canvasPress is not { } press || !ReferenceEquals(press.Pointer, args.Pointer))
+        if (sender is not CanvasGestureOverlay overlay || args.InitialPressMouseButton != MouseButton.Left ||
+            _canvasPress is not { } press || !ReferenceEquals(press.Overlay, overlay) || !ReferenceEquals(press.Pointer, args.Pointer))
             return;
-        _canvasPress = null;
-        args.Pointer.Capture(null);
+        EndCuiCanvasGesture(press);
         args.Handled = true;
-        if (!IsCurrentGesture()) return;
+        if (!IsCurrentCuiCanvasGesture(press)) return;
         var end = args.GetPosition(overlay);
-        var drag = args.Pointer.Type == PointerType.Mouse &&
-            (Math.Abs(end.X - press.Position.X) >= 6 || Math.Abs(end.Y - press.Position.Y) >= 6);
+        var drag = IsCuiCanvasDrag(press, end);
         var token = _businessToken;
         try
         {
             await PopulateVisibleCuiOutlineAsync(token);
-            if (!IsCurrentGesture() || CurrentCuiAnalysis() is not { } outline) return;
+            if (!IsCurrentCuiCanvasGesture(press) || CurrentCuiAnalysis() is not { } outline) return;
             var ids = outline.Outline.Select((item, index) => (item.AuthoredId, Index: index))
                 .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
                 .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
             // Resolve both points before revealing the rail, which can reflow the canvas.
-            var picked = Pick(press.Position);
-            var direct = drag ? CanvasItem(picked) : null;
+            var picked = PickCuiPreviewComponent(press.Scene, overlay, press.Position, ids.ContainsKey);
+            var direct = drag ? FindCuiCanvasItem(picked) : null;
             var id = (direct?.Item ?? picked)?.Name;
-            var onto = drag && direct is null ? Pick(end)?.Name : null;
+            var onto = drag && direct is null ? PickCuiPreviewComponent(press.Scene, overlay, end, ids.ContainsKey)?.Name : null;
             if (id is null || !ids.ContainsKey(id) || (drag && direct is null && (onto is null || onto == id))) return;
-            Point? positionDelta = null;
-            if (direct is { } canvas && canvas.Panel.Bounds.Width > 0 && canvas.Panel.Bounds.Height > 0 &&
-                overlay.TranslatePoint(press.Position, canvas.Panel) is { } start &&
-                overlay.TranslatePoint(end, canvas.Panel) is { } stop && new Rect(canvas.Panel.Bounds.Size).Contains(stop))
-                positionDelta = new Point((stop.X - start.X) * 100 / canvas.Panel.Bounds.Width,
-                    (stop.Y - start.Y) * 100 / canvas.Panel.Bounds.Height);
+            var positionDelta = direct is { } canvas
+                ? GetCuiCanvasDelta(overlay, canvas.Panel, press.Position, end) : null;
             if (direct is not null && positionDelta is null) return;
             // Selection and move remain real in compact split. Only the explicitly
             // labelled Components action may change the user's editor layout.
@@ -122,27 +217,40 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (move is not null && IsActionAvailable(move) == true)
                 await DispatchAsync(move, null, token);
 
-            (Control Item, CuiRelativeCanvasPanel Panel)? CanvasItem(Control? hit)
-            {
-                for (var item = hit; item is not null; item = item.GetVisualAncestors().OfType<Control>().FirstOrDefault())
-                    if (item.GetVisualParent() is Border cell && cell.GetVisualParent() is CuiRelativeCanvasPanel panel)
-                        return (item, panel);
-                return null;
-            }
-
-            Control? Pick(Point point) => press.Scene.GetVisualDescendants().OfType<Control>().Prepend(press.Scene).Reverse()
-                .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && ids.ContainsKey(name) &&
-                    ContainsCanvasPoint(overlay, candidate, point) &&
-                    candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
-                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, point)));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI canvas gesture failed: {0}", error); }
-
-        bool IsCurrentGesture() => ShowsCuiVisualEditor && !_pending &&
-            CurrentSourceTab()?.Id == press.TabId && CurrentDraftRevision() == press.Revision &&
-            IsCurrentCuiPreviewMounted() && ReferenceEquals(_cuiPreviewHost?.Content, press.Scene);
     }
+
+    private bool IsCurrentCuiCanvasGesture(CanvasPress press) => ShowsCuiVisualEditor && !_pending &&
+        CurrentSourceTab()?.Id == press.TabId && CurrentDraftRevision() == press.Revision &&
+        IsCurrentCuiPreviewMounted() && ReferenceEquals(_cuiPreviewHost?.Content, press.Scene);
+
+    private static bool IsCuiCanvasDrag(CanvasPress press, Point end) => press.Pointer.Type == PointerType.Mouse &&
+        (Math.Abs(end.X - press.Position.X) >= 6 || Math.Abs(end.Y - press.Position.Y) >= 6);
+
+    private static Point? GetCuiCanvasDelta(Control overlay, CuiRelativeCanvasPanel panel, Point origin, Point end)
+    {
+        var size = panel.Bounds.Size;
+        if (size.Width <= 0 || size.Height <= 0 || overlay.TranslatePoint(origin, panel) is not { } start ||
+            overlay.TranslatePoint(end, panel) is not { } stop || !new Rect(size).Contains(stop)) return null;
+        return new Point((stop.X - start.X) * 100 / size.Width, (stop.Y - start.Y) * 100 / size.Height);
+    }
+
+    private static (Control Item, CuiRelativeCanvasPanel Panel)? FindCuiCanvasItem(Control? hit)
+    {
+        for (var item = hit; item is not null; item = item.GetVisualAncestors().OfType<Control>().FirstOrDefault())
+            if (item.GetVisualParent() is Border cell && cell.GetVisualParent() is CuiRelativeCanvasPanel panel)
+                return (item, panel);
+        return null;
+    }
+
+    private static Control? PickCuiPreviewComponent(Control scene, Control overlay, Point point, Func<string, bool> containsId) =>
+        scene.GetVisualDescendants().OfType<Control>().Prepend(scene).Reverse()
+            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && containsId(name) &&
+                ContainsCanvasPoint(overlay, candidate, point) &&
+                candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
+                    .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, point)));
 
     private static bool ContainsCanvasPoint(Visual from, Visual target, Point point) =>
         from.TranslatePoint(point, target) is { } local && new Rect(target.Bounds.Size).Contains(local);
