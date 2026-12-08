@@ -445,7 +445,7 @@ internal sealed partial class GamesWorkspacePage
         importFiles.Click += async (_, _) => await ActAsync("contents-import-files");
         var newFolder = new HavenMenuItem { Header = "Folder", Icon = GamesMenuIcon("folder", list) };
         newFolder.Click += async (_, _) => await ActAsync("contents-new-folder");
-        var newScript = new HavenMenuItem { Header = "Script", Icon = GamesMenuIcon("code", list) };
+        var newScript = new HavenMenuItem { Header = "C# script…", Icon = GamesMenuIcon("code", list) };
         newScript.Click += async (_, _) => await ActAsync("contents-new-script");
         var newMaterial = new HavenMenuItem { Header = "Material", Icon = GamesMenuIcon("palette", list) };
         newMaterial.Click += async (_, _) => await ActAsync("contents-new-material");

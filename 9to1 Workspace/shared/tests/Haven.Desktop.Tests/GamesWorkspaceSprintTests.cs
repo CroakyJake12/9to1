@@ -1341,7 +1341,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains(gridItems, item => (item.Header as string) == "Import files…");
         var newMenu = Assert.Single(gridItems, item => (item.Header as string) == "New");
         var creation = newMenu.ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
-        foreach (var header in new[] { "Folder", "Script", "Material", "Visual script", "Scene…" })
+        foreach (var header in new[] { "Folder", "C# script…", "Material", "Visual script", "Scene…" })
             Assert.Contains(creation, item => (item.Header as string) == header);
 
         // With nothing selected, the menu still offers Import and New: adding
@@ -1363,16 +1363,35 @@ public sealed class GamesWorkspaceSprintTests
         folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "art");
         mount.Refresh();
 
-        // Creation publishes real files and never replaces what already exists.
+        // The context route offers the canonical named action in the visible folder.
+        // Opening, leaving the folder prefix unchanged, or cancelling writes nothing.
+        var script = Path.Combine(rig.Project, "art", "NamedHook.cs");
         await page.ActAsync("contents-new-script"); mount.Refresh();
-        Assert.Equal("using Godot;\n\npublic partial class new_script : Node\n{\n}\n",
-            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.cs")));
-        Assert.Contains("Created art/new_script.cs", Control<TextBlock>(page, "status").Text);
+        var scriptPath = Control<TextBox>(page, "new-path");
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Equal("art/", scriptPath.Text);
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Project, "art"), "*.cs"));
+        await page.ActAsync("new-script"); mount.Refresh();
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Project, "art"), "*.cs"));
+        await page.ActAsync("contents-create-close"); mount.Refresh();
+        Assert.False(page.IsContentsCreateOpen);
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Project, "art"), "*.cs"));
+
         await page.ActAsync("contents-new-script"); mount.Refresh();
-        Assert.Equal("using Godot;\n\npublic partial class new_script : Node\n{\n}\n",
-            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script.cs")));
-        Assert.Equal("using Godot;\n\npublic partial class new_script_2 : Node\n{\n}\n",
-            File.ReadAllText(Path.Combine(rig.Project, "art", "new_script_2.cs")));
+        scriptPath.Text = "art/NamedHook";
+        await page.ActAsync("new-script"); mount.Refresh();
+        const string namedScript = "using Godot;\n\npublic partial class NamedHook : Node\n{\n}\n";
+        Assert.Equal(namedScript, File.ReadAllText(script));
+        Assert.Contains("Created art/NamedHook.cs", Control<TextBlock>(page, "status").Text);
+
+        await page.ActAsync("contents-new-script"); mount.Refresh();
+        scriptPath.Text = "art/NamedHook";
+        await page.ActAsync("new-script"); mount.Refresh();
+        Assert.True(page.IsContentsCreateOpen);
+        Assert.Equal(namedScript, File.ReadAllText(script));
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.Project, "art"), "*.cs"));
+        await page.ActAsync("contents-create-close"); mount.Refresh();
 
         await page.ActAsync("contents-new-material"); mount.Refresh();
         Assert.Contains("StandardMaterial3D",

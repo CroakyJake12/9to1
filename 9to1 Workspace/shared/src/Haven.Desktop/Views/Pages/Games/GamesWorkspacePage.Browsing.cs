@@ -758,22 +758,12 @@ internal sealed partial class GamesWorkspacePage
                 break;
             }
             case "contents-new-script":
-            {
+                // This context command opens the same named dialog as + Add.
+                // The new-script button is the only confirmation and write route.
                 DemandSaved();
-                var project = Project();
-                var relative = UniqueContentsPath("new_script", GodotGameplayScript.Extension, underscore: true);
-                await FileOperations().CreateSourceAsync(project.Root, relative, GodotGameplayScript.Template(relative), token);
-                var paired = await ScaffoldCsharpProjectAsync(relative, token);
-                await RefreshFilesAsync(token);
-                GamesBuildScriptHandoff.OpenDecision handoff = default;
-                if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(relative))
-                    handoff = await OpenEditableCodeDocumentAsync(relative, token);
-                else await OpenSourceAsync(relative, token);
-                Label("status", (handoff.FilesNotInitialized ? GamesBuildScriptHandoff.FilesSetupNotice + " " : "")
-                    + "Created " + relative + " in " + project.Name + (handoff.Declined != GamesBuildScriptHandoff.DeclinedApproval.None
-                    ? ". " + GamesBuildScriptHandoff.DeclineNotice(handoff.Declined) : " and opened it. Existing files were preserved.") + paired);
+                ShowContentsCreate();
+                ContentsNotice("Name the C# script, then choose New C# script.");
                 break;
-            }
             case "contents-new-material":
             {
                 DemandSaved();
@@ -941,6 +931,8 @@ internal sealed partial class GamesWorkspacePage
     private static string NewScriptPath(string typed)
     {
         var path = typed.Trim();
+        if (path.EndsWith('/') || path.EndsWith('\\'))
+            throw new InvalidDataException("Enter a name for the C# script after the folder path.");
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (extension.Length == 0) return GodotGameplayScript.DefaultPath(path);
         if (extension == GodotGameplayScript.Extension) return path;
