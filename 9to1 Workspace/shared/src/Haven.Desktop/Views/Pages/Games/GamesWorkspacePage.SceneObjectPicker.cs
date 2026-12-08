@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Haven.Application.Games;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -22,15 +23,15 @@ internal sealed partial class GamesWorkspacePage
             new TextBlock { FontFamily = EditorInterfaceFont(_controls["component-type"]), Text = ComponentLabel(type) });
         ResetComponentPicker("3d", "Node3D");
         Input("component-query").TextChanged += (_, _) => RefilterComponentPicker();
-        Input("component-query").KeyDown += (_, args) =>
+        Input("component-query").AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             var list = Select("component-type");
-            if (args.Key != Key.Down || list.ItemCount == 0 || !list.IsEffectivelyEnabled) return;
+            if (!_showComponentDialog || args.Key != Key.Down || args.KeyModifiers != KeyModifiers.None
+                || list.ItemCount == 0 || !list.IsEffectivelyVisible || !list.IsEffectivelyEnabled || !list.Focus()) return;
             // The first result is selected only by an explicit keyboard action.
             if (list.SelectedIndex < 0) list.SelectedIndex = 0;
-            list.Focus();
             args.Handled = true;
-        };
+        }, RoutingStrategies.Tunnel);
         Select("component-category").SelectionChanged += (_, _) => RefilterComponentPicker();
         Select("component-type").SelectionChanged += (_, _) =>
         {
