@@ -84,7 +84,9 @@ public static partial class DeveloperCuiPropertyEditor
         var verified = Capture(inspection.RelativePath, revised, inspection.AuthoredId, token).Inspection;
         var changed = verified.Properties.SingleOrDefault(item => item.Name == propertyName);
         if (verified.UnavailableReason is not null || changed is not { CanEdit: true } || changed.Value != value)
-            return new(currentText, "The CUI parser could not verify the exact new literal. The original source was preserved.");
+            return new(currentText, IsGridPlacement(descriptor)
+                ? "Enter a zero-based row or column that fits the Grid with the existing span. The draft is unchanged."
+                : "The CUI parser could not verify the exact new literal. The original source was preserved.");
         token.ThrowIfCancellationRequested();
         return new(revised);
     }
@@ -122,6 +124,7 @@ public static partial class DeveloperCuiPropertyEditor
             return Refuse("This component requires a custom source adapter; only registered built-in components are editable here.");
         var type = selectedComponent.Properties.FirstOrDefault(pair => pair.Key.Equals("Type", StringComparison.OrdinalIgnoreCase)).Value as CuiLiteralValue;
         var properties = new List<DeveloperCuiInspectableProperty>();
+        bool? literalGridPlacement = null;
         foreach (var attribute in target.Attributes())
         {
             token.ThrowIfCancellationRequested();
@@ -136,6 +139,10 @@ public static partial class DeveloperCuiPropertyEditor
                 : !descriptor.IsWritable || !registry.SupportsProperty(elementDescriptor, type?.Value, descriptor) ? "This property is not a writable registered visual property."
                 : !SupportedLiteral(descriptor, attribute.Value) ? "This property's structured value requires its own editor; use source."
                 : attribute.Value.Length > MaximumPropertyCharacters ? "This literal exceeds the bounded property editor limit." : null;
+            if (reason is null && IsGridPlacement(descriptor) &&
+                (attribute.Name.LocalName != descriptor.Name ||
+                 (literalGridPlacement ??= HasLiteralGridPlacement(document, selectedComponent, target, text, token)) != true))
+                reason = "Row and Column are editable only as existing literals on a direct child of a supported Grid. Edit other placements in source.";
             properties.Add(new(attribute.Name.LocalName, attribute.Value, descriptor.LanguageType, reason is null, reason));
         }
         var textContext = TextChildEditingContext(document, selectedComponent, target);
@@ -156,6 +163,23 @@ public static partial class DeveloperCuiPropertyEditor
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)
             { Component = selectedComponent, Document = document };
+    }
+
+    private static bool IsGridPlacement(CuiRuntimePropertyDescriptor descriptor) => descriptor.Name is "Row" or "Column";
+
+    private static bool HasLiteralGridPlacement(CuiDocument document, CuiComponent component, XElement target,
+        string source, CancellationToken token)
+    {
+        if (target.Name.LocalName is not ("Text" or "Container") || target.Parent is not { } parent ||
+            parent.Name != "Container" || (string?)parent.Attribute("Type") != "Grid" ||
+            !DeveloperCuiDraftPreviewCompiler.HasLiteralGridPlacementSyntax(source, token))
+            return false;
+
+        // Bounded XML preflight excludes unsupported wrappers and admits only immediate Grid placement.
+        // The unique selected node must independently be a direct Grid child in the semantic tree.
+        var semanticParents = Descendants(document.Components).Where(candidate =>
+            candidate.Children.Any(child => ReferenceEquals(child, component))).Take(2).ToArray();
+        return semanticParents is [var semanticParent] && HasLiteralContainerLayout(semanticParent, "Grid");
     }
 
     /// <summary>A brush literal is editable only in the form the live development target accepts:
