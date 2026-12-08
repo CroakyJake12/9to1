@@ -25,6 +25,8 @@ public static class DeveloperCuiDraftPreviewCompiler
     public const int MaximumSourceLength = 256_000;
     public const int MaximumElements = 500;
     public const int MaximumDepth = 32;
+    private const int MaximumGridTracks = 32;
+    private readonly record struct GridShape(int Rows, int Columns);
     public const string SupportedSubset = "Static CUI preview supports one Page with Container and Text, fixed text, layout and hex colours. Use the default font or monospace. Up to 256,000 characters, 500 elements and 32 nested levels. Bindings, resources, imports, actions, input, media and custom controls are unavailable. This preview does not run your application.";
     private static readonly HashSet<string> Attributes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -44,7 +46,15 @@ public static class DeveloperCuiDraftPreviewCompiler
     public static bool Supports(string relativePath, string text) =>
         relativePath.EndsWith(".cui", StringComparison.OrdinalIgnoreCase) && text.Length <= MaximumSourceLength;
 
-    public static DeveloperCuiDraftPreview Compile(string relativePath, string source, CancellationToken token = default)
+    // Existing mutators deliberately keep their original static admission.
+    public static DeveloperCuiDraftPreview Compile(string relativePath, string source, CancellationToken token = default) =>
+        CompileCore(relativePath, source, admitLiteralGrid: false, token);
+
+    /// <summary>Read-only Visual rendering, never consent to mutate a Grid source document.</summary>
+    public static DeveloperCuiDraftPreview CompileForRendering(string relativePath, string source, CancellationToken token = default) =>
+        CompileCore(relativePath, source, admitLiteralGrid: true, token);
+
+    private static DeveloperCuiDraftPreview CompileCore(string relativePath, string source, bool admitLiteralGrid, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(relativePath); ArgumentNullException.ThrowIfNull(source);
         token.ThrowIfCancellationRequested();
@@ -53,7 +63,7 @@ public static class DeveloperCuiDraftPreviewCompiler
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant();
         DeveloperCuiDraftPreview Refuse(string code, string message, int line = 1, int column = 1) =>
             new(relativePath, hash, null, [new(code, CuiDiagnosticSeverity.Error, message, CuiSourceSpan.At(relativePath, line, column))]);
-        try { Preflight(source, token); }
+        try { Preflight(source, admitLiteralGrid, token); }
         catch (XmlException error) { return Refuse("DEVCP002", error.Message, Math.Max(1, error.LineNumber), Math.Max(1, error.LinePosition)); }
         catch (NotSupportedException error) { return Refuse("DEVCP003", error.Message); }
 
@@ -90,12 +100,12 @@ public static class DeveloperCuiDraftPreviewCompiler
     // A source-edit capability can check the same bounded syntax without compiling or mounting it.
     internal static bool HasStaticAuthoringSyntax(string source, CancellationToken token)
     {
-        try { Preflight(source, token); return true; }
+        try { Preflight(source, admitLiteralGrid: false, token); return true; }
         catch (XmlException) { return false; }
         catch (NotSupportedException) { return false; }
     }
 
-    private static void Preflight(string source, CancellationToken token)
+    private static void Preflight(string source, bool admitLiteralGrid, CancellationToken token)
     {
         using var input = new StringReader(source);
         using var reader = XmlReader.Create(input, new XmlReaderSettings
@@ -104,6 +114,7 @@ public static class DeveloperCuiDraftPreviewCompiler
             MaxCharactersInDocument = MaximumSourceLength, IgnoreComments = true
         });
         var count = 0; var pages = 0;
+        var gridAtDepth = admitLiteralGrid ? new GridShape?[MaximumDepth + 1] : null;
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
@@ -118,28 +129,101 @@ public static class DeveloperCuiDraftPreviewCompiler
             var element = reader.Name; var depth = reader.Depth;
             if (element == "Page" && (depth != 1 || ++pages != 1) || depth == 1 && element != "Page")
                 throw new NotSupportedException("Preview requires exactly one top-level Page.");
+            var declaredGrid = false;
+            var layouts = 0;
+            Dictionary<string, string>? gridAttributes = null;
             if (reader.MoveToFirstAttribute())
             {
                 do
                 {
                     var name = reader.Name; var value = reader.Value;
-                    if (reader.NamespaceURI.Length != 0 || (depth == 0 ? name is not ("id" or "version" or "product") : !Attributes.Contains(name)))
+                    var property = NormalizeProperty(name);
+                    var gridProperty = admitLiteralGrid && IsGridProperty(property);
+                    if (reader.NamespaceURI.Length != 0 ||
+                        (depth == 0 ? name is not ("id" or "version" or "product") : !Attributes.Contains(name) && !gridProperty))
                         throw new NotSupportedException("Unsupported preview attribute '" + name + "'. " + SupportedSubset);
                     if (value.Contains('{') || value.Contains('}'))
                         throw new NotSupportedException("Preview accepts literal attribute values only; bindings and resources require their real application host.");
-                    ValidateLiteral(element, name, value);
+                    ValidateLiteral(element, name, property, value, admitLiteralGrid);
+                    if (property == "type")
+                    {
+                        layouts++;
+                        declaredGrid |= value == "Grid";
+                    }
+                    if (gridProperty && !(gridAttributes ??= new(StringComparer.Ordinal)).TryAdd(property, value))
+                        throw new NotSupportedException("Preview Grid properties must not be repeated or aliased on the same element.");
                 } while (reader.MoveToNextAttribute());
                 reader.MoveToElement();
+            }
+            if (gridAtDepth is not null)
+            {
+                if (declaredGrid && layouts != 1)
+                    throw new NotSupportedException("Preview requires one literal Grid type per Container.");
+                var parent = depth == 0 ? null : gridAtDepth[depth - 1];
+                gridAtDepth[depth] = ValidateGrid(declaredGrid, parent, gridAttributes);
             }
         }
         if (pages != 1) throw new NotSupportedException("Preview requires exactly one top-level Page.");
     }
 
-    private static void ValidateLiteral(string element, string name, string value)
+    private static string NormalizeProperty(string name) => name.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
+
+    private static bool IsGridProperty(string property) =>
+        property is "rows" or "columns" or "rowsizes" or "columnsizes" or "row" or "column" or "rowspan" or "columnspan";
+
+    private static GridShape? ValidateGrid(bool isGrid, GridShape? parent, Dictionary<string, string>? attributes)
     {
-        var property = name.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
-        if (property == "type" && (element != "Container" || value is not ("Vertical Stack" or "Horizontal Stack" or "Wrap" or "Canvas")))
-            throw new NotSupportedException("Preview Container Type supports Vertical Stack, Horizontal Stack, Wrap and Canvas only.");
+        if (attributes is not { } literals) return isGrid ? new GridShape(1, 1) : null;
+        var rows = ReadTracks("rows", "rowsizes");
+        var columns = ReadTracks("columns", "columnsizes");
+        var row = ReadPlacement("row", 0, 0, MaximumGridTracks - 1);
+        var column = ReadPlacement("column", 0, 0, MaximumGridTracks - 1);
+        var rowSpan = ReadPlacement("rowspan", 1, 1, MaximumGridTracks);
+        var columnSpan = ReadPlacement("columnspan", 1, 1, MaximumGridTracks);
+        if (literals.Keys.Any(key => key is "row" or "column" or "rowspan" or "columnspan") &&
+            (parent is not { } bounds || row + rowSpan > bounds.Rows || column + columnSpan > bounds.Columns))
+            throw new NotSupportedException("Preview Grid placement must fit the tracks of the immediate Grid parent.");
+        return isGrid ? new GridShape(rows, columns) : null;
+
+        int ReadTracks(string count, string sizes)
+        {
+            var hasCount = literals.TryGetValue(count, out var countText);
+            var hasSizes = literals.TryGetValue(sizes, out var sizesText);
+            if (!hasCount && !hasSizes) return 1; // Same implicit one-track Grid default.
+            if (!isGrid || hasCount && hasSizes)
+                throw new NotSupportedException("Preview track declarations require a Grid and one count or track list per axis.");
+            if (hasCount) return ReadBoundedInteger(countText!, 1, MaximumGridTracks);
+            if (!CuiGridSizes.IsValid(sizesText!))
+                throw new NotSupportedException("Preview Grid tracks require canonical Auto, pixel or fr literals.");
+            // Canonical CUI owns track grammar and conversion. This pass only bounds work and size.
+            var tracks = sizesText!.Split([',', ' ', '_'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (tracks.Length > MaximumGridTracks || tracks.Any(track =>
+                !track.Equals("Auto", StringComparison.OrdinalIgnoreCase) &&
+                (!double.TryParse(track.EndsWith("fr", StringComparison.OrdinalIgnoreCase) ? track[..^2] : track,
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out var magnitude) || magnitude > 4096)))
+                throw new NotSupportedException("Preview Grid supports up to 32 tracks per axis, with sizes no greater than 4096.");
+            return tracks.Length;
+        }
+
+        int ReadPlacement(string key, int fallback, int minimum, int maximum) =>
+            literals.TryGetValue(key, out var literal) ? ReadBoundedInteger(literal, minimum, maximum) : fallback;
+
+        static int ReadBoundedInteger(string value, int minimum, int maximum)
+        {
+            if (!int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ||
+                parsed < minimum || parsed > maximum)
+                throw new NotSupportedException("Preview Grid counts, indices and spans require bounded whole-number literals.");
+            return parsed;
+        }
+    }
+
+    private static void ValidateLiteral(string element, string name, string property, string value, bool admitLiteralGrid)
+    {
+        if (property == "type" && (element != "Container" ||
+            value is not ("Vertical Stack" or "Horizontal Stack" or "Wrap" or "Canvas") && !(admitLiteralGrid && value == "Grid")))
+            throw new NotSupportedException(admitLiteralGrid
+                ? "Preview Container Type supports Vertical Stack, Horizontal Stack, Wrap, Canvas and Grid only."
+                : "Preview Container Type supports Vertical Stack, Horizontal Stack, Wrap and Canvas only.");
         if (property == "fontfamily" && value != "monospace")
             throw new NotSupportedException("Preview supports only the literal monospace font family; omit FontFamily to use the host font.");
         if (property is "foreground" or "background" or "borderbrush")

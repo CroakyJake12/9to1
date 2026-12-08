@@ -35,6 +35,97 @@ public sealed class DeveloperCuiDraftPreviewTests
         Assert.Empty(preview.Document.Variables); Assert.Empty(preview.Document.Resources);
     }
 
+    private const string StaticOverlapGrid = """
+        <Cui><Page id="page">
+          <Container id="grid" Type="Grid" RowSizes="Auto 24 1fr" Columns="2">
+            <Container id="first" Type="Vertical Stack" Row="1" Column="0" ColumnSpan="2" OverlapEffect="Hide">
+              <Text id="first-text" text="First grid child" />
+            </Container>
+            <Container id="second" Type="Vertical Stack" Row="1" Column="0" ColumnSpan="2">
+              <Text id="second-text" text="Overlapping grid child" />
+            </Container>
+          </Container>
+          <Container id="canvas" Type="Canvas" Width="100" Height="100">
+            <Container id="canvas-child" Type="Vertical Stack" Width="32" Height="32" />
+          </Container>
+        </Page></Cui>
+        """;
+
+    [Fact]
+    public void Rendering_compiles_the_same_literal_grid_and_overlap_properties_with_no_side_effects()
+    {
+        var preview = DeveloperCuiDraftPreviewCompiler.CompileForRendering("Grid.cui", StaticOverlapGrid);
+        Assert.True(preview.Succeeded, string.Join(Environment.NewLine, preview.Diagnostics));
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(StaticOverlapGrid))).ToLowerInvariant(), preview.SourceSha256);
+        var doc = preview.Document!;
+        var grid = Assert.Single(Assert.Single(doc.Components).Children, value => value.AuthoredId == "grid");
+        Assert.True(grid.TryGetLiteralAttribute("Type", out var layout)); Assert.Equal("Grid", layout);
+        Assert.True(grid.TryGetLiteralAttribute("RowSizes", out var rows)); Assert.Equal("Auto 24 1fr", rows);
+        Assert.True(grid.TryGetLiteralAttribute("Columns", out var columns)); Assert.Equal("2", columns);
+        Assert.Equal(2, grid.Children.Count);
+        Assert.All(grid.Children, child =>
+        {
+            Assert.True(child.TryGetLiteralAttribute("Row", out var row)); Assert.Equal("1", row);
+            Assert.True(child.TryGetLiteralAttribute("ColumnSpan", out var span)); Assert.Equal("2", span);
+        });
+        Assert.True(grid.Children[0].TryGetLiteralAttribute("OverlapEffect", out var overlap)); Assert.Equal("Hide", overlap);
+        Assert.Empty(doc.Imports); Assert.Empty(doc.Actions); Assert.Empty(doc.Effects); Assert.Empty(doc.Resources);
+    }
+
+    [Fact]
+    public void Rendering_admission_does_not_enlarge_static_add_remove_or_canvas_mutation()
+    {
+        const string path = "Grid.cui";
+        Assert.True(DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, StaticOverlapGrid).Succeeded);
+        Assert.False(DeveloperCuiDraftPreviewCompiler.Compile(path, StaticOverlapGrid).Succeeded);
+        var stack = DeveloperCuiPropertyEditor.Inspect(path, StaticOverlapGrid, "first");
+        Assert.False(stack.CanAddStaticLayoutChild);
+        Assert.Null(stack.RemovableLayoutDescendantCount);
+        Assert.Equal(StaticOverlapGrid, DeveloperCuiPropertyEditor.AddVerticalStackChild(stack, StaticOverlapGrid, "new", "Text").Text);
+        Assert.Equal(StaticOverlapGrid, DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(stack, StaticOverlapGrid, 1).Text);
+        var child = DeveloperCuiPropertyEditor.Inspect(path, StaticOverlapGrid, "canvas-child");
+        Assert.Equal(StaticOverlapGrid, DeveloperCuiPropertyEditor.MoveCanvasChild(child, StaticOverlapGrid, new(10, 0)).Text);
+    }
+
+    [Theory]
+    [InlineData("Rows='0'", "")]
+    [InlineData("Columns='33'", "")]
+    [InlineData("Rows='2' RowSizes='Auto Auto'", "")]
+    [InlineData("RowSizes='1* Auto'", "")]
+    [InlineData("ColumnSizes='4097fr'", "")]
+    [InlineData("RowSizes='NaN'", "")]
+    [InlineData("Rows='2'", "Row='-1'")]
+    [InlineData("Rows='2'", "Row='2'")]
+    [InlineData("Rows='2'", "Row='1' RowSpan='2'")]
+    [InlineData("Columns='2'", "ColumnSpan='0'")]
+    [InlineData("", "Column='1'")]
+    [InlineData("Rows='{Binding PrivateRows}'", "")]
+    public void Rendering_refuses_unbounded_or_out_of_grid_literals(string grid, string child)
+    {
+        var result = DeveloperCuiDraftPreviewCompiler.CompileForRendering("Grid.cui",
+            $"<Cui><Page><Container Type='Grid' {grid}><Text text='item' {child} /></Container></Page></Cui>");
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Document);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "DEVCP003");
+    }
+
+    [Fact]
+    public void Rendering_rejects_placement_on_non_grid_children_and_keeps_action_import_refusals()
+    {
+        foreach (var source in new[]
+        {
+            "<Cui><Page><Container Type='Grid'><Container Type='Vertical Stack'><Text Row='0' text='Not in Grid' /></Container></Container></Page></Cui>",
+            "<Cui><Page><Container Type='Grid' action='app.run' /></Page></Cui>",
+            "<Cui><Import Source='https://example.test/ui.cui' /><Page><Container Type='Grid' /></Page></Cui>"
+        })
+        {
+            var result = DeveloperCuiDraftPreviewCompiler.CompileForRendering("Grid.cui", source);
+            Assert.False(result.Succeeded);
+            Assert.Null(result.Document);
+            Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "DEVCP003");
+        }
+    }
+
     [Theory]
     [InlineData("<Cui><Page><Button action='app.run' /></Page></Cui>")]
     [InlineData("<Cui><Import Source='https://example.test/ui.cui' /><Page /></Cui>")]
