@@ -12,6 +12,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool _draftPreviewOpened, _draftPreviewShowDetails, _draftPreviewShowComponents, _draftPreviewShowTextTools,
         _draftPreviewInspectorProperties;
     private const double CuiDesignerWideWidth = 940;
+    // Stacked Visual already receives 3/5 of the workspace before chrome. Below
+    // this height nesting the hierarchy beneath the canvas makes both unusably short.
+    private const double MinimumStackedSplitInspectorWorkbenchHeight = 820;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
     private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, VisualSplitExplorerWidth = 1440, SingleExplorerWidth = 800;
     private const double WorkbenchExplorerWidth = 232, SplitSecondaryFraction = 0.4;
@@ -20,6 +23,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool ShowsCodeAndVisual => _workbenchPanel == "split-visual";
     private bool ShowsEditorSplit => _workbenchPanel == "split" || ShowsCodeAndVisual;
     private bool ShowsCuiVisualEditor => _workbenchPanel == "preview" || ShowsCodeAndVisual;
+    private bool NeedsFullVisualForComponents => ShowsCodeAndVisual && _workbenchWidth < SplitSideBySideWidth &&
+        _workbenchHeight < MinimumStackedSplitInspectorWorkbenchHeight;
+    private bool ShowsCuiComponentsRail => _draftPreviewShowComponents && !NeedsFullVisualForComponents;
     private bool HasCuiDesignerSource() => CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
     private double WorkbenchExplorerThreshold => ShowsCodeAndVisual ? VisualSplitExplorerWidth :
         ShowsEditorSplit ? SplitExplorerWidth : SingleExplorerWidth;
@@ -86,7 +92,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutTestSelected" => test,
             "LayoutToolsVisible" => _workbenchTools,
             "DraftPreviewShowDetails" => _draftPreviewShowDetails,
-            "DraftPreviewShowComponents" => _draftPreviewShowComponents,
+            "DraftPreviewShowComponents" => ShowsCuiComponentsRail,
             "DraftPreviewShowTextTools" => _draftPreviewShowTextTools,
             "LayoutPreviewVisible" => preview || splitVisual,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
@@ -135,7 +141,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.search-filenames" or "dev.layout.search-contents" or
-        "dev.preview.details" or "dev.preview.components" or "dev.preview.text-tools" or "dev.preview.toggle-inspector" or
+        "dev.preview.details" or "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.text-tools" or "dev.preview.toggle-inspector" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
 
@@ -185,7 +191,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.explorer-files": _workbenchExplorer = "files"; break;
                     case "dev.layout.explorer-search": _workbenchExplorer = _workbenchExplorer == "search" ? "files" : "search"; break;
                     case "dev.preview.details": _draftPreviewShowDetails = !_draftPreviewShowDetails; break;
-                    case "dev.preview.components": _draftPreviewShowComponents = !_draftPreviewShowComponents; break;
+                    case "dev.preview.components":
+                        if (!NeedsFullVisualForComponents) _draftPreviewShowComponents = !_draftPreviewShowComponents;
+                        break;
+                    case "dev.preview.open-components-full":
+                        if (!NeedsFullVisualForComponents || !HasCuiDesignerSource()) break;
+                        _workbenchPanel = "preview";
+                        _workbenchTools = false;
+                        _draftPreviewOpened = true;
+                        _draftPreviewShowComponents = true;
+                        break;
                     case "dev.preview.text-tools": _draftPreviewShowTextTools = !_draftPreviewShowTextTools; break;
                     case "dev.preview.toggle-inspector":
                         if (ShowsCuiVisualEditor && CuiDesignerViewportWidth < CuiDesignerWideWidth &&
@@ -212,15 +227,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // Opening Visual is an explicit request to render the current in-memory
         // draft, regardless of the preference for subsequent automatic refreshes.
         // Preserve a current rendering and never bypass Pause.
-        if (command is "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.split-visual")
+        if (command is "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.split-visual" or "dev.preview.open-components-full")
         {
             if (ShowsCuiVisualEditor && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&
                 IsActionAvailable("dev.preview-cui-draft") == true)
                 await DispatchCuiPreviewAsync(token);
-            if (ShowsCuiVisualEditor && _draftPreviewShowComponents)
+            if (ShowsCuiVisualEditor && ShowsCuiComponentsRail)
                 await PopulateVisibleCuiOutlineAsync(token);
         }
-        else if (command == "dev.preview.components" && _draftPreviewShowComponents)
+        else if (command == "dev.preview.components" && ShowsCuiComponentsRail)
             await PopulateVisibleCuiOutlineAsync(token);
     }
 

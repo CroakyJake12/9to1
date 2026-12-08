@@ -99,7 +99,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 positionDelta = new Point((stop.X - start.X) * 100 / canvas.Panel.Bounds.Width,
                     (stop.Y - start.Y) * 100 / canvas.Panel.Bounds.Height);
             if (direct is not null && positionDelta is null) return;
-            if (!_draftPreviewShowComponents)
+            // Selection and move remain real in compact split. Only the explicitly
+            // labelled Components action may change the user's editor layout.
+            if (!ShowsCuiComponentsRail && !NeedsFullVisualForComponents)
                 await DispatchWorkbenchLayout("dev.preview.components", token);
             if (CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
                 !ReferenceEquals(CurrentCuiAnalysis(), outline) || IsActionAvailable("dev.go-to-cui-element") != true)
@@ -150,7 +152,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var hasSource = HasCuiDesignerSource();
         var designerWidth = CuiDesignerViewportWidth;
         var wide = designerWidth >= CuiDesignerWideWidth;
-        var showRail = hasSource && _draftPreviewShowComponents;
+        var showRail = hasSource && ShowsCuiComponentsRail;
         var retainedForSource = HasMountedCuiPreviewForCurrentSource();
         var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
         var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
@@ -160,6 +162,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
         value = path switch
         {
             "CuiDraftPreviewHasSource" => hasSource,
+            "CuiDraftPreviewShowInlineComponents" => hasSource && !NeedsFullVisualForComponents,
+            "CuiDraftPreviewShowFullComponents" => hasSource && NeedsFullVisualForComponents,
+            "CuiDraftPreviewPickHint" => NeedsFullVisualForComponents
+                ? "Select on the canvas. Open components in Visual to inspect and add."
+                : "Select on the canvas or in Components.",
             "CuiDraftPreviewNeedsOutline" => hasSource && CurrentCuiAnalysis() is null,
             "CuiDraftPreviewHasDiagnostics" => attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
             "CuiDraftPreviewShowScene" => !ShowsSavedLandingInVisual() && retainedForSource,
