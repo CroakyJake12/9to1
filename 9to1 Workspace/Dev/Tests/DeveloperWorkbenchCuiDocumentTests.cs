@@ -133,6 +133,25 @@ public sealed class DeveloperWorkbenchCuiDocumentTests
     }
 
     [Fact]
+    public void Console_links_follow_the_saved_task_route_without_exposing_manual_ad_hoc_commands()
+    {
+        var nodes = Descendants(DeveloperWorkbenchCuiDocument.Load().Components).ToArray();
+        foreach (var (linkId, commandId) in new[]
+        {
+            ("dev-terminal-open-tasks", "dev-terminal-run"),
+            ("dev-tests-open-tasks", "dev-test-run")
+        })
+        {
+            var link = Assert.Single(nodes, node => node.Name == linkId);
+            Assert.Equal("dev.layout.tasks", Assert.Single(link.Actions.Values).Name);
+            var savedGroup = Assert.Single(nodes, node => node.Children.Any(child => child.Name == linkId));
+            var adHocGroup = Assert.Single(nodes, node => node.Children.Any(child => child.Name == commandId));
+            Assert.Contains(savedGroup.Properties.Values, value => value is CuiBindingValue binding && binding.Path == "LayoutSavedCommands");
+            Assert.Contains(adHocGroup.Properties.Values, value => value is CuiBindingValue binding && binding.Path == "LayoutAdHocCommands");
+        }
+    }
+
+    [Fact]
     public void Maintained_document_parses_and_exposes_all_real_project_editor_and_command_actions()
     {
         var document = DeveloperWorkbenchCuiDocument.Load();
@@ -156,7 +175,7 @@ public sealed class DeveloperWorkbenchCuiDocumentTests
             "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project",
             "dev.layout.explorer-search", "dev.layout.search-filenames", "dev.layout.search-contents", "dev.layout.explorer-create",
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
-            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
             "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
             "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit", "dev.preview.open-components-full", "dev.preview.stack-tools", "dev.add-cui-stack-child", "dev.preview.canvas-tools", "dev.add-cui-canvas-child"];

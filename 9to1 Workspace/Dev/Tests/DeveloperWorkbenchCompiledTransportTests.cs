@@ -108,7 +108,7 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project",
             "dev.layout.explorer-search", "dev.layout.search-filenames", "dev.layout.search-contents", "dev.layout.explorer-create",
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
-            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
             "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
             "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit", "dev.preview.open-components-full", "dev.preview.stack-tools", "dev.add-cui-stack-child", "dev.preview.canvas-tools", "dev.add-cui-canvas-child"];
@@ -145,7 +145,7 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project",
             "dev.layout.explorer-search", "dev.layout.search-filenames", "dev.layout.search-contents", "dev.layout.explorer-create",
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
-            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
             "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
             "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit", "dev.preview.open-components-full", "dev.preview.stack-tools", "dev.add-cui-stack-child", "dev.preview.canvas-tools", "dev.add-cui-canvas-child"];
