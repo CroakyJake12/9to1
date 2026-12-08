@@ -128,6 +128,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutProblemsSelected" => outputVisible && _workbenchOutput == "problems",
             "LayoutTerminalSelected" => outputVisible && _workbenchOutput == "terminal",
             "LayoutTestsSelected" => outputVisible && _workbenchOutput == "tests",
+            "LayoutAdHocCommands" => !_manual,
+            "LayoutSavedCommands" => _manual,
             "LayoutTasksSelected" => outputVisible && _workbenchOutput == "tasks",
             "LayoutProcessVisible" => _workbenchOutput is "output" or "terminal" or "tests",
             "LayoutFindVisible" => _workbenchFind,

@@ -551,14 +551,23 @@
           </Container>
           <Container Type="Vertical Stack" id="dev-output-content" CellGap="8" Height="{Binding LayoutOutputHeight}" IsVisible="{Binding LayoutOutputVisible}" VerticalScrolling="True" HorizontalScrolling="False" Padding="20 12">
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutTerminalSelected}">
-              <Text text="Terminal &amp; Test Execution" font-size="16" font-weight="700" Margin="0 4 0 0" />
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutSavedCommands}">
+                <Text text="Run a saved command" FontSize="16" FontRole="SectionTitle" />
+                <Text text="Choose a command in Tasks. You can review it before running it." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="dev-terminal-open-tasks" Action="dev.layout.tasks" Content="Open Tasks" HorizontalAlignment="Left" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding LayoutAdHocCommands}">
                 <Input id="dev-terminal-command" placeholdertext="Explicit command in this project" accessible-name="Terminal command" Type="Text" Value="{Binding Command}" Column="0" FontSize="12" FontFamily="monospace" MinHeight="36" />
                 <Button id="dev-terminal-run" action="dev.run-command" content="Run command" Column="1" />
               </Container>
             </Container>
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutTestsSelected}">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutSavedCommands}">
+                <Text text="Run a project test" FontSize="16" FontRole="SectionTitle" />
+                <Text text="Open Tasks to choose a saved test or create one." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="dev-tests-open-tasks" Action="dev.layout.tasks" Content="Open Tasks" HorizontalAlignment="Left" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding LayoutAdHocCommands}">
                 <Input id="dev-test-command" placeholdertext="Explicit test command" accessible-name="Test command" Type="Text" Value="{Binding TestCommand}" Column="0" />
                 <Button id="dev-test-run" action="dev.run-tests" content="Run tests" Column="1" />
               </Container>
