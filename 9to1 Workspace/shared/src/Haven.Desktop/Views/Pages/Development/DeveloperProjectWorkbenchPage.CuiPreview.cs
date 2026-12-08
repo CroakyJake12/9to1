@@ -14,7 +14,8 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private const int MaximumPreviewScenes = 128;
-    private sealed record CanvasDragVisual(Control Item, CuiRelativeCanvasPanel Panel, Point Anchor);
+    private sealed record CanvasDragVisual(Control Item, CuiRelativeCanvasPanel Panel, Point Anchor,
+        Rect PanelFrame, Rect ItemFrame, Size OverlaySize);
     private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene,
         CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual);
 
@@ -110,19 +111,23 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 .GroupBy(node => node.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
             if (FindCuiCanvasItem(PickCuiPreviewComponent(scene, overlay, origin, named.ContainsKey)) is { } direct &&
-                direct.Item.Name is { } id && named.TryGetValue(id, out var node))
+                direct.Item.Name is { } id && named.TryGetValue(id, out var node) &&
+                PreviewFrame(direct.Panel, overlay) is { } panelFrame && PreviewFrame(direct.Item, overlay) is { } itemFrame)
             {
                 var anchor = CuiCanvasCoordinates.DefaultAnchor;
                 var positions = node.Properties.Where(pair => pair.Key.Equals("Position", StringComparison.OrdinalIgnoreCase))
                     .Select(pair => pair.Value).Take(2).ToArray();
                 if (positions.Length == 0 || positions is [CuiLiteralValue literal] && CuiCanvasCoordinates.TryParse(literal.Value, out anchor))
-                    visual = new(direct.Item, direct.Panel, anchor);
+                    visual = new(direct.Item, direct.Panel, anchor, panelFrame, itemFrame, overlay.Bounds.Size);
             }
         }
         var root = TopLevel.GetTopLevel(overlay);
-        _canvasPress = new(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual);
+        var press = new CanvasPress(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual);
+        _canvasPress = press;
         if (root is not null) root.AddHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
+        if (visual is not null) overlay.LayoutUpdated += CancelStaleCuiCanvasGestureOnLayout;
         args.Pointer.Capture(overlay);
+        if (!ReferenceEquals(args.Pointer.Captured, overlay)) EndCuiCanvasGesture(press, releaseCapture: false);
         args.Handled = true;
     }
 
@@ -130,12 +135,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (_canvasPress is not { } press || !ReferenceEquals(sender, press.Overlay) ||
             !ReferenceEquals(args.Pointer, press.Pointer)) return;
-        if (!IsCurrentCuiCanvasGesture(press)) { EndCuiCanvasGesture(press); return; }
+        if (!IsCurrentCuiCanvasGesture(press) || !HasOriginalCuiCanvasGeometry(press)) { EndCuiCanvasGesture(press); return; }
         var overlay = press.Overlay;
         var end = args.GetPosition(overlay);
         if (press.DragVisual is not { } visual || !IsCuiCanvasDrag(press, end) ||
-            GetCuiCanvasDelta(overlay, visual.Panel, press.Position, end) is not { } delta ||
-            visual.Item.TranslatePoint(default, overlay) is not { } itemStart)
+            GetCuiCanvasDelta(overlay, visual.Panel, press.Position, end) is not { } delta)
         {
             overlay.ShowGuide(null);
             return;
@@ -145,23 +149,51 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var nextX = Math.Clamp(anchor.X + delta.X, 0, 100);
         var nextY = Math.Clamp(anchor.Y + delta.Y, 0, 100);
         var size = visual.Panel.Bounds.Size;
-        var offset = new Vector((nextX - anchor.X) * size.Width / 100, (nextY - anchor.Y) * size.Height / 100);
-        overlay.ShowGuide(new Rect(itemStart + offset, visual.Item.Bounds.Size));
+        var position = new Point(nextX * size.Width / 100, nextY * size.Height / 100);
+        var origin = new Point(anchor.X * size.Width / 100, anchor.Y * size.Height / 100);
+        if (visual.Panel.TranslatePoint(position, overlay) is { } moved && visual.Panel.TranslatePoint(origin, overlay) is { } start)
+            overlay.ShowGuide(new Rect(visual.ItemFrame.Position + (moved - start), visual.ItemFrame.Size));
+        else overlay.ShowGuide(null);
         args.Handled = true;
     }
 
     private void CancelCuiCanvasGestureOnEscape(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Escape || _canvasPress is not { } press || !ReferenceEquals(sender, press.KeyRoot)) return;
+        if (args.Key != Avalonia.Input.Key.Escape || _canvasPress is not { } press || !ReferenceEquals(sender, press.KeyRoot)) return;
         EndCuiCanvasGesture(press);
         args.Handled = true;
     }
+
+    private void CancelStaleCuiCanvasGestureOnLayout(object? sender, EventArgs args)
+    {
+        if (_canvasPress is { } press && (!IsCurrentCuiCanvasGesture(press) || !HasOriginalCuiCanvasGeometry(press)))
+            EndCuiCanvasGesture(press);
+    }
+
+    private void CancelPendingCuiCanvasGesture()
+    {
+        if (_canvasPress is { } press) EndCuiCanvasGesture(press);
+    }
+
+    private static Rect? PreviewFrame(Control control, Control overlay)
+    {
+        var size = control.Bounds.Size;
+        return control.TranslatePoint(default, overlay) is { } start &&
+            control.TranslatePoint(new Point(size.Width, size.Height), overlay) is { } end
+            ? new Rect(start, end) : null;
+    }
+
+    private static bool HasOriginalCuiCanvasGeometry(CanvasPress press) => press.DragVisual is not { } visual ||
+        press.Overlay.Bounds.Size == visual.OverlaySize &&
+        PreviewFrame(visual.Panel, press.Overlay) == visual.PanelFrame &&
+        PreviewFrame(visual.Item, press.Overlay) == visual.ItemFrame;
 
     private void EndCuiCanvasGesture(CanvasPress press, bool releaseCapture = true)
     {
         if (!ReferenceEquals(_canvasPress, press)) return;
         _canvasPress = null;
         press.KeyRoot?.RemoveHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape);
+        press.Overlay.LayoutUpdated -= CancelStaleCuiCanvasGestureOnLayout;
         press.Overlay.ShowGuide(null);
         if (releaseCapture && ReferenceEquals(press.Pointer.Captured, press.Overlay)) press.Pointer.Capture(null);
     }
@@ -171,16 +203,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (sender is not CanvasGestureOverlay overlay || args.InitialPressMouseButton != MouseButton.Left ||
             _canvasPress is not { } press || !ReferenceEquals(press.Overlay, overlay) || !ReferenceEquals(press.Pointer, args.Pointer))
             return;
+        var geometryCurrent = HasOriginalCuiCanvasGeometry(press);
         EndCuiCanvasGesture(press);
         args.Handled = true;
-        if (!IsCurrentCuiCanvasGesture(press)) return;
+        if (!geometryCurrent || !IsCurrentCuiCanvasGesture(press)) return;
         var end = args.GetPosition(overlay);
         var drag = IsCuiCanvasDrag(press, end);
         var token = _businessToken;
         try
         {
             await PopulateVisibleCuiOutlineAsync(token);
-            if (!IsCurrentCuiCanvasGesture(press) || CurrentCuiAnalysis() is not { } outline) return;
+            if (!IsCurrentCuiCanvasGesture(press) || !HasOriginalCuiCanvasGeometry(press) || CurrentCuiAnalysis() is not { } outline) return;
             var ids = outline.Outline.Select((item, index) => (item.AuthoredId, Index: index))
                 .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
                 .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
@@ -222,7 +255,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI canvas gesture failed: {0}", error); }
     }
 
-    private bool IsCurrentCuiCanvasGesture(CanvasPress press) => ShowsCuiVisualEditor && !_pending &&
+    private bool IsCurrentCuiCanvasGesture(CanvasPress press) => _active && !_work.IsRetiring && ShowsCuiVisualEditor && !_pending &&
         CurrentSourceTab()?.Id == press.TabId && CurrentDraftRevision() == press.Revision &&
         IsCurrentCuiPreviewMounted() && ReferenceEquals(_cuiPreviewHost?.Content, press.Scene);
 
@@ -367,6 +400,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             CaptureCuiLiveReloadDraftLocked();
             intent = _cuiLiveReload!.BuildNow();
             if (intent.Decision != DeveloperLiveReloadDecision.BuildNow) return ValueTask.CompletedTask;
+            CancelPendingCuiCanvasGesture();
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; path = tab.Path; text = CurrentEditorText();
             slot = _cuiPreviewSlot; _pending = true;
         }

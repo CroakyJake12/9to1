@@ -156,6 +156,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             lock (_gate)
             {
                 if (IsActionAvailable(command) != true) throw new InvalidOperationException("The project view is no longer available.");
+                CancelPendingCuiCanvasGesture();
                 switch (command)
                 {
                     case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
