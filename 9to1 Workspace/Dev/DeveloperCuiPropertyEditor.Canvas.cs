@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using CakeOS.Cui;
@@ -30,6 +31,66 @@ public static partial class DeveloperCuiPropertyEditor
         var semanticCount = component.Properties.Keys.Count(IsCanvasPosition);
         return count == 0 && semanticCount == 0 ||
             count == 1 && semanticCount == 1 && properties.Count(property => IsCanvasPosition(property.Name) && property.CanEdit) == 1;
+    }
+
+    private static bool IsRuntimeProperty(string name, string property) =>
+        CuiControlRegistry.Default.TryGetProperty(name, out var descriptor) && descriptor.Name == property;
+
+    private static DeveloperCuiInspectableProperty? CanvasDimension(
+        IReadOnlyList<DeveloperCuiInspectableProperty> properties, string name) =>
+        properties.SingleOrDefault(property => property.CanEdit && IsRuntimeProperty(property.Name, name));
+
+    private static Avalonia.Size? ResolveCanvasResizeSize(CuiComponent component, XElement target,
+        IReadOnlyList<DeveloperCuiInspectableProperty> properties)
+    {
+        if (target.Name != "Container" || !string.Equals(component.Type, "Container", StringComparison.OrdinalIgnoreCase) ||
+            component.Properties.Keys.Any(name => IsRuntimeProperty(name, "MinWidth") || IsRuntimeProperty(name, "MaxWidth") ||
+                IsRuntimeProperty(name, "MinHeight") || IsRuntimeProperty(name, "MaxHeight")))
+            return null;
+        var width = CanvasDimension(properties, "Width");
+        var height = CanvasDimension(properties, "Height");
+        if (width is null || height is null || !IsValidCanvasDimension(width.Value) || !IsValidCanvasDimension(height.Value))
+            return null;
+        return new(double.Parse(width.Value, CultureInfo.InvariantCulture), double.Parse(height.Value, CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Produce one draft containing both verified literal dimensions or return the
+    /// original unchanged. Intermediate drafts have no publication, recovery or undo lifetime.</summary>
+    public static DeveloperCuiPropertyChange ResizeCanvasChild(DeveloperCuiPropertyInspection inspection,
+        string currentText, Avalonia.Size size, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Hash(currentText) != inspection.ContentSha256)
+            return new(currentText, "The source changed. Select the current Canvas item before resizing it.");
+        var width = FormattableString.Invariant($"{size.Width:0.###}");
+        var height = FormattableString.Invariant($"{size.Height:0.###}");
+        if (size.Width is < MinimumCanvasDimension or > MaximumCanvasDimension ||
+            size.Height is < MinimumCanvasDimension or > MaximumCanvasDimension ||
+            !IsValidCanvasDimension(width) || !IsValidCanvasDimension(height))
+            return new(currentText, "Width and height must be finite and within the supported Canvas size range.");
+        var fresh = Capture(inspection.RelativePath, currentText, inspection.AuthoredId, token);
+        if (fresh.Inspection.CanvasResizeSize is not { } previousSize ||
+            CanvasDimension(fresh.Inspection.Properties, "Width") is not { } widthProperty ||
+            CanvasDimension(fresh.Inspection.Properties, "Height") is not { } heightProperty)
+            return new(currentText, "Resize requires a uniquely named, explicitly sized Container inside a literal Canvas.");
+        // Keep untouched axes byte-exact even if their authored number has more precision.
+        if (size.Width == previousSize.Width) width = widthProperty.Value;
+        if (size.Height == previousSize.Height) height = heightProperty.Value;
+        var resized = Change(fresh.Inspection, currentText, widthProperty.Name, width, token);
+        if (resized.Error is not null) return new(currentText, resized.Error);
+        var intermediate = resized.Text == currentText
+            ? fresh.Inspection : Inspect(inspection.RelativePath, resized.Text, inspection.AuthoredId, token);
+        var completed = Change(intermediate, resized.Text, heightProperty.Name, height, token);
+        if (completed.Error is not null) return new(currentText, completed.Error);
+        if (completed.Text == currentText) return new(currentText);
+
+        var preview = DeveloperCuiDraftPreviewCompiler.Compile(inspection.RelativePath, completed.Text, token);
+        var selected = preview.Document is { } document ? Descendants(document.Components)
+            .SingleOrDefault(node => node.AuthoredId == inspection.AuthoredId) : null;
+        if (!preview.Succeeded || selected is null || !selected.TryGetLiteralAttribute(widthProperty.Name, out var compiledWidth) ||
+            compiledWidth != width || !selected.TryGetLiteralAttribute(heightProperty.Name, out var compiledHeight) || compiledHeight != height)
+            return new(currentText, "The static preview could not verify both exact sizes. The draft is unchanged.");
+        return completed;
     }
 
     public static DeveloperCuiPropertyChange MoveCanvasChild(DeveloperCuiPropertyInspection inspection,

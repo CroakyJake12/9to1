@@ -7,6 +7,52 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Canvas_resize_preserves_position_and_every_byte_except_both_original_size_values()
+    {
+        const string path = "UI/Main.cui";
+        const string source = """
+            <Cui><Page id="layout"><Container Type="Canvas" id="parent">
+              <!-- preserve formatting, casing and anchor -->
+              <Container id="group" Type="Canvas" width = '320.00' Height="200" Position='26.5, 70' />
+            </Container></Page></Cui>
+            """;
+        var selected = DeveloperCuiPropertyEditor.Inspect(path, source, "group");
+        Assert.Equal(new Avalonia.Size(320, 200), selected.CanvasResizeSize!.Value);
+        var updated = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source, new(425.5, 260));
+        Assert.Null(updated.Error);
+        Assert.Equal(source.Replace("'320.00'", "'425.5'").Replace("Height=\"200\"", "Height=\"260\""), updated.Text);
+        var oneAxis = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source, new(320, 260));
+        Assert.Null(oneAxis.Error);
+        Assert.Equal(source.Replace("Height=\"200\"", "Height=\"260\""), oneAxis.Text);
+        var stale = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source + "\n", new(350, 180));
+        Assert.NotNull(stale.Error);
+        Assert.Equal(source + "\n", stale.Text);
+        var invalid = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source, new(350, 12));
+        Assert.NotNull(invalid.Error);
+        Assert.Equal(source, invalid.Text);
+    }
+
+    [Theory]
+    [InlineData("Width='320'")]
+    [InlineData("Width='320' Height='{Binding Size}'")]
+    [InlineData("Width='320' Height='200' MaxWidth='400'")]
+    [InlineData("Width='320' Height='200' Position='{Binding Anchor}'")]
+    public void Canvas_resize_refuses_missing_bound_or_constrained_size_without_editing_either_axis(string attributes)
+    {
+        const string path = "UI/Main.cui";
+        var source = $$"""
+            <Cui><Page id="layout"><Container Type="Canvas" id="parent">
+              <Container id="group" Type="Canvas" {{attributes}} />
+            </Container></Page></Cui>
+            """;
+        var selected = DeveloperCuiPropertyEditor.Inspect(path, source, "group");
+        Assert.Null(selected.CanvasResizeSize);
+        var updated = DeveloperCuiPropertyEditor.ResizeCanvasChild(selected, source, new(425, 260));
+        Assert.NotNull(updated.Error);
+        Assert.Equal(source, updated.Text);
+    }
+
+    [Fact]
     public void Canvas_insertion_uses_exact_logical_bounds_and_an_editable_outline_without_dummy_children()
     {
         const string prefix = "<Cui>\r\n<Page id='page'><Container id='parent' Type='Canvas'>\r\n<!-- keep -->";

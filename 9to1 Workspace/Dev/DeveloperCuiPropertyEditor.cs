@@ -14,6 +14,7 @@ public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath
     string ComponentType, IReadOnlyList<DeveloperCuiInspectableProperty> Properties, string? UnavailableReason)
 {
     public bool CanDragCanvasChild { get; init; }
+    public Avalonia.Size? CanvasResizeSize { get; init; }
     public bool CanAddTextChild { get; init; }
     public bool CanAddStaticLayoutChild { get; init; }
     public bool CanAddVerticalStackChild => CanAddStaticLayoutChild;
@@ -141,8 +142,10 @@ public static partial class DeveloperCuiPropertyEditor
         var canMoveDown = textContext is { } down && down.Index + 1 < down.Parent.Children.Count &&
             SimpleLiteralText(down.Parent.Children[down.Index + 1], down.Elements[down.Index + 1]);
         var canAddStaticLayoutChild = CanAddStaticLayoutChild(selectedComponent, text, token);
+        var canDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties);
         return new(new(Guid.NewGuid(), path, hash, authoredId, selectedComponent.Type, Array.AsReadOnly(properties.ToArray()), null)
-            { CanDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties),
+            { CanDragCanvasChild = canDragCanvasChild,
+                CanvasResizeSize = canDragCanvasChild ? ResolveCanvasResizeSize(selectedComponent, target, properties) : null,
                 CanAddTextChild = canAddStaticLayoutChild || SupportsTextChild(selectedComponent) &&
                     IsBasicAuthoringContext(document, selectedComponent),
                 CanAddStaticLayoutChild = canAddStaticLayoutChild,
