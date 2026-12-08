@@ -8,6 +8,7 @@ public sealed record DeveloperManualStageObservation(DeveloperProjectReference P
     long SavedTaskRevision, string StageId, DeveloperBuildStageKind StageKind, string DefinitionSha256, Guid? OperationId,
     ProcessResult? Process, WorkspaceToolPhysicalOutcome? PhysicalOutcome, bool CleanupCompleted, IReadOnlyList<Exception> OriginalErrors)
 {
+    public bool ReviewDeclined { get; init; }
     public bool ProcessSucceeded => CleanupCompleted && OriginalErrors.Count == 0 && Process is { ExitCode: 0, TimedOut: false } &&
         PhysicalOutcome is { OutcomeUnknown: false, OriginalErrors.Count: 0, Effects.Count: 1 } outcome &&
         outcome.Effects[0] is { Kind: WorkspaceToolEffectKind.ProcessStart, Admitted: true, EffectKnown: true, TerminalOutcomeKnown: true, ExitCode: 0 };
@@ -41,7 +42,8 @@ public sealed partial class DeveloperManualProjectProcessOwner
     {
         var result = await original.ConfigureAwait(false);
         return new(project.Reference, selected.Task.TaskId, selected.Task.Revision, selected.Stage.StageId, selected.Stage.Kind,
-            selected.DefinitionSha256, result.OperationId, result.Process, result.PhysicalOutcome, result.CleanupCompleted, result.OriginalErrors);
+            selected.DefinitionSha256, result.OperationId, result.Process, result.PhysicalOutcome, result.CleanupCompleted, result.OriginalErrors)
+        { ReviewDeclined = result.ReviewDeclined && result.CleanupCompleted && result.OriginalErrors.Count == 0 };
     }
     private sealed class StageRequest(DeveloperSavedStageChoice selected) : ManualRequest
     {
@@ -58,7 +60,7 @@ public sealed partial class DeveloperManualProjectProcessOwner
         internal override string CanonicalRoot => value.CanonicalRoot;
         internal override string Command => value.Command;
         internal override int TimeoutSeconds => value.TimeoutSeconds;
-        internal override Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
+        internal Task<DeveloperOriginalManualStageAdmissionResult> AcquireStageAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
             => source is IDeveloperProjectOriginalManualStageAdmissionSource stage ? stage.AcquireOriginalManualStageAsync(value, token)
                 : throw new NotSupportedException("The configured process provider cannot run saved stages.");
     }

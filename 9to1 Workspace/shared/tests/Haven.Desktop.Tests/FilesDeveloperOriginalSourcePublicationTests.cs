@@ -1246,16 +1246,19 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }, canonicalSavedProject: true);
 
     [LinuxPublicationFact]
-    public Task Manual_saved_stage_declined_review_has_no_process_or_permission_substitution() => Run(async rig =>
+    public Task Manual_saved_test_declined_review_settles_without_effect_or_retained_close_error() => Run(async rig =>
     {
         await rig.ConfigureSavedStagesAsync();
-        var selected = Assert.Single(DeveloperSavedStageSelection.Observe(rig.Saved).Value!, choice => choice.Stage.StageId == "compile");
+        var selected = Assert.Single(DeveloperSavedStageSelection.Observe(rig.Saved).Value!, choice => choice.Stage.StageId == "test");
         var operation = rig.Keep(rig.ProcessOwner.RunStageAsync(rig.Saved, selected, body => body(), rig.Token));
         await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
-        await rig.DecideNextAsync(operation, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Decline);
+        var request = await rig.DecideNextAsync(operation, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Decline);
         var observed = await operation;
-        Assert.False(observed.ProcessSucceeded); Assert.Null(observed.Process); Assert.Null(observed.PhysicalOutcome); Assert.NotEmpty(observed.OriginalErrors);
-        foreach (var error in observed.OriginalErrors) { Assert.All(OriginalLeaves(error), cause => Assert.IsType<UnauthorizedAccessException>(cause)); rig.Expect(error); }
+        Assert.True(observed.ReviewDeclined); Assert.True(observed.CleanupCompleted);
+        Assert.False(observed.ProcessSucceeded); Assert.Null(observed.OperationId);
+        Assert.Null(observed.Process); Assert.Null(observed.PhysicalOutcome); Assert.Empty(observed.OriginalErrors);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Keep(rig.Home.Permissions.ReadRequestObservationAsync(request.RequestId, rig.Token)))!.State);
         Assert.False(File.Exists(Path.Combine(rig.ProjectRoot, "stage-built.txt")));
         Assert.Single(rig.Decisions, item => item.Scope.ActionName == HomeDeveloperManualProjectExecutionAdmissionSource.RunAction);
     }, canonicalSavedProject: true);
@@ -1283,7 +1286,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             selected.Task.TaskId, selected.Task.Revision, selected.Stage.StageId, selected.DefinitionSha256, rig.Token));
         var acquisition = rig.Keep(((IDeveloperProjectOriginalManualStageAdmissionSource)rig.Runs).AcquireOriginalManualStageAsync(binding, rig.Token));
         var request = await rig.DecideNextAsync(acquisition, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Accept);
-        var admission = await acquisition; Assert.Null(admission.OriginalFence.OriginalAttempt); rig.AssertGenuineManualComposition(admission.OriginalFence);
+        var admission = Assert.IsType<DeveloperOriginalManualStageAdmissionResult.Admitted>(await acquisition).Admission;
+        Assert.Null(admission.OriginalFence.OriginalAttempt); rig.AssertGenuineManualComposition(admission.OriginalFence);
         var document = JsonNode.Parse(await File.ReadAllTextAsync(rig.SavedMetadataPath, rig.Token))!;
         document["workspace"]!["tasks"]![0]!["stages"]![0]!["command"] = "printf substitute > stage-built.txt";
         await File.WriteAllTextAsync(rig.SavedMetadataPath, document.ToJsonString(), rig.Token);

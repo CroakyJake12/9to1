@@ -5,13 +5,14 @@ namespace HavenOS.Home.Core;
 
 public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource : IDeveloperProjectOriginalManualStageAdmissionSource
 {
-    public Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireOriginalManualStageAsync(IDeveloperProjectOriginalManualStageBinding binding, CancellationToken token)
+    public Task<DeveloperOriginalManualStageAdmissionResult> AcquireOriginalManualStageAsync(IDeveloperProjectOriginalManualStageBinding binding, CancellationToken token)
         => AcquireManualProcessAsync(new StageBinding(binding), token);
 
     private sealed class StageBinding(IDeveloperProjectOriginalManualStageBinding value) : ProcessBinding
     {
         private static IDeveloperProjectOriginalManualStageSource StageFiles(IDeveloperProjectOriginalManualExecutionSource files) =>
             files as IDeveloperProjectOriginalManualStageSource ?? throw new NotSupportedException("The configured Files owner cannot issue saved-stage execution.");
+        internal bool SupportsSettledDecline => StringComparer.Ordinal.Equals(value.StageKind, "Test");
         internal override object Original => value;
         internal override string CanonicalRoot => value.CanonicalRoot;
         internal override AuthenticatedResourceActor OriginalActor => value.OriginalActor;

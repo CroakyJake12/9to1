@@ -34,8 +34,16 @@ public interface IDeveloperProjectOriginalManualStageSource
         IDeveloperWorkspaceOriginalExecutionCommitPin samePin);
 }
 
+// Only an exact, settled Home user decline carries no executable admission.
+public abstract record DeveloperOriginalManualStageAdmissionResult
+{
+    private DeveloperOriginalManualStageAdmissionResult() { }
+    public sealed record Admitted(IDeveloperProjectOriginalManualExecutionAdmission Admission) : DeveloperOriginalManualStageAdmissionResult;
+    public sealed record Declined : DeveloperOriginalManualStageAdmissionResult;
+}
+
 public interface IDeveloperProjectOriginalManualStageAdmissionSource
 {
-    Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireOriginalManualStageAsync(
+    Task<DeveloperOriginalManualStageAdmissionResult> AcquireOriginalManualStageAsync(
         IDeveloperProjectOriginalManualStageBinding sameBinding, CancellationToken token);
 }

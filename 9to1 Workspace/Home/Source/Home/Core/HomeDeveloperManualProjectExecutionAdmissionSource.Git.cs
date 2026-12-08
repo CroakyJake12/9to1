@@ -6,7 +6,7 @@ namespace HavenOS.Home.Core;
 public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource : IDeveloperProjectOriginalManualGitAdmissionSource
 {
     public Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireOriginalManualGitAsync(IDeveloperProjectOriginalManualGitBinding binding, CancellationToken token)
-        => AcquireManualProcessAsync(new GitBinding(binding), token);
+        => AcquireAdmittedManualProcessAsync(new GitBinding(binding), token);
 
     // The common private adapter preserves the two real public identity domains. A Git
     // operation never supplies or pretends to be a Console RunConfiguration.

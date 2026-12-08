@@ -40,8 +40,13 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
         foreach (var run in runs) run.DemandExternalJoin();
     }
     public Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireOriginalManualExecutionAsync(
-        IDeveloperProjectOriginalManualExecutionBinding binding, CancellationToken token) => AcquireManualProcessAsync(new ConsoleBinding(binding), token);
-    private Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireManualProcessAsync(ProcessBinding binding, CancellationToken token)
+        IDeveloperProjectOriginalManualExecutionBinding binding, CancellationToken token) =>
+        AcquireAdmittedManualProcessAsync(new ConsoleBinding(binding), token);
+    private async Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAdmittedManualProcessAsync(
+        ProcessBinding binding, CancellationToken token) =>
+        (await AcquireManualProcessAsync(binding, token).ConfigureAwait(false)) is DeveloperOriginalManualStageAdmissionResult.Admitted admitted
+            ? admitted.Admission : throw new InvalidOperationException("Unexpected saved-stage result for a console operation.");
+    private Task<DeveloperOriginalManualStageAdmissionResult> AcquireManualProcessAsync(ProcessBinding binding, CancellationToken token)
     {
         DemandExternalOriginalManualExecutionJoin();
         lock (_sync)
@@ -57,11 +62,12 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
             _acquisitions.Add(observed); begin.SetResult(); return observed;
         }
     }
-    private static async Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAndCloseFailureAsync(Task begin, Run run,
-        Task<IDeveloperProjectOriginalManualExecutionAdmission> acquisition)
+    private static async Task<DeveloperOriginalManualStageAdmissionResult> AcquireAndCloseFailureAsync(Task begin, Run run,
+        Task<DeveloperOriginalManualStageAdmissionResult> acquisition)
     {
         await begin.ConfigureAwait(false);
-        try { return await acquisition.ConfigureAwait(false); }
+        DeveloperOriginalManualStageAdmissionResult result;
+        try { result = await acquisition.ConfigureAwait(false); }
         catch (Exception primary)
         {
             // The original acquisition driver has settled. Its private late products and claim
@@ -70,6 +76,9 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
             catch (Exception close) { throw new AggregateException("Manual Run admission and independent failed-acquisition cleanup failed.", primary, close); }
             throw;
         }
+        if (result is DeveloperOriginalManualStageAdmissionResult.Declined)
+            await run.DisposeAsync().ConfigureAwait(false);
+        return result;
     }
     public bool IsIssuedOriginal(IWorkspaceToolFinalFence fence) => !_sealed && fence is HomeManualProjectProcessFence original &&
         ReferenceEquals(original.Owner, this) && !original.IsClosed;
@@ -115,7 +124,7 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
         private readonly CloudflareOriginalTaskLedger _sources = new();
         private readonly CloudflareOriginalTaskLedger _closing = new();
         private readonly List<Task> _drivers = [];
-        private Task<IDeveloperProjectOriginalManualExecutionAdmission> _acquisition = null!;
+        private Task<DeveloperOriginalManualStageAdmissionResult> _acquisition = null!;
         private IDeveloperProjectOriginalManualExecutionSource _files = null!;
         private AuthenticatedResourceActor? _actor;
         private ResourceScope[] _scopes = [];
@@ -150,7 +159,7 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
             return new(await ActorAsync(token).ConfigureAwait(false) == actor && HasScope(actor, scope),
                 "DEV_MANUAL_RUN", actor.ActorId, scope.Revision, actor.OrganisationId);
         }
-        internal Task<IDeveloperProjectOriginalManualExecutionAdmission> Start(CancellationToken token)
+        internal Task<DeveloperOriginalManualStageAdmissionResult> Start(CancellationToken token)
         {
             _sources.BindOriginalOwner(this);
             var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -167,7 +176,7 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
             await _sources.AwaitAsync(_sources.Invoke(() => binding.RevalidateAsync(_files, actor, token))).ConfigureAwait(false);
             DemandLive();
         }
-        private async Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(Task begin, CancellationToken token)
+        private async Task<DeveloperOriginalManualStageAdmissionResult> AcquireAsync(Task begin, CancellationToken token)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
             return await _sources.RunToOriginalSettlementAsync(async () =>
@@ -197,6 +206,22 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
                     await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                     observed = await _sources.AwaitAsync(_sources.Invoke(() => owner._broker.ObservePreparedReviewAsync(review, _stop.Token))).ConfigureAwait(false);
                 }
+                if (binding is StageBinding { SupportsSettledDecline: true } &&
+                    observed is { State: HomePreparedReviewState.RequestObserved, BindingRecovered: true,
+                        Request: { State: HomePermissionRequestState.Denied } denied } &&
+                    StringComparer.Ordinal.Equals(denied.RequestId, review.RequestId))
+                {
+                    _stop.Token.ThrowIfCancellationRequested();
+                    await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
+                    if (await ActorAsync(_stop.Token).ConfigureAwait(false) != _actor)
+                        throw new UnauthorizedAccessException("The Home actor changed before saved Test review settled.");
+                    if (!await _sources.AwaitAsync(_sources.Invoke(() =>
+                            owner._broker.RetirePreparedReviewAsync(review, _stop.Token))).ConfigureAwait(false))
+                        throw new InvalidOperationException("The exact declined saved Test review could not be retired.");
+                    _stop.Token.ThrowIfCancellationRequested();
+                    DemandLive();
+                    return (DeveloperOriginalManualStageAdmissionResult)new DeveloperOriginalManualStageAdmissionResult.Declined();
+                }
                 if (observed.Request?.State != HomePermissionRequestState.Approved) throw new UnauthorizedAccessException("Manual console Run was not accepted.");
                 await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                 if (await ActorAsync(_stop.Token).ConfigureAwait(false) != _actor) throw new UnauthorizedAccessException("The Home actor changed before manual Run admission.");
@@ -207,7 +232,7 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
                 _attestation = owner._broker.CaptureClaimedAttestation(_capability) ?? throw new UnauthorizedAccessException("Individual manual Run Accept is required.");
                 DemandLive();
                 _fence = new(owner, this, owner._broker, owner._store, owner._profiles, _attestation, _capability, _actor, _stop.Token);
-                return (IDeveloperProjectOriginalManualExecutionAdmission)this;
+                return (DeveloperOriginalManualStageAdmissionResult)new DeveloperOriginalManualStageAdmissionResult.Admitted(this);
             }).ConfigureAwait(false);
         }
         internal Task RevalidateAsync(CancellationToken token)

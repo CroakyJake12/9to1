@@ -49,7 +49,7 @@ public sealed partial class DeveloperManualProjectProcessOwner
             result.Process, result.PhysicalOutcome, result.CleanupCompleted, result.OriginalErrors);
     }
     private sealed record ManualProcessOutcome(Guid? OperationId, ProcessResult? Process, WorkspaceToolPhysicalOutcome? PhysicalOutcome,
-        bool CleanupCompleted, IReadOnlyList<Exception> OriginalErrors);
+        bool CleanupCompleted, IReadOnlyList<Exception> OriginalErrors, bool ReviewDeclined);
     private abstract class ManualRequest
     {
         internal abstract Task<ProcessBinding> CaptureAsync(FilesDeveloperOriginalSourceSelection selections, IDeveloperProjectOriginalReadSelection selection,
@@ -79,7 +79,8 @@ public sealed partial class DeveloperManualProjectProcessOwner
         internal abstract string CanonicalRoot { get; }
         internal abstract string Command { get; }
         internal abstract int TimeoutSeconds { get; }
-        internal abstract Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token);
+        internal virtual Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
+            => throw new InvalidOperationException("This process binding requires a saved-stage admission.");
     }
     private sealed class ConsoleProcessBinding(IDeveloperProjectOriginalManualExecutionBinding value) : ProcessBinding
     {
