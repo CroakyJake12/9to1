@@ -370,6 +370,36 @@ public sealed class DeveloperCuiPropertyEditorTests
         Assert.Equal(prefix + " position='32, 0'" + suffix, moved.Text);
     }
 
+    [Fact]
+    public void Canvas_absolute_position_authors_the_defaulted_item_and_preserves_existing_literal_splice()
+    {
+        const string prefix = "<Cui><Page><Container id='canvas' Type='Canvas'><Text";
+        const string suffix = " id='target'  text='Keep &amp; >' /></Container><!-- retain --></Page></Cui>";
+        var original = prefix + suffix;
+        var implicitPosition = DeveloperCuiPropertyEditor.Inspect("Main.cui", original, "target");
+        Assert.True(DeveloperCuiPropertyEditor.TryGetCanvasChildPosition(implicitPosition, out var center));
+        Assert.Equal(new Avalonia.Point(50, 50), center);
+        Assert.Equal(original, DeveloperCuiPropertyEditor.SetCanvasChildPosition(implicitPosition, original, center).Text);
+        var moved = DeveloperCuiPropertyEditor.SetCanvasChildPosition(implicitPosition, original, new(33.125, 74.25));
+        Assert.Null(moved.Error);
+        Assert.Equal(prefix + " Position=\"33.125, 74.25\"" + suffix, moved.Text);
+
+        var authored = prefix + " position='20%, 30.12567%'" + suffix;
+        var current = DeveloperCuiPropertyEditor.Inspect("Main.cui", authored, "target");
+        Assert.True(DeveloperCuiPropertyEditor.TryGetCanvasChildPosition(current, out var position));
+        Assert.Equal(new Avalonia.Point(20, 30.12567), position);
+        var replacement = DeveloperCuiPropertyEditor.SetCanvasChildPosition(current, authored, new(0, position.Y));
+        Assert.Null(replacement.Error);
+        Assert.Equal(prefix + " position='0, 30.12567'" + suffix, replacement.Text);
+
+        var outside = DeveloperCuiPropertyEditor.SetCanvasChildPosition(current, authored, new(100.01, 0));
+        Assert.NotNull(outside.Error);
+        Assert.Equal(authored, outside.Text);
+        var stale = DeveloperCuiPropertyEditor.SetCanvasChildPosition(current, authored + " ", new(50, 50));
+        Assert.NotNull(stale.Error);
+        Assert.Equal(authored + " ", stale.Text);
+    }
+
     [Theory]
     [InlineData("<Container Type='Canvas'><Text id='target' Position='{Binding Location}' /></Container>")]
     [InlineData("<Container Type='Canvas'><Text id='target' Position='{Resource Location}' /></Container>")]
@@ -384,6 +414,10 @@ public sealed class DeveloperCuiPropertyEditorTests
         var change = DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, source, new(10, -10));
         Assert.NotNull(change.Error);
         Assert.Equal(source, change.Text);
+        Assert.False(DeveloperCuiPropertyEditor.TryGetCanvasChildPosition(inspection, out _));
+        var absolute = DeveloperCuiPropertyEditor.SetCanvasChildPosition(inspection, source, new(10, 10));
+        Assert.NotNull(absolute.Error);
+        Assert.Equal(source, absolute.Text);
     }
 
     [Fact]

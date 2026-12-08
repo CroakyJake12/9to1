@@ -362,8 +362,35 @@
                 </Container>
                 <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="{Binding CuiDraftPreviewInspectorPropertiesRow}" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiDraftPreviewShowProperties}">
                   <Text Text="{Binding CuiInspectorHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Move: drag the selected item inside its Canvas."
+                  <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Drag the selection or use Move to place it precisely."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Button id="dev-cui-position-start" Action="dev.begin-cui-canvas-position" Content="Move…" HorizontalAlignment="Left"
+                          MinHeight="36" IsVisible="{Binding CuiShowCanvasMove}" Interactive="{Binding CanStartCuiCanvasPosition}" />
+                  <Container id="dev-cui-position-form" Type="Vertical Stack" CellGap="8"
+                             IsVisible="{Binding CuiShowCanvasPosition}" AccessibleName="{Binding CuiCanvasPositionTitle}">
+                    <Text id="dev-cui-position-title" Text="{Binding CuiCanvasPositionTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Container id="dev-cui-position-columns" Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                      <Container id="dev-cui-position-horizontal" Type="Vertical Stack" CellGap="4" MinWidth="0">
+                        <Text id="dev-cui-position-x-label" Text="Horizontal %" />
+                        <Input id="dev-cui-position-x" Type="Text" Value="{Binding CuiCanvasPositionX}" MinWidth="0"
+                               AccessibleName="Horizontal position, percent across the Canvas" Interactive="{Binding CanEditCuiCanvasPosition}"
+                               FocusRequested="{Binding CuiShowCanvasPosition}" SelectOnFocusRequest="True" />
+                      </Container>
+                      <Container id="dev-cui-position-vertical" Column="1" Type="Vertical Stack" CellGap="4" MinWidth="0">
+                        <Text id="dev-cui-position-y-label" Text="Vertical %" />
+                        <Input id="dev-cui-position-y" Type="Text" Value="{Binding CuiCanvasPositionY}" MinWidth="0"
+                               AccessibleName="Vertical position, percent down the Canvas" Interactive="{Binding CanEditCuiCanvasPosition}" />
+                      </Container>
+                    </Container>
+                    <Text id="dev-cui-position-hint" Text="Enter 0 to 100. 50, 50 is the centre." TextWrapping="Wrap" />
+                    <Container id="dev-cui-position-actions" Type="Wrap" CellGap="8">
+                      <Button id="dev-cui-position-apply" Action="dev.set-cui-canvas-position" Content="Apply position" MinHeight="36"
+                              Interactive="{Binding CanApplyCuiCanvasPosition}" />
+                      <Button id="dev-cui-position-cancel" Action="dev.cancel-cui-canvas-position" Content="Cancel" MinHeight="36"
+                              Interactive="{Binding CanEditCuiCanvasPosition}" />
+                    </Container>
+                    <Text id="dev-cui-position-error" Text="{Binding CuiCanvasPositionError}" IsVisible="{Binding CuiHasCanvasPositionError}" TextWrapping="Wrap" />
+                  </Container>
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CuiInspectorCanReorderText}">
             <Button id="dev-move-cui-text-up" action="dev.move-cui-text-up" content="Move up" IsVisible="{Binding CanMoveCuiTextUp}" Interactive="{Binding CanMoveCuiTextUp}" />
             <Button id="dev-move-cui-text-down" action="dev.move-cui-text-down" content="Move down" IsVisible="{Binding CanMoveCuiTextDown}" Interactive="{Binding CanMoveCuiTextDown}" />

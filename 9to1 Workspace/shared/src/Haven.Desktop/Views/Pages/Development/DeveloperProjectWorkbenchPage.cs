@@ -418,6 +418,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetRunTargetValue(path, out value)) return true;
             if (TryGetRunEditValue(path, out value)) return true;
             if (TryGetBuildStageEditValue(path, out value)) return true;
+            if (TryGetCuiPositionValue(path, out value)) return true;
             if (TryGetCuiPropertyValue(path, out value)) return true;
             if (TryGetCuiChildrenValue(path, out value)) return true;
             if (TryGetCuiTextEditingValue(path, out value)) return true;
@@ -553,7 +554,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             });
             return true;
         }
-        if (value is not string text || path is not ("SourcePath" or "SearchQuery" or "FileNavigationQuery" or "DraftText" or "RecoveredMergedDraft" or "SourceLocation" or "SourceFindQuery" or "SourceReplaceText" or "CuiPropertyDraftValue" or "CuiNewTextId" or "CuiNewTextValue" or "CuiNewCanvasWidth" or "CuiNewCanvasHeight" or "CuiCanvasSizeWidth" or "CuiCanvasSizeHeight" or "NewFileName" or "Command" or "TestCommand" or "StageTaskId" or "StageId" or "BranchName")) return false;
+        if (value is not string text || path is not ("SourcePath" or "SearchQuery" or "FileNavigationQuery" or "DraftText" or "RecoveredMergedDraft" or "SourceLocation" or "SourceFindQuery" or "SourceReplaceText" or "CuiPropertyDraftValue" or "CuiNewTextId" or "CuiNewTextValue" or "CuiNewCanvasWidth" or "CuiNewCanvasHeight" or "CuiCanvasSizeWidth" or "CuiCanvasSizeHeight" or "CuiCanvasPositionX" or "CuiCanvasPositionY" or "NewFileName" or "Command" or "TestCommand" or "StageTaskId" or "StageId" or "BranchName")) return false;
         long generation; lock (_gate) generation = _generation;
         _work.RunSynchronous(original =>
         {
@@ -579,6 +580,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         case "CuiNewTextValue":
                             if (AddingStack) _cuiNewStackText = text; else if (!AddingCanvas) _cuiNewTextValue = text;
                             break;
+                        case "CuiCanvasPositionX": case "CuiCanvasPositionY": ChangeCanvasPosition(path, text); break;
                         case "CuiCanvasSizeWidth": if (CanEditSelectedCanvasSize()) { _canvasSizeWidth = text; _canvasSizeStatus = ""; } break;
                         case "CuiCanvasSizeHeight": if (CanEditSelectedCanvasSize()) { _canvasSizeHeight = text; _canvasSizeStatus = ""; } break;
                         case "CuiNewCanvasWidth": if (AddingCanvas) _cuiNewCanvasWidth = text; break;
@@ -652,6 +654,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 _cuiNewCanvasId.Length <= DeveloperCuiPropertyEditor.MaximumTextChildIdCharacters &&
                 DeveloperCuiPropertyEditor.IsValidCanvasDimension(_cuiNewCanvasWidth) && DeveloperCuiPropertyEditor.IsValidCanvasDimension(_cuiNewCanvasHeight);
             if (command == "dev.select-cui-property") return CurrentCuiPropertyInspection()?.Properties.Take(100).Any(property => property.CanEdit) == true;
+            if (command == "dev.begin-cui-canvas-position") return CanOfferCanvasPosition() && CurrentCanvasPositionForm() is null;
+            if (command == "dev.cancel-cui-canvas-position") return CurrentCanvasPositionForm() is not null;
+            if (command == "dev.set-cui-canvas-position") return CurrentCanvasPositionForm() is { } location &&
+                ProposedCanvasPosition(location) is { } target && target != location.Before;
             if (command == "dev.resize-cui-canvas-child") return CanEditSelectedCanvasSize() && ProposedCanvasSize() is not null;
             if (command == "dev.change-cui-property") return SelectedCuiProperty() is { CanEdit: true } property && property.Value != _cuiPropertyDraftValue;
             if (command == "dev.preview-cui-draft") return _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && _cuiPreviewSlot is not null && CurrentSourceTab() is { } preview && DeveloperCuiDraftPreviewCompiler.Supports(preview.Path, CurrentEditorText());
@@ -734,9 +740,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             SetLayoutRemovalConfirmation(command == "dev.begin-cui-layout-remove", cancellationToken);
             return ValueTask.CompletedTask;
         }
+        if (command is "dev.begin-cui-canvas-position" or "dev.cancel-cui-canvas-position")
+        {
+            SetCanvasPositionForm(command == "dev.begin-cui-canvas-position", cancellationToken);
+            return ValueTask.CompletedTask;
+        }
         if (command == "dev.remove-cui-layout-child")
             return DispatchVisualDraftMutationAsync(command, cancellationToken, parameter: parameter);
-        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.add-cui-canvas-child" or "dev.change-cui-property" or "dev.resize-cui-canvas-child")
+        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.add-cui-canvas-child" or "dev.change-cui-property" or "dev.resize-cui-canvas-child" or "dev.set-cui-canvas-position")
             return DispatchVisualDraftMutationAsync(command, cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);
         if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return DispatchCuiProblemPage(command, parameter, cancellationToken);

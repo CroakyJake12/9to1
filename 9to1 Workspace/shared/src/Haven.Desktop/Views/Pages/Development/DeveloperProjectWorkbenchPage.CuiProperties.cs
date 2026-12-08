@@ -43,6 +43,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _draftPreviewChildKind = CuiChildFormKind.Text;
         }
         _layoutRemoval = null;
+        _canvasPositionForm = null;
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
         _cuiPropertyName = null; _cuiPropertyDraftValue = ""; _cuiRefusedProperty = null;
         _canvasSizeStatus = "";
@@ -128,8 +129,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null, bool resizeCanvas = false,
-        Avalonia.Size? canvasGestureSize = null)
+        Avalonia.Size? canvasGestureSize = null, bool setCanvasPosition = false)
     {
+        CanvasPositionForm? positionForm;
+        Avalonia.Point? canvasPosition;
         long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text, width, height;
         Avalonia.Size? canvasSize;
         lock (_gate)
@@ -138,6 +141,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 (resizeCanvas ? canvasGestureSize is not null
                     ? !CanEditSelectedCanvasSize() || !IsCurrentCuiPreviewMounted()
                     : IsActionAvailable("dev.resize-cui-canvas-child") != true
+                    : setCanvasPosition ? IsActionAvailable("dev.set-cui-canvas-position") != true
                     : canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
                     : IsActionAvailable("dev.change-cui-property") != true || _cuiPropertyName is null))
                 throw new InvalidOperationException("Select an editable current literal before updating the draft.");
@@ -146,6 +150,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             width = _canvasSizeWidth; height = _canvasSizeHeight;
             canvasSize = resizeCanvas ? canvasGestureSize ?? ProposedCanvasSize() : null;
             _cuiRefusedProperty = null;
+            positionForm = setCanvasPosition ? CurrentCanvasPositionForm() : null;
+            canvasPosition = positionForm is null ? null : ProposedCanvasPosition(positionForm);
+            if (setCanvasPosition && canvasPosition is null)
+                throw new InvalidOperationException("Select a current Canvas item and enter valid percentages.");
             _pending = true;
         }
         try
@@ -159,6 +167,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     {
                         var change = canvasSize is { } size
                             ? DeveloperCuiPropertyEditor.ResizeCanvasChild(inspection, text, size, token)
+                            : canvasPosition is { } position ? DeveloperCuiPropertyEditor.SetCanvasChildPosition(inspection, text, position, token)
                             : canvasDelta is { } delta ? DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, text, delta, token)
                             : DeveloperCuiPropertyEditor.Change(inspection, text, property!, value, token);
                         if (change.Error is not null || change.Text == text) return (change, null, null);
@@ -171,12 +180,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         token.ThrowIfCancellationRequested();
                         if (CurrentSourceTab() is not { } current || current.Id != tabId || CurrentDraftRevision() != revision ||
                             !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || _cuiPropertyName != property || _cuiPropertyDraftValue != value || CurrentEditorText() != text ||
-                            (resizeCanvas && (!ShowsCuiVisualEditor || _canvasSizeWidth != width || _canvasSizeHeight != height)))
+                            (resizeCanvas && (!ShowsCuiVisualEditor || _canvasSizeWidth != width || _canvasSizeHeight != height)) ||
+                            (setCanvasPosition && !ReferenceEquals(CurrentCanvasPositionForm(), positionForm)))
                         { _cuiPropertyStatus = "Source or inspector input changed. Inspect the current component again before updating its draft."; return; }
                         if (result.Error is { } error)
                         {
                             _cuiPropertyStatus = error;
                             if (resizeCanvas) _canvasSizeStatus = error;
+                            else if (positionForm is not null) _canvasPositionForm = positionForm with { Error = error };
                             else if (canvasDelta is null && property is not null)
                                 _cuiRefusedProperty = (inspection.Id, property, value);
                             return;
@@ -190,7 +201,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             current.CuiAnalysisRevision = CurrentDraftRevision();
                             current.CuiProblemOffset = 0;
                             SetCuiPropertyInspection(tabId, updatedAnalysis.Id, updatedInspection);
-                            if (updatedInspection?.Properties.FirstOrDefault(item => item.CanEdit && item.Name.Equals(canvasDelta is not null ? "Position" : property, StringComparison.OrdinalIgnoreCase)) is { } attribute)
+                            if (updatedInspection?.Properties.FirstOrDefault(item => item.CanEdit && item.Name.Equals(canvasDelta is not null || setCanvasPosition ? "Position" : property, StringComparison.OrdinalIgnoreCase)) is { } attribute)
                             {
                                 _cuiPropertyName = attribute.Name;
                                 _cuiPropertyDraftValue = attribute.Value;

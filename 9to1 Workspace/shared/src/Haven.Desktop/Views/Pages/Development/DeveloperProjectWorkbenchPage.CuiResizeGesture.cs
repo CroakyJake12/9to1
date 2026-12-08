@@ -32,7 +32,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private CanvasResizeFrame? GetCanvasResizeFrame(Control scene, CanvasGestureOverlay overlay)
     {
         if (!_active || _work.IsRetiring || _pending || !ShowsCuiVisualEditor || !IsCurrentCuiPreviewMounted() ||
-            ShowsCuiChildForm || CurrentLayoutRemoval() is not null ||
+            ShowsCuiChildForm || CurrentLayoutRemoval() is not null || CurrentCanvasPositionForm() is not null ||
             !ReferenceEquals(overlay, _cuiGestureOverlay) || TopLevel.GetTopLevel(overlay) is not { } topLevel ||
             CurrentCuiPropertyInspection() is not { CanvasResizeSize: { } size } inspection ||
             _cuiPreviewLastValid?.Document is not { } document || ProposedCanvasSize() is not null ||

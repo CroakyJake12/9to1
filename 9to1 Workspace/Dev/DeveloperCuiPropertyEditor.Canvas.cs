@@ -93,25 +93,40 @@ public static partial class DeveloperCuiPropertyEditor
         return completed;
     }
 
+    public static bool TryGetCanvasChildPosition(DeveloperCuiPropertyInspection inspection, out Avalonia.Point position)
+    {
+        position = CuiCanvasCoordinates.DefaultAnchor;
+        if (!inspection.CanDragCanvasChild) return false;
+        var property = inspection.Properties.SingleOrDefault(item => IsCanvasPosition(item.Name));
+        return property is null || CuiCanvasCoordinates.TryParse(property.Value, out position);
+    }
+
     public static DeveloperCuiPropertyChange MoveCanvasChild(DeveloperCuiPropertyInspection inspection,
-        string currentText, Avalonia.Point delta, CancellationToken token = default)
+        string currentText, Avalonia.Point delta, CancellationToken token = default) =>
+        ChangeCanvasChildPosition(inspection, currentText, delta, relative: true, token);
+
+    public static DeveloperCuiPropertyChange SetCanvasChildPosition(DeveloperCuiPropertyInspection inspection,
+        string currentText, Avalonia.Point position, CancellationToken token = default) =>
+        ChangeCanvasChildPosition(inspection, currentText, position, relative: false, token);
+
+    private static DeveloperCuiPropertyChange ChangeCanvasChildPosition(DeveloperCuiPropertyInspection inspection,
+        string currentText, Avalonia.Point point, bool relative, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (Hash(currentText) != inspection.ContentSha256)
             return new(currentText, "The source changed. Select the current Canvas item before moving it.");
-        if (!double.IsFinite(delta.X) || !double.IsFinite(delta.Y))
-            return new(currentText, "The Canvas move is not a finite offset.");
+        if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+            !relative && (point.X is < 0 or > 100 || point.Y is < 0 or > 100))
+            return new(currentText, relative ? "The Canvas move is not a finite offset." : "Enter percentages from 0 to 100.");
         var fresh = Capture(inspection.RelativePath, currentText, inspection.AuthoredId, token);
-        if (fresh.Element is not { } element || !fresh.Inspection.CanDragCanvasChild)
+        if (fresh.Element is not { } element || !TryGetCanvasChildPosition(fresh.Inspection, out var anchor))
             return new(currentText, "Only a uniquely named, literal direct Canvas item can be moved. Code-defined positions stay in source.");
         var property = fresh.Inspection.Properties.SingleOrDefault(item => IsCanvasPosition(item.Name));
-        var anchor = CuiCanvasCoordinates.DefaultAnchor;
-        if (property is not null && !CuiCanvasCoordinates.TryParse(property.Value, out anchor))
-            return new(currentText, "This Canvas item has a code-defined position.");
-        var x = Math.Clamp(anchor.X + delta.X, 0, 100);
-        var y = Math.Clamp(anchor.Y + delta.Y, 0, 100);
+        var x = relative ? Math.Clamp(anchor.X + point.X, 0, 100) : point.X;
+        var y = relative ? Math.Clamp(anchor.Y + point.Y, 0, 100) : point.Y;
         if (x == anchor.X && y == anchor.Y) return new(currentText);
-        var value = FormattableString.Invariant($"{x:0.###}, {y:0.###}");
+        var value = relative ? FormattableString.Invariant($"{x:0.###}, {y:0.###}")
+            : FormattableString.Invariant($"{x:R}, {y:R}");
         string revised;
         if (property is not null)
         {

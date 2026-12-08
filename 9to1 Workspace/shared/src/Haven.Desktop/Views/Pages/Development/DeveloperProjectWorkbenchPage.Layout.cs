@@ -166,6 +166,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 if (command.StartsWith("dev.layout.", StringComparison.Ordinal) ||
                     command is "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.toggle-inspector")
                     _layoutRemoval = null;
+                if (command.StartsWith("dev.layout.", StringComparison.Ordinal) ||
+                    command is "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.toggle-inspector" or
+                    "dev.preview.text-tools" or "dev.preview.stack-tools" or "dev.preview.canvas-tools")
+                    _canvasPositionForm = null;
                 switch (command)
                 {
                     case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
@@ -278,6 +282,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.add-cui-stack-child" => DispatchCuiChildAsync(CuiChildFormKind.Stack, token),
             "dev.add-cui-canvas-child" => DispatchCuiChildAsync(CuiChildFormKind.Canvas, token),
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
+            "dev.set-cui-canvas-position" => DispatchCuiPropertyChangeAsync(token, setCanvasPosition: true),
             "dev.resize-cui-canvas-child" => DispatchCuiPropertyChangeAsync(token, resizeCanvas: true, canvasGestureSize: canvasGestureSize),
             _ => DispatchCuiTextEditingAsync(command, token, parameter)
         });

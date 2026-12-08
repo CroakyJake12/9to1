@@ -30,6 +30,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication(); token.ThrowIfCancellationRequested();
             lock (_gate)
             {
+                if (open) _canvasPositionForm = null;
                 _layoutRemoval = open && CanOfferLayoutRemoval() && CurrentCuiPropertyInspection() is { } target
                     ? new(Guid.NewGuid().ToString("N"), target) : null;
             }
