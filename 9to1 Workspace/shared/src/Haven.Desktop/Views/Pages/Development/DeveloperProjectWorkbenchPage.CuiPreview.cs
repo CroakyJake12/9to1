@@ -462,7 +462,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     // The same already-authorised in-memory draft is compiled on a retained
                     // finite CPU task. Only installed compiler identity is read; no project IO.
                     var compilation = await original.AwaitAsync(Task.Run(() =>
-                        DeveloperCuiDraftPreviewCompiler.Compile(path, text, token), token)).ConfigureAwait(false);
+                        DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, text, token), token)).ConfigureAwait(false);
                     Task<CuiSceneAvailability>? show = null;
                     await PublishAsync(original, () =>
                     {
