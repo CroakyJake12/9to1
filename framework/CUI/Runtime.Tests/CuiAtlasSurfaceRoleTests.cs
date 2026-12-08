@@ -45,7 +45,7 @@ public sealed class CuiAtlasSurfaceRoleTests
         Assert.Null(explicitlyAccented["CuiNavigationSelectionForegroundBrush"]);
 
         var custom = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
-        CuiCustomThemeResourceApplier.ApplyToResources(custom, CuiCustomTheme.CreateDefault("Testing"));
+        CuiCustomThemeResourceApplier.ApplyToResources(custom, CuiCustomThemeContract.CreateDefault("Testing"));
         Assert.Same(custom["CuiPanelBrush"], custom["CuiSearchSurfaceBrush"]);
         Assert.Same(custom["CuiSelectionBrush"], custom["CuiNavigationSelectionBrush"]);
         Assert.Null(custom["CuiNavigationSelectionForegroundBrush"]);
@@ -92,7 +92,7 @@ public sealed class CuiAtlasSurfaceRoleTests
             {
                 window.Close();
             }
-        });
+        }, CancellationToken.None);
     }
 
     private static ResourceDictionary RoleResources(CuiAppearance appearance, CuiTheme theme,
