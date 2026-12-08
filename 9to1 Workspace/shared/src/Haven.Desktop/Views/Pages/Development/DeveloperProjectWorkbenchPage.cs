@@ -700,10 +700,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
-        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text") return DispatchCuiTextEditingAsync(command, cancellationToken);
-        if (command == "dev.add-cui-text-child") return DispatchCuiTextChildAsync(cancellationToken);
+        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.change-cui-property")
+            return DispatchVisualDraftMutationAsync(command, cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);
-        if (command == "dev.change-cui-property") return DispatchCuiPropertyChangeAsync(cancellationToken);
         if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return DispatchCuiProblemPage(command, parameter, cancellationToken);
         if (command == "dev.analyze-cui-draft") return DispatchCuiAnalysisAsync(cancellationToken);
         if (command == "dev.preview-cui-draft") return DispatchCuiPreviewAsync(cancellationToken);

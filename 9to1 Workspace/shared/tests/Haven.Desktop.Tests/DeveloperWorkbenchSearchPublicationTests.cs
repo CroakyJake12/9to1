@@ -1626,6 +1626,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 item => ((string)item.GetType().GetProperty("Label")!.GetValue(item)!).Contains("box — Container", StringComparison.Ordinal));
             var key = Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
             await page.DispatchAsync("dev.go-to-cui-element", key, OriginalTestBodyToken);
+            await page.DispatchAsync("dev.layout.preview", null, OriginalTestBodyToken);
             page.TrySetValue("CuiNewTextId", "kept");
             await page.DispatchAsync("dev.add-cui-text-child", null, OriginalTestBodyToken);
             Assert.True(page.TryGetValue("DraftText", out var unchanged)); Assert.Equal(saved, unchanged);
@@ -1639,7 +1640,9 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(page.IsActionAvailable("dev.undo-source-edit")); Assert.False(page.IsActionAvailable("dev.apply-edit"));
             // Actual compiler/artifact/scene; readiness is controlled for this component,
             // without claiming a native frame or replacing any source permission owner.
-            await page.DispatchAsync("dev.preview-cui-draft", null, OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("CuiInspectorHeading", out var selected));
+            Assert.Equal("Text #new-child", selected);
+            Assert.True(page.TryGetValue("CuiDraftPreviewBadge", out var badge)); Assert.Equal("Current", badge);
             var slot = Assert.IsType<ContentControl>(SearchPublicationField("_cuiPreviewSlot").GetValue(page));
             var preview = Assert.IsType<CuiSceneHost>(slot.Content);
             Assert.Contains(Assert.IsAssignableFrom<Control>(preview.Content).GetVisualDescendants().OfType<TextBlock>(), node => node.Name == "new-child" && node.Text == value);

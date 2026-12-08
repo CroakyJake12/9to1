@@ -186,6 +186,40 @@ public sealed partial class DeveloperProjectWorkbenchPage
             await DispatchCuiAnalysisAsync(token);
     }
 
+    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token)
+    {
+        var tabId = CurrentSourceTab()?.Id;
+        var revision = CurrentDraftRevision();
+        var selectedId = command switch
+        {
+            "dev.add-cui-text-child" => _cuiNewTextId,
+            "dev.remove-cui-text" => null,
+            _ => CurrentCuiPropertyInspection()?.AuthoredId
+        };
+        await (command switch
+        {
+            "dev.add-cui-text-child" => DispatchCuiTextChildAsync(token),
+            "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token),
+            _ => DispatchCuiTextEditingAsync(command, token)
+        });
+        bool SameEditedDraft() => _workbenchPanel == "preview" && tabId is not null &&
+            CurrentSourceTab()?.Id == tabId && CurrentDraftRevision() == revision + 1;
+        if (!SameEditedDraft()) return;
+        await PopulateVisibleCuiOutlineAsync(token);
+        if (SameEditedDraft() && selectedId is not null && CurrentCuiAnalysis() is { } outline)
+        {
+            var matches = Enumerable.Range(0, outline.Outline.Count)
+                .Where(index => StringComparer.Ordinal.Equals(outline.Outline[index].AuthoredId, selectedId)).Take(2).ToArray();
+            if (matches.Length == 1 && IsActionAvailable("dev.go-to-cui-element") == true)
+                await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", matches[0]), token);
+        }
+        // The saved DeveloperLanding canvas cannot show an unsaved draft. Static
+        // drafts can render without affecting the source, Test target or Pause mode.
+        if (SameEditedDraft() && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&
+            IsActionAvailable("dev.preview-cui-draft") == true)
+            await DispatchCuiPreviewAsync(token);
+    }
+
     private void RevealWorkbenchCommand(string command, CancellationToken token)
     {
         // Reveal the actual destination of explicit work. This creates no ready state, execution
