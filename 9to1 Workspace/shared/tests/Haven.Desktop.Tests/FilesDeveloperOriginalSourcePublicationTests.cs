@@ -52,6 +52,63 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     public static bool UsesLinuxManualApprovalFixture => OperatingSystem.IsLinux();
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_directory_pages_prove_order_and_show_symlinks_unavailable()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(nested, $"entry-{index:000}.cui"), "unread script bytes", rig.Token);
+        Directory.CreateDirectory(Path.Combine(nested, "zz-safe-folder"));
+        Directory.CreateSymbolicLink(Path.Combine(nested, "zz-unsafe-link"), rig.ProjectRoot);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+
+        var start = await rig.Keep(root.ReadDirectoryMetadataPageAsync("", null, rig.Token));
+        Assert.Contains(start.Entries, item => item.Name == "nested" && item.Kind == DeveloperProjectDirectoryMetadataKind.Directory);
+        var first = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        Assert.Equal(100, first.Entries.Count);
+        Assert.NotNull(first.Next);
+        var last = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
+        Assert.Null(last.Next);
+        Assert.Equal(6, last.Entries.Count);
+        Assert.Equal(Enumerable.Range(0, 104).Select(index => $"entry-{index:000}.cui"),
+            first.Entries.Concat(last.Entries).Where(item => item.Kind == DeveloperProjectDirectoryMetadataKind.File).Select(item => item.Name));
+        Assert.Contains(last.Entries, item => item.Name == "zz-safe-folder" && item.Kind == DeveloperProjectDirectoryMetadataKind.Directory);
+        Assert.Contains(last.Entries, item => item.Name == "zz-unsafe-link" && item.Kind == DeveloperProjectDirectoryMetadataKind.Unavailable);
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_directory_pages_refuse_wrong_folder_replayed_and_changed_cursors()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
+        for (var index = 0; index < 103; index++)
+            await File.WriteAllTextAsync(Path.Combine(nested, $"entry-{index:000}.cui"), "synthetic", rig.Token);
+        Directory.CreateSymbolicLink(Path.Combine(rig.ProjectRoot, "alias"), nested);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+
+        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("../", null, rig.Token));
+        var first = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        Assert.NotNull(first.Next);
+        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("", first.Next, rig.Token));
+        var last = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
+        Assert.Equal(3, last.Entries.Count);
+        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
+        var second = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        Assert.NotNull(second.Next);
+        await File.WriteAllTextAsync(Path.Combine(nested, "ordinary-new-entry.cui"), "synthetic", rig.Token);
+        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("nested", second.Next, rig.Token));
+        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("alias", null, rig.Token));
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_only_read_observes_no_children_and_grants_no_manifest_authority()
     {
         await using var rig = await Rig.CreateAsync();

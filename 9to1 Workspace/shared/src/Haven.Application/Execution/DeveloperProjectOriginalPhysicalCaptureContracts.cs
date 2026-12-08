@@ -23,7 +23,20 @@ public interface IDeveloperProjectOriginalExistingRootRead : IAsyncDisposable
 {
     string OriginalProjectRoot { get; }
     Task RevalidateOriginalAsync(CancellationToken cancellationToken);
+    /// <summary>One bounded directory observation, not a file read or navigation authority.
+    /// Empty path selects the held root. The next cursor is single-use and live only within
+    /// this same root READ and directory; restarting a listing invalidates its previous cursor.</summary>
+    Task<DeveloperProjectDirectoryMetadataPage> ReadDirectoryMetadataPageAsync(string relativeDirectory,
+        IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The held native root cannot provide directory metadata pages.");
 }
+
+public interface IDeveloperProjectDirectoryMetadataCursor { }
+public enum DeveloperProjectDirectoryMetadataKind { File, Directory, Unavailable }
+public sealed record DeveloperProjectDirectoryMetadataEntry(string Name, DeveloperProjectDirectoryMetadataKind Kind);
+public sealed record DeveloperProjectDirectoryMetadataPage(
+    IReadOnlyList<DeveloperProjectDirectoryMetadataEntry> Entries,
+    int OmittedUnsafeNames, IDeveloperProjectDirectoryMetadataCursor? Next);
 
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {

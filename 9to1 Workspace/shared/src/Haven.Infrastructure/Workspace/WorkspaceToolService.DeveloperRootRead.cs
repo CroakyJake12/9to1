@@ -6,10 +6,11 @@ public sealed partial class WorkspaceToolService
 {
     private sealed partial class DeveloperCaptureSource
     {
-        private sealed class RootRead(DeveloperCaptureSource owner, PhysicalSelection physical,
+        private sealed partial class RootRead(DeveloperCaptureSource owner, PhysicalSelection physical,
             IDeveloperProjectOriginalReadSelection logical, IDeveloperProjectOriginalReadAdmission admission)
             : IDeveloperProjectOriginalExistingRootRead
         {
+            private DeveloperCaptureSource Owner => owner;
             public PhysicalSelection Physical => physical;
             public IDeveloperProjectOriginalReadSelection Logical => logical;
             public IDeveloperProjectOriginalReadAdmission Admission => admission;
