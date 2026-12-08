@@ -1679,6 +1679,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             UpdatePresentationCodeLanguage();
             RefreshCuiLiveReload();
+            RefreshCuiResizeHandle();
         }
         foreach (var callback in PropertyChanged?.GetInvocationList() ?? [])
         {

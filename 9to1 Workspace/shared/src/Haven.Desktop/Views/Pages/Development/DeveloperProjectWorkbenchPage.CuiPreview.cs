@@ -17,7 +17,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private sealed record CanvasDragVisual(Control Item, CuiRelativeCanvasPanel Panel, Point Anchor,
         Rect PanelFrame, Rect ItemFrame, Size OverlaySize);
     private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene,
-        CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual);
+        CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual, CanvasResizeFrame? Resize);
 
     // The guide has no layout footprint, never receives input and cannot change the authored tree.
     private sealed class CanvasGestureOverlay : Border
@@ -25,11 +25,21 @@ public sealed partial class DeveloperProjectWorkbenchPage
         private readonly CanvasDragGuide _guide = new() { IsHitTestVisible = false, Focusable = false };
         public CanvasGestureOverlay() => Child = _guide;
         public void ShowGuide(Rect? bounds) => _guide.ShowGuide(bounds);
+        public Rect? ResizeHandle => _guide.ResizeHandle;
+        public void ShowResizeHandle(Rect? bounds) => _guide.ShowResizeHandle(bounds);
     }
 
     private sealed class CanvasDragGuide : Control
     {
         private Rect? _guide;
+        public Rect? ResizeHandle { get; private set; }
+        public void ShowResizeHandle(Rect? bounds)
+        {
+            if (ResizeHandle == bounds) return;
+            ResizeHandle = bounds;
+            InvalidateVisual();
+        }
+
         public void ShowGuide(Rect? guide)
         {
             if (_guide == guide) return;
@@ -40,11 +50,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (_guide is not { } guide) return;
-            if (this.TryFindResource("CuiTextBrush", out var text) && text is IBrush contrast)
+            if (_guide is null && ResizeHandle is null) return;
+            var contrast = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush textBrush ? textBrush : Brushes.White;
+            var accent = this.TryFindResource("CuiAccentBrush", out var paint) && paint is IBrush accentBrush ? accentBrush : Brushes.DodgerBlue;
+            if (_guide is { } guide)
+            {
                 context.DrawRectangle(null, new Pen(contrast, 3), guide);
-            if (this.TryFindResource("CuiAccentBrush", out var accent) && accent is IBrush brush)
-                context.DrawRectangle(null, new Pen(brush, 1), guide);
+                context.DrawRectangle(null, new Pen(accent, 1), guide);
+            }
+            if (ResizeHandle is { } handle)
+                context.DrawRectangle(accent, new Pen(contrast, 1.5), handle);
         }
     }
     private CanvasPress? _canvasPress;
@@ -72,7 +87,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             // Keep the admitted draft scene inert. Only our overlay receives pointer
             // input and can select or reorder supported authored components, never invoke actions.
             var overlay = new CanvasGestureOverlay { Background = Brushes.Transparent, Focusable = false };
-            ToolTip.SetTip(overlay, "Click to select. Drag a Canvas item to move it.");
+            _cuiGestureOverlay = overlay;
+            ToolTip.SetTip(overlay, "Click to select. Drag a Canvas item to move it, or drag its square corner to resize.");
+            overlay.LayoutUpdated += (_, _) => { if (ReferenceEquals(_cuiGestureOverlay, overlay)) RefreshCuiResizeHandle(); };
+            overlay.AttachedToVisualTree += (_, _) => { _cuiGestureOverlay = overlay; RefreshCuiResizeHandle(); };
             overlay.PointerPressed += BeginCuiCanvasGesture;
             overlay.PointerMoved += UpdateCuiCanvasGesture;
             overlay.PointerReleased += CompleteCuiCanvasGesture;
@@ -85,6 +103,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 if (_canvasPress is { } press && ReferenceEquals(press.Overlay, overlay))
                     EndCuiCanvasGesture(press);
+                overlay.ShowResizeHandle(null);
+                if (ReferenceEquals(_cuiGestureOverlay, overlay)) _cuiGestureOverlay = null;
             };
             var canvas = new Grid { ClipToBounds = true };
             canvas.Children.Add(slot);
@@ -102,7 +122,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return;
         var origin = args.GetPosition(overlay);
         CanvasDragVisual? visual = null;
-        if (args.Pointer.Type == PointerType.Mouse && _cuiPreviewLastValid?.Document is { } document)
+        var cornerHit = args.Pointer.Type == PointerType.Mouse && overlay.ResizeHandle is { } lastHandle && lastHandle.Contains(origin);
+        var resize = cornerHit && GetCanvasResizeFrame(scene, overlay) is { } frame && overlay.ResizeHandle == frame.Handle ? frame : null;
+        if (cornerHit && resize is null)
+        {
+            // A stale painted corner may lose eligibility between layout and press.
+            // Refuse that press instead of unexpectedly dragging the underlying item.
+            overlay.ShowResizeHandle(null);
+            args.Handled = true;
+            return;
+        }
+        if (resize is null && args.Pointer.Type == PointerType.Mouse && _cuiPreviewLastValid?.Document is { } document)
         {
             // The mounted preview is already pinned to these exact source bytes and
             // admits literal static components only. The final edit still revalidates source.
@@ -122,8 +152,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             }
         }
         var root = TopLevel.GetTopLevel(overlay);
-        var press = new CanvasPress(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual);
+        var press = new CanvasPress(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual, resize);
         _canvasPress = press;
+        overlay.ShowResizeHandle(null);
         if (root is not null) root.AddHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
         if (visual is not null) overlay.LayoutUpdated += CancelStaleCuiCanvasGestureOnLayout;
         args.Pointer.Capture(overlay);
@@ -138,6 +169,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (!IsCurrentCuiCanvasGesture(press) || !HasOriginalCuiCanvasGeometry(press)) { EndCuiCanvasGesture(press); return; }
         var overlay = press.Overlay;
         var end = args.GetPosition(overlay);
+        if (press.Resize is not null)
+        {
+            if (!IsOriginalCanvasResizeFrame(press)) { EndCuiCanvasGesture(press); return; }
+            overlay.ShowGuide(IsCuiCanvasDrag(press, end) ? ProposedCanvasGestureSize(press, end)?.Region : null);
+            args.Handled = true;
+            return;
+        }
         if (press.DragVisual is not { } visual || !IsCuiCanvasDrag(press, end) ||
             GetCuiCanvasDelta(overlay, visual.Panel, press.Position, end) is not { } delta)
         {
@@ -196,6 +234,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         press.Overlay.LayoutUpdated -= CancelStaleCuiCanvasGestureOnLayout;
         press.Overlay.ShowGuide(null);
         if (releaseCapture && ReferenceEquals(press.Pointer.Captured, press.Overlay)) press.Pointer.Capture(null);
+        RefreshCuiResizeHandle();
     }
 
     private async void CompleteCuiCanvasGesture(object? sender, PointerReleasedEventArgs args)
@@ -204,14 +243,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _canvasPress is not { } press || !ReferenceEquals(press.Overlay, overlay) || !ReferenceEquals(press.Pointer, args.Pointer))
             return;
         var geometryCurrent = HasOriginalCuiCanvasGeometry(press);
+        var end = args.GetPosition(overlay);
+        var resize = press.Resize is not null && IsCuiCanvasDrag(press, end) && IsOriginalCanvasResizeFrame(press)
+            ? ProposedCanvasGestureSize(press, end) : null;
         EndCuiCanvasGesture(press);
         args.Handled = true;
         if (!geometryCurrent || !IsCurrentCuiCanvasGesture(press)) return;
-        var end = args.GetPosition(overlay);
         var drag = IsCuiCanvasDrag(press, end);
         var token = _businessToken;
         try
         {
+            if (press.Resize is { } frame)
+            {
+                if (resize is { } proposed && proposed.Size != frame.AuthoredSize && IsOriginalCanvasResizeFrame(press))
+                    await DispatchVisualDraftMutationAsync("dev.resize-cui-canvas-child", token, canvasGestureSize: proposed.Size);
+                return; // A corner press is never reinterpreted as a move or selection.
+            }
             await PopulateVisibleCuiOutlineAsync(token);
             if (!IsCurrentCuiCanvasGesture(press) || !HasOriginalCuiCanvasGeometry(press) || CurrentCuiAnalysis() is not { } outline) return;
             var ids = outline.Outline.Select((item, index) => (item.AuthoredId, Index: index))

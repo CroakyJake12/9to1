@@ -122,21 +122,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return ValueTask.CompletedTask;
     }
 
-    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null, bool resizeCanvas = false)
+    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null, bool resizeCanvas = false,
+        Avalonia.Size? canvasGestureSize = null)
     {
         long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text, width, height;
         Avalonia.Size? canvasSize;
         lock (_gate)
         {
             if (!_active || _work.IsRetiring || _pending || CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab ||
-                (resizeCanvas ? IsActionAvailable("dev.resize-cui-canvas-child") != true
+                (resizeCanvas ? canvasGestureSize is not null
+                    ? !CanEditSelectedCanvasSize() || !IsCurrentCuiPreviewMounted()
+                    : IsActionAvailable("dev.resize-cui-canvas-child") != true
                     : canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
                     : IsActionAvailable("dev.change-cui-property") != true || _cuiPropertyName is null))
                 throw new InvalidOperationException("Select an editable current literal before updating the draft.");
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; inspection = current;
             property = _cuiPropertyName; value = _cuiPropertyDraftValue; text = CurrentEditorText();
             width = _canvasSizeWidth; height = _canvasSizeHeight;
-            canvasSize = resizeCanvas ? ProposedCanvasSize() : null;
+            canvasSize = resizeCanvas ? canvasGestureSize ?? ProposedCanvasSize() : null;
             _pending = true;
         }
         try

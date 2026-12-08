@@ -260,7 +260,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             await DispatchCuiAnalysisAsync(token);
     }
 
-    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token, Avalonia.Point? canvasDelta = null, object? parameter = null)
+    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token, Avalonia.Point? canvasDelta = null, object? parameter = null, Avalonia.Size? canvasGestureSize = null)
     {
         var tabId = CurrentSourceTab()?.Id;
         var revision = CurrentDraftRevision();
@@ -278,7 +278,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.add-cui-stack-child" => DispatchCuiChildAsync(CuiChildFormKind.Stack, token),
             "dev.add-cui-canvas-child" => DispatchCuiChildAsync(CuiChildFormKind.Canvas, token),
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
-            "dev.resize-cui-canvas-child" => DispatchCuiPropertyChangeAsync(token, resizeCanvas: true),
+            "dev.resize-cui-canvas-child" => DispatchCuiPropertyChangeAsync(token, resizeCanvas: true, canvasGestureSize: canvasGestureSize),
             _ => DispatchCuiTextEditingAsync(command, token, parameter)
         });
         await RefreshVisualAfterDraftChangeAsync(tabId, revision, selectedId, token);
