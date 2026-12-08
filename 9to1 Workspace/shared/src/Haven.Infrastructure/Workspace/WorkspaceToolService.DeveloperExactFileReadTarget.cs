@@ -5,7 +5,7 @@ namespace Haven.Infrastructure;
 
 public sealed partial class WorkspaceToolService
 {
-    private sealed partial class DeveloperCaptureSource
+    private sealed partial class DeveloperCaptureSource : IDeveloperProjectOriginalExactFileReadTargetAuthority
     {
         private sealed class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
             string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
@@ -108,6 +108,31 @@ public sealed partial class WorkspaceToolService
                     finally { lock (_gate) root.ExactTargetPreparing = false; }
                 }
             });
+        }
+
+        public bool IsIssuedOriginalExactFileReadTarget(IDeveloperProjectOriginalExistingRootRead sameRootRead,
+            IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameMetadataRead,
+            IDeveloperProjectOriginalExactFileReadTarget sameTarget)
+        {
+            if (sameRootRead is not RootRead root || sameTarget is not ExactFileTarget target ||
+                !ReferenceEquals(root.Logical, sameSelection) || !ReferenceEquals(root.Admission, sameMetadataRead) ||
+                !ReferenceEquals(target.Root, root))
+                return false;
+            var physical = root.Physical;
+            lock (_gate)
+                return !_retiring && !physical.Sealed && _issued.Contains(physical) && ReferenceEquals(physical.Issuer, this) &&
+                    ReferenceEquals(physical.RootReadWitness, root) && ReferenceEquals(root.ExactTarget, target);
+        }
+
+        public Task<bool> RevalidateOriginalExactFileReadTargetAsync(IDeveloperProjectOriginalExistingRootRead sameRootRead,
+            IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameMetadataRead,
+            IDeveloperProjectOriginalExactFileReadTarget sameTarget, CancellationToken token)
+        {
+            if (sameTarget is not ExactFileTarget target ||
+                !IsIssuedOriginalExactFileReadTarget(sameRootRead, sameSelection, sameMetadataRead, sameTarget))
+                throw new UnauthorizedAccessException("The configured native owner did not issue this exact file target, root and metadata READ.");
+            // Never invoke a caller-provided witness's virtual self-validation.
+            return RevalidateExactFileTargetAsync(target, token);
         }
 
         private Task<bool> RevalidateExactFileTargetAsync(ExactFileTarget witness, CancellationToken token)

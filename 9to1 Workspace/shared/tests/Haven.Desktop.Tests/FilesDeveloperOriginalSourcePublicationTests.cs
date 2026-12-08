@@ -76,13 +76,21 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             await rig.Keep(root.PrepareExactFileReadTargetAsync("nested/synthetic.cui", rig.Token))).Target;
         Assert.Equal("nested/synthetic.cui", exact.RelativePath);
         Assert.Equal((long)Encoding.UTF8.GetByteCount(source), exact.ObservedSizeBytes);
-        Assert.True(await rig.Keep(exact.IsOriginalVersionCurrentAsync(rig.Token)));
+        var native = Assert.IsAssignableFrom<IDeveloperProjectOriginalExactFileReadTargetAuthority>(rig.Kernel);
+        Assert.True(native.IsIssuedOriginalExactFileReadTarget(root, selection, read, exact));
+        Assert.True(await rig.Keep(native.RevalidateOriginalExactFileReadTargetAsync(root, selection, read, exact, rig.Token)));
+        var copy = new SelfReportedFileTarget(exact.RelativePath, exact.ObservedSizeBytes);
+        Assert.False(native.IsIssuedOriginalExactFileReadTarget(root, selection, read, copy));
+        await rig.RefusesAsync(() => native.RevalidateOriginalExactFileReadTargetAsync(root, selection, read, copy, rig.Token));
+        Assert.False(copy.SelfCheckCalled);
 
         var competing = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Refused>(
             await rig.Keep(root.PrepareExactFileReadTargetAsync("seed.txt", rig.Token)));
         Assert.Equal(DeveloperProjectExactFileTargetRefusal.AnotherTargetHeld, competing.Reason);
         await File.AppendAllTextAsync(file, "\nchanged", rig.Token);
-        Assert.False(await rig.Keep(exact.IsOriginalVersionCurrentAsync(rig.Token)));
+        Assert.False(await rig.Keep(native.RevalidateOriginalExactFileReadTargetAsync(root, selection, read, exact, rig.Token)));
+        await rig.Keep(root.DisposeAsync().AsTask());
+        Assert.False(native.IsIssuedOriginalExactFileReadTarget(root, selection, read, exact));
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
@@ -100,7 +108,22 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
         var allowed = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Prepared>(
             await rig.Keep(root.PrepareExactFileReadTargetAsync("seed.txt", rig.Token)));
-        Assert.True(await rig.Keep(allowed.Target.IsOriginalVersionCurrentAsync(rig.Token)));
+        var native = Assert.IsAssignableFrom<IDeveloperProjectOriginalExactFileReadTargetAuthority>(rig.Kernel);
+        Assert.False(native.IsIssuedOriginalExactFileReadTarget(root, other, read, allowed.Target));
+        await rig.RefusesAsync(() => native.RevalidateOriginalExactFileReadTargetAsync(root, other, read, allowed.Target, rig.Token));
+        Assert.True(await rig.Keep(native.RevalidateOriginalExactFileReadTargetAsync(root, selection, read, allowed.Target, rig.Token)));
+    }
+
+    private sealed class SelfReportedFileTarget(string path, long size) : IDeveloperProjectOriginalExactFileReadTarget
+    {
+        public string RelativePath => path;
+        public long ObservedSizeBytes => size;
+        public bool SelfCheckCalled { get; private set; }
+        public Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken)
+        {
+            SelfCheckCalled = true;
+            return Task.FromResult(true);
+        }
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
