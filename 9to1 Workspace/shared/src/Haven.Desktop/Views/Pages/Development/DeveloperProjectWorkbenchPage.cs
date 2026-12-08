@@ -640,6 +640,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.create-new-source-file") return _manual && _manualEditor is not null && _project.Root.EnvironmentId == "local" && HasNewFileSlot(_newFileName) && DeveloperNewSourceFile.Prepare(_newFileName, _newFileCuiTemplate).Succeeded;
             if (command == "dev.move-cui-text-up") return CurrentCuiPropertyInspection() is { CanMoveTextUp: true };
             if (command == "dev.move-cui-text-down") return CurrentCuiPropertyInspection() is { CanMoveTextDown: true };
+            if (command == "dev.begin-cui-layout-remove") return CanOfferLayoutRemoval() && CurrentLayoutRemoval() is null;
+            if (command is "dev.cancel-cui-layout-remove" or "dev.remove-cui-layout-child") return CanOfferLayoutRemoval() && CurrentLayoutRemoval() is not null;
             if (command == "dev.remove-cui-text") return CurrentCuiPropertyInspection() is { CanRemoveText: true };
             if (command == "dev.add-cui-text-child") return CanConfigureCuiTextChild() && !string.IsNullOrWhiteSpace(_cuiNewTextId) &&
                 _cuiNewTextId.Length <= DeveloperCuiPropertyEditor.MaximumTextChildIdCharacters && _cuiNewTextValue.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
@@ -727,6 +729,13 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
+        if (command is "dev.begin-cui-layout-remove" or "dev.cancel-cui-layout-remove")
+        {
+            SetLayoutRemovalConfirmation(command == "dev.begin-cui-layout-remove", cancellationToken);
+            return ValueTask.CompletedTask;
+        }
+        if (command == "dev.remove-cui-layout-child")
+            return DispatchVisualDraftMutationAsync(command, cancellationToken, parameter: parameter);
         if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.add-cui-canvas-child" or "dev.change-cui-property" or "dev.resize-cui-canvas-child")
             return DispatchVisualDraftMutationAsync(command, cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);

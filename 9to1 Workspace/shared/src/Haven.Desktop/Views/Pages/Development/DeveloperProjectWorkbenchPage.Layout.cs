@@ -163,6 +163,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 if (IsActionAvailable(command) != true) throw new InvalidOperationException("The project view is no longer available.");
                 CancelPendingCuiCanvasGesture();
+                if (command.StartsWith("dev.layout.", StringComparison.Ordinal) ||
+                    command is "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.toggle-inspector")
+                    _layoutRemoval = null;
                 switch (command)
                 {
                     case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
@@ -257,7 +260,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             await DispatchCuiAnalysisAsync(token);
     }
 
-    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token, Avalonia.Point? canvasDelta = null)
+    private async ValueTask DispatchVisualDraftMutationAsync(string command, CancellationToken token, Avalonia.Point? canvasDelta = null, object? parameter = null)
     {
         var tabId = CurrentSourceTab()?.Id;
         var revision = CurrentDraftRevision();
@@ -266,7 +269,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.add-cui-text-child" => _cuiNewTextId,
             "dev.add-cui-stack-child" => _cuiNewStackId,
             "dev.add-cui-canvas-child" => _cuiNewCanvasId,
-            "dev.remove-cui-text" => null,
+            "dev.remove-cui-text" or "dev.remove-cui-layout-child" => null,
             _ => CurrentCuiPropertyInspection()?.AuthoredId
         };
         await (command switch
@@ -276,7 +279,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.add-cui-canvas-child" => DispatchCuiChildAsync(CuiChildFormKind.Canvas, token),
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
             "dev.resize-cui-canvas-child" => DispatchCuiPropertyChangeAsync(token, resizeCanvas: true),
-            _ => DispatchCuiTextEditingAsync(command, token)
+            _ => DispatchCuiTextEditingAsync(command, token, parameter)
         });
         await RefreshVisualAfterDraftChangeAsync(tabId, revision, selectedId, token);
     }

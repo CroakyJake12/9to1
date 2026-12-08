@@ -4,6 +4,39 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
+    private sealed record LayoutRemovalConfirmation(string Key, DeveloperCuiPropertyInspection Inspection)
+    {
+        public string Label => "Remove " + Inspection.AuthoredId;
+        public string Detail => Inspection.RemovableLayoutDescendantCount is int count && count > 0
+            ? $"Remove {Inspection.AuthoredId} and its {count} {(count == 1 ? "child component" : "child components")} from this draft?"
+            : $"Remove {Inspection.AuthoredId} from this draft?";
+    }
+    private LayoutRemovalConfirmation? _layoutRemoval;
+    private LayoutRemovalConfirmation? CurrentLayoutRemoval() => _layoutRemoval is { } confirmation &&
+        ReferenceEquals(CurrentCuiPropertyInspection(), confirmation.Inspection) ? confirmation : null;
+    private bool CanOfferLayoutRemoval() => ShowsCuiVisualEditor && IsCurrentCuiPreviewMounted() &&
+        CurrentCuiPropertyInspection()?.RemovableLayoutDescendantCount is not null;
+
+    private void SetLayoutRemovalConfirmation(bool open, CancellationToken token)
+    {
+        long generation;
+        lock (_gate)
+        {
+            if (!_active || _work.IsRetiring || _pending || open && !CanOfferLayoutRemoval()) return;
+            generation = _generation;
+        }
+        _work.RunSynchronous(original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication(); token.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                _layoutRemoval = open && CanOfferLayoutRemoval() && CurrentCuiPropertyInspection() is { } target
+                    ? new(Guid.NewGuid().ToString("N"), target) : null;
+            }
+            NotifyOriginal(original);
+        });
+    }
+
     private string _cuiTextEditingStatus = "Select a uniquely named self-closing literal Text in a named Page or basic layout Container.";
     private Guid _cuiTextEditingStatusTab;
     private long _cuiTextEditingStatusRevision = -1;
@@ -21,22 +54,32 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 ? _cuiTextEditingStatus : "Check the current CUI draft and select a uniquely named self-closing literal Text to move or remove it.",
             "CanMoveCuiTextUp" => IsActionAvailable("dev.move-cui-text-up"),
             "CanMoveCuiTextDown" => IsActionAvailable("dev.move-cui-text-down"),
+            "ShowCuiLayoutRemove" => CanOfferLayoutRemoval() && CurrentLayoutRemoval() is null,
+            "CanStartCuiLayoutRemove" => CanOfferLayoutRemoval() && !_pending,
+            "CanConfirmCuiLayoutRemove" => CurrentLayoutRemoval() is not null && !_pending,
+            "CuiLayoutRemoveConfirmation" => CurrentLayoutRemoval() is { } confirmation ? new[] { confirmation } : Array.Empty<LayoutRemovalConfirmation>(),
             "CanRemoveCuiText" => IsActionAvailable("dev.remove-cui-text"),
             _ => null
         };
-        return path is "CuiTextEditingStatus" or "CanMoveCuiTextUp" or "CanMoveCuiTextDown" or "CanRemoveCuiText";
+        return path is "CuiTextEditingStatus" or "CanMoveCuiTextUp" or "CanMoveCuiTextDown" or "CanRemoveCuiText" or "ShowCuiLayoutRemove" or "CanStartCuiLayoutRemove" or "CanConfirmCuiLayoutRemove" or "CuiLayoutRemoveConfirmation";
     }
-    private ValueTask DispatchCuiTextEditingAsync(string command, CancellationToken token)
+    private ValueTask DispatchCuiTextEditingAsync(string command, CancellationToken token, object? parameter = null)
     {
         long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string text;
+        var removingLayout = command == "dev.remove-cui-layout-child";
+        LayoutRemovalConfirmation? removal;
         lock (_gate)
         {
+            removal = removingLayout ? CurrentLayoutRemoval() : null;
+            if (removingLayout && (!_active || _work.IsRetiring || _pending || !CanOfferLayoutRemoval() ||
+                removal is null || parameter is not string key || !StringComparer.Ordinal.Equals(key, removal.Key)))
+                return ValueTask.CompletedTask;
             if (IsActionAvailable(command) != true || CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab)
                 throw new InvalidOperationException("Select a supported current Text component before moving or removing it.");
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; inspection = current;
             text = CurrentEditorText(); _pending = true;
         }
-        var edit = command switch { "dev.move-cui-text-up" => DeveloperCuiTextChildEdit.MoveUp,
+        var edit = removingLayout ? DeveloperCuiTextChildEdit.Remove : command switch { "dev.move-cui-text-up" => DeveloperCuiTextChildEdit.MoveUp,
             "dev.move-cui-text-down" => DeveloperCuiTextChildEdit.MoveDown, "dev.remove-cui-text" => DeveloperCuiTextChildEdit.Remove,
             _ => throw new ArgumentOutOfRangeException(nameof(command)) };
         try
@@ -46,17 +89,21 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 original.BindPublicationGuard(() => IsCurrent(generation)); var changed = false;
                 try
                 {
-                    var result = await original.AwaitAsync(Task.Run(() => DeveloperCuiPropertyEditor.EditTextChild(inspection, text, edit, token), token)).ConfigureAwait(false);
+                    var result = await original.AwaitAsync(Task.Run(() => removal is null ? DeveloperCuiPropertyEditor.EditTextChild(inspection, text, edit, token)
+                        : DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(inspection, text, inspection.RemovableLayoutDescendantCount!.Value, token), token)).ConfigureAwait(false);
                     await PublishAsync(original, () =>
                     {
                         token.ThrowIfCancellationRequested();
                         if (CurrentSourceTab()?.Id != tabId || CurrentDraftRevision() != revision ||
-                            !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || CurrentEditorText() != text)
+                            !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || CurrentEditorText() != text ||
+                            removingLayout && !ReferenceEquals(CurrentLayoutRemoval(), removal))
                         { SetCuiTextEditingStatus("The draft changed. Check CUI and select the current Text again."); return; }
+                        if (removingLayout) _layoutRemoval = null;
                         if (result.Error is { } error) { SetCuiTextEditingStatus(error); return; }
                         if (result.Text == text) { SetCuiTextEditingStatus("The draft is unchanged."); return; }
                         InvokeOriginalSource(() => { UpdateCurrentDraftText(result.Text); return true; }); changed = true;
-                        SetCuiTextEditingStatus((edit == DeveloperCuiTextChildEdit.Remove ? "Text removed from the draft. Undo is available."
+                        SetCuiTextEditingStatus((removingLayout ? "Container removed from this draft. Undo restores it and its children."
+                            : edit == DeveloperCuiTextChildEdit.Remove ? "Text removed from the draft. Undo is available."
                             : "Text moved in the draft. Surrounding comments stayed in place. Undo is available.") +
                             " Check CUI to refresh the outline, and review before saving.");
                         _status = _cuiTextEditingStatus;

@@ -10,6 +10,7 @@
     <Action name="dev.cui-problems-next" command="dev.cui-problems-next" parameter="{Binding CuiProblemPageKey}" />
     <Action name="dev.go-to-cui-problem" command="dev.go-to-cui-problem" parameter="{Binding problem.SelectionKey}" />
     <Action name="dev.go-to-cui-element" command="dev.go-to-cui-element" parameter="{Binding element.SelectionKey}" />
+    <Action name="dev.remove-cui-layout-child" command="dev.remove-cui-layout-child" parameter="{Binding removal.Key}" />
     <Action name="dev.select-cui-property" command="dev.select-cui-property" parameter="{Binding property.SelectionKey}" />
     <Action name="dev.select-run-target" command="dev.select-run-target" parameter="{Binding target.SelectionKey}" />
     <Action name="dev.mission-select-task" command="dev.mission-select-task" parameter="{Binding missionTask.SelectionKey}" />
@@ -372,6 +373,19 @@
                 TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Text IsVisible="{Binding CuiInspectorCanReorderText}" text="{Binding CuiTextEditingStatus}" text-wrapping="Wrap" accessible-name="Text hierarchy editing status" />
                   <Text Text="{Binding CuiInspectorNote}" IsVisible="{Binding CuiInspectorHasNote}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Button id="dev-cui-layout-remove-start" Action="dev.begin-cui-layout-remove" Content="Remove container"
+                          MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding ShowCuiLayoutRemove}" Interactive="{Binding CanStartCuiLayoutRemove}" />
+                  <Repeat id="dev-cui-layout-removal-confirmation" Source="{Binding CuiLayoutRemoveConfirmation}" As="removal" Key="{Binding removal.Key}">
+                    <Container id="dev-cui-layout-removal-form" Type="Vertical Stack" CellGap="8" AccessibleName="Confirm container removal">
+                      <Text id="dev-cui-layout-removal-detail" Text="{Binding removal.Detail}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <Container id="dev-cui-layout-removal-choices" Type="Wrap" CellGap="8">
+                        <Button id="dev-cui-layout-remove-cancel" Action="dev.cancel-cui-layout-remove" Content="Cancel" MinHeight="36"
+                                Interactive="{Binding CanConfirmCuiLayoutRemove}" />
+                        <Button id="dev-cui-layout-remove-confirm" Action="dev.remove-cui-layout-child" Content="{Binding removal.Label}"
+                                MinHeight="36" Interactive="{Binding CanConfirmCuiLayoutRemove}" />
+                      </Container>
+                    </Container>
+                  </Repeat>
                   <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CuiInspectorHasCanvasSize}" AccessibleName="Canvas child size">
                     <Text Text="Size" FontSize="15" FontWeight="SemiBold" />
                     <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">

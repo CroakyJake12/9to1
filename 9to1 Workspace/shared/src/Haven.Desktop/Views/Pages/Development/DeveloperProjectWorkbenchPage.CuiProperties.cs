@@ -41,6 +41,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _draftPreviewShowTextTools = false;
             _draftPreviewChildKind = CuiChildFormKind.Text;
         }
+        _layoutRemoval = null;
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
         _cuiPropertyName = null; _cuiPropertyDraftValue = "";
         _canvasSizeStatus = "";

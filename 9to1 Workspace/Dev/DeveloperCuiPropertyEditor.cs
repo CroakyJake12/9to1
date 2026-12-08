@@ -19,6 +19,7 @@ public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath
     public bool CanAddStaticLayoutChild { get; init; }
     public bool CanAddVerticalStackChild => CanAddStaticLayoutChild;
     public bool CanRemoveText { get; init; }
+    public int? RemovableLayoutDescendantCount { get; init; }
     public bool CanMoveTextUp { get; init; }
     public bool CanMoveTextDown { get; init; }
     public string? PreviousMovableTextId { get; init; }
@@ -149,6 +150,8 @@ public static partial class DeveloperCuiPropertyEditor
                 CanAddTextChild = canAddStaticLayoutChild || SupportsTextChild(selectedComponent) &&
                     IsBasicAuthoringContext(document, selectedComponent),
                 CanAddStaticLayoutChild = canAddStaticLayoutChild,
+                RemovableLayoutDescendantCount = canAddStaticLayoutChild
+                    ? StaticLayoutRemovalContext(document, selectedComponent, target)?.Descendants.Count : null,
                 CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)

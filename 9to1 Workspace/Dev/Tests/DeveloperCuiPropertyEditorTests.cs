@@ -7,6 +7,45 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Static_layout_removal_splices_only_the_confirmed_multiline_layout_and_named_descendants()
+    {
+        const string path = "UI/Main.cui";
+        const string prefix = "<Cui>\r\n<Page id='page'><Container Type='Canvas' id='host'>\r\n  <!-- before -->";
+        const string group = "<Container id='target' Type='Vertical Stack'>\r\n  <!-- fake close </Container> -->" +
+            "<Text id='child-one' Text='keep in Undo' /><Container id='nested' Type='Canvas' />\r\n</Container>";
+        const string suffix = "<!-- after --><Text id='sibling' Text='unaffected' />\r\n</Container></Page></Cui>";
+        var text = prefix + group + suffix;
+        var admitted = DeveloperCuiDraftPreviewCompiler.Compile(path, text);
+        Assert.True(admitted.Succeeded, string.Join("; ", admitted.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        var inspection = DeveloperCuiPropertyEditor.Inspect(path, text, "target");
+        Assert.Equal(2, inspection.RemovableLayoutDescendantCount);
+        var removed = DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(inspection, text, 2);
+        Assert.Null(removed.Error);
+        Assert.Equal(prefix + suffix, removed.Text);
+        var wrongCount = DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(inspection, text, 1);
+        Assert.NotNull(wrongCount.Error); Assert.Equal(text, wrongCount.Text);
+        var stale = DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(inspection, text + "\n", 2);
+        Assert.NotNull(stale.Error); Assert.Equal(text + "\n", stale.Text);
+    }
+
+    [Theory]
+    [InlineData("<Text Text='anonymous' />", "")]
+    [InlineData("<Text id='same' Text='inside' />", "<Text id='same' Text='outside' />")]
+    [InlineData("<Text id='bound' Text='{Binding Value}' />", "")]
+    [InlineData("<Text id='action' Text='external' Action='external.run' />", "")]
+    public void Static_layout_removal_declines_unproved_subtrees_and_keeps_original_source(string children, string siblings)
+    {
+        const string path = "UI/Main.cui";
+        var text = $$"""
+            <Cui><Page id="page"><Container Type="Canvas" id="parent"><Container Type="Canvas" id="target">{{children}}</Container>{{siblings}}</Container></Page></Cui>
+            """;
+        var inspection = DeveloperCuiPropertyEditor.Inspect(path, text, "target");
+        Assert.Null(inspection.RemovableLayoutDescendantCount);
+        var removed = DeveloperCuiPropertyEditor.RemoveStaticLayoutChild(inspection, text, 1);
+        Assert.NotNull(removed.Error); Assert.Equal(text, removed.Text);
+    }
+
+    [Fact]
     public void Canvas_resize_preserves_position_and_every_byte_except_both_original_size_values()
     {
         const string path = "UI/Main.cui";
