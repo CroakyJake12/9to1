@@ -725,6 +725,8 @@ internal sealed partial class GamesWorkspacePage
             (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(tile.RelativePath)))
         {
             try { await OpenEditableCodeDocumentAsync(tile.RelativePath, _lifetime.Token); }
+            catch (HavenOS.Home.NativeUI.HomeInlineReviewExpiredException) when (!_retiring && !_disposed)
+            { Label("status", "Build review expired. Open the script again."); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or FormatException)
             { Label("status", error.Message); }

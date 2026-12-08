@@ -92,7 +92,7 @@ internal sealed partial class BuildBrowseAppContentFactory
                     _hostLifetime.ThrowIfCancellationRequested();
                     if (!approvals.IsBoundToOriginalComposition(_home))
                         throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                    return approvals.PresentInlineOriginalAsync(window, requestId, approvalToken);
+                    return approvals.PresentInlineOriginalAsync(window, requestId, approvalToken, reportReviewExpiry: true);
                 }, DispatcherPriority.Normal, approvalToken).GetTask().Unwrap();
         }
         finally { _gamesRegistrationGate.Release(); }

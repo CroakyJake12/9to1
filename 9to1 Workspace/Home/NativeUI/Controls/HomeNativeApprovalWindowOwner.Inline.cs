@@ -11,6 +11,13 @@ using Haven.Application;
 
 namespace HavenOS.Home.NativeUI;
 
+/// <summary>The original inline decision wait reached its own deadline without an observed decision.</summary>
+public sealed class HomeInlineReviewExpiredException : TimeoutException
+{
+    internal HomeInlineReviewExpiredException(OperationCanceledException inner)
+        : base("Build review expired. Open the script again.", inner) { }
+}
+
 public sealed partial class HomeNativeApprovalWindowOwner
 {
     private readonly CancellationTokenSource _inlineLifetime = new();
@@ -32,7 +39,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     /// <summary>Presents the exact Home request in the originating Haven window. This method
     /// cannot approve anything; its only decision source is the canonical Home surface.</summary>
-    public Task PresentInlineOriginalAsync(Window owner, string requestId, CancellationToken cancellationToken)
+    public Task PresentInlineOriginalAsync(Window owner, string requestId, CancellationToken cancellationToken,
+        bool reportReviewExpiry = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(owner);
@@ -45,24 +53,28 @@ public sealed partial class HomeNativeApprovalWindowOwner
             ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
             if (_inlineApproval is { IsCompleted: false })
                 throw new InvalidOperationException("Finish the permission request already open in Haven.");
-            actual = _inlineApproval = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken);
+            actual = _inlineApproval = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry);
         }
         start.SetResult();
         return actual;
     }
 
-    private async Task PresentInlineCoreAsync(Task start, Window owner, string requestId, CancellationToken caller)
+    private async Task PresentInlineCoreAsync(Task start, Window owner, string requestId, CancellationToken caller,
+        bool reportReviewExpiry)
     {
         await start.ConfigureAwait(false);
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
-        lifetime.CancelAfter(TimeSpan.FromMinutes(5));
+        using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(origin.Token, deadline.Token);
         using var originalScope = CloudflareOriginalExecutionGuard.EnterOriginal(this);
         HomeApprovalCuiSurface? surface = null;
         OverlayLayer? overlay = null;
         Grid? shield = null;
         var shieldCounted = false;
         InputElement? focus = null;
-        void OnOwnerClosed(object? sender, EventArgs args) => lifetime.Cancel();
+        Task? decision = null;
+        OperationCanceledException? expiredWait = null;
+        void OnOwnerClosed(object? sender, EventArgs args) => origin.Cancel();
 
         async Task<T> OnUi<T>(Func<T> callback) =>
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -104,7 +116,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
             var select = await OnUi(() => surface!.FocusRequestAsync(requestId, lifetime.Token)).ConfigureAwait(false);
             if (!await select.ConfigureAwait(false))
                 throw new InvalidOperationException("This permission request is no longer pending.");
-            var decide = await OnUi(() =>
+            decision = await OnUi(() =>
             {
                 lifetime.Token.ThrowIfCancellationRequested();
                 if (!owner.IsVisible || !ReferenceEquals(overlay, OverlayLayer.GetOverlayLayer(owner)))
@@ -116,7 +128,14 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 surface!.Focus();
                 return surface.ObserveOriginalDecisionAsync(requestId, lifetime.Token);
             }).ConfigureAwait(false);
-            await decide.ConfigureAwait(false);
+            await decision.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (reportReviewExpiry && decision is { IsCanceled: true }
+            && deadline.IsCancellationRequested && !origin.IsCancellationRequested)
+        {
+            // Classify only an actual canceled decision wait at our deadline,
+            // never a faulted decision or caller/owner cancellation.
+            expiredWait = error;
         }
         finally
         {
@@ -126,6 +145,12 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 {
                     var close = await OnUi(() => surface.CloseAndDrainAsync()).ConfigureAwait(false);
                     await close.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException error) when (ReferenceEquals(error, expiredWait)
+                    && !origin.IsCancellationRequested)
+                {
+                    // The surface may replay the very same decision wait during
+                    // drain. No distinct cleanup error or aggregate is absorbed.
                 }
                 finally
                 {
@@ -143,6 +168,11 @@ public sealed partial class HomeNativeApprovalWindowOwner
                     }).ConfigureAwait(false);
                 }
             }
+        }
+        if (expiredWait is not null)
+        {
+            origin.Token.ThrowIfCancellationRequested();
+            throw new HomeInlineReviewExpiredException(expiredWait);
         }
     }
 }
