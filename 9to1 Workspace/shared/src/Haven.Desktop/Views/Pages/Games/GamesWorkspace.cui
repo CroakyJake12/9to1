@@ -154,8 +154,10 @@
                     <Button id="games-tool-rotate" Content="Rotate" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Rotate (E)" AccessibleName="Rotate tool" Selected="{Binding Games.ToolRotate}" />
                     <Button id="games-tool-scale" Content="Scale" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scale (R)" AccessibleName="Scale tool" Selected="{Binding Games.ToolScale}" />
                     <Button id="games-tool-resize" Content="Resize" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Resize UI element (R)" AccessibleName="Resize UI element" Selected="{Binding Games.ToolResize}" IsVisible="{Binding Games.Hud}" />
-                    <Text id="games-move-space-label" Text="Move in" FontSize="11" FontWeight="650" VerticalAlignment="Center" Margin="6 0 0 0" IsVisible="{Binding Games.MoveSpaceVisible}" />
-                    <Input id="games-move-space" Type="Select" Width="137" MinHeight="28" FontSize="12" AccessibleName="Move in coordinate plane or axis" IsVisible="{Binding Games.MoveSpaceVisible}" />
+                  </Container>
+                  <Container Column="1" Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding Games.MoveSpaceVisible}" id="games-move-space-context">
+                    <Text id="games-move-space-label" Text="Move in" FontSize="11" FontWeight="650" VerticalAlignment="Center" />
+                    <Input id="games-move-space" Type="Select" Width="132" MinHeight="28" FontSize="12" AccessibleName="Move in coordinate plane or axis" />
                   </Container>
               </Container>
               <Container Row="2" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
