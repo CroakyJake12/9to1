@@ -878,7 +878,13 @@ internal sealed partial class GamesWorkspacePage
                     // The scene tab retains its own saved source and revision.
                     // The Build document address does not carry a caret position.
                     var location = choice.Diagnostic.DisplayLocation ?? relative;
-                    await OpenEditableCodeDocumentAsync(relative, token, buildDiagnosticLocation: location);
+                    var position = choice.Diagnostic.Line is int row && row > 0
+                        ? choice.Diagnostic.Column is int column && column > 0
+                            ? FormattableString.Invariant($"{row}:{column}")
+                            : row.ToString(CultureInfo.InvariantCulture)
+                        : null;
+                    await OpenEditableCodeDocumentAsync(relative, token,
+                        buildDiagnosticLocation: location, buildDiagnosticPosition: position);
                     break;
                 }
                 await OpenSourceAsync(relative, token);

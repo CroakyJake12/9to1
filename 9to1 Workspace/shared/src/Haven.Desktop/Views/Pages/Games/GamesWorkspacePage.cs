@@ -862,7 +862,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
 
     // An explicit decline is ordinary feedback, not a fallback-open or an error.
     private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token,
-        string? buildDiagnosticLocation = null)
+        string? buildDiagnosticLocation = null, string? buildDiagnosticPosition = null)
     {
         var project = _project;
         var isUiDocument = GamesBuildScriptHandoff.IsCuiDocument(relative);
@@ -887,7 +887,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
                 Label("status", buildDiagnosticLocation is not null
-                    ? "Opened " + relative + " in Build. Find and go to " + buildDiagnosticLocation + "."
+                    ? "Opened " + relative + " in Build." + (buildDiagnosticPosition is not null
+                        ? " In Find and go to, enter " + buildDiagnosticPosition + "."
+                        : "")
                     : "Opened " + relative + (isUiDocument ? " in the shared UI editor." : " in Build.") + " The Games scene stays open.");
                 return GamesBuildScriptHandoff.DeclinedApproval.None;
             }
