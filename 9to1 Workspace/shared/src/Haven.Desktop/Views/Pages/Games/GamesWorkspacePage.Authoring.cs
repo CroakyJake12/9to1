@@ -259,7 +259,9 @@ internal sealed partial class GamesWorkspacePage
                 };
                 var grid = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
+                    // Object identity takes precedence over kind at any panel width.
+                    // A proportional cap keeps indentation from turning names into ellipses.
+                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,3*,*"),
                     Height = 25,
                     Margin = new Thickness(4 + depth * 11, 0, 4, 0)
                 };
@@ -272,7 +274,9 @@ internal sealed partial class GamesWorkspacePage
                 grid.Children.Add(name); grid.Children.Add(kind);
                 AutomationProperties.SetName(grid,
                     (node?.Name ?? "") + (type.Length > 0 ? ", " + type : ""));
-                ToolTip.SetTip(grid, (node?.NodePath ?? "") + " · " + (node?.Type ?? "Scene instance"));
+                if (node is not null)
+                    ToolTip.SetTip(grid, node.Name + " · " + type +
+                        (node.NodePath is "." or "" ? "" : "\n" + node.NodePath));
                 return grid;
             })
         };
