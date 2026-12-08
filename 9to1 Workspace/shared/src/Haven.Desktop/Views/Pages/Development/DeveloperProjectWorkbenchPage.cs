@@ -594,6 +594,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             if (!_active || _work.IsRetiring) return false;
             if (IsCuiLiveReloadCommand(command)) return true;
+            if (command == "dev.layout.split-visual") return HasCuiDesignerSource();
             if (IsWorkbenchLayoutCommand(command)) return true;
             if (IsAutonomousCommand(command)) return IsAutonomousActionAvailable(command);
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
@@ -1297,7 +1298,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         // Save/recovery metadata may rebind the current source without changing the
         // user-selected view. Opening a different source retains the explicitly chosen
         // Split editor; other views reveal Code until the user opens Visual or Test again.
-        if (!sameDocument && _workbenchPanel != "split") _workbenchPanel = "code";
+        if (!sameDocument && !ShowsEditorSplit) _workbenchPanel = "code";
         _selectedSourceTab = tab.Id; _sourcePath = tab.Path; _pass = tab.Pass;
         _editor = tab.Editor;
         if (tab.Manual is { } state)
@@ -1307,6 +1308,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _manualBeforeSha256 = state.BeforeSha256; _manualAfterSha256 = state.AfterSha256;
             _manualDraftRevision = state.DraftRevision; _manualReviewRevision = state.ReviewRevision; _manualReviewed = state.Reviewed;
         }
+        var unsupportedVisualSplit = ShowsCodeAndVisual && !HasCuiDesignerSource();
+        if (unsupportedVisualSplit) _workbenchPanel = "code";
+        if (!sameDocument || unsupportedVisualSplit) PlaceOperationLiveTarget();
         if (!sameDocument || !StringComparer.Ordinal.Equals(retainedText, CurrentEditorText()))
         {
             _editorTextSelection = null;

@@ -20,7 +20,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private async ValueTask DispatchDraftHistoryWithVisualRefreshAsync(string command, CancellationToken token)
     {
-        if (_workbenchPanel != "preview")
+        if (!ShowsCuiVisualEditor)
         {
             await DispatchDraftHistoryAsync(command, token);
             return;

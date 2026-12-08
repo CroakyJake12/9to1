@@ -57,7 +57,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (sender is not Border overlay ||
             !args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed ||
-            _workbenchPanel != "preview" || _pending || !IsCurrentCuiPreviewMounted() ||
+            !ShowsCuiVisualEditor || _pending || !IsCurrentCuiPreviewMounted() ||
             _cuiPreviewHost is not { Content: Control scene } || CurrentSourceTab() is not { } tab)
             return;
         _canvasPress = new(args.Pointer, args.GetPosition(overlay), tab.Id, CurrentDraftRevision(), scene);
@@ -137,7 +137,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI canvas gesture failed: {0}", error); }
 
-        bool IsCurrentGesture() => _workbenchPanel == "preview" && !_pending &&
+        bool IsCurrentGesture() => ShowsCuiVisualEditor && !_pending &&
             CurrentSourceTab()?.Id == press.TabId && CurrentDraftRevision() == press.Revision &&
             IsCurrentCuiPreviewMounted() && ReferenceEquals(_cuiPreviewHost?.Content, press.Scene);
     }
@@ -147,15 +147,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private bool TryGetCuiPreviewValue(string path, out object? value)
     {
-        var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
-        var wide = _workbenchWidth >= CuiDesignerWideWidth;
+        var hasSource = HasCuiDesignerSource();
+        var designerWidth = CuiDesignerViewportWidth;
+        var wide = designerWidth >= CuiDesignerWideWidth;
         var showRail = hasSource && _draftPreviewShowComponents;
         var retainedForSource = HasMountedCuiPreviewForCurrentSource();
         var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
         var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
         var hasInspection = CurrentCuiPropertyInspection() is not null;
         var compactProperties = !wide && hasInspection && _draftPreviewInspectorProperties;
-        var railWidth = Math.Clamp(_workbenchWidth * .30, 320, 480);
+        var railWidth = Math.Clamp(designerWidth * .30, 320, 480);
         value = path switch
         {
             "CuiDraftPreviewHasSource" => hasSource,

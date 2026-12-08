@@ -14,7 +14,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private const string DeveloperLandingSource = "9to1 Workspace/Dev/UI/DeveloperLanding.cui";
 
     private bool ShowsSavedLandingInVisual() =>
-        _workbenchPanel == "preview" && _operationLiveTestView is not null &&
+        ShowsCuiVisualEditor && _operationLiveTestView is not null &&
         StringComparer.Ordinal.Equals(_havenSourceDocumentPath, DeveloperLandingSource) &&
         StringComparer.Ordinal.Equals(CurrentSourceTab()?.Path, DeveloperLandingSource);
 
@@ -56,6 +56,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         value = path switch
         {
             "OperationLiveSavedVisual" => ShowsSavedLandingInVisual(),
+            "OperationLiveSavedVisualNotice" => CurrentSourceTab() is { } source && IsTabDirty(source)
+                ? "Saved rendering only. Your unsaved draft is not shown."
+                : "Saved source · read-only rendering",
             "OperationLiveStaticVisual" => !ShowsSavedLandingInVisual(),
             "OperationLiveTestConnected" => _operationLiveTestView is not null,
             "OperationLiveTestUnavailable" => _operationLiveTestView is null,

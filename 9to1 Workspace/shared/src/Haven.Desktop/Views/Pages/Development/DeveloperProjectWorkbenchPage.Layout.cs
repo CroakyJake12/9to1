@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using HavenOS.Apps.Dev;
 
 namespace Haven.Desktop.Views.Pages.Development;
 
@@ -12,34 +13,56 @@ public sealed partial class DeveloperProjectWorkbenchPage
         _draftPreviewInspectorProperties;
     private const double CuiDesignerWideWidth = 940;
     private bool _workbenchOutputVisible, _workbenchFind, _workbenchLineEndings, _workbenchReview;
-    private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, SingleExplorerWidth = 800;
+    private const double SplitSideBySideWidth = 1050, SplitExplorerWidth = 1200, VisualSplitExplorerWidth = 1440, SingleExplorerWidth = 800;
+    private const double WorkbenchExplorerWidth = 232, SplitSecondaryFraction = 0.4;
     private double _workbenchWidth = 1440, _workbenchHeight = 900;
+
+    private bool ShowsCodeAndVisual => _workbenchPanel == "split-visual";
+    private bool ShowsEditorSplit => _workbenchPanel == "split" || ShowsCodeAndVisual;
+    private bool ShowsCuiVisualEditor => _workbenchPanel == "preview" || ShowsCodeAndVisual;
+    private bool HasCuiDesignerSource() => CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
+    private double WorkbenchExplorerThreshold => ShowsCodeAndVisual ? VisualSplitExplorerWidth :
+        ShowsEditorSplit ? SplitExplorerWidth : SingleExplorerWidth;
+    private bool ShowsWideWorkbenchExplorer => !_workbenchExplorerHidden && _workbenchWidth >= WorkbenchExplorerThreshold;
+    private double CuiDesignerViewportWidth => ShowsCodeAndVisual && _workbenchWidth >= SplitSideBySideWidth
+        ? Math.Max(0, _workbenchWidth - (ShowsWideWorkbenchExplorer ? WorkbenchExplorerWidth : 0)) * SplitSecondaryFraction
+        : _workbenchWidth;
 
     private bool TryGetWorkbenchLayoutValue(string path, out object? value)
     {
         // The context tools are not document modes; the normal workspace always starts in Code.
         var code = _workbenchPanel == "code";
-        var split = _workbenchPanel == "split";
+        var splitTest = _workbenchPanel == "split";
+        var splitVisual = ShowsCodeAndVisual;
+        var split = splitTest || splitVisual;
         var test = _workbenchPanel == "test";
+        var compactHeader = _workbenchWidth < 760;
         var workspace = code || split || test;
         var splitAcross = split && _workbenchWidth >= SplitSideBySideWidth;
         var splitDown = split && !splitAcross;
-        var explorer = !_workbenchExplorerHidden && _workbenchWidth >= (split ? SplitExplorerWidth : SingleExplorerWidth);
+        var explorer = ShowsWideWorkbenchExplorer;
         var offset = workspace && explorer ? 1 : 0;
         var columns = offset + (splitAcross ? 2 : 1);
         // At laptop widths the source editor gets the entire available width. The
         // small no-target notice should not displace a second editor-sized pane.
-        var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? 232 : 0)) * (splitAcross ? 0.6 : 1);
+        var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? WorkbenchExplorerWidth : 0)) *
+            (splitAcross ? 1 - SplitSecondaryFraction : 1);
         var compactEditorHeader = editorWidth < 560;
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
-        var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? 232 : 0) >= 900;
+        var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;
         var outputVisible = _workbenchOutputVisible || _manualRunStop is not null;
         value = path switch
         {
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
             "LayoutMainColumns" => (offset == 1 ? "232 " : "") + (splitAcross ? "3fr 2fr" : "1fr"),
-            "LayoutMainRows" => splitDown ? _operationLiveTestView is null ? "1fr Auto Auto" : "3fr 2fr Auto" : "1fr Auto",
+            "LayoutMainRows" => !splitDown ? "1fr Auto" : splitVisual ? "2fr 3fr Auto" :
+                _operationLiveTestView is null ? "1fr Auto Auto" : "3fr 2fr Auto",
+            "LayoutHeaderColumns" => compactHeader ? "1fr" : "Auto 1fr",
+            "LayoutHeaderRows" => compactHeader ? "Auto Auto" : "Auto",
+            "LayoutHeaderModesColumn" => compactHeader ? 0 : 1,
+            "LayoutHeaderModesRow" => compactHeader ? 1 : 0,
+            "LayoutHeaderModesAlignment" => compactHeader ? "Left" : "Right",
             "LayoutEditorColumn" => offset,
             "LayoutTestColumn" => offset + (splitAcross ? 1 : 0),
             "LayoutTestRow" => splitDown ? 1 : 0,
@@ -47,7 +70,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutConsoleSpan" => columns,
             "LayoutSideRowSpan" => 1,
             "LayoutOutputColumn" => 0,
-            "LayoutPreviewColumn" => 0,
+            "LayoutPreviewColumn" => splitVisual && splitAcross ? offset + 1 : 0,
+            "LayoutPreviewRow" => splitVisual && splitDown ? 1 : 0,
             "LayoutExplorerVisible" => _workbenchPanel == "files" || workspace && explorer,
             "LayoutEditorVisible" => code || split,
             "LayoutEditorContextColumns" => compactEditorHeader ? "1fr" : "1fr Auto",
@@ -56,14 +80,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutEditorActionsColumn" => compactEditorHeader ? 0 : 1,
             "LayoutShowSourceTabsStatus" => _queueHavenSourceDocument is null && _sourceTabs.Count > 1,
             "LayoutShowLegacySourceTabs" => _queueHavenSourceDocument is null,
-            "LayoutTestVisible" => split || test,
-            "LayoutSplitSelected" => split,
+            "LayoutTestVisible" => splitTest || test,
+            "LayoutSplitSelected" => splitTest,
+            "LayoutCodeVisualSelected" => splitVisual,
             "LayoutTestSelected" => test,
             "LayoutToolsVisible" => _workbenchTools,
             "DraftPreviewShowDetails" => _draftPreviewShowDetails,
             "DraftPreviewShowComponents" => _draftPreviewShowComponents,
             "DraftPreviewShowTextTools" => _draftPreviewShowTextTools,
-            "LayoutPreviewVisible" => preview,
+            "LayoutPreviewVisible" => preview || splitVisual,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
             "LayoutProjectVisible" => _workbenchPanel == "project",
             "LayoutCodeSelected" => code,
@@ -106,7 +131,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private static bool IsWorkbenchLayoutCommand(string command) => command is
-        "dev.layout.code" or "dev.layout.split" or "dev.layout.test" or
+        "dev.layout.code" or "dev.layout.split" or "dev.layout.split-visual" or "dev.layout.test" or
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.search-filenames" or "dev.layout.search-contents" or
@@ -127,15 +152,25 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 {
                     case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
                     case "dev.layout.split": _workbenchPanel = "split"; _workbenchTools = false; break;
+                    case "dev.layout.split-visual":
+                        if (!HasCuiDesignerSource()) break;
+                        _workbenchPanel = "split-visual";
+                        _workbenchTools = false;
+                        if (!_draftPreviewOpened)
+                        {
+                            _draftPreviewOpened = true;
+                            _draftPreviewShowComponents = CuiDesignerViewportWidth >= CuiDesignerWideWidth;
+                        }
+                        break;
                     case "dev.layout.test": _workbenchPanel = "test"; _workbenchTools = false; break;
                     case "dev.layout.toggle-tools": _workbenchTools = !_workbenchTools; break;
                     case "dev.layout.toggle-explorer":
-                        if (_workbenchWidth < (_workbenchPanel == "split" ? SplitExplorerWidth : SingleExplorerWidth))
+                        if (_workbenchWidth < WorkbenchExplorerThreshold)
                         {
                             _workbenchPanel = _workbenchPanel == "files" ? "code" : "files";
                             _workbenchExplorerHidden = false;
                         }
-                        else if (_workbenchPanel is "code" or "split" or "test")
+                        else if (_workbenchPanel is "code" or "split" or "split-visual" or "test")
                             _workbenchExplorerHidden = !_workbenchExplorerHidden;
                         else { _workbenchPanel = "code"; _workbenchExplorerHidden = false; }
                         break;
@@ -143,7 +178,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.preview":
                     case "dev.layout.preview-from-test":
                         _workbenchPanel = "preview"; _workbenchTools = false;
-                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = _workbenchWidth >= CuiDesignerWideWidth; }
+                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = CuiDesignerViewportWidth >= CuiDesignerWideWidth; }
                         break;
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
@@ -153,7 +188,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.preview.components": _draftPreviewShowComponents = !_draftPreviewShowComponents; break;
                     case "dev.preview.text-tools": _draftPreviewShowTextTools = !_draftPreviewShowTextTools; break;
                     case "dev.preview.toggle-inspector":
-                        if (_workbenchPanel == "preview" && _workbenchWidth < CuiDesignerWideWidth &&
+                        if (ShowsCuiVisualEditor && CuiDesignerViewportWidth < CuiDesignerWideWidth &&
                             CurrentCuiPropertyInspection() is not null)
                             _draftPreviewInspectorProperties = !_draftPreviewInspectorProperties;
                         break;
@@ -177,12 +212,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // Opening Visual is an explicit request to render the current in-memory
         // draft, regardless of the preference for subsequent automatic refreshes.
         // Preserve a current rendering and never bypass Pause.
-        if (command is "dev.layout.preview" or "dev.layout.preview-from-test")
+        if (command is "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.split-visual")
         {
-            if (_workbenchPanel == "preview" && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&
+            if (ShowsCuiVisualEditor && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&
                 IsActionAvailable("dev.preview-cui-draft") == true)
                 await DispatchCuiPreviewAsync(token);
-            if (_workbenchPanel == "preview" && _draftPreviewShowComponents)
+            if (ShowsCuiVisualEditor && _draftPreviewShowComponents)
                 await PopulateVisibleCuiOutlineAsync(token);
         }
         else if (command == "dev.preview.components" && _draftPreviewShowComponents)
@@ -191,7 +226,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private async ValueTask PopulateVisibleCuiOutlineAsync(CancellationToken token)
     {
-        if (_workbenchPanel == "preview" && CurrentCuiAnalysis() is null &&
+        if (ShowsCuiVisualEditor && CurrentCuiAnalysis() is null &&
             IsActionAvailable("dev.analyze-cui-draft") == true)
             await DispatchCuiAnalysisAsync(token);
     }
@@ -217,7 +252,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private async ValueTask RefreshVisualAfterDraftChangeAsync(Guid? tabId, long priorRevision, string? selectedId, CancellationToken token)
     {
-        bool SameEditedDraft() => _workbenchPanel == "preview" && tabId is not null &&
+        bool SameEditedDraft() => ShowsCuiVisualEditor && tabId is not null &&
             CurrentSourceTab()?.Id == tabId && CurrentDraftRevision() == priorRevision + 1;
         if (!SameEditedDraft()) return;
         await PopulateVisibleCuiOutlineAsync(token);
@@ -252,13 +287,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 if (command == "dev.preview-edit")
                 {
-                    if (_workbenchPanel != "split") _workbenchPanel = "code";
+                    if (!ShowsEditorSplit) _workbenchPanel = "code";
                     _workbenchReview = true;
                 }
-                else if (command == "dev.preview-cui-draft") { _workbenchPanel = "preview"; }
+                else if (command == "dev.preview-cui-draft")
+                { if (!ShowsCuiVisualEditor) _workbenchPanel = "preview"; }
                 else if (command is "dev.open-source" or "dev.open-file-navigation-result" or "dev.open-search-result")
-                { if (_workbenchPanel != "split") _workbenchPanel = "code"; }
-                else if (command != "dev.analyze-cui-draft" || _workbenchPanel != "preview")
+                { if (!ShowsEditorSplit) _workbenchPanel = "code"; }
+                else if (command != "dev.analyze-cui-draft" || !ShowsCuiVisualEditor)
                 {
                     _workbenchOutputVisible = true;
                     _workbenchOutput = command switch

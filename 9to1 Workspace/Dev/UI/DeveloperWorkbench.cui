@@ -18,18 +18,22 @@
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
     <Container id="dev-workbench" accessible-name="Development project workspace" Type="Grid" CellGap="0" RowSizes="Auto 1fr" Background="{Resource CuiTransparentBrush}">
       <Container id="dev-workbench-header" Type="Vertical Stack" CellGap="2" Background="{Resource CuiWorkspaceBrush}" Padding="10 4">
-        <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8">
+        <Container Type="Grid" ColumnSizes="{Binding LayoutHeaderColumns}" RowSizes="{Binding LayoutHeaderRows}" CellGap="8">
           <Container Type="Wrap" CellGap="4">
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" content="Explorer" MinHeight="36" Padding="8 5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
             <Text id="dev-project-title" Text="{Binding ProjectTitle}" MaxWidth="180" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6 0" />
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-run-selected-target" action="dev.run-selected-target" content="Run target" MinHeight="36" Padding="9 5" Interactive="{Binding CanRunSelectedTarget}" />
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-mission-stop" action="dev.mission-stop" content="Stop active run" Interactive="{Binding CanStopMission}" IsVisible="{Binding CanStopMission}" />
           </Container>
-          <Container Type="Wrap" Column="2" CellGap="4">
-            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiTransparentBrush}" CornerRadius="8" Padding="2">
+          <Container Type="Wrap" Column="{Binding LayoutHeaderModesColumn}" Row="{Binding LayoutHeaderModesRow}" CellGap="4"
+                     HorizontalAlignment="{Binding LayoutHeaderModesAlignment}" MinWidth="0">
+            <Container Type="Wrap" CellGap="2" Background="{Resource CuiTransparentBrush}" CornerRadius="8" Padding="2">
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code" Action="dev.layout.code" id="dev-view-code" Selected="{Binding LayoutCodeSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the CUI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Split" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Visual" Action="dev.layout.split-visual"
+                      id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="8 5" MinHeight="36"
+                      BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
             </Container>
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Tools" Action="dev.layout.toggle-tools" id="dev-workbench-tools" Selected="{Binding LayoutToolsVisible}" MinHeight="36" Padding="8 5" />
@@ -252,14 +256,14 @@
           </Container>
         </Container>
         <Container id="dev-cui-designer-section" Type="Grid" RowSizes="Auto Auto 1fr" CellGap="8" Background="{Resource CuiWorkspaceBrush}"
-                   Padding="12" IsVisible="{Binding LayoutPreviewVisible}" Column="{Binding LayoutPreviewColumn}" RowSpan="{Binding LayoutSideRowSpan}">
+                   Padding="12" IsVisible="{Binding LayoutPreviewVisible}" Column="{Binding LayoutPreviewColumn}" Row="{Binding LayoutPreviewRow}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container Type="Wrap" CellGap="8" Padding="4 0">
             <Text Text="CUI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Text IsVisible="{Binding OperationLiveStaticVisual}" Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
           <Container Type="Horizontal Stack" IsVisible="{Binding OperationLiveStaticVisual}">
               <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
             </Container>
-            <Text Text="Saved source · unsaved edits are not shown" IsVisible="{Binding OperationLiveSavedVisual}" FontSize="13" VerticalAlignment="Center" />
+            <Text Text="{Binding OperationLiveSavedVisualNotice}" IsVisible="{Binding OperationLiveSavedVisual}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center" />
             <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding CuiDraftPreviewHasSource}">
               <Button id="dev-visual-undo-source-edit" Action="dev.undo-source-edit" Content="Undo" MinHeight="36"
                       AccessibleName="Undo the last edit in this draft" Interactive="{Binding CanUndoSourceEdit}" />
