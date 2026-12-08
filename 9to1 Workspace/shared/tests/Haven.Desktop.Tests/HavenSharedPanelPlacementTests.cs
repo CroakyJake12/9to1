@@ -36,27 +36,27 @@ public sealed class HavenSharedPanelPlacementTests
         Assert.InRange(Math.Abs((placement.Margin.Left + placement.MaxWidth + placement.Margin.Right) * scale - width), 0, .001);
         Assert.InRange(Math.Abs((placement.Margin.Top + placement.MaxHeight + placement.Margin.Bottom) * scale - height), 0, .001);
         var logicalWidth = width / scale;
-        var availableWidth = logicalWidth - 2 * Math.Min(12, logicalWidth / 4);
-        var expectedWidth = logicalWidth <= 550 ? availableWidth : Math.Min(360, availableWidth);
+        var availableWidth = logicalWidth - 2 * Math.Min(9, logicalWidth / 4);
+        var expectedWidth = Math.Min(380, availableWidth);
         Assert.InRange(Math.Abs(placement.MaxWidth - expectedWidth), 0, .001);
         if (placement.VerticalAlignment == VerticalAlignment.Top)
             Assert.True(placement.Margin.Top * scale >= anchor.Bottom);
         else
             Assert.True(height - placement.Margin.Bottom * scale <= anchor.Top);
-        if (logicalWidth > 550 && anchor.Right >= 372 * scale)
-            Assert.InRange(Math.Abs(width - placement.Margin.Right * scale - Math.Min(anchor.Right, width - 12 * scale)), 0, .001);
+        if (logicalWidth >= 398 && anchor.Right >= 389 * scale)
+            Assert.InRange(Math.Abs(width - placement.Margin.Right * scale - Math.Min(anchor.Right, width - 9 * scale)), 0, .001);
     }
 
-    // Explicit Atlas examples, independent of the production formula. These
-    // distinguish the full-width mobile layout from the desktop 360-unit cap
-    // and guard the exact logical breakpoint under interface scaling.
+    // Explicit V7.7.2 examples: 380 logical units or the viewport less 18.
+    // The owner's interface scale changes physical, not authored, dimensions.
     [Theory]
-    [InlineData(400, 1, 376, 12, 12)]
-    [InlineData(550, 1, 526, 12, 12)]
-    [InlineData(551, 1, 360, 179, 12)]
-    [InlineData(825, 1.5, 526, 12, 12)]
-    [InlineData(827, 1.5, 360, 179.33333333333337, 12)]
-    public void Atlas_mobile_breakpoint_retains_both_insets_and_does_not_double_scale(
+    [InlineData(320, 1, 302, 9, 9)]
+    [InlineData(400, 1, 380, 11, 9)]
+    [InlineData(550, 1, 380, 161, 9)]
+    [InlineData(551, 1, 380, 162, 9)]
+    [InlineData(825, 1.5, 380, 161, 9)]
+    [InlineData(827, 1.5, 380, 162.33333333333337, 9)]
+    public void Atlas_width_retains_both_insets_and_does_not_double_scale(
         double width, double scale, double expectedWidth, double expectedLeft, double expectedRight)
     {
         var placement = HavenSharedPanelPlacement.Compact(new Size(width, 900),

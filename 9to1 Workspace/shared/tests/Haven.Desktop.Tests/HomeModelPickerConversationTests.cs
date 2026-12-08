@@ -192,6 +192,11 @@ public sealed class HomeModelPickerConversationTests
             window.Background = Assert.IsAssignableFrom<IBrush>(workspaceBrush);
             Assert.True(ButtonAt(root, "compact-model-main-role").TryFindResource("CuiEffectiveThemeName", out var actualTheme));
             Assert.Equal(themeName, actualTheme);
+            Assert.DoesNotContain(root.GetVisualDescendants().OfType<Button>(), item => item.IsEffectivelyVisible &&
+                item.Name is ("compact-model-context" or "compact-model-participant" or "compact-model-picker-edit" or "compact-model-get-more"));
+            ButtonAt(root, "compact-model-collection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+            Assert.True(ButtonAt(root, "compact-model-get-more").IsEffectivelyVisible);
             ButtonAt(root, "compact-model-context").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             Assert.Contains($"{524288:N0}", Find<TextBlock>(root, "compact-model-configured-context").Text, StringComparison.Ordinal);
@@ -246,10 +251,10 @@ public sealed class HomeModelPickerConversationTests
     [InlineData(1440, 900)]
     [InlineData(720, 900)]
     [InlineData(360, 900)]
-    public async Task Expanded_model_settings_render_the_1120px_two_column_surface_with_real_state(int width, int height)
+    public async Task Retained_route_editor_remains_reachable_from_the_opened_picker_list(int width, int height)
     {
-        // Atlas host-model-settings parity: one 1120px body, role tabs, then a
-        // 1.1fr/1fr setting grid whose values come from the real route projection.
+        // Protect the existing route capability while moving it out of the everyday
+        // picker. The retained editor is not a V7 Model Hub parity assertion.
         var token = Token;
         var source = new ConversationSource(); var routes = new Routes();
         var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(routes),
@@ -272,6 +277,10 @@ public sealed class HomeModelPickerConversationTests
             await controller.OpenAsync("User", "chat", token);
             await controller.ExecuteAsync(new(HomeModelPickerAction.RefreshCatalogue), token);
             window.Show(); await PumpAsync(window);
+            Assert.DoesNotContain(root.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "compact-model-picker-edit" && button.IsEffectivelyVisible);
+            ButtonAt(root, "compact-model-collection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             ButtonAt(root, "compact-model-picker-edit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
             Assert.True(controller.Surface.IsSettingsOpen);
@@ -368,7 +377,7 @@ public sealed class HomeModelPickerConversationTests
             controller.Surface.ToggleCompactSection("model");
             window.Show(); await PumpAsync(window);
             var button = ButtonAt(root, "compact-model-get-more");
-            Assert.Equal("Get more models", button.Content);
+            Assert.Equal("Model Hub", button.Content);
             Assert.True(button.IsEffectivelyVisible);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
@@ -436,6 +445,11 @@ public sealed class HomeModelPickerConversationTests
                 await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
 
                 Assert.False(Value<bool>(controller.Surface, "HasFirstTimeContextSetup"));
+                if (!Value<bool>(controller.Surface, "CompactModelOpen"))
+                {
+                    ButtonAt(root, "compact-model-collection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
+                }
                 ButtonAt(root, "compact-model-context").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), token); await PumpAsync(window);
                 Assert.Contains("Context policy: 128,000 tokens (Auto).",

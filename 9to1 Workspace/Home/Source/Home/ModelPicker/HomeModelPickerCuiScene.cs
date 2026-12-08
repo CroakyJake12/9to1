@@ -176,8 +176,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactModelChevron": value = SectionChevron("model"); return true;
             case "CompactParticipantChevron": value = SectionChevron("participant"); return true;
             case "CompactContextDisclosureName": value = SectionName("context", "Context"); return true;
-            case "CompactModelDisclosureName": value = SectionName("model", "Model"); return true;
-            case "CompactParticipantDisclosureName": value = SectionName("participant", "Default Assistant or Specialist"); return true;
+            case "CompactModelDisclosureName": value = SectionName("model", (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model")); return true;
+            case "CompactParticipantDisclosureName": value = SectionName("participant", "Default assistant"); return true;
             case "CompactModelName":
                 value = (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model");
                 return true;
