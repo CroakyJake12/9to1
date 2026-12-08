@@ -17,7 +17,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private sealed record CanvasDragVisual(Control Item, CuiRelativeCanvasPanel Panel, Point Anchor,
         Rect PanelFrame, Rect ItemFrame, Size OverlaySize);
     private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene,
-        CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual, CanvasResizeFrame? Resize);
+        CanvasGestureOverlay Overlay, TopLevel? KeyRoot, CanvasDragVisual? DragVisual, CanvasResizeFrame? Resize,
+        CanvasStackFrame? Stack);
 
     // The guide has no layout footprint, never receives input and cannot change the authored tree.
     private sealed class CanvasGestureOverlay : Border
@@ -26,6 +27,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public CanvasGestureOverlay() => Child = _guide;
         public void ShowGuide(Rect? bounds) => _guide.ShowGuide(bounds);
         public void ShowSelection(Rect? bounds) => _guide.ShowSelection(bounds);
+        public void ShowStackGuide(Rect? bounds) => _guide.ShowStackGuide(bounds);
         public Rect? ResizeHandle => _guide.ResizeHandle;
         public void ShowResizeHandle(Rect? bounds) => _guide.ShowResizeHandle(bounds);
     }
@@ -34,6 +36,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         private Rect? _guide;
         private Rect? _selection;
+        private Rect? _stackGuide;
+        public void ShowStackGuide(Rect? guide)
+        {
+            if (_stackGuide == guide) return;
+            _stackGuide = guide;
+            InvalidateVisual();
+        }
         public void ShowSelection(Rect? selection)
         {
             if (_selection == selection) return;
@@ -59,7 +68,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (_selection is null && _guide is null && ResizeHandle is null) return;
+            if (_selection is null && _guide is null && _stackGuide is null && ResizeHandle is null) return;
             var contrast = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush textBrush ? textBrush : Brushes.White;
             var accent = this.TryFindResource("CuiAccentBrush", out var paint) && paint is IBrush accentBrush ? accentBrush : Brushes.DodgerBlue;
             if (_selection is { } selection)
@@ -73,6 +82,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 context.DrawRectangle(null, new Pen(contrast, 3), guide);
                 context.DrawRectangle(null, new Pen(accent, 1), guide);
+            }
+            if (_stackGuide is { } stackGuide)
+            {
+                context.DrawLine(new Pen(contrast, 4), stackGuide.TopLeft, stackGuide.TopRight);
+                context.DrawLine(new Pen(accent, 2), stackGuide.TopLeft, stackGuide.TopRight);
             }
             if (ResizeHandle is { } handle)
                 context.DrawRectangle(accent, new Pen(contrast, 1.5), handle);
@@ -139,6 +153,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return;
         var origin = args.GetPosition(overlay);
         CanvasDragVisual? visual = null;
+        CanvasStackFrame? stack = null;
         var cornerHit = args.Pointer.Type == PointerType.Mouse && overlay.ResizeHandle is { } lastHandle && lastHandle.Contains(origin);
         var resize = cornerHit && GetCanvasResizeFrame(scene, overlay) is { } frame && overlay.ResizeHandle == frame.Handle ? frame : null;
         if (cornerHit && resize is null)
@@ -157,7 +172,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 .Where(node => !string.IsNullOrEmpty(node.AuthoredId))
                 .GroupBy(node => node.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
-            if (FindCuiCanvasItem(PickCuiPreviewComponent(scene, overlay, origin, named.ContainsKey)) is { } direct &&
+            var hit = PickCuiPreviewComponent(scene, overlay, origin, named.ContainsKey);
+            stack = CaptureCanvasStackFrame(hit, overlay, named);
+            if (stack is null && FindCuiCanvasItem(hit) is { } direct &&
                 direct.Item.Name is { } id && named.TryGetValue(id, out var node) &&
                 PreviewFrame(direct.Panel, overlay) is { } panelFrame && PreviewFrame(direct.Item, overlay) is { } itemFrame)
             {
@@ -169,11 +186,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             }
         }
         var root = TopLevel.GetTopLevel(overlay);
-        var press = new CanvasPress(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual, resize);
+        var press = new CanvasPress(args.Pointer, origin, tab.Id, CurrentDraftRevision(), scene, overlay, root, visual, resize, stack);
         _canvasPress = press;
         overlay.ShowResizeHandle(null);
         if (root is not null) root.AddHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
-        if (visual is not null) overlay.LayoutUpdated += CancelStaleCuiCanvasGestureOnLayout;
+        if (visual is not null || stack is not null) overlay.LayoutUpdated += CancelStaleCuiCanvasGestureOnLayout;
         args.Pointer.Capture(overlay);
         if (!ReferenceEquals(args.Pointer.Captured, overlay)) EndCuiCanvasGesture(press, releaseCapture: false);
         args.Handled = true;
@@ -190,6 +207,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             if (!IsOriginalCanvasResizeFrame(press)) { EndCuiCanvasGesture(press); return; }
             overlay.ShowGuide(IsCuiCanvasDrag(press, end) ? ProposedCanvasGestureSize(press, end)?.Region : null);
+            args.Handled = true;
+            return;
+        }
+        if (press.Stack is not null)
+        {
+            overlay.ShowStackGuide(ProposedCanvasStackDrop(press, end)?.Line);
             args.Handled = true;
             return;
         }
@@ -238,10 +261,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             ? new Rect(start, end) : null;
     }
 
-    private static bool HasOriginalCuiCanvasGeometry(CanvasPress press) => press.DragVisual is not { } visual ||
-        press.Overlay.Bounds.Size == visual.OverlaySize &&
-        PreviewFrame(visual.Panel, press.Overlay) == visual.PanelFrame &&
-        PreviewFrame(visual.Item, press.Overlay) == visual.ItemFrame;
+    private static bool HasOriginalCuiCanvasGeometry(CanvasPress press) => HasOriginalCanvasStackFrame(press) &&
+        (press.DragVisual is not { } visual || press.Overlay.Bounds.Size == visual.OverlaySize &&
+            PreviewFrame(visual.Panel, press.Overlay) == visual.PanelFrame &&
+            PreviewFrame(visual.Item, press.Overlay) == visual.ItemFrame);
 
     private void EndCuiCanvasGesture(CanvasPress press, bool releaseCapture = true)
     {
@@ -250,6 +273,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         press.KeyRoot?.RemoveHandler(KeyDownEvent, CancelCuiCanvasGestureOnEscape);
         press.Overlay.LayoutUpdated -= CancelStaleCuiCanvasGestureOnLayout;
         press.Overlay.ShowGuide(null);
+        press.Overlay.ShowStackGuide(null);
         if (releaseCapture && ReferenceEquals(press.Pointer.Captured, press.Overlay)) press.Pointer.Capture(null);
         RefreshCuiResizeHandle();
     }
@@ -263,6 +287,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var end = args.GetPosition(overlay);
         var resize = press.Resize is not null && IsCuiCanvasDrag(press, end) && IsOriginalCanvasResizeFrame(press)
             ? ProposedCanvasGestureSize(press, end) : null;
+        var stackDrop = geometryCurrent ? ProposedCanvasStackDrop(press, end) : null;
         EndCuiCanvasGesture(press);
         args.Handled = true;
         if (!geometryCurrent || !IsCurrentCuiCanvasGesture(press)) return;
@@ -282,6 +307,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
                 .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
+            if (press.Stack is { } stack && drag)
+            {
+                // Once a vertical gesture owns the press, an invalid drop must not
+                // fall through to Canvas movement or legacy adjacent Text actions.
+                if (stackDrop is null || !ids.TryGetValue(stack.ChildId, out var index) ||
+                    IsActionAvailable("dev.go-to-cui-element") != true) return;
+                await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", index), token);
+                await ApplyCanvasStackDropAsync(press, stackDrop, token);
+                return;
+            }
             // Resolve both points before revealing the rail, which can reflow the canvas.
             var picked = PickCuiPreviewComponent(press.Scene, overlay, press.Position, ids.ContainsKey);
             var direct = drag ? FindCuiCanvasItem(picked) : null;
