@@ -331,6 +331,7 @@
                     </Container>
                     <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.CanShowScriptAttachment}" id="games-script-attachment">
                       <Text Text="C# script" FontSize="11" FontWeight="650" id="games-script-attachment-heading" />
+                      <Text id="games-attachment-current-script" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                       <Input id="games-attachment-script" Type="Select" AccessibleName="Existing C# project script for the selected object" HorizontalAlignment="Stretch" MinHeight="28" />
                       <Button id="games-attach-script" Content="Attach C# script" FontSize="11" Padding="8 3" MinHeight="26" HorizontalAlignment="Left" Tooltip="Attach to the selected object in the scene draft. Use Save scene to publish." />
                       <Text id="games-attachment-script-note" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />

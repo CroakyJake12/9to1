@@ -134,7 +134,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note attachment-current-script".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
         foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting attachment-script".Split(' ')) Mount(key, new ComboBox());
         Mount("authoring-nodes", CreateSceneHierarchyList());
@@ -788,6 +788,15 @@ internal sealed partial class GamesWorkspacePage
         var show = !IsPreview && IsSceneSource && _workspace is IGodotProjectFileOperations
             && _project is not null && CanAttachCsharpTo(node);
         _bindings.Set("Games.CanShowScriptAttachment", show);
+        var scriptPath = node?.ScriptPath;
+        var linked = node?.Property("script") is { } property && property.RawValue.Trim() != "null";
+        var scriptName = scriptPath is null ? null : Path.GetFileName(scriptPath);
+        var isCsharp = scriptPath is not null && Path.GetExtension(scriptPath)
+            .Equals(GodotGameplayScript.Extension, StringComparison.OrdinalIgnoreCase);
+        Label("attachment-current-script", !show ? "" : scriptPath is not null
+            ? (isCsharp ? "Attached: " : "Existing non-C# script: ") + scriptName
+            : linked ? "Attached script path could not be resolved." : "No script attached.");
+        ToolTip.SetTip(_controls["attachment-current-script"], show ? scriptPath : null);
         var field = Select("attachment-script");
         (string Root, string Scene, string Node)? target = show
             ? (_project!.Root, _sceneDocument!.SceneRelativePath, node!.NodePath) : null;
