@@ -150,6 +150,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
         var wide = _workbenchWidth >= 940;
         var showRail = hasSource && _draftPreviewShowComponents;
+        var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
         var railWidth = Math.Clamp(_workbenchWidth * .30, 320, 480);
         value = path switch
         {
@@ -172,7 +173,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : "3fr 2fr",
             "CuiDraftPreviewRailColumn" => wide && showRail ? 1 : 0,
             "CuiDraftPreviewRailRow" => wide || !showRail ? 0 : 1,
-            "CuiDraftPreviewInspectorRows" => CurrentCuiPropertyInspection() is null ? "Auto 1fr Auto" : "Auto 4fr 5fr",
+            "CuiDraftPreviewInspectorRows" => showAdd || CurrentCuiPropertyInspection() is null ? "Auto 1fr Auto" : "Auto 4fr 5fr",
+            "CuiDraftPreviewShowAdd" => showAdd,
+            "CuiDraftPreviewShowOutline" => !showAdd,
+            "CuiDraftPreviewShowProperties" => !showAdd && CurrentCuiPropertyInspection() is not null,
+            "CuiDraftPreviewAddLabel" => showAdd ? "Cancel" : "+ Add Text",
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),

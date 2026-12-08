@@ -297,21 +297,32 @@
                 <Container Type="Vertical Stack" CellGap="4">
                   <Container Type="Wrap" CellGap="8">
                     <Text Text="Component tree" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                    <Button id="dev-preview-toggle-text-tools" Action="dev.preview.text-tools" Content="+ Add Text" MinHeight="36"
+                    <Button id="dev-preview-toggle-text-tools" Action="dev.preview.text-tools" Content="{Binding CuiDraftPreviewAddLabel}" MinHeight="36"
                             Selected="{Binding DraftPreviewShowTextTools}" IsVisible="{Binding CuiInspectorCanAddText}" />
                     <Button id="dev-preview-analyze-cui" Action="dev.analyze-cui-draft" Content="Update outline" MinHeight="36"
                             IsVisible="{Binding CuiDraftPreviewNeedsOutline}" Interactive="{Binding CanAnalyzeCuiDraft}" />
                   </Container>
                   <Text Text="Update the outline, then select a component." IsVisible="{Binding CuiDraftPreviewNeedsOutline}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Container Type="Vertical Stack" Row="1" MinHeight="0" CellGap="4" VerticalScrolling="True" AccessibleName="Component hierarchy">
+                <Container Type="Vertical Stack" Row="1" MinHeight="0" CellGap="4" VerticalScrolling="True" AccessibleName="Component hierarchy" IsVisible="{Binding CuiDraftPreviewShowOutline}">
                   <Repeat id="dev-preview-outline" Source="{Binding CuiDraftOutline}" As="element" Key="{Binding element.SelectionKey}">
                     <Button id="dev-preview-select-component" Action="dev.go-to-cui-element" AccessibleName="{Binding element.AccessibleName}" Tooltip="{Binding element.AccessibleName}" Selected="{Binding element.IsSelected}" Interactive="{Binding element.CanNavigate}" MinHeight="36" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch">
                       <Text Text="{Binding element.Label}" TextWrapping="Wrap" />
                     </Button>
                   </Repeat>
                 </Container>
-                <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="2" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiInspectorHasSelection}">
+                <Container Type="Vertical Stack" Row="1" MinHeight="0" CellGap="8" VerticalScrolling="True"
+                           IsVisible="{Binding CuiDraftPreviewShowAdd}" AccessibleName="Add a Text child">
+                  <Input id="dev-cui-new-text-id" Type="Text" Value="{Binding CuiNewTextId}" PlaceholderText="new-text"
+                         AccessibleName="Unique ID for the new Text component" Interactive="{Binding CanConfigureCuiTextChild}"
+                         FocusRequested="{Binding CuiDraftPreviewShowAdd}" SelectOnFocusRequest="True" />
+                  <Input id="dev-cui-new-text-value" Type="Text" Value="{Binding CuiNewTextValue}" Multiline="true"
+                         AccessibleName="Fixed text for the new component" Interactive="{Binding CanConfigureCuiTextChild}" />
+                  <Button id="dev-add-cui-text-child" Action="dev.add-cui-text-child" Content="Add Text to draft"
+                          HorizontalAlignment="Left" Interactive="{Binding CanAddCuiTextChild}" />
+                  <Text Text="{Binding CuiTextChildStatus}" TextWrapping="Wrap" AccessibleName="Add Text result" />
+                </Container>
+                <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="2" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiDraftPreviewShowProperties}">
                   <Text Text="{Binding CuiInspectorHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Move: drag the selected item inside its Canvas."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -323,15 +334,6 @@
           <Text IsVisible="{Binding CuiDraftPreviewCanDragSelectedText}" Text="Drag this Text onto its neighbour to swap their order."
                 TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Text IsVisible="{Binding CuiInspectorCanReorderText}" text="{Binding CuiTextEditingStatus}" text-wrapping="Wrap" accessible-name="Text hierarchy editing status" />
-                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding DraftPreviewShowTextTools}">
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CuiInspectorCanAddText}">
-          <Text text="Add a Text child" font-size="16" font-weight="700" Margin="0 4 0 0" />
-          <Input id="dev-cui-new-text-id" Type="Text" Value="{Binding CuiNewTextId}" placeholdertext="new-text" accessible-name="Unique ID for the new Text component" Interactive="{Binding CanConfigureCuiTextChild}" />
-          <Input id="dev-cui-new-text-value" Type="Text" Value="{Binding CuiNewTextValue}" Multiline="true" accessible-name="Fixed text for the new component" Interactive="{Binding CanConfigureCuiTextChild}" />
-          <Button id="dev-add-cui-text-child" action="dev.add-cui-text-child" content="Add Text to draft" HorizontalAlignment="Left" Interactive="{Binding CanAddCuiTextChild}" />
-          <Text text="{Binding CuiTextChildStatus}" text-wrapping="Wrap" accessible-name="Add Text result" />
-          </Container>
-                  </Container>
                   <Text Text="{Binding CuiInspectorNote}" IsVisible="{Binding CuiInspectorHasNote}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Vertical Stack" CellGap="4" AccessibleName="Existing CUI component attributes">
             <Repeat id="dev-cui-properties" Source="{Binding CuiEditableProperties}" As="property" Key="{Binding property.SelectionKey}">

@@ -52,6 +52,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         if (result.Error is { } error) { _cuiTextChildStatus = error; return; }
                         if (result.Text == text) { _cuiTextChildStatus = "The draft is unchanged."; return; }
                         InvokeOriginalSource(() => { UpdateCurrentDraftText(result.Text); return true; }); changed = true;
+                        _draftPreviewShowTextTools = false;
                         _cuiTextChildStatus = "Text added to the draft. Undo is available. Check CUI to refresh the outline, and review before saving.";
                         _status = _cuiTextChildStatus;
                     }).ConfigureAwait(false);
