@@ -60,6 +60,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "OperationLiveTestConnected" => _operationLiveTestView is not null,
             "OperationLiveTestUnavailable" => _operationLiveTestView is null,
             "OperationLiveTestStatus" => _operationLiveTestStatus,
+            "OperationLiveTestExcludesDraft" => _operationLiveTestView is not null &&
+                CurrentSourceTab() is { } tab &&
+                StringComparer.Ordinal.Equals(tab.Path, DeveloperLandingSource) && IsTabDirty(tab),
             _ => null
         };
         return value is not null;

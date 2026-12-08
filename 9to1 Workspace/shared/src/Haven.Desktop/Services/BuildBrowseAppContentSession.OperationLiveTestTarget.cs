@@ -55,7 +55,7 @@ internal sealed partial class BuildBrowseAppContentSession
         }
 
         // The real compiled CUI runtime, not a second document renderer or a test screenshot.
-        page.BindOperationLiveTestTarget(target, "Test connected · DeveloperLanding (isolated pilot)");
+        page.BindOperationLiveTestTarget(target, "Testing DeveloperLanding");
     }
 
     private static Task RefuseTestNavigation() =>

@@ -238,7 +238,11 @@
           </Container>
         </Container>
         <Container id="dev-test-section" Type="Grid" RowSizes="Auto 1fr" Column="{Binding LayoutTestColumn}" Row="{Binding LayoutTestRow}" IsVisible="{Binding LayoutTestVisible}" Background="{Resource CuiPanelBrush}" Padding="14" Margin="6 0" CornerRadius="12">
-          <Text Text="{Binding OperationLiveTestStatus}" FontSize="15" FontWeight="SemiBold" />
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="{Binding OperationLiveTestStatus}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="This test does not include your unsaved edits." FontSize="13" TextWrapping="Wrap"
+                  Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding OperationLiveTestExcludesDraft}" />
+          </Container>
           <Object id="dev-native-live-test-target" Type="DeveloperOperationLiveTestTarget" Row="1"
                   IsVisible="{Binding OperationLiveTestConnected}" AccessibleName="Running isolated application" />
           <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310" IsVisible="{Binding OperationLiveTestUnavailable}">
@@ -258,6 +262,8 @@
             <Text Text="Saved source · unsaved edits are not shown" IsVisible="{Binding OperationLiveSavedVisual}" FontSize="13" VerticalAlignment="Center" />
             <Button id="dev-preview-toggle-components" Action="dev.preview.components" Content="Components" MinHeight="36" Selected="{Binding DraftPreviewShowComponents}" IsVisible="{Binding CuiDraftPreviewHasSource}" />
             <Button id="dev-preview-toggle-details" Action="dev.preview.details" Content="Details" MinHeight="36" Selected="{Binding DraftPreviewShowDetails}" />
+            <Text Text="Click a component to select it" FontSize="12" VerticalAlignment="Center"
+                  Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CuiDraftPreviewCanPick}" />
           </Container>
           <Container id="dev-static-preview-details" Type="Vertical Stack" Row="1" CellGap="8" MaxHeight="145" VerticalScrolling="True"
                      IsVisible="{Binding DraftPreviewShowDetails}" Background="{Resource CuiPanelBrush}" Padding="12 8" CornerRadius="10">

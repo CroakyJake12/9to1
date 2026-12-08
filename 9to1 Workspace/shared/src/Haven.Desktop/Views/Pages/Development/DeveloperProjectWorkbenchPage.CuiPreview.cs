@@ -101,6 +101,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewNeedsOutline" => hasSource && CurrentCuiAnalysis() is null,
             "CuiDraftPreviewHasDiagnostics" => _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
             "CuiDraftPreviewShowHint" => !IsCurrentCuiPreviewMounted(),
+            "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
                 : _cuiPreviewLastValid is not null ? "Showing the last valid preview. Refresh to show the current draft."
