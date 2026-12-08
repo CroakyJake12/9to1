@@ -254,7 +254,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private bool IsCurrentMountedAuthoringScene(GodotSceneDocument scene, long revision) =>
         !_disposed && !_retiring && _levelDocument is not null && _treePinned && !HasDirtySource
         && _authoringBridge is null && WantsEngineAuthoring && HasNativeAuthoringPlatform
-        && IsAttachedToVisualTree() && IsEffectivelyVisible && _sourceRevision == revision
+        && this.IsAttachedToVisualTree() && IsEffectivelyVisible && _sourceRevision == revision
         && ReferenceEquals(_sceneDocument, scene) && _project?.Root == scene.ProjectRoot;
 
     internal Task ActAsync(string action)
