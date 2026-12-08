@@ -41,6 +41,40 @@ public sealed class DeveloperLandingLiveCompilerSidebarTests
     }
 
     [Fact]
+    public void BadHeadingBackgroundHasExactTypedProblemWhileIndependentHeadingAndRepairCompile()
+    {
+        var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
+        const string badId = DeveloperLandingLiveCompiler.ButtonId;
+        const string independentId = DeveloperLandingLiveCompiler.OpenButtonId;
+        // These headings inherit their baseline paint; append the reviewed literal.
+        var source = baseline.Replace($"id=\"{badId}\"", $"id=\"{badId}\" Background=\"#ZZZZZZ\"", StringComparison.Ordinal)
+            .Replace($"id=\"{independentId}\"", $"id=\"{independentId}\" Background=\"#087F62\"", StringComparison.Ordinal);
+        var parsed = XDocument.Parse(source, LoadOptions.SetLineInfo);
+        var location = (IXmlLineInfo)Find(parsed, badId).Attribute("Background")!;
+        var mixed = DeveloperLandingLiveCompiler.CompileIndependent(baseline, source);
+        Assert.Null(mixed.Failure);
+        var problem = Assert.Single(mixed.Groups, group => !group.Outcome.Applicable);
+        Assert.Equal(badId, problem.Id);
+        Assert.Equal("LR004", problem.Outcome.DiagnosticId);
+        Assert.StartsWith("LR004:", problem.Outcome.Diagnostic);
+        Assert.Equal((location.LineNumber, location.LinePosition), (problem.Line, problem.Column));
+        var independent = Assert.Single(mixed.Groups, group => group.Id == independentId);
+        Assert.True(independent.Outcome.Applicable, independent.Outcome.Diagnostic);
+        Assert.Equal("#087F62", independent.Outcome.Background);
+
+        var corrected = ChangeLiteral(source, badId, "Background", "#6746BE");
+        var recovered = DeveloperLandingLiveCompiler.CompileIndependent(baseline, corrected);
+        Assert.Null(recovered.Failure);
+        Assert.All(recovered.Groups, group =>
+        {
+            Assert.True(group.Outcome.Applicable, group.Outcome.Diagnostic);
+            Assert.Null(group.Outcome.DiagnosticId);
+        });
+        Assert.Equal("#6746BE", Assert.Single(recovered.Groups, group => group.Id == badId).Outcome.Background);
+        Assert.Equal("#087F62", Assert.Single(recovered.Groups, group => group.Id == independentId).Outcome.Background);
+    }
+
+    [Fact]
     public void SidebarBackgroundAndMalformedSharedDocumentNeverAdmitOtherGroups()
     {
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();

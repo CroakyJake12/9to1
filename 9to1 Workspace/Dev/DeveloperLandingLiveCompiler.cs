@@ -105,7 +105,7 @@ public static class DeveloperLandingLiveCompiler
                 foreach (var property in target.Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
                 var outcome = Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), target);
                 var propertyName = outcome.DiagnosticId == "LR010" ? "Padding" :
-                    outcome.Diagnostic.StartsWith("LR004", StringComparison.Ordinal) ? "Background" :
+                    outcome.DiagnosticId == "LR004" ? "Background" :
                     target.Properties.First(property => original.Attribute(property)?.Value != candidate.Attribute(property)?.Value);
                 var location = (IXmlLineInfo?)candidate.Attribute(propertyName) ?? (IXmlLineInfo)candidate;
                 results.Add(new(id, outcome, location.LineNumber, location.LinePosition));
@@ -147,7 +147,8 @@ public static class DeveloperLandingLiveCompiler
                 return Finish(false, null, "LR003: this revision changes properties outside the reviewed property boundary; no changes applied.");
             if (candidateValue != originalValue && (candidateValue is null || candidateValue.Length != 7
                 || candidateValue[0] != '#' || !candidateValue.Skip(1).All(Uri.IsHexDigit)))
-                return Finish(false, null, "LR004: Background must be an opaque #RRGGBB literal.");
+                return Finish(false, null, "LR004: Background must be an opaque #RRGGBB literal.")
+                    with { DiagnosticId = "LR004" };
             Thickness? padding = null;
             if (requestedPadding != originalPadding)
             {
