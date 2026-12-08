@@ -121,6 +121,43 @@ public sealed class DeveloperCuiPropertyEditorTests
     }
 
     [Theory]
+    [InlineData("\n", "  ")]
+    [InlineData("\r\n", "\t")]
+    public void Generated_Canvas_Text_and_Stack_match_local_source_indentation_without_rewriting_original_bytes(string newline, string step)
+    {
+        var one = step;
+        var two = one + step;
+        var three = two + step;
+        var four = three + step;
+        var five = four + step;
+        var prefix = Join("<Cui version='1'>", one + "<Page id='page' accessible-name='New CUI page'>",
+            two + "<Container id='content' Type='Vertical Stack' margin='16' CellGap='12'>",
+            three + "<Text id='title' text='New CUI page' />", three + "<!-- do not move </Container> -->", "");
+        var suffix = Join(two + "</Container>", one + "</Page>", "</Cui><!-- preserve trailing spaces -->  ", "");
+        var source = prefix + suffix;
+        const string canvas = "<Container id=\"canvas\" Type=\"Canvas\" Width=\"320\" Height=\"200\" border-brush=\"#767676\" border-thickness=\"1\" ";
+        var addedCanvas = DeveloperCuiPropertyEditor.AddCanvasChild(Inspect(source, "content"), source, "canvas", "320", "200");
+        Assert.Null(addedCanvas.Error);
+        Assert.Equal(prefix + three + canvas + "/>" + newline + suffix, addedCanvas.Text);
+
+        const string label = "<Text id=\"label\" text=\"A &amp; B\" />";
+        var addedText = DeveloperCuiPropertyEditor.AddTextChild(Inspect(addedCanvas.Text, "canvas"), addedCanvas.Text, "label", "A & B");
+        Assert.Null(addedText.Error);
+        // Only the original slash-close changes. Importantly, its existing pre-slash space survives.
+        Assert.Equal(prefix + Join(three + canvas + ">", four + label, three + "</Container>", "") + suffix, addedText.Text);
+
+        var addedStack = DeveloperCuiPropertyEditor.AddVerticalStackChild(Inspect(addedText.Text, "canvas"), addedText.Text, "stack", "Items");
+        Assert.Null(addedStack.Error);
+        Assert.Equal(prefix + Join(three + canvas + ">", four + label, four + "<Container id=\"stack\" Type=\"Vertical Stack\">",
+            five + "<Text id=\"stack-text\" text=\"Items\" />", four + "</Container>", three + "</Container>", "") + suffix, addedStack.Text);
+        var preview = DeveloperCuiDraftPreviewCompiler.Compile("Main.cui", addedStack.Text);
+        Assert.True(preview.Succeeded, string.Join(Environment.NewLine, preview.Diagnostics));
+
+        string Join(params string[] lines) => string.Join(newline, lines);
+        static DeveloperCuiPropertyInspection Inspect(string text, string id) => DeveloperCuiPropertyEditor.Inspect("Main.cui", text, id);
+    }
+
+    [Theory]
     [InlineData("0", "200")]
     [InlineData("320", "-2")]
     [InlineData("NaN", "320")]

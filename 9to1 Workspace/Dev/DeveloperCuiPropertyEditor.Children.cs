@@ -16,7 +16,11 @@ public static partial class DeveloperCuiPropertyEditor
     private sealed record CanvasBounds(string Width, string Height);
     public const int MaximumTextChildIdCharacters = 128;
     public const int MaximumStackChildIdCharacters = MaximumTextChildIdCharacters - 5;
-    private sealed record ChildAnchor(string ElementName, int Offset, int ReplacedLength, bool Empty, int ElementCount);
+    private sealed record ChildAnchor(string ElementName, int Offset, int ReplacedLength, bool Empty, int ElementCount,
+        TagSite Opening, TagSite? Ancestor, TagSite? FirstChild);
+    private sealed record TagSite(string Name, int Line, int Column);
+    private sealed record TagLine(int Start, string Indent, string Newline);
+    private sealed record ChildLayout(int Offset, string ParentIndent, string ChildIndent, string Step, string Newline);
 
     /// <summary>Adds one literal Text child to an exact original XML-shaped parent. XML reader
     /// locations are verified against original tag bytes; CUI parsing/compilation remains owned
@@ -85,18 +89,28 @@ public static partial class DeveloperCuiPropertyEditor
         static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\r", "&#xD;", StringComparison.Ordinal)
             .Replace("\n", "&#xA;", StringComparison.Ordinal).Replace("\t", "&#x9;", StringComparison.Ordinal);
+        var layout = FindChildLayout(currentText, anchor, token);
         var textChild = "<Text id=\"" + Escape(starterId ?? childId) + "\" text=\"" + Escape(value) + "\" />";
+        var stackContents = layout is null ? textChild
+            : layout.Newline + layout.ChildIndent + layout.Step + textChild + layout.Newline + layout.ChildIndent;
         var child = kind switch
         {
-            ChildKind.VerticalStack => "<Container id=\"" + Escape(childId) + "\" Type=\"Vertical Stack\">" + textChild + "</Container>",
+            ChildKind.VerticalStack => "<Container id=\"" + Escape(childId) + "\" Type=\"Vertical Stack\">" + stackContents + "</Container>",
             ChildKind.Canvas when bounds is not null => "<Container id=\"" + Escape(childId) + "\" Type=\"Canvas\" Width=\"" +
                 bounds.Width + "\" Height=\"" + bounds.Height + "\" border-brush=\"" + CanvasStarterOutline + "\" border-thickness=\"1\" />",
             _ => textChild
         };
-        var insertion = anchor.Empty ? ">" + child + "</" + anchor.ElementName + ">" : child;
+        var offset = layout?.Offset ?? anchor.Offset;
+        var insertion = (anchor.Empty, layout) switch
+        {
+            (true, ChildLayout block) => ">" + block.Newline + block.ChildIndent + child + block.Newline + block.ParentIndent + "</" + anchor.ElementName + ">",
+            (true, null) => ">" + child + "</" + anchor.ElementName + ">",
+            (false, ChildLayout block) => block.ChildIndent + child + block.Newline,
+            _ => child
+        };
         if ((long)currentText.Length - anchor.ReplacedLength + insertion.Length > DeveloperCuiSourceAnalysis.MaximumAnalysisCharacters)
             return new(currentText, "The changed source would exceed the 256,000-character designer limit.");
-        var revised = string.Concat(currentText.AsSpan(0, anchor.Offset), insertion.AsSpan(), currentText.AsSpan(anchor.Offset + anchor.ReplacedLength));
+        var revised = string.Concat(currentText.AsSpan(0, offset), insertion.AsSpan(), currentText.AsSpan(offset + anchor.ReplacedLength));
         token.ThrowIfCancellationRequested();
         CuiDocument compiled;
         if (kind != ChildKind.Text || !IsBasicAuthoringContext(fresh.Document, parent))
@@ -191,6 +205,8 @@ public static partial class DeveloperCuiPropertyEditor
         using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null, MaxCharactersInDocument = DeveloperCuiSourceAnalysis.MaximumAnalysisCharacters });
         ChildAnchor? anchor = null; var parents = 0; var count = 0; var parentDepth = -1; string? parentName = null;
+        TagSite? opening = null, ancestor = null, firstChild = null;
+        var openings = new TagSite?[DeveloperCuiDraftPreviewCompiler.MaximumDepth + 1];
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
@@ -202,6 +218,9 @@ public static partial class DeveloperCuiPropertyEditor
                     throw new NotSupportedException("Add Text supports at most 500 elements.");
                 var name = reader.Name; var depth = reader.Depth; var empty = reader.IsEmptyElement;
                 var line = ((IXmlLineInfo)reader).LineNumber; var column = ((IXmlLineInfo)reader).LinePosition; var selected = false;
+                var site = new TagSite(name, line, column);
+                openings[depth] = site;
+                if (opening is not null && anchor is null && depth == parentDepth + 1) firstChild ??= site;
                 if (reader.MoveToFirstAttribute())
                 {
                     do
@@ -215,23 +234,70 @@ public static partial class DeveloperCuiPropertyEditor
                 }
                 if (!selected) continue;
                 if (++parents != 1) throw new NotSupportedException("The parent ID is duplicated. Give the parent a unique ID in source.");
-                parentDepth = depth; parentName = name;
+                parentDepth = depth; parentName = name; opening = site;
+                ancestor = depth > 0 ? openings[depth - 1] : null;
                 if (empty)
                 {
                     var start = VerifyTagAnchor(source, line, column, "<" + name, token);
                     var end = FindOriginalTagEnd(source, start, token);
                     if (end < 1 || source[end - 1] != '/') throw new NotSupportedException("The empty parent tag could not be verified.");
-                    anchor = new(name, end - 1, 2, true, 0);
+                    anchor = new(name, end - 1, 2, true, 0, opening, ancestor, null);
                 }
             }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == parentDepth && reader.Name == parentName && anchor is null)
+            else if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == parentDepth && reader.Name == parentName &&
+                anchor is null && opening is not null)
             {
                 var info = (IXmlLineInfo)reader;
-                anchor = new(reader.Name, VerifyTagAnchor(source, info.LineNumber, info.LinePosition, "</" + reader.Name, token), 0, false, 0);
+                anchor = new(reader.Name, VerifyTagAnchor(source, info.LineNumber, info.LinePosition, "</" + reader.Name, token),
+                    0, false, 0, opening, ancestor, firstChild);
             }
         }
         return parents == 1 && anchor is not null ? anchor with { ElementCount = count }
             : throw new NotSupportedException("Select one uniquely named XML-shaped parent. Shorthand stays in source.");
+    }
+
+    private static ChildLayout? FindChildLayout(string source, ChildAnchor anchor, CancellationToken token)
+    {
+        if (SourceTagLine(anchor.Opening) is not { } parent) return null;
+        var spliceLine = anchor.Empty ? parent : LineAt(anchor.Offset);
+        if (spliceLine is null || spliceLine.Newline.Length == 0) return null;
+
+        var step = SourceTagLine(anchor.FirstChild) is { } existing ? IndentStep(parent.Indent, existing.Indent) : null;
+        if (step is null && SourceTagLine(anchor.Ancestor) is { } ancestor)
+            step = IndentStep(ancestor.Indent, parent.Indent);
+        if (step is null) return null;
+
+        // The leading whitespace of an existing close tag still belongs to that original
+        // line. Insert before it rather than stealing it for the generated child.
+        return new(anchor.Empty ? anchor.Offset : spliceLine.Start, parent.Indent, parent.Indent + step, step, spliceLine.Newline);
+
+        TagLine? SourceTagLine(TagSite? site)
+        {
+            if (site is null) return null;
+            try { return LineAt(VerifyTagAnchor(source, site.Line, site.Column, "<" + site.Name, token)); }
+            catch (NotSupportedException) { return null; } // Formatting evidence only; compact splice remains supported.
+        }
+        TagLine? LineAt(int offset)
+        {
+            var start = offset;
+            while (start > 0 && source[start - 1] is ' ' or '\t')
+            {
+                if ((start & 1023) == 0) token.ThrowIfCancellationRequested();
+                start--;
+            }
+            if (start == 0) return new(start, source[start..offset], "");
+            var newline = source[start - 1] switch
+            {
+                '\n' when start > 1 && source[start - 2] == '\r' => "\r\n",
+                '\n' => "\n",
+                '\r' => "\r",
+                _ => null,
+            };
+            return newline is null ? null : new(start, source[start..offset], newline);
+        }
+        static string? IndentStep(string outer, string inner) =>
+            inner.Length > outer.Length && inner.Length - outer.Length <= 32 && inner.StartsWith(outer, StringComparison.Ordinal)
+                ? inner[outer.Length..] : null;
     }
 
     private static int VerifyTagAnchor(string source, int line, int column, string prefix, CancellationToken token)
