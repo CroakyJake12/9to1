@@ -7,6 +7,41 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Canvas_Text_insertion_preserves_source_and_uses_implicit_position_until_first_drag()
+    {
+        const string prefix = "<Cui>\r\n<Page><Container Type='Vertical Stack'><Container id='canvas' Type='Canvas'>\r\n" +
+            "<!-- preserve this fake close </Container> -->\r\n<Text id='keep' text='keep' Position='25, 30' />\r\n";
+        const string suffix = "</Container></Container></Page></Cui>";
+        var original = prefix + suffix;
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", original, "canvas");
+        Assert.True(parent.CanAddTextChild);
+        var added = DeveloperCuiPropertyEditor.AddTextChild(parent, original, "added", "A & B");
+        const string child = "<Text id=\"added\" text=\"A &amp; B\" />";
+        Assert.Null(added.Error);
+        Assert.Equal(prefix + child + suffix, added.Text);
+        var selected = DeveloperCuiPropertyEditor.Inspect("Main.cui", added.Text, "added");
+        Assert.True(selected.CanDragCanvasChild);
+        Assert.DoesNotContain(selected.Properties, property => property.Name == "Position");
+        var moved = DeveloperCuiPropertyEditor.MoveCanvasChild(selected, added.Text, new(15, -20));
+        Assert.Null(moved.Error);
+        Assert.Equal(prefix + "<Text Position=\"65, 30\"" + child[5..] + suffix, moved.Text);
+    }
+
+    [Theory]
+    [InlineData("<Container id='canvas' Type='Canvas'><Text Text='{Binding Name}' /></Container>")]
+    [InlineData("<Container id='canvas' Type='Canvas'/><Container id='canvas' Type='Canvas'/>")]
+    [InlineData("<Container id='canvas' Type='{Binding Layout}'/>")]
+    public void Canvas_Text_insertion_refuses_scene_controlled_or_ambiguous_parents(string contents)
+    {
+        var original = "<Cui><Page>" + contents + "</Page></Cui>";
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", original, "canvas");
+        Assert.False(parent.CanAddTextChild);
+        var refused = DeveloperCuiPropertyEditor.AddTextChild(parent, original, "added", "A");
+        Assert.NotNull(refused.Error);
+        Assert.Equal(original, refused.Text);
+    }
+
+    [Fact]
     public void Canvas_drag_inserts_exact_literal_from_default_anchor_and_moves_existing_lowercase_literal()
     {
         const string prefix = "<Cui>\r\n<!-- fake <Text id='target' /> -->\r\n<Page><Container Type='Canvas'><Text";

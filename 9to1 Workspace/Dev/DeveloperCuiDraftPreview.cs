@@ -87,6 +87,14 @@ public static class DeveloperCuiDraftPreviewCompiler
         { return Refuse("DEVCP005", "The installed compiler/artifact could not be admitted: " + error.Message); }
     }
 
+    // A source-edit capability can check the same bounded syntax without compiling or mounting it.
+    internal static bool HasStaticAuthoringSyntax(string source, CancellationToken token)
+    {
+        try { Preflight(source, token); return true; }
+        catch (XmlException) { return false; }
+        catch (NotSupportedException) { return false; }
+    }
+
     private static void Preflight(string source, CancellationToken token)
     {
         using var input = new StringReader(source);

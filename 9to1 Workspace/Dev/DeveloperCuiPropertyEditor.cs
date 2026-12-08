@@ -140,7 +140,8 @@ public static partial class DeveloperCuiPropertyEditor
             SimpleLiteralText(down.Parent.Children[down.Index + 1], down.Elements[down.Index + 1]);
         return new(new(Guid.NewGuid(), path, hash, authoredId, selectedComponent.Type, Array.AsReadOnly(properties.ToArray()), null)
             { CanDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties),
-                CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent),
+                CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent) ||
+                    CanAddCanvasTextChild(selectedComponent, text, token),
                 CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)

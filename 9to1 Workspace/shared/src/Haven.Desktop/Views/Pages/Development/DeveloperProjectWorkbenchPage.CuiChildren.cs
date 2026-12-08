@@ -9,7 +9,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool CanConfigureCuiTextChild() => CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddTextChild: true };
     private void OnCuiTextChildTargetChanged(DeveloperCuiPropertyInspection? inspection) =>
         _cuiTextChildStatus = inspection is not null && CanConfigureCuiTextChild()
-            ? "Add Text inside " + inspection.AuthoredId + "." : "Select a Page or basic layout Container. Other component types stay in source.";
+            ? "Add Text inside " + inspection.AuthoredId + "." : "Select a Page, basic layout Container or literal Canvas. Other component types stay in source.";
 
     private bool TryGetCuiChildrenValue(string path, out object? value)
     {

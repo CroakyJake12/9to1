@@ -36,9 +36,8 @@ public static partial class DeveloperCuiPropertyEditor
             return new(currentText, "Adding this child would exceed the 500-element designer limit.");
         var fresh = Capture(inspection.RelativePath, currentText, inspection.AuthoredId, token);
         var parent = fresh.Component;
-        if (fresh.Element is null || fresh.Inspection.UnavailableReason is not null || parent is null || fresh.Document is null ||
-            !SupportsTextChild(parent) || !IsBasicAuthoringContext(fresh.Document, parent))
-            return new(currentText, fresh.Inspection.UnavailableReason ?? "Select a Page or basic layout Container. Definitions, templates, repeats, theme scopes and custom layouts stay in source.");
+        if (fresh.Element is null || fresh.Inspection.UnavailableReason is not null || parent is null || !fresh.Inspection.CanAddTextChild)
+            return new(currentText, fresh.Inspection.UnavailableReason ?? "Select a Page, basic layout Container or literal Canvas. Scene-controlled layouts stay in source.");
         static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\r", "&#xD;", StringComparison.Ordinal)
             .Replace("\n", "&#xA;", StringComparison.Ordinal).Replace("\t", "&#x9;", StringComparison.Ordinal);
@@ -48,21 +47,44 @@ public static partial class DeveloperCuiPropertyEditor
             return new(currentText, "The changed source would exceed the 256,000-character designer limit.");
         var revised = string.Concat(currentText.AsSpan(0, anchor.Offset), insertion.AsSpan(), currentText.AsSpan(anchor.Offset + anchor.ReplacedLength));
         token.ThrowIfCancellationRequested();
-        var options = new CuiCompilerOptions(new(CuiRuntimeCompatibility.LanguageVersion,
-            CuiRuntimeCompatibility.RuntimeAbiVersion, CuiControlRegistry.ComponentRegistryVersion));
-        // Compiler-only CPU work, with no import resolver, runtime scene or execution adapter.
-        var compilation = new CuiCompiler().Compile(revised, inspection.RelativePath, options);
-        token.ThrowIfCancellationRequested();
-        if (!compilation.Succeeded || compilation.Output is null)
-            return new(currentText, "The change did not compile. " + string.Join(" ", compilation.Diagnostics.Take(5)));
-        var parents = Descendants(compilation.Output.Semantics.Components)
-            .Concat(compilation.Output.Semantics.Templates.Values.SelectMany(template => Descendants(template.Content)))
+        CuiDocument compiled;
+        if (IsLiteralCanvas(parent))
+        {
+            // Use the exact same compiler and admission as the rendered editor. In
+            // particular, the added child must not make a previously static Canvas unpreviewable.
+            var preview = DeveloperCuiDraftPreviewCompiler.Compile(inspection.RelativePath, revised, token);
+            if (!preview.Succeeded || preview.Document is null)
+                return new(currentText, "The Canvas edit could not be previewed. " + string.Join(" ", preview.Diagnostics.Take(5)));
+            compiled = preview.Document;
+        }
+        else
+        {
+            var options = new CuiCompilerOptions(new(CuiRuntimeCompatibility.LanguageVersion,
+                CuiRuntimeCompatibility.RuntimeAbiVersion, CuiControlRegistry.ComponentRegistryVersion));
+            // Compiler-only CPU work, with no import resolver, runtime scene or execution adapter.
+            var compilation = new CuiCompiler().Compile(revised, inspection.RelativePath, options);
+            token.ThrowIfCancellationRequested();
+            if (!compilation.Succeeded || compilation.Output is null)
+                return new(currentText, "The change did not compile. " + string.Join(" ", compilation.Diagnostics.Take(5)));
+            compiled = compilation.Output.Semantics;
+        }
+        var parents = Descendants(compiled.Components)
+            .Concat(compiled.Templates.Values.SelectMany(template => Descendants(template.Content)))
             .Where(component => component.AuthoredId == inspection.AuthoredId).ToArray();
         var children = parents.Length == 1 ? parents[0].Children.Where(component => component.AuthoredId == childId).ToArray() : Array.Empty<CuiComponent>();
-        if (children.Length != 1 || children[0].Type != "Text" || !children[0].TryGetLiteralAttribute("text", out var actual) || actual != value)
+        if (children.Length != 1 || children[0].Type != "Text" || !children[0].TryGetLiteralAttribute("text", out var actual) || actual != value ||
+            IsLiteralCanvas(parent) && children[0].Properties.Keys.Any(IsCanvasPosition))
             return new(currentText, "The compiler could not verify the new text in the selected parent. The draft is unchanged.");
         return new(revised);
     }
+
+    private static bool IsLiteralCanvas(CuiComponent component) =>
+        component.Type == "Container" && component.Properties
+            .Where(pair => pair.Key.Equals("Type", StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Value).Take(2).ToArray() is [CuiLiteralValue { Value: "Canvas" }];
+
+    private static bool CanAddCanvasTextChild(CuiComponent parent, string source, CancellationToken token) =>
+        IsLiteralCanvas(parent) && DeveloperCuiDraftPreviewCompiler.HasStaticAuthoringSyntax(source, token);
 
     private static bool SupportsTextChild(CuiComponent parent)
     {
