@@ -15,11 +15,12 @@ public sealed partial class DeveloperSavedProjectsPage
 {
     internal sealed record LiveProblem(string? Target, string Code, int Line, int Column, string Message);
     internal sealed record LiveProblemReceipt(string Path, string SavedRevision, int ProcessId, long Generation,
-        IReadOnlyList<LiveProblem> Problems);
+        bool CompletedWithoutProblems, IReadOnlyList<LiveProblem> Problems);
     private LiveProblemReceipt? _liveProblems;
+    private bool _liveProblemsAwaitingSourceObservation;
 
     internal LiveProblemReceipt? ReadLiveProblems() =>
-        _operationLiveTestRoot is not null && _liveProblems is { } receipt &&
+        _operationLiveTestRoot is not null && !_liveProblemsAwaitingSourceObservation && _liveProblems is { } receipt &&
         receipt.ProcessId == Environment.ProcessId && IsCurrent(receipt.Generation) ? receipt : null;
 
     partial void EnableOperationLiveDevelopment(long generation)
@@ -32,6 +33,7 @@ public sealed partial class DeveloperSavedProjectsPage
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
         string? completed = baseline;
         long detected = 0;
+        long sourceObservation = 0;
         const string sourceLayer = "Operation Live: DeveloperLanding source";
         var applied = new Dictionary<string, (Button Instance, SolidColorBrush? Background, Thickness? Padding)>();
         var busy = false;
@@ -84,7 +86,20 @@ public sealed partial class DeveloperSavedProjectsPage
             detected = Stopwatch.GetTimestamp();
             timer.Stop(); timer.Start();
         }
-        void Queue() => Dispatcher.UIThread.Post(Schedule, DispatcherPriority.Normal);
+        void Queue() => Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsCurrent(generation)) return;
+            if (_operationLiveTestRoot is not null)
+            {
+                sourceObservation++;
+                if (!_liveProblemsAwaitingSourceObservation)
+                {
+                    _liveProblemsAwaitingSourceObservation = true;
+                    if (_liveProblems is not null) DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+                }
+            }
+            Schedule();
+        }, DispatcherPriority.Normal);
         watcher.Changed += (_, _) => Queue();
         watcher.Created += (_, _) => Queue();
         watcher.Renamed += (_, _) => Queue();
@@ -103,10 +118,23 @@ public sealed partial class DeveloperSavedProjectsPage
             busy = true;
             try
             {
+                var observation = sourceObservation;
                 var source = await Task.Run(ReadCurrentTargetSource);
-                if (source is null || source == completed || !IsCurrent(generation)) return;
+                if (source is null || !IsCurrent(generation) || observation != sourceObservation) return;
+                if (source == completed)
+                {
+                    // A repeated file event can name the same exact saved bytes.
+                    // Re-expose only the current generation's previously observed result.
+                    if (_liveProblemsAwaitingSourceObservation)
+                    {
+                        _liveProblemsAwaitingSourceObservation = false;
+                        if (_liveProblems is not null) DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+                    }
+                    return;
+                }
                 var batch = await Task.Run(() => DeveloperLandingLiveCompiler.CompileIndependent(baseline, source));
-                if (!IsCurrent(generation) || source != await Task.Run(ReadCurrentTargetSource) || !IsCurrent(generation)) return;
+                if (!IsCurrent(generation) || source != await Task.Run(ReadCurrentTargetSource) ||
+                    !IsCurrent(generation) || observation != sourceObservation) return;
                 if (batch.Failure is { } failure)
                 {
                     completed = source;
@@ -175,7 +203,9 @@ public sealed partial class DeveloperSavedProjectsPage
                 PublishProblems(source, batch.Groups.Where(group => !group.Outcome.Applicable &&
                         group.Outcome.DiagnosticId is not null && group.Line > 0 && group.Column > 0)
                     .Select(group => new LiveProblem(group.Id, group.Outcome.DiagnosticId!, group.Line, group.Column, group.Outcome.Diagnostic))
-                    .ToArray());
+                    .ToArray(),
+                    completedWithoutProblems: awaitingTargets.Count == 0 && stalled is null && !runtimeRefused &&
+                        _operationLiveTestRoot is not null && OperationLiveTestReady && _host.IsAttachedToVisualTree());
                 if (awaitingTargets.Count == 0)
                 {
                     completed = source;
@@ -196,16 +226,20 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             finally { busy = false; }
         };
-        void PublishProblems(string source, IReadOnlyList<LiveProblem> problems)
+        void PublishProblems(string source, IReadOnlyList<LiveProblem> problems, bool completedWithoutProblems = false)
         {
             if (_operationLiveTestRoot is null || !IsCurrent(generation)) return;
-            if (_liveProblems is null && problems.Count == 0) return;
+            var wasAwaiting = _liveProblemsAwaitingSourceObservation;
+            _liveProblemsAwaitingSourceObservation = false;
+            completedWithoutProblems = completedWithoutProblems && problems.Count == 0;
+            if (_liveProblems is null && problems.Count == 0 && !completedWithoutProblems) return;
             // Hash only the same decoded immutable string the compiler just consumed, and retain
             // no source body in the receipt. The same canonical hash is used by reviewed saves.
             var revision = Haven.Desktop.Services.DeveloperManualSourceEditOwner.Sha256(source);
-            if (_liveProblems is { } prior && prior.SavedRevision == revision &&
-                prior.Generation == generation && prior.Problems.SequenceEqual(problems)) return;
-            _liveProblems = new(path, revision, Environment.ProcessId, generation, problems);
+            if (!wasAwaiting && _liveProblems is { } prior && prior.SavedRevision == revision &&
+                prior.Generation == generation && prior.CompletedWithoutProblems == completedWithoutProblems &&
+                prior.Problems.SequenceEqual(problems)) return;
+            _liveProblems = new(path, revision, Environment.ProcessId, generation, completedWithoutProblems, problems);
             DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
         }
 

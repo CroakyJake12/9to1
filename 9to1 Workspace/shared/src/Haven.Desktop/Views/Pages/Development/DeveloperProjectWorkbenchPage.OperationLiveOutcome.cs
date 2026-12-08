@@ -30,23 +30,34 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
-    private IReadOnlyList<string> CurrentLiveTestProblems()
+    private string? CurrentLiveTestProblemsStatus()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_operationLiveTestView is not DeveloperSavedProjectsPage owner || owner.ReadLiveProblems() is not { } receipt ||
-            CurrentSourceTab() is not { SavedConflict: null } tab || !_manual || _project.Root.EnvironmentId != "local" ||
-            !StringComparer.Ordinal.Equals(_manualBeforeSha256, receipt.SavedRevision) ||
-            !OperationLiveTestTargetScope.Matches(_project.Root.Location, receipt.Path) ||
+        if (_operationLiveTestView is not DeveloperSavedProjectsPage owner ||
+            CurrentSourceTab() is not { } tab || !_manual || _project.Root.EnvironmentId != "local" ||
             !StringComparer.Ordinal.Equals(tab.Path, DeveloperLandingSource))
-            return [];
+            return null;
 
-        return receipt.Problems.Select(problem =>
+        // A running Test is a source of its own. No compiler/application receipt is
+        // different from a clean result; Code alone keeps its command/draft empty state.
+        var testVisible = _workbenchPanel is "test" or "split";
+        const string waiting = "No completed saved Test result for this revision yet.";
+        if (tab.SavedConflict is not null || owner.ReadLiveProblems() is not { } receipt ||
+            !StringComparer.Ordinal.Equals(_manualBeforeSha256, receipt.SavedRevision) ||
+            !OperationLiveTestTargetScope.Matches(_project.Root.Location, receipt.Path))
+            return testVisible ? waiting : null;
+        if (receipt.Problems.Count == 0)
+            return !testVisible ? null : receipt.CompletedWithoutProblems
+                ? "No problems reported for this saved Test result." : waiting;
+
+        var problems = receipt.Problems.Select(problem =>
         {
             var location = problem.Line <= 0 ? tab.Path : problem.Column <= 0
                 ? $"{tab.Path}:{problem.Line}" : $"{tab.Path}:{problem.Line}:{problem.Column}";
             var retained = problem.Target is null ? "document" : "component";
             return $"Live Test · {location} — {problem.Message} Previous valid {retained} retained.";
-        }).ToArray();
+        });
+        return "Live Test problems refer to the saved source, not your draft.\n" + string.Join('\n', problems);
     }
 
     private DeveloperReloadOutcome? ReadOperationLiveOutcome()

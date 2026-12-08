@@ -40,13 +40,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _ => null
         };
 #if HAVEN_OPERATION_LIVE
-        if (path == "BuildProblemsStatus" && CurrentLiveTestProblems() is { Count: > 0 } live)
-        {
-            // The command Repeat is interactive navigation; exact Live Test evidence is
-            // read-only and belongs in this wrapping Problems text, not in disabled actions.
-            var saved = "Live Test problems refer to the saved source, not your draft.\n" + string.Join('\n', live);
-            value = current is null ? saved : saved + "\n" + value;
-        }
+        if (path == "BuildProblemsStatus" && CurrentLiveTestProblemsStatus() is { } live)
+            value = current is null ? live : live + "\n" + value;
 #endif
         return path is "BuildProblemsStatus" or "BuildProblems";
     }
