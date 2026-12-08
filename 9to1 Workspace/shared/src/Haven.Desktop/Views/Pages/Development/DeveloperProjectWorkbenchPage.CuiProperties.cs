@@ -9,6 +9,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private DeveloperCuiPropertyInspection? _cuiPropertyInspection;
     private Guid _cuiPropertyTabId, _cuiPropertyAnalysisId;
     private string? _cuiPropertyName;
+    private (Guid InspectionId, string Property, string Value)? _cuiRefusedProperty;
     private string _canvasSizeWidth = "", _canvasSizeHeight = "", _canvasSizeStatus = "";
 
     private bool CanEditSelectedCanvasSize() => ShowsCuiVisualEditor && !_pending &&
@@ -43,7 +44,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
         _layoutRemoval = null;
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
-        _cuiPropertyName = null; _cuiPropertyDraftValue = "";
+        _cuiPropertyName = null; _cuiPropertyDraftValue = ""; _cuiRefusedProperty = null;
         _canvasSizeStatus = "";
         _canvasSizeWidth = inspection?.CanvasResizeSize?.Width.ToString("R", CultureInfo.InvariantCulture) ?? "";
         _canvasSizeHeight = inspection?.CanvasResizeSize?.Height.ToString("R", CultureInfo.InvariantCulture) ?? "";
@@ -57,6 +58,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool TryGetCuiPropertyValue(string path, out object? value)
     {
         var inspection = CurrentCuiPropertyInspection(); var property = SelectedCuiProperty();
+        var propertyRefused = _cuiRefusedProperty is { } refused && inspection?.Id == refused.InspectionId &&
+            property is { CanEdit: true } && property.Name == refused.Property && _cuiPropertyDraftValue == refused.Value;
         var canReorder = inspection is { CanRemoveText: true } or { CanMoveTextUp: true } or { CanMoveTextDown: true };
         var canAdd = inspection is { CanAddTextChild: true, UnavailableReason: null };
         var note = inspection?.UnavailableReason ?? (inspection is not null && !inspection.Properties.Take(100).Any(item => item.CanEdit)
@@ -75,6 +78,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiInspectorNote" => note,
             "CuiInspectorHasNote" => note.Length != 0,
             "CuiInspectorHasProperty" => property is { CanEdit: true },
+            "CuiInspectorHasPropertyRefusal" => propertyRefused,
+            "CuiInspectorPropertyRefusal" => propertyRefused ? _cuiPropertyStatus : "",
             "CuiInspectorCanReorderText" => canReorder,
             "CuiInspectorCanAddText" => canAdd,
             "CuiInspectorHasTextTools" => canReorder || canAdd,
@@ -114,7 +119,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 if (IsActionAvailable("dev.select-cui-property") != true || !ReferenceEquals(CurrentCuiPropertyInspection(), inspection))
                     throw new InvalidOperationException("This property inspection is no longer current.");
-                _cuiPropertyName = property.Name; _cuiPropertyDraftValue = property.Value;
+                _cuiPropertyName = property.Name; _cuiPropertyDraftValue = property.Value; _cuiRefusedProperty = null;
                 _cuiPropertyStatus = "Edit this literal, then update the draft. Source saving still requires review and Home permission.";
             }
             NotifyOriginal(original);
@@ -140,6 +145,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             property = _cuiPropertyName; value = _cuiPropertyDraftValue; text = CurrentEditorText();
             width = _canvasSizeWidth; height = _canvasSizeHeight;
             canvasSize = resizeCanvas ? canvasGestureSize ?? ProposedCanvasSize() : null;
+            _cuiRefusedProperty = null;
             _pending = true;
         }
         try
@@ -171,6 +177,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         {
                             _cuiPropertyStatus = error;
                             if (resizeCanvas) _canvasSizeStatus = error;
+                            else if (canvasDelta is null && property is not null)
+                                _cuiRefusedProperty = (inspection.Id, property, value);
                             return;
                         }
                         if (result.Text == text) { _cuiPropertyStatus = "This literal leaves the source unchanged."; return; }

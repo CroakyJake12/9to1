@@ -417,6 +417,8 @@
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CuiInspectorHasProperty}">
           <Text text="{Binding CuiSelectedProperty}" accessible-name="Selected component and registered property type" font-weight="600" />
           <Input id="dev-cui-property-value" Type="Text" Value="{Binding CuiPropertyDraftValue}" Multiline="true" accessible-name="New literal attribute value; bindings and resources remain code-defined" Interactive="{Binding CanEditCuiProperty}" />
+          <Text Text="{Binding CuiInspectorPropertyRefusal}" IsVisible="{Binding CuiInspectorHasPropertyRefusal}"
+                AccessibleName="Property edit status" TextWrapping="Wrap" />
           <Button id="dev-change-cui-property" action="dev.change-cui-property" content="Update property in draft" HorizontalAlignment="Left" Interactive="{Binding CanChangeCuiProperty}" />
           </Container>
                 </Container>

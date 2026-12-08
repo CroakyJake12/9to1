@@ -141,7 +141,7 @@ public static partial class DeveloperCuiPropertyEditor
                 : attribute.Value.Length > MaximumPropertyCharacters ? "This literal exceeds the bounded property editor limit." : null;
             if (reason is null && IsGridPlacement(descriptor) &&
                 (attribute.Name.LocalName != descriptor.Name ||
-                 (literalGridPlacement ??= HasLiteralGridPlacement(document, selectedComponent, target, text, token)) != true))
+                 (literalGridPlacement ??= HasLiteralGridPlacement(path, selectedComponent, target, text, token)) != true))
                 reason = "Row and Column are editable only as existing literals on a direct child of a supported Grid. Edit other placements in source.";
             properties.Add(new(attribute.Name.LocalName, attribute.Value, descriptor.LanguageType, reason is null, reason));
         }
@@ -167,19 +167,23 @@ public static partial class DeveloperCuiPropertyEditor
 
     private static bool IsGridPlacement(CuiRuntimePropertyDescriptor descriptor) => descriptor.Name is "Row" or "Column";
 
-    private static bool HasLiteralGridPlacement(CuiDocument document, CuiComponent component, XElement target,
+    private static bool HasLiteralGridPlacement(string path, CuiComponent component, XElement target,
         string source, CancellationToken token)
     {
         if (target.Name.LocalName is not ("Text" or "Container") || target.Parent is not { } parent ||
-            parent.Name != "Container" || (string?)parent.Attribute("Type") != "Grid" ||
-            !DeveloperCuiDraftPreviewCompiler.HasLiteralGridPlacementSyntax(source, token))
+            parent.Name != "Container" || (string?)parent.Attribute("Type") != "Grid")
             return false;
 
-        // Bounded XML preflight excludes unsupported wrappers and admits only immediate Grid placement.
-        // The unique selected node must independently be a direct Grid child in the semantic tree.
-        var semanticParents = Descendants(document.Components).Where(candidate =>
-            candidate.Children.Any(child => ReferenceEquals(child, component))).Take(2).ToArray();
-        return semanticParents is [var semanticParent] && HasLiteralContainerLayout(semanticParent, "Grid");
+        // Capture calls this once per exact revision, only for existing Row/Column candidates.
+        // The static renderer owns bounded placement, span, and component property validation.
+        var preview = DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, source, token);
+        if (!preview.Succeeded || preview.Document is not { } document) return false;
+
+        var nodes = Descendants(document.Components).Where(node => node.AuthoredId == component.AuthoredId).Take(2).ToArray();
+        if (nodes is not [var rendered] || rendered.Type != component.Type) return false;
+        var parents = Descendants(document.Components).Where(candidate =>
+            candidate.Children.Any(child => ReferenceEquals(child, rendered))).Take(2).ToArray();
+        return parents is [var semanticParent] && HasLiteralContainerLayout(semanticParent, "Grid");
     }
 
     /// <summary>A brush literal is editable only in the form the live development target accepts:

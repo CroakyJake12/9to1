@@ -7,6 +7,32 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Grid_properties_refuse_a_lexically_valid_draft_rejected_by_the_renderer()
+    {
+        const string path = "Grid.cui";
+        const string source = """
+            <Cui><Page><Container Type="Grid" Rows="2" Columns="2">
+              <Text id="target" Row="0" Column="0" Background="#225533" Text="Target" />
+            </Container></Page></Cui>
+            """;
+        var preview = DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, source);
+        Assert.False(preview.Succeeded);
+        Assert.Contains(preview.Diagnostics, diagnostic => diagnostic.Code == "CUIC013");
+
+        var selected = DeveloperCuiPropertyEditor.Inspect(path, source, "target");
+        Assert.Null(selected.UnavailableReason);
+        Assert.False(Assert.Single(selected.Properties, property => property.Name == "Row").CanEdit);
+        Assert.False(Assert.Single(selected.Properties, property => property.Name == "Column").CanEdit);
+        Assert.True(Assert.Single(selected.Properties, property => property.Name == "Text").CanEdit);
+        foreach (var property in new[] { "Row", "Column" })
+        {
+            var refused = DeveloperCuiPropertyEditor.Change(selected, source, property, "1");
+            Assert.NotNull(refused.Error);
+            Assert.Equal(source, refused.Text);
+        }
+    }
+
+    [Fact]
     public void Grid_properties_replace_only_the_existing_token_and_preserve_structural_admission()
     {
         const string path = "UI/Grid.cui";
