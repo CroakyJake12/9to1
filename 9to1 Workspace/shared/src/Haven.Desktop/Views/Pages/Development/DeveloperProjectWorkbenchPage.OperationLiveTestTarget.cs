@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -45,6 +47,101 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
 #if HAVEN_OPERATION_LIVE
+    private CanvasGestureOverlay? _savedLandingAuthoringOverlay;
+    private Func<Control?>? _savedLandingAuthoringScene;
+
+    private Control WrapCuiSavedVisualForAuthoring(ContentControl slot, Func<Control?> authoredScene,
+        Func<bool> exactSource)
+    {
+        var overlay = new CanvasGestureOverlay { Background = Brushes.Transparent, Focusable = false };
+        (IPointer Pointer, Point At, Guid Tab, long Revision, Control Scene)? pressed = null;
+        AttachSavedLandingAuthoringOverlay(overlay, authoredScene);
+        ToolTip.SetTip(overlay, "Select a component to inspect its source. Use Test to interact with the running page.");
+        overlay.AttachedToVisualTree += (_, _) => AttachSavedLandingAuthoringOverlay(overlay, authoredScene);
+        overlay.DetachedFromVisualTree += (_, _) =>
+        {
+            pressed = null;
+            overlay.ShowSelection(null);
+            if (ReferenceEquals(_savedLandingAuthoringOverlay, overlay))
+            {
+                _savedLandingAuthoringOverlay = null;
+                _savedLandingAuthoringScene = null;
+            }
+        };
+        overlay.LayoutUpdated += (_, _) =>
+        {
+            if (ReferenceEquals(_savedLandingAuthoringOverlay, overlay))
+                RefreshSavedLandingAuthoringSelection();
+        };
+        overlay.PointerCaptureLost += (_, _) => pressed = null;
+        overlay.PointerPressed += (_, args) =>
+        {
+            if (!args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed) return;
+            args.Handled = true;
+            if (_pending || !exactSource() || CurrentSourceTab() is not { } tab ||
+                authoredScene() is not { } scene) return;
+            pressed = (args.Pointer, args.GetPosition(overlay), tab.Id, CurrentDraftRevision(), scene);
+            args.Pointer.Capture(overlay);
+        };
+        overlay.PointerReleased += async (_, args) =>
+        {
+            if (args.InitialPressMouseButton != MouseButton.Left) return;
+            args.Handled = true;
+            if (pressed is not { } capture || !ReferenceEquals(capture.Pointer, args.Pointer)) return;
+            pressed = null;
+            if (ReferenceEquals(args.Pointer.Captured, overlay)) args.Pointer.Capture(null);
+            var end = args.GetPosition(overlay);
+            if (Math.Abs(end.X - capture.At.X) >= 6 || Math.Abs(end.Y - capture.At.Y) >= 6) return;
+            bool Current() => !_pending && ReferenceEquals(_savedLandingAuthoringOverlay, overlay) &&
+                CurrentSourceTab()?.Id == capture.Tab && CurrentDraftRevision() == capture.Revision &&
+                exactSource() && ReferenceEquals(authoredScene(), capture.Scene);
+            if (!Current()) return;
+            var token = _businessToken;
+            try
+            {
+                await PopulateVisibleCuiOutlineAsync(token);
+                if (!Current() || CurrentCuiAnalysis() is not { } outline) return;
+                var authored = outline.Outline.Select((element, idx) => (element.AuthoredId, Index: idx))
+                    .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
+                    .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
+                    .Where(group => group.Count() == 1)
+                    .ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
+                var hit = PickCuiPreviewComponent(capture.Scene, overlay, capture.At, authored.ContainsKey);
+                if (hit?.Name is not { } id || !authored.TryGetValue(id, out var index) ||
+                    FindCuiAuthoringSelectionFrame(capture.Scene, overlay, id) is null) return;
+
+                if (!ShowsCuiComponentsRail && !NeedsFullVisualForComponents)
+                    await DispatchWorkbenchLayout("dev.preview.components", token);
+                if (!Current() || !ReferenceEquals(CurrentCuiAnalysis(), outline) ||
+                    IsActionAvailable("dev.go-to-cui-element") != true) return;
+                await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", index), token);
+                RefreshSavedLandingAuthoringSelection();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceError("Saved CUI selection could not be completed: {0}", error);
+            }
+        };
+        return new Grid { ClipToBounds = true, Children = { slot, overlay } };
+    }
+
+    private void AttachSavedLandingAuthoringOverlay(CanvasGestureOverlay overlay, Func<Control?> scene)
+    {
+        _savedLandingAuthoringOverlay = overlay;
+        _savedLandingAuthoringScene = scene;
+        RefreshSavedLandingAuthoringSelection();
+    }
+
+    private void RefreshSavedLandingAuthoringSelection()
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || _savedLandingAuthoringOverlay is not { } overlay) return;
+        var current = _savedLandingAuthoringScene?.Invoke();
+        var selected = CurrentCuiAuthoringSelectionId();
+        overlay.ShowSelection(current is not null && selected is not null
+            ? FindCuiAuthoringSelectionFrame(current, overlay, selected) : null);
+    }
+
     private Control? ReadSavedLandingAuthoringScene()
     {
         if (!_active || _work.IsRetiring || !ShowsSavedLandingInVisual() || !_manual ||
