@@ -986,7 +986,7 @@ internal sealed partial class GamesWorkspacePage
         PresentAuthoring(); PresentSource();
         Label("status", message + (HasDirtySource
             ? " Save scene to keep these changes."
-            : " The scene matches the saved version."));
+            : " Matches saved scene."));
     }
 
     private void QueueLiveEdit(string key)
