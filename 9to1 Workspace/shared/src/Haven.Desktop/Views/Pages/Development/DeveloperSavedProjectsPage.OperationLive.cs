@@ -97,7 +97,11 @@ public sealed partial class DeveloperSavedProjectsPage
                         AutomationProperties.GetAutomationId(control) == group.Id).Take(2).ToArray();
                     if (matches.Length != 1)
                     {
-                        awaitingTargets = true;
+                        // A target with no requested or retained override cannot block unrelated
+                        // mounted targets, for example when the sidebar is not in this layout.
+                        awaitingTargets |= outcome.Background is not null || outcome.Padding is not null ||
+                            applied.TryGetValue(group.Id, out var retained) &&
+                            (retained.Background is not null || retained.Padding is not null);
                         continue;
                     }
                     var button = matches[0];
@@ -110,14 +114,14 @@ public sealed partial class DeveloperSavedProjectsPage
                     var background = colour is { } paint ? new SolidColorBrush(paint) : null;
                     try
                     {
-                        ApplyOverride(button, "Background", background);
+                        if (group.AllowsBackground) ApplyOverride(button, "Background", background);
                         ApplyOverride(button, "Padding", padding);
                     }
                     catch (Exception error) when (error is InvalidOperationException or ArgumentException)
                     {
                         runtimeRefused = true;
                         var paddingRestored = TryRestore(button, "Padding", previous.Padding);
-                        var backgroundRestored = TryRestore(button, "Background", previous.Background);
+                        var backgroundRestored = !group.AllowsBackground || TryRestore(button, "Background", previous.Background);
                         var result = paddingRestored && backgroundRestored ? "Previous overrides restored." : "Restoration incomplete.";
                         Console.Error.WriteLine($"ERROR — Live Reload Stalled | target={group.Id} LR008: the mounted button refused an override. {result}");
                         continue;

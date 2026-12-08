@@ -9,13 +9,19 @@ using CakeOS.Cui.Runtime;
 
 namespace HavenOS.Apps.Dev;
 
-/// <summary>Opt-in development build. Two independent existing Build buttons with fixed property-level boundaries.</summary>
+/// <summary>Opt-in development build. Reviewed existing Build buttons with fixed, per-target property boundaries.</summary>
 public static class DeveloperLandingLiveCompiler
 {
     public const string ButtonId = "dev-heading-new";
     public const string OpenButtonId = "dev-heading-open";
-    private static readonly string[] Targets = [ButtonId, OpenButtonId];
-    private static readonly string[] Properties = ["Background", "Padding"];
+    public const string SidebarProjectsButtonId = "dev-start-projects";
+    private static readonly string[] HeadingProperties = ["Background", "Padding"];
+    private static readonly string[] SidebarProperties = ["Padding"];
+    private sealed record Target(string Id, bool AllowsBackground)
+    {
+        internal IReadOnlyList<string> Properties => AllowsBackground ? HeadingProperties : SidebarProperties;
+    }
+    private static readonly Target[] Targets = [new(ButtonId, true), new(OpenButtonId, true), new(SidebarProjectsButtonId, false)];
     public const int MaximumSourceChars = 256_000;
     private const string Source = DeveloperLandingCuiDocument.CompiledSourceName;
 
@@ -30,7 +36,10 @@ public static class DeveloperLandingLiveCompiler
         return reader.ReadToEnd();
     }
 
-    public sealed record Group(string Id, Result Outcome, int Line = 0, int Column = 0);
+    public sealed record Group(string Id, Result Outcome, int Line = 0, int Column = 0)
+    {
+        public bool AllowsBackground => Targets.Any(target => target.Id == Id && target.AllowsBackground);
+    }
     public sealed record Batch(IReadOnlyList<Group> Groups, string? DocumentDiagnostic, int Line = 0, int Column = 0);
 
     public static Batch CompileIndependent(string baseline, string source)
@@ -42,13 +51,14 @@ public static class DeveloperLandingLiveCompiler
             var proposed = Parse(source);
             var normalized = new XDocument(proposed);
             var normalizedBasis = new XDocument(basis);
-            foreach (var id in Targets)
+            foreach (var target in Targets)
             {
+                var id = target.Id;
                 var owned = Button(normalizedBasis, id);
                 var updated = Button(normalized, id);
                 if (owned is null || updated is null)
-                    return new([], "LR002: cannot resolve the two independent buttons by stable source ID.");
-                foreach (var property in Properties)
+                    return new([], "LR002: cannot resolve the reviewed independent buttons by stable source ID.");
+                foreach (var property in target.Properties)
                 {
                     updated.Attribute(property)?.Remove();
                     owned.Attribute(property)?.Remove();
@@ -58,11 +68,12 @@ public static class DeveloperLandingLiveCompiler
                 return new([], "LR003: cannot isolate a structural or shared edit; the document's last valid version remains active.");
 
             var results = new List<Group>(Targets.Length);
-            foreach (var id in Targets)
+            foreach (var target in Targets)
             {
+                var id = target.Id;
                 var original = Button(basis, id)!;
                 var candidate = Button(proposed, id)!;
-                if (Properties.All(property => original.Attribute(property)?.Value == candidate.Attribute(property)?.Value))
+                if (target.Properties.All(property => original.Attribute(property)?.Value == candidate.Attribute(property)?.Value))
                 {
                     // This exact group has the already-compiled embedded markup; this also
                     // clears any prior instance overrides when the author restores the baseline.
@@ -71,11 +82,11 @@ public static class DeveloperLandingLiveCompiler
                 }
                 var unit = new XDocument(basis);
                 var unitTarget = Button(unit, id)!;
-                foreach (var property in Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
-                var outcome = Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), id);
+                foreach (var property in target.Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
+                var outcome = Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), target);
                 var propertyName = outcome.Diagnostic.StartsWith("LR010", StringComparison.Ordinal) ? "Padding" :
                     outcome.Diagnostic.StartsWith("LR004", StringComparison.Ordinal) ? "Background" :
-                    Properties.First(property => original.Attribute(property)?.Value != candidate.Attribute(property)?.Value);
+                    target.Properties.First(property => original.Attribute(property)?.Value != candidate.Attribute(property)?.Value);
                 var location = (IXmlLineInfo?)candidate.Attribute(propertyName) ?? (IXmlLineInfo)candidate;
                 results.Add(new(id, outcome, location.LineNumber, location.LinePosition));
             }
@@ -91,7 +102,7 @@ public static class DeveloperLandingLiveCompiler
         }
     }
 
-    private static Result Compile(string baseline, string source, string targetId)
+    private static Result Compile(string baseline, string source, Target target)
     {
         var started = Stopwatch.GetTimestamp();
         Result Finish(bool applicable, string? value, string diagnostic, Thickness? padding = null) =>
@@ -101,16 +112,19 @@ public static class DeveloperLandingLiveCompiler
         {
             var original = Parse(baseline);
             var candidate = Parse(source);
-            var a = Button(original, targetId); var b = Button(candidate, targetId);
+            var a = Button(original, target.Id); var b = Button(candidate, target.Id);
             if (a is null || b is null) return Finish(false, null, "LR002: cannot resolve the same native button by its stable source ID.");
-            var originalValue = a.Attribute("Background")?.Value;
-            var candidateValue = b.Attribute("Background")?.Value;
+            var originalValue = target.AllowsBackground ? a.Attribute("Background")?.Value : null;
+            var candidateValue = target.AllowsBackground ? b.Attribute("Background")?.Value : null;
             var originalPadding = a.Attribute("Padding")?.Value;
             var requestedPadding = b.Attribute("Padding")?.Value;
-            a.Attribute("Background")?.Remove(); b.Attribute("Background")?.Remove();
-            a.Attribute("Padding")?.Remove(); b.Attribute("Padding")?.Remove();
+            foreach (var property in target.Properties)
+            {
+                a.Attribute(property)?.Remove();
+                b.Attribute(property)?.Remove();
+            }
             if (!XNode.DeepEquals(original, candidate))
-                return Finish(false, null, "LR003: this revision changes properties outside the supported Background and Padding; no changes applied.");
+                return Finish(false, null, "LR003: this revision changes properties outside the reviewed property boundary; no changes applied.");
             if (candidateValue != originalValue && (candidateValue is null || candidateValue.Length != 7
                 || candidateValue[0] != '#' || !candidateValue.Skip(1).All(Uri.IsHexDigit)))
                 return Finish(false, null, "LR004: Background must be an opaque #RRGGBB literal.");
