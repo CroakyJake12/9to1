@@ -760,8 +760,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 // first Open marks the page busy or Haven transfers focus. Nothing has
                 // been admitted for this second activation; do not turn it into an
                 // original CUI failure that the host would retain through retirement.
-                if (command == "dev.open-project-entry" && _manual && _queueHavenSourceDocument is not null &&
-                    (_pending || !_active || _work.IsRetiring) && FindVisibleProjectEntry(parameter) is { IsDirectory: false })
+                if (_manual && _queueHavenSourceDocument is not null && (_pending || !_active || _work.IsRetiring) &&
+                    ((command == "dev.open-project-entry" && FindVisibleProjectEntry(parameter) is { IsDirectory: false }) ||
+                     (command == "dev.open-file-navigation-result" && FindCurrentFileNavigationSelection(parameter, out _) is not null)))
                     return ValueTask.CompletedTask;
                 throw new InvalidOperationException("This Dev operation is unavailable.");
             }

@@ -60,16 +60,26 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private static string FileNavigationKey(FileNavigationObservation observation, int index) =>
         observation.Id.ToString("N") + ":" + index.ToString(CultureInfo.InvariantCulture);
 
-    private FileNavigationSelection CaptureFileNavigationSelection(object? parameter)
+    private FileNavigationSelection CaptureFileNavigationSelection(object? parameter) =>
+        FindCurrentFileNavigationSelection(parameter, out var refusal) ?? throw new InvalidOperationException(refusal);
+
+    private FileNavigationSelection? FindCurrentFileNavigationSelection(object? parameter, out string? refusal)
     {
+        refusal = null;
         var observation = CurrentFileNavigationObservation();
         if (observation is null || parameter is not string key || !key.StartsWith(observation.Id.ToString("N") + ":", StringComparison.Ordinal) ||
             !int.TryParse(key.AsSpan(33), NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < _fileNavigationPage * FileNavigationPageSize ||
             index >= Math.Min(observation.Result.Matches.Count, (_fileNavigationPage + 1) * FileNavigationPageSize) || key != FileNavigationKey(observation, index))
-            throw new InvalidOperationException("These search results changed. Find files again.");
+        {
+            refusal = "These search results changed. Find files again.";
+            return null;
+        }
         var relative = observation.Result.Matches[index].RelativePath;
         if (!observation.Manifest.Any(entry => !entry.IsDirectory && StringComparer.Ordinal.Equals(entry.RelativePath, relative)))
-            throw new InvalidOperationException("This file is no longer in the list. Find files again.");
+        {
+            refusal = "This file is no longer in the list. Find files again.";
+            return null;
+        }
         return new(observation, index, relative);
     }
 

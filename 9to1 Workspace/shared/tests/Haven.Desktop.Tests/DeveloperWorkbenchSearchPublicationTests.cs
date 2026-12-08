@@ -2088,6 +2088,57 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaFact]
+    public async Task Repeated_current_Find_File_activation_does_not_fault_the_original_Haven_read_or_retirement()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string path = "FindFileNativeProbe.cui";
+            const string saved = "<Cui><Page id='fixture' /></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, path), saved, token);
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            var routed = 0;
+            page.BindHavenSourceDocuments(path, (_, _, _) => { routed++; return false; }, null);
+            await page.ActivateAsync(token);
+            page.TrySetValue("FileNavigationQuery", path);
+            var find = page.DispatchAsync("dev.find-project-file", null, token).AsTask();
+            await reader.AcceptRead(find); await find;
+            Assert.True(page.TryGetValue("FileNavigationMatches", out var value));
+            var row = Assert.Single(Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>());
+            var key = Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            var original = page.DispatchAsync("dev.open-file-navigation-result", key, token).AsTask();
+            try
+            {
+                await reader.ObserveRead(original);
+                Assert.False(original.IsCompleted);
+                await page.DispatchAsync("dev.open-file-navigation-result", key, token);
+                Assert.Throws<InvalidOperationException>((Action)(() =>
+                {
+                    _ = page.DispatchAsync("dev.open-file-navigation-result", "expired:0", token);
+                }));
+            }
+            finally
+            {
+                await reader.AcceptRead(original); await original;
+            }
+            Assert.Equal(0, routed);
+            Assert.True(page.TryGetValue("DraftText", out var draft)); Assert.Equal(saved, draft);
+            Assert.Single(NativeSourceTabs(page));
+            await page.CloseAndDrainAsync();
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Current_project_file_navigation_rejects_query_changed_during_real_Home_READ_without_adopting_source()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
