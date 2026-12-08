@@ -23,7 +23,7 @@ public class CuiRelativeCanvasTests
         var result = CuiHeadlessRenderer.Render("""
             <Cui><Container Type="Canvas">
               <Container id="stack" Type="Vertical Stack" Position="49.3, 18.2" Width="60" Height="40">
-                <Container Type="Vertical Stack" Height="10" /><Container Type="Vertical Stack" Height="10" />
+                <Container id="first" Type="Vertical Stack" Height="10" /><Container id="second" Type="Vertical Stack" Height="10" />
               </Container>
             </Container></Cui>
             """);
