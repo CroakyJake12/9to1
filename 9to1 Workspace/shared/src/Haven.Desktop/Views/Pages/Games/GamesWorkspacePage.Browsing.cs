@@ -188,13 +188,15 @@ internal sealed partial class GamesWorkspacePage
                 else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
                 return;
             }
-            if (!editingText && IsAuthoring && !IsPreview && e.KeyModifiers == KeyModifiers.None)
+            // HUD authoring can give keyboard focus to the embedded native child.
+            // Its toolbar does not advertise these Avalonia world-tool shortcuts.
+            if (!editingText && IsAuthoring && !IsPreview && _activeView != "ui" && e.KeyModifiers == KeyModifiers.None)
             {
                 var tool = e.Key switch
                 {
                     Key.Q => "tool-select", Key.W => "tool-move", Key.E => "tool-rotate", Key.R => "tool-scale", _ => null
                 };
-                if (tool is not null && _activeView != "ui")
+                if (tool is not null)
                 { e.Handled = true; await ActAsync(tool); }
             }
         };

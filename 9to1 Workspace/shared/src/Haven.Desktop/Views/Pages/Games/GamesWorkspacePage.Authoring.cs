@@ -429,6 +429,10 @@ internal sealed partial class GamesWorkspacePage
         if (_activeView != view)
         {
             CancelUiPaletteDrag(); _pendingUiDrop = null;
+            if (view == "ui" && _sceneViewport.Tool is (GamesSceneTool.Pan or GamesSceneTool.Rotate or GamesSceneTool.Scale))
+                _sceneViewport.Tool = GamesSceneTool.Select;
+            if (view is "2d" or "3d")
+                _engineResizeTool = false;
             if ((_activeView is "2d" or "3d" or "ui") && Select("component-type").SelectedItem is string previous)
                 _componentTypesByView[_activeView] = previous;
             if (view is "2d" or "3d" or "ui")
@@ -1376,7 +1380,11 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ThreeD", _activeView == "3d");
         _bindings.Set("Games.TwoD", _activeView == "2d");
         _bindings.Set("Games.EngineTwoD", _activeView == "2d" && _authoringVisible);
-        _bindings.Set("Games.Hud", _activeView == "ui");
+        var hud = _activeView == "ui";
+        _bindings.Set("Games.Hud", hud);
+        _bindings.Set("Games.WorldTransformTools", !hud);
+        _bindings.Set("Games.SelectToolTip", hud ? "Select a UI element" : "Select (Q)");
+        _bindings.Set("Games.MoveToolTip", hud ? "Move the selected UI element" : "Move (W)");
         _bindings.Set("Games.Perspective", !_sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
         _bindings.Set("Games.Orthographic", _sceneViewport.Orthographic && EffectiveSceneView == GamesSceneViewKind.Perspective3D);
         _bindings.Set("Games.Preview", IsPreview);
