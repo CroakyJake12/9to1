@@ -376,12 +376,12 @@
                     <Text Text="Size" FontSize="15" FontWeight="SemiBold" />
                     <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
                       <Container Type="Vertical Stack" CellGap="4" MinWidth="0">
-                        <Text Text="Width" />
+                        <Text id="dev-cui-size-width-label" Text="Width" />
                         <Input id="dev-cui-size-width" Type="Text" Value="{Binding CuiCanvasSizeWidth}" MinWidth="0"
                                AccessibleName="Width in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
                       </Container>
                       <Container Column="1" Type="Vertical Stack" CellGap="4" MinWidth="0">
-                        <Text Text="Height" />
+                        <Text id="dev-cui-size-height-label" Text="Height" />
                         <Input id="dev-cui-size-height" Type="Text" Value="{Binding CuiCanvasSizeHeight}" MinWidth="0"
                                AccessibleName="Height in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
                       </Container>
