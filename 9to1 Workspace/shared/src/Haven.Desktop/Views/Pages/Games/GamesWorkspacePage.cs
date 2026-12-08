@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -234,6 +235,28 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         }
     }
 
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (_levelDocument is null || !_treePinned || _sceneDocument is not { } scene || HasDirtySource) return;
+        var revision = _sourceRevision;
+        // Native sessions open their scene before Browse mounts their original view.
+        // The X11 parent only exists after mount. Use the ordinary admitted action
+        // and its lifetime so this never starts a duplicate renderer or a game run.
+        Dispatcher.UIThread.Post(async () =>
+        {
+            if (_initialized && !_busy && !_loadingProject && !_disposed && !_retiring
+                && IsCurrentMountedAuthoringScene(scene, revision))
+                await ActAsync("authoring-mounted");
+        }, DispatcherPriority.Loaded);
+    }
+
+    private bool IsCurrentMountedAuthoringScene(GodotSceneDocument scene, long revision) =>
+        !_disposed && !_retiring && _levelDocument is not null && _treePinned && !HasDirtySource
+        && _authoringBridge is null && WantsEngineAuthoring && HasNativeAuthoringPlatform
+        && IsAttachedToVisualTree() && IsEffectivelyVisible && _sourceRevision == revision
+        && ReferenceEquals(_sceneDocument, scene) && _project?.Root == scene.ProjectRoot;
+
     internal Task ActAsync(string action)
     {
         if (_disposed || _retiring) return Task.CompletedTask;
@@ -276,6 +299,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
         ProjectTaskAction? projectTask)
     {
+        var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
+        var mountedRevision = _sourceRevision;
         await start;
         var token = _lifetime.Token;
         try
@@ -288,6 +313,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (graphAction is not null) { await ActGraphAsync(graphAction, token); return; }
             switch (action)
             {
+                case "authoring-mounted":
+                    token.ThrowIfCancellationRequested();
+                    if (mountedScene is not null && IsCurrentMountedAuthoringScene(mountedScene, mountedRevision))
+                        await SynchronizeEngineAuthoringSafelyAsync(token);
+                    break;
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
                 case "clear-search": Input("project-search").Text = ""; break;
                 case "new-script": case "new-folder": case "import-asset":
@@ -614,7 +644,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         }
         finally
         {
-            if (!_disposed && !_retiring && !token.IsCancellationRequested)
+            // Mounted startup synchronizes only inside the admitted action. Do
+            // not try to launch the renderer in finally if admission refused it.
+            if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested)
                 await SynchronizeEngineAuthoringSafelyAsync(token);
             _busy = false;
             if (!_disposed) Present();

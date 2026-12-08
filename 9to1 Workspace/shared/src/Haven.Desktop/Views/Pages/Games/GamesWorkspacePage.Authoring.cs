@@ -1459,7 +1459,8 @@ internal sealed partial class GamesWorkspacePage
     private void PresentSceneTree()
     {
         var floating = IsAuthoring && ShowEditorTree && _sceneTreePopup is not null
-            && (_enginePreview || _authoringVisible);
+            && (_enginePreview || _authoringVisible
+                || _treePinned && WantsEngineAuthoring && HasNativeAuthoringPlatform);
         _bindings.Set("Games.SceneTreeFloating", floating);
         _bindings.Set("Games.SceneTreeLauncherColumn", _treeSide == "right" ? 2 : 0);
         _bindings.Set("Games.PropertiesLauncherColumn", _treeSide == "right" ? 0 : 2);
