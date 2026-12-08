@@ -290,7 +290,9 @@ public sealed class HomeModelPickerConversationTests
             Assert.Equal(1120d, surface.MaxWidth);
             Assert.Equal(HorizontalAlignment.Center, surface.HorizontalAlignment);
             var columns = Find<CuiContainerControl>(root, "model-settings-columns");
-            var grid = Assert.IsType<Grid>(columns.Layout);
+            // The shipped CUI Grid uses the overlap-aware Grid subtype.
+            // Preserve all exact column-ratio and viewport assertions below.
+            var grid = Assert.IsAssignableFrom<Grid>(columns.Layout);
             Assert.Equal(2, grid.ColumnDefinitions.Count);
             Assert.Equal(1.1d, grid.ColumnDefinitions[0].Width.Value, 3);
             Assert.Equal(1d, grid.ColumnDefinitions[1].Width.Value, 3);
