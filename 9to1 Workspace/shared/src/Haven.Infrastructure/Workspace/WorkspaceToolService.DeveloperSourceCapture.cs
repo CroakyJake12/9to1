@@ -118,6 +118,7 @@ public sealed partial class WorkspaceToolService
             public Task? Close;
             public bool Sealed;
             public bool CaptureAttempted;
+            public RootRead? RootReadWitness;
             public ValueTask DisposeAsync() => new(CloseAndDrainAsync());
             public Task CloseAndDrainAsync() => issuer.Close(this);
         }

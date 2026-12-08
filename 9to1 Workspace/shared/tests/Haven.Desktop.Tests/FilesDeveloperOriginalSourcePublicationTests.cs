@@ -52,6 +52,49 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     public static bool UsesLinuxManualApprovalFixture => OperatingSystem.IsLinux();
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_only_read_observes_no_children_and_grants_no_manifest_authority()
+    {
+        await using var rig = await Rig.CreateAsync();
+        for (var index = 0; index < DeveloperProjectSetupIntent.MaximumFiles + 2; index++)
+            await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, $"test-{index:00}.cui"), "<Cui />", rig.Token);
+        Directory.CreateSymbolicLink(Path.Combine(rig.ProjectRoot, "do-not-follow"), rig.ProjectRoot);
+        var originalNames = Directory.GetFileSystemEntries(rig.ProjectRoot).Order().ToArray();
+
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var stakedRead = await pending;
+        var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, stakedRead, rig.Token));
+        Assert.Equal(rig.ProjectRoot, root.OriginalProjectRoot);
+        Assert.False(root is IDeveloperProjectOriginalSourceCapture);
+        await rig.Keep(root.RevalidateOriginalAsync(rig.Token));
+        Assert.Equal(originalNames, Directory.GetFileSystemEntries(rig.ProjectRoot).Order().ToArray());
+        await root.DisposeAsync();
+        await rig.RefusesAsync(() => root.RevalidateOriginalAsync(rig.Token));
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_only_read_refuses_a_replaced_directory_at_the_same_path()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+        var original = rig.ProjectRoot + "-retained";
+        Directory.Move(rig.ProjectRoot, original);
+        Directory.CreateDirectory(rig.ProjectRoot);
+        try { await rig.RefusesAsync(() => root.RevalidateOriginalAsync(rig.Token)); }
+        finally
+        {
+            Directory.Delete(rig.ProjectRoot);
+            Directory.Move(original, rig.ProjectRoot);
+        }
+        // The fixture drains the genuine owners and requires original failure provenance.
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Reviewed_save_reuses_only_existing_exact_read_scope_and_still_waits_for_its_own_write()
     {
         await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);

@@ -17,6 +17,14 @@ public interface IDeveloperProjectOriginalPhysicalSelection : IAsyncDisposable
     string? OriginalStableDirectoryIdentity => null;
     Task CloseAndDrainAsync();
 }
+/// <summary>A live observation of the exact held root of an existing project. This is not
+/// a source manifest, an empty-directory assertion, registration permission, or file authority.</summary>
+public interface IDeveloperProjectOriginalExistingRootRead : IAsyncDisposable
+{
+    string OriginalProjectRoot { get; }
+    Task RevalidateOriginalAsync(CancellationToken cancellationToken);
+}
+
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {
     /// <summary>Uses the SAME configured kernel's existing descriptor engine. A source lacking
@@ -47,6 +55,13 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection,
         IDeveloperProjectOriginalReadSelection sameSelection,
         IDeveloperProjectOriginalReadAdmission sameReadAdmission, CancellationToken cancellationToken);
+    /// <summary>Run only a directory identity check through the SAME active original READ.
+    /// No child enumeration or source bytes, and no transferable authority.</summary>
+    Task<IDeveloperProjectOriginalExistingRootRead> CaptureOriginalRootReadAsync(
+        IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection,
+        IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperProjectOriginalReadAdmission sameReadAdmission, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The native source has no exact existing project root-only READ.");
     bool IsIssuedOriginalCapture(IDeveloperProjectOriginalSourceCapture sameCapture,
         IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection, IDeveloperProjectOriginalReadSelection sameSelection);
     Task RevalidateOriginalCaptureAsync(IDeveloperProjectOriginalSourceCapture sameCapture, CancellationToken cancellationToken);
