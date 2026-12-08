@@ -1,3 +1,4 @@
+using Haven.Application;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Dev;
 
@@ -82,7 +83,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     }
                     // The Home WRITE request shows this immutable payload; the owner still
                     // checks absence and compares the exact bytes before the atomic no-replace write.
-                    var hash = await original.AwaitAsync(InvokeOriginalSource(() => _manualEditor!.CreateAsync(project, file.RelativePath, file.Text, _businessToken))).ConfigureAwait(false);
+                    var create = await original.AwaitAsync(InvokeOriginalSource(() =>
+                        _manualEditor!.TryCreateInteractiveAsync(project, file.RelativePath, file.Text, _businessToken))).ConfigureAwait(false);
+                    if (create.Refusal is { } refusal)
+                    {
+                        await PublishAsync(original, () =>
+                        {
+                            _newFileStatus = _status = refusal switch
+                            {
+                                DeveloperSourceCreateRefusal.ExistingEntry => $"{file.RelativePath} already exists. Choose another name.",
+                                DeveloperSourceCreateRefusal.WriteDeclined => $"Creation was declined. {file.RelativePath} wasn’t created.",
+                                _ => throw new InvalidOperationException("Unknown original CREATE outcome.")
+                            };
+                        }).ConfigureAwait(false);
+                        return;
+                    }
+                    var hash = create.Sha256 ?? throw new InvalidOperationException("The original CREATE did not return a verified revision.");
                     // Preserve confirmed effect evidence before any later cold-read/presentation
                     // failure. This is a result observation, never a minted Files identity/grant.
                     lock (_gate) OriginalNewSourceFilePublication = new(reference, file.RelativePath, hash, false);

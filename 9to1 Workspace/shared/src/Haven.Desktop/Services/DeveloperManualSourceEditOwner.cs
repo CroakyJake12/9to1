@@ -43,33 +43,52 @@ public sealed class DeveloperManualSourceEditOwner(
     /// <summary>Publishes one reviewed direct-root file through SAME registered Files selection,
     /// Home READ + distinct CREATE WRITE and native no-replace owner. Returns only its verified
     /// committed hash after both admissions close. Nested/multi-file templates are unsupported.</summary>
-    public Task<string> CreateAsync(DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
+    public async Task<string> CreateAsync(DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(reviewedText);
-        return CreateCoreAsync(project, relativePath, reviewedText, token);
+        return (await CreateCoreAsync(project, relativePath, reviewedText, token).ConfigureAwait(false)).Sha256!;
     }
 
-    private async Task<string> CreateCoreAsync(DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token)
+    internal Task<(string? Sha256, DeveloperSourceCreateRefusal? Refusal)> TryCreateInteractiveAsync(
+        DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(reviewedText);
+        return CreateCoreAsync(project, relativePath, reviewedText, token, allowExpectedRefusal: true);
+    }
+
+    private async Task<(string? Sha256, DeveloperSourceCreateRefusal? Refusal)> CreateCoreAsync(
+        DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token, bool allowExpectedRefusal = false)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (relativePath.Contains('/') || relativePath.Contains('\\'))
             throw new NotSupportedException("The admitted CREATE owner supports one direct project-root file, not directories or nested templates.");
         ReadLease? lease = null; IDeveloperProjectOriginalEditAdmission? write = null;
         var errors = new List<Exception>(); string result = DeveloperProjectSourceWriteRevision.Absent;
+        DeveloperSourceCreateRefusal? refusal = null;
         try
         {
             lease = await AcquireReadAsync(project, token).ConfigureAwait(false);
             await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
-            await capture.ValidateOriginalCreateTargetAsync(lease.Capture, relativePath, token).ConfigureAwait(false);
-            if (reviewedText is not null)
+            try { await capture.ValidateOriginalCreateTargetAsync(lease.Capture, relativePath, token).ConfigureAwait(false); }
+            catch (DeveloperSourceCreateRefusalException outcome) when (allowExpectedRefusal && outcome.Reason == DeveloperSourceCreateRefusal.ExistingEntry)
+            { refusal = outcome.Reason; }
+            if (refusal is null && reviewedText is not null)
             {
-                write = await edits.AcquireOriginalCreateAsync(lease.Selection, lease.Capture, relativePath, reviewedText, token).ConfigureAwait(false);
+                try { write = await edits.AcquireOriginalCreateAsync(lease.Selection, lease.Capture, relativePath, reviewedText, token).ConfigureAwait(false); }
+                catch (DeveloperSourceCreateRefusalException outcome) when (allowExpectedRefusal && outcome.Reason == DeveloperSourceCreateRefusal.WriteDeclined)
+                { refusal = outcome.Reason; }
+            }
+            if (write is not null)
+            {
                 result = await capture.ApplyOriginalCapturedFileCreateAsync(lease.Capture, lease.ReadAdmission, write,
-                    relativePath, reviewedText, token).ConfigureAwait(false);
-                if (!StringComparer.Ordinal.Equals(result, Sha256(reviewedText)))
+                    relativePath, reviewedText!, token).ConfigureAwait(false);
+                if (!StringComparer.Ordinal.Equals(result, Sha256(reviewedText!)))
                     throw new InvalidDataException("The CREATE owner did not verify the exact reviewed source hash; inspect its original outcome.");
             }
-            else await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
+            else if (refusal is null && reviewedText is null)
+                await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
+            else if (refusal is null)
+                throw new InvalidOperationException("The original CREATE WRITE was not acquired.");
         }
         catch (Exception error) { errors.Add(error); }
         // Close both actual admissions independently. A published file does not make a failed
@@ -80,7 +99,8 @@ public sealed class DeveloperManualSourceEditOwner(
             try { await lease.DisposeAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors.Count > 1) throw new AggregateException("Source CREATE or its original Home admissions did not settle cleanly.", errors);
-        return result;
+        if (refusal is not null) token.ThrowIfCancellationRequested();
+        return refusal is null ? (result, null) : (null, refusal);
     }
 
     /// <summary>Reads one exact captured source file's complete text through the genuine Home/Files/

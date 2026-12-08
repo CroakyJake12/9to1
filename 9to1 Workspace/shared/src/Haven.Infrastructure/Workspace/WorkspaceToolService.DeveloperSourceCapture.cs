@@ -516,7 +516,8 @@ public sealed partial class WorkspaceToolService
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (capture.OriginalFiles.Any(file => string.Equals(file.RelativePath, relativePath, comparison)) ||
                 capture.OriginalFolderPaths.Any(folder => string.Equals(folder, relativePath, comparison)))
-                throw new UnauthorizedAccessException("CREATE cannot replace an existing captured entry, including an empty file.");
+                throw new DeveloperSourceCreateRefusalException(DeveloperSourceCreateRefusal.ExistingEntry,
+                    "CREATE cannot replace an existing captured entry, including an empty file.");
             var slash = relativePath.LastIndexOf('/'); var parent = slash < 0 ? "" : relativePath[..slash];
             if (parent.Length != 0 && !capture.OriginalFolderPaths.Any(folder => string.Equals(folder, parent, comparison)))
                 throw new UnauthorizedAccessException("CREATE requires an already captured parent directory.");

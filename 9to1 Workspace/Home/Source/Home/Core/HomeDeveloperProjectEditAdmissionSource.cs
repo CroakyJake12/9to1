@@ -186,6 +186,7 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
         private readonly object _gate = new(); private readonly CloudflareOriginalTaskLedger _stages = new();
         private readonly CloudflareOriginalTaskLedger _closingStages = new();
         private Task<IDeveloperProjectOriginalEditAdmission> _acquisition = null!;
+        private DeveloperSourceCreateRefusalException? _explicitCreateDecline;
         private readonly List<Task> _validations = []; private readonly List<Task> _evaluations = []; private CancellationTokenSource? _stop; private bool _sealed;
         private readonly List<HomeSourceEditCommitFence> _fences = [];
         private AuthenticatedResourceActor? _actor; private IDeveloperProjectOriginalEditScopeSource _source = null!;
@@ -292,7 +293,7 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
         private async Task<IDeveloperProjectOriginalEditAdmission> AcquirePublishedAsync(Task begin, CancellationToken token)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-            return await _stages.RunToOriginalSettlementAsync(async () =>
+            var admitted = await _stages.RunToOriginalSettlementAsync<IDeveloperProjectOriginalEditAdmission?>(async () =>
             {
                 DemandLive();
                 _source = _stages.Invoke(() => owner._edits()) ?? throw new InvalidOperationException("Configured original Files edit-scope issuer is unavailable.");
@@ -337,6 +338,16 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
                     await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                     observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.ObservePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
                 }
+                if (requiresAbsentTarget && observed is { State: HomePreparedReviewState.RequestObserved,
+                        Request: { State: HomePermissionRequestState.Denied, ResultCode: "HOME_PERMISSION_DENIED" } denied }
+                    && string.Equals(denied.RequestId, _review.RequestId, StringComparison.Ordinal))
+                {
+                    _stop.Token.ThrowIfCancellationRequested();
+                    lock (_gate) _scopes = [];
+                    _explicitCreateDecline = new(DeveloperSourceCreateRefusal.WriteDeclined,
+                        "The exact CREATE review was declined before a WRITE was admitted.");
+                    return null;
+                }
                 if (observed.Request?.State != HomePermissionRequestState.Approved) throw new UnauthorizedAccessException("The original selected-file WRITE was not accepted.");
                 await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                 if (await ActorAsync(_stop.Token).ConfigureAwait(false) != _actor) throw new UnauthorizedAccessException("The original Home actor changed before EDIT admission.");
@@ -347,6 +358,11 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
                 _attestation = owner._broker.CaptureClaimedAttestation(_capability) ?? throw new UnauthorizedAccessException("Individual original Home EDIT Accept is required.");
                 DemandLive(); return this;
             }).ConfigureAwait(false);
+            // Keep the existing fail-closed acquisition contract. A user decline is
+            // surfaced only after all caller-scoped Home work has settled successfully.
+            if (admitted is not null) return admitted;
+            if (_explicitCreateDecline is { } declined) throw declined;
+            throw new InvalidOperationException("The original CREATE did not report an admission outcome.");
         }
         public Task RevalidateOriginalEditAsync(CancellationToken token)
         {
@@ -389,12 +405,28 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
                 _close = ClosePublishedAsync(begin.Task); begin.SetResult(); return new(_close);
             }
         }
+        private async Task ObserveCreateAcquisitionForCloseAsync()
+        {
+            try { await _acquisition.ConfigureAwait(false); }
+            catch (DeveloperSourceCreateRefusalException outcome) when (ReferenceEquals(outcome, _explicitCreateDecline))
+            {
+                // This exact terminal Home denial never acquired a capability or fence.
+                // The original was joined above, and all other cleanup/audit errors still surface.
+            }
+        }
+
         private async Task ClosePublishedAsync(Task begin)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this); var errors = new List<Exception>();
             try { _closingStages.Invoke(() => { _stop?.Cancel(); return true; }); } catch (Exception cause) { errors.Add(cause); }
             Task[] drivers; lock (_gate) drivers = new Task[] { _acquisition }.Concat(_validations).Concat(_evaluations).Concat(_finiteAdmissions).ToArray();
-            foreach (var original in drivers) try { await _closingStages.AwaitAsync(original).ConfigureAwait(false); } catch (Exception cause) { errors.Add(cause); }
+            foreach (var original in drivers)
+                try
+                {
+                    await _closingStages.AwaitAsync(ReferenceEquals(original, _acquisition) && requiresAbsentTarget
+                        ? ObserveCreateAcquisitionForCloseAsync() : original).ConfigureAwait(false);
+                }
+                catch (Exception cause) { errors.Add(cause); }
             await _stages.ObserveAllOriginalTasksAsync().ConfigureAwait(false);
             foreach (var cause in _stages.OriginalErrors) if (!errors.Any(x => ReferenceEquals(x, cause))) errors.Add(cause);
             HomeSourceEditCommitFence[] fences; lock (_gate) fences = _fences.ToArray();

@@ -898,6 +898,32 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }, canonicalSavedProject: true);
 
     [LinuxPublicationFact]
+    public Task Interactive_CREATE_expected_refusals_publish_no_bytes_and_join_the_real_Home_originals() => Run(async rig =>
+    {
+        var owner = ManualEditor(rig);
+        var seed = Path.Combine(rig.ProjectRoot, "seed.txt");
+        var before = await File.ReadAllBytesAsync(seed, rig.Token);
+        var duplicate = rig.Keep(owner.TryCreateInteractiveAsync(rig.Saved, "seed.txt", Reviewed, rig.Token));
+        await rig.DecideNextAsync(duplicate, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var collision = await duplicate;
+        Assert.Equal(DeveloperSourceCreateRefusal.ExistingEntry, collision.Refusal);
+        Assert.Null(collision.Sha256);
+        Assert.DoesNotContain(rig.Decisions, request => request.Scope.ActionName == HomeDeveloperProjectEditAdmissionSource.CreateAction);
+
+        var create = rig.Keep(owner.TryCreateInteractiveAsync(rig.Saved, Target, Reviewed, rig.Token));
+        await rig.DecideNextAsync(create, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        var request = await rig.DecideNextAsync(create, HomeDeveloperProjectEditAdmissionSource.CreateAction, HomeApprovalChoice.Decline);
+        var declined = await create;
+        Assert.Equal(DeveloperSourceCreateRefusal.WriteDeclined, declined.Refusal);
+        Assert.Null(declined.Sha256);
+        var observed = await rig.Keep(rig.Home.Permissions.ReadRequestObservationAsync(request.RequestId, rig.Token));
+        Assert.Equal(HomePermissionRequestState.Denied, observed!.State);
+        await rig.Edits.CloseAndDrainOriginalEditsAsync();
+        Assert.False(File.Exists(rig.TargetPath));
+        Assert.Equal(before, await File.ReadAllBytesAsync(seed, rig.Token));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
     public Task Manual_editor_CREATE_refuses_empty_file_appearing_after_review_without_requesting_overwrite() => Run(async rig =>
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This interference fixture changes actual Linux file modes.");
