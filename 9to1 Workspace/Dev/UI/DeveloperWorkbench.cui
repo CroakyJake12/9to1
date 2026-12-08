@@ -302,7 +302,7 @@
                 <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" accessible-name="Static CUI source rendering; app controls are not live" />
               </Container>
               <Object id="dev-native-saved-visual-target" Type="DeveloperOperationLiveVisualTarget" Row="1"
-                      IsVisible="{Binding OperationLiveSavedVisual}" AccessibleName="Read-only rendering of saved DeveloperLanding source" />
+                      IsVisible="{Binding OperationLiveSavedVisual}" AccessibleName="Select an authored component on the saved Build page" />
             </Container>
             <Container Type="Grid" Column="{Binding CuiDraftPreviewRailColumn}" Row="{Binding CuiDraftPreviewRailRow}" IsVisible="{Binding DraftPreviewShowComponents}">
               <Container id="dev-static-preview-inspector" Type="Grid" RowSizes="{Binding CuiDraftPreviewInspectorRows}"

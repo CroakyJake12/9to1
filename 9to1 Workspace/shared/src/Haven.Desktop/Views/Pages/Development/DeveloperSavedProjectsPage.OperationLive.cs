@@ -18,6 +18,20 @@ public sealed partial class DeveloperSavedProjectsPage
         bool CompletedWithoutProblems, IReadOnlyList<LiveProblem> Problems);
     private LiveProblemReceipt? _liveProblems;
     private bool _liveProblemsAwaitingSourceObservation;
+    // Bound to the same single host and observation epoch as the genuine Test.
+    // A mixed result can display separately valid groups, but cannot attest
+    // that the whole rendered page matches one exact saved source revision.
+    private string? _liveAuthoringSavedRevision;
+
+    internal Control? ReadOperationLiveAuthoringScene(string savedRevision)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return _operationLiveTestRoot is not null && _active && !_work.IsRetiring &&
+            !_liveProblemsAwaitingSourceObservation && savedRevision.Length > 0 &&
+            StringComparer.Ordinal.Equals(savedRevision, _liveAuthoringSavedRevision) &&
+            OperationLiveTestReady && _host?.IsAttachedToVisualTree() == true
+            ? _host.Content as Control : null;
+    }
 
     internal LiveProblemReceipt? ReadLiveProblems() =>
         _operationLiveTestRoot is not null && !_liveProblemsAwaitingSourceObservation && _liveProblems is { } receipt &&
@@ -31,6 +45,10 @@ public sealed partial class DeveloperSavedProjectsPage
             _operationLiveTestRoot is null || OperationLiveTestTargetScope.Matches(_operationLiveTestRoot, path)
                 ? ReadLiveSource(path) : null;
         var baseline = DeveloperLandingLiveCompiler.ReadBaseline();
+        // The unmodified initial host was built from this embedded source.
+        // This is not a completed Test receipt or permission to read another file.
+        _liveAuthoringSavedRevision = _operationLiveTestRoot is null ? null :
+            Haven.Desktop.Services.DeveloperManualSourceEditOwner.Sha256(baseline);
         string? completed = baseline;
         long detected = 0;
         long sourceObservation = 0;
@@ -95,7 +113,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 if (!_liveProblemsAwaitingSourceObservation)
                 {
                     _liveProblemsAwaitingSourceObservation = true;
-                    if (_liveProblems is not null) DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+                    DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
                 }
             }
             Schedule();
@@ -129,7 +147,7 @@ public sealed partial class DeveloperSavedProjectsPage
                     if (_liveProblemsAwaitingSourceObservation)
                     {
                         _liveProblemsAwaitingSourceObservation = false;
-                        if (_liveProblems is not null) DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+                        DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
                     }
                     return;
                 }
@@ -233,7 +251,15 @@ public sealed partial class DeveloperSavedProjectsPage
             var wasAwaiting = _liveProblemsAwaitingSourceObservation;
             _liveProblemsAwaitingSourceObservation = false;
             completedWithoutProblems = completedWithoutProblems && problems.Count == 0;
-            if (_liveProblems is null && problems.Count == 0 && !completedWithoutProblems) return;
+            var previousVisualRevision = _liveAuthoringSavedRevision;
+            _liveAuthoringSavedRevision = completedWithoutProblems
+                ? Haven.Desktop.Services.DeveloperManualSourceEditOwner.Sha256(source) : null;
+            if (_liveProblems is null && problems.Count == 0 && !completedWithoutProblems)
+            {
+                if (wasAwaiting || previousVisualRevision is not null)
+                    DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+                return;
+            }
             // Hash only the same decoded immutable string the compiler just consumed, and retain
             // no source body in the receipt. The same canonical hash is used by reviewed saves.
             var revision = Haven.Desktop.Services.DeveloperManualSourceEditOwner.Sha256(source);

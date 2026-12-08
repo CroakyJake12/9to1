@@ -36,11 +36,31 @@ public sealed partial class DeveloperProjectWorkbenchPage
             else _operationLiveTestSlot = slot;
             PlaceOperationLiveTarget();
         }
+#if HAVEN_OPERATION_LIVE
+        if (visual)
+            return WrapCuiSavedVisualForAuthoring(slot, ReadSavedLandingAuthoringScene,
+                () => ReadSavedLandingAuthoringScene() is not null);
+#endif
         return slot;
     }
 
+#if HAVEN_OPERATION_LIVE
+    private Control? ReadSavedLandingAuthoringScene()
+    {
+        if (!_active || _work.IsRetiring || !ShowsSavedLandingInVisual() || !_manual ||
+            _project.Root.EnvironmentId != "local" || CurrentSourceTab() is not { } tab ||
+            IsTabDirty(tab) || tab.SavedConflict is not null ||
+            _operationLiveTestView is not DeveloperSavedProjectsPage target ||
+            !OperationLiveTestTargetScope.Matches(_project.Root.Location,
+                Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE")))
+            return null;
+
+        return target.ReadOperationLiveAuthoringScene(_manualBeforeSha256);
+    }
+#endif
+
     // Relocate the same already-admitted target. Do not start a second target or
-    // feed it arbitrary markup/draft bytes. Visual is read-only; Test retains input.
+    // feed it arbitrary markup/draft bytes. Visual never sends app input; Test does.
     private void PlaceOperationLiveTarget()
     {
         var visual = ShowsSavedLandingInVisual();
@@ -57,8 +77,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             "OperationLiveSavedVisual" => ShowsSavedLandingInVisual(),
             "OperationLiveSavedVisualNotice" => CurrentSourceTab() is { } source && IsTabDirty(source)
-                ? "Saved rendering only. Your unsaved draft is not shown."
-                : "Saved source · read-only rendering",
+                ? "Showing the saved page. Save your draft to update it."
+                : "Showing the saved page. Select a component to inspect its source.",
             "OperationLiveStaticVisual" => !ShowsSavedLandingInVisual(),
             "OperationLiveTestConnected" => _operationLiveTestView is not null,
             "OperationLiveTestUnavailable" => _operationLiveTestView is null,
