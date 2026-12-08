@@ -1,4 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -30,9 +34,61 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             var slot = new ContentControl { IsHitTestVisible = false, Focusable = false };
             _cuiPreviewSlot = slot;
-            return slot;
+            // Keep the admitted draft scene inert. Only our overlay receives pointer
+            // input, and it can select an authored component, never invoke its actions.
+            var overlay = new Border { Background = Brushes.Transparent, Focusable = false };
+            ToolTip.SetTip(overlay, "Click a component to select it");
+            overlay.PointerPressed += SelectCuiComponentFromCanvas;
+            var canvas = new Grid { ClipToBounds = true };
+            canvas.Children.Add(slot);
+            canvas.Children.Add(overlay);
+            return canvas;
         }
     }
+
+    private async void SelectCuiComponentFromCanvas(object? sender, PointerPressedEventArgs args)
+    {
+        if (sender is not Border overlay || !args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed ||
+            _workbenchPanel != "preview" || _pending || !IsCurrentCuiPreviewMounted() ||
+            _cuiPreviewHost is not { Content: Control scene } || CurrentSourceTab() is not { } tab)
+            return;
+        var position = args.GetPosition(overlay);
+        args.Handled = true;
+        var token = _businessToken;
+        var revision = CurrentDraftRevision();
+        try
+        {
+            // Ensure source identity and authored IDs are current before looking at the
+            // inert layout. No selection from a stale or failed render is admitted.
+            await PopulateVisibleCuiOutlineAsync(token);
+            if (_workbenchPanel != "preview" || CurrentSourceTab()?.Id != tab.Id ||
+                CurrentDraftRevision() != revision || !IsCurrentCuiPreviewMounted() ||
+                _cuiPreviewHost?.Content != scene || CurrentCuiAnalysis() is not { } outline)
+                return;
+            var ids = outline.Outline.Select((item, index) => (item.AuthoredId, Index: index))
+                .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
+                .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
+            // In reverse paint order, a named child wins over its containing layout.
+            // Require the point to be inside each clipping ancestor as well.
+            var picked = scene.GetVisualDescendants().OfType<Control>().Prepend(scene).Reverse()
+                .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && ids.ContainsKey(name) &&
+                    ContainsCanvasPoint(overlay, candidate, position) &&
+                    candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
+                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, position)));
+            if (picked?.Name is not { } id) return;
+            if (!_draftPreviewShowComponents)
+                await DispatchWorkbenchLayout("dev.preview.components", token);
+            if (CurrentSourceTab()?.Id == tab.Id && CurrentDraftRevision() == revision &&
+                ReferenceEquals(CurrentCuiAnalysis(), outline) && IsActionAvailable("dev.go-to-cui-element") == true)
+                await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", ids[id]), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI component selection failed: {0}", error); }
+    }
+
+    private static bool ContainsCanvasPoint(Visual from, Visual target, Point point) =>
+        from.TranslatePoint(point, target) is { } local && new Rect(target.Bounds.Size).Contains(local);
 
     private bool TryGetCuiPreviewValue(string path, out object? value)
     {
