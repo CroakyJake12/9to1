@@ -25,7 +25,10 @@ public static class DeveloperLandingLiveCompiler
     public const int MaximumSourceChars = 256_000;
     private const string Source = DeveloperLandingCuiDocument.CompiledSourceName;
 
-    public sealed record Result(bool Applicable, string? Background, Thickness? Padding, string Diagnostic, double CompileMs);
+    public sealed record Result(bool Applicable, string? Background, Thickness? Padding, string Diagnostic, double CompileMs)
+    {
+        public string? DiagnosticId { get; init; }
+    }
 
     public static string ReadBaseline()
     {
@@ -84,7 +87,7 @@ public static class DeveloperLandingLiveCompiler
                 var unitTarget = Button(unit, id)!;
                 foreach (var property in target.Properties) unitTarget.SetAttributeValue(property, candidate.Attribute(property)?.Value);
                 var outcome = Compile(baseline, unit.ToString(SaveOptions.DisableFormatting), target);
-                var propertyName = outcome.Diagnostic.StartsWith("LR010", StringComparison.Ordinal) ? "Padding" :
+                var propertyName = outcome.DiagnosticId == "LR010" ? "Padding" :
                     outcome.Diagnostic.StartsWith("LR004", StringComparison.Ordinal) ? "Background" :
                     target.Properties.First(property => original.Attribute(property)?.Value != candidate.Attribute(property)?.Value);
                 var location = (IXmlLineInfo?)candidate.Attribute(propertyName) ?? (IXmlLineInfo)candidate;
@@ -132,7 +135,8 @@ public static class DeveloperLandingLiveCompiler
             if (requestedPadding != originalPadding)
             {
                 if (requestedPadding is null || !DeveloperCuiPropertyEditor.TryParsePadding(requestedPadding, out var literal))
-                    return Finish(false, null, "LR010: Padding must be a finite non-negative thickness of at most 256 on each side.");
+                    return Finish(false, null, "LR010: Padding must be a finite non-negative thickness of at most 256 on each side.")
+                        with { DiagnosticId = "LR010" };
                 padding = literal;
             }
 

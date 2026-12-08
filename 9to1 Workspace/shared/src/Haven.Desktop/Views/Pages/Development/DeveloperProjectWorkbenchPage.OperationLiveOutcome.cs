@@ -1,6 +1,7 @@
 #if HAVEN_OPERATION_LIVE
 using System.Runtime.CompilerServices;
 using Avalonia.Threading;
+using HavenOS.Apps.Dev;
 
 namespace Haven.Desktop.Views.Pages.Development;
 
@@ -16,6 +17,34 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return;
         ReloadOutcomeSource = ReadOperationLiveOutcome;
         OperationLiveListeners.GetValue(this, _ => new());
+    }
+
+    internal static void RefreshOperationLiveProblems(DeveloperSavedProjectsPage owner)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        foreach (var (page, _) in OperationLiveListeners)
+        {
+            if (!ReferenceEquals(page._operationLiveTestView, owner)) continue;
+            try { page.RefreshReloadPresentation(); }
+            catch (InvalidOperationException) { /* A retiring presentation cannot publish. */ }
+        }
+    }
+
+    private IReadOnlyList<BuildProblemItem> CurrentLiveTestProblems()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_operationLiveTestView is not DeveloperSavedProjectsPage owner || owner.ReadLiveProblems() is not { } receipt ||
+            CurrentSourceTab() is not { SavedConflict: null } tab || !_manual || _project.Root.EnvironmentId != "local" ||
+            !StringComparer.Ordinal.Equals(_manualBeforeSha256, receipt.SavedRevision) ||
+            !OperationLiveTestTargetScope.Matches(_project.Root.Location, receipt.Path) ||
+            !StringComparer.Ordinal.Equals(tab.Path, DeveloperLandingSource))
+            return [];
+
+        return receipt.Problems.Select(problem =>
+        {
+            var label = $"Live Test (saved source) · {tab.Path}:{problem.Line}:{problem.Column} — {problem.Message} (previous valid component retained)";
+            return new BuildProblemItem($"live:{receipt.SavedRevision}:{problem.Target}", label, label, false);
+        }).ToArray();
     }
 
     private DeveloperReloadOutcome? ReadOperationLiveOutcome()

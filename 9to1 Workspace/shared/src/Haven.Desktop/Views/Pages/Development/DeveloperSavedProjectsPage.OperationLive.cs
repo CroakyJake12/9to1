@@ -13,6 +13,15 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperSavedProjectsPage
 {
+    internal sealed record LiveProblem(string Target, string Code, int Line, int Column, string Message);
+    internal sealed record LiveProblemReceipt(string Path, string SavedRevision, int ProcessId, long Generation,
+        IReadOnlyList<LiveProblem> Problems);
+    private LiveProblemReceipt? _liveProblems;
+
+    internal LiveProblemReceipt? ReadLiveProblems() =>
+        _operationLiveTestRoot is not null && _liveProblems is { } receipt &&
+        receipt.ProcessId == Environment.ProcessId && IsCurrent(receipt.Generation) ? receipt : null;
+
     partial void EnableOperationLiveDevelopment(long generation)
     {
         var path = Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE");
@@ -73,6 +82,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 if (batch.DocumentDiagnostic is { } diagnostic)
                 {
                     completed = source;
+                    PublishProblems(source, []);
                     Console.Error.WriteLine($"ERROR — Live Reload Stalled | {diagnostic}");
                     Publish(DeveloperReloadState.Stalled, batch.Line, batch.Column,
                         $"ERROR — Live Reload Stalled. Cannot reload the document because its component boundaries or source are invalid. {diagnostic}");
@@ -131,6 +141,7 @@ public sealed partial class DeveloperSavedProjectsPage
                     Console.Error.WriteLine(FormattableString.Invariant(
                         $"operation-live native target={group.Id} pid={Environment.ProcessId} compile_ms={outcome.CompileMs:F2} apply_ms={Stopwatch.GetElapsedTime(apply).TotalMilliseconds:F2} detected_to_apply_ms={Stopwatch.GetElapsedTime(detected).TotalMilliseconds:F2}"));
                 }
+                PublishProblems(source, batch.Groups);
                 if (!awaitingTargets)
                 {
                     completed = source;
@@ -151,6 +162,23 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             finally { busy = false; }
         };
+        void PublishProblems(string source, IReadOnlyList<DeveloperLandingLiveCompiler.Group> groups)
+        {
+            if (_operationLiveTestRoot is null || !IsCurrent(generation)) return;
+            var problems = groups.Where(group => !group.Outcome.Applicable && group.Outcome.DiagnosticId is not null &&
+                    group.Line > 0 && group.Column > 0)
+                .Select(group => new LiveProblem(group.Id, group.Outcome.DiagnosticId!, group.Line, group.Column, group.Outcome.Diagnostic))
+                .ToArray();
+            if (_liveProblems is null && problems.Length == 0) return;
+            // Hash only the same decoded immutable string the compiler just consumed, and retain
+            // no source body in the receipt. The same canonical hash is used by reviewed saves.
+            var revision = Haven.Desktop.Services.DeveloperManualSourceEditOwner.Sha256(source);
+            if (_liveProblems is { } prior && prior.SavedRevision == revision &&
+                prior.Generation == generation && prior.Problems.SequenceEqual(problems)) return;
+            _liveProblems = new(path, revision, Environment.ProcessId, generation, problems);
+            DeveloperProjectWorkbenchPage.RefreshOperationLiveProblems(this);
+        }
+
         void Publish(DeveloperReloadState state, int line, int column, string detail) =>
             DeveloperProjectWorkbenchPage.PublishOperationLiveOutcome(path,
                 new(state, Path.GetFileName(path), line, column, detail));

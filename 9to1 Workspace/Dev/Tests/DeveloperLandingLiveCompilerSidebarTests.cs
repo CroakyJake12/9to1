@@ -23,6 +23,7 @@ public sealed class DeveloperLandingLiveCompilerSidebarTests
         var error = Assert.Single(mixed.Groups, group => group.Id == DeveloperLandingLiveCompiler.SidebarProjectsButtonId);
         Assert.False(error.Outcome.Applicable);
         Assert.False(error.AllowsBackground);
+        Assert.Equal("LR010", error.Outcome.DiagnosticId);
         Assert.StartsWith("LR010:", error.Outcome.Diagnostic);
         Assert.Equal((location.LineNumber, location.LinePosition), (error.Line, error.Column));
         var valid = Assert.Single(mixed.Groups, group => group.Id == DeveloperLandingLiveCompiler.ButtonId);
@@ -34,6 +35,7 @@ public sealed class DeveloperLandingLiveCompilerSidebarTests
         Assert.Null(recovered.DocumentDiagnostic);
         var ready = Assert.Single(recovered.Groups, group => group.Id == DeveloperLandingLiveCompiler.SidebarProjectsButtonId);
         Assert.True(ready.Outcome.Applicable, ready.Outcome.Diagnostic);
+        Assert.Null(ready.Outcome.DiagnosticId);
         Assert.Null(ready.Outcome.Background);
         Assert.Equal(new Thickness(22, 11), ready.Outcome.Padding);
     }
