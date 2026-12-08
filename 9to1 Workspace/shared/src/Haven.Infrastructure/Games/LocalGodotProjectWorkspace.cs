@@ -18,7 +18,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     public const int MaximumPreviewPixels = 16 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
-    { ".gd", ".cs", ".tscn", ".tres", ".godot", ".9to1game", ".gdshader", ".shader", ".glsl", ".json", ".cfg", ".ini", ".txt", ".md", ".csv", ".csproj", ".sln", ".gdextension" };
+    { ".gd", ".cs", ".cui", ".tscn", ".tres", ".godot", ".9to1game", ".gdshader", ".shader", ".glsl", ".json", ".cfg", ".ini", ".txt", ".md", ".csv", ".csproj", ".sln", ".gdextension" };
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".godot", ".git", ".svn", ".import", "node_modules", "bin", "obj", ".9to1" };
     // Every native Games tab participates so two editors cannot publish from the same old snapshot.
@@ -965,7 +965,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     {
         ".gd" or ".cs" or ".gdshader" or ".shader" or ".glsl" => GodotFileKind.Script,
         ".tscn" or ".scn" => GodotFileKind.Scene,
-        ".tres" or ".res" => GodotFileKind.Resource,
+        ".tres" or ".res" or ".cui" => GodotFileKind.Resource,
         ".godot" or ".9to1game" or ".csproj" or ".sln" => GodotFileKind.Project,
         _ => GodotFileKind.Asset
     };

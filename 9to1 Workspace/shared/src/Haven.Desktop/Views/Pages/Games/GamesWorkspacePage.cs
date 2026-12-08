@@ -429,10 +429,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         // not a Contents preview that replaces this tab.
                         if (TryOpenPictureDocument(choice.File.RelativePath))
                         { await RememberSceneSelectionAsync(); break; }
-                        // A script or shader is its own Code document. Opening it
-                        // in place here would replace this project-bound tab.
-                        if (choice.File.CanEdit && _navigate is not null
-                            && GamesCodeDocumentRoute.IsCodePath(choice.File.RelativePath))
+                        // A CUI document uses the exact same editor as Build, not the
+                        // game terrain/HUD authoring view for native scene Controls.
+                        if (choice.File.CanEdit && (GamesBuildScriptHandoff.IsCuiDocument(choice.File.RelativePath) ||
+                            (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(choice.File.RelativePath))))
                         {
                             await OpenEditableCodeDocumentAsync(choice.File.RelativePath, token);
                             await RememberSceneSelectionAsync();
@@ -825,9 +825,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
     {
         var project = _project;
+        var isUiDocument = GamesBuildScriptHandoff.IsCuiDocument(relative);
         if (_navigate is not null && _resolveBuildScript is not null && project is not null
-            && string.Equals(Path.GetExtension(relative), ".cs", StringComparison.OrdinalIgnoreCase)
-            && project.Files.Any(file => file.CanEdit && file.Kind == GodotFileKind.Script
+            && GamesBuildScriptHandoff.SupportsSharedDocument(relative)
+            && project.Files.Any(file => file.CanEdit && file.Kind == (isUiDocument ? GodotFileKind.Resource : GodotFileKind.Script)
                 && string.Equals(file.RelativePath, relative, StringComparison.Ordinal))
             && (_preferencesBaseline.Projects ?? []).Any(saved => string.Equals(saved.Root, project.Root,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
@@ -837,17 +838,20 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (_retiring || !ReferenceEquals(project, _project)) return GamesBuildScriptHandoff.DeclinedApproval.None;
             if (decision.Declined != GamesBuildScriptHandoff.DeclinedApproval.None)
             {
-                Label("status", GamesBuildScriptHandoff.DeclineNotice(decision.Declined)
+                Label("status", (isUiDocument ? "The UI editor wasn’t opened." : GamesBuildScriptHandoff.DeclineNotice(decision.Declined))
                     + " " + relative + " stays in your game project.");
                 return decision.Declined;
             }
             if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
-                Label("status", "Opened " + relative + " in Build. The Games scene stays open.");
+                Label("status", "Opened " + relative + (isUiDocument ? " in the shared UI editor." : " in Build.") + " The Games scene stays open.");
                 return GamesBuildScriptHandoff.DeclinedApproval.None;
             }
         }
-        TryOpenCodeDocument(relative);
+        if (isUiDocument)
+            Label("status", "The shared UI editor couldn’t open " + relative + ". Open the same game folder in Build, then try again.");
+        else
+            TryOpenCodeDocument(relative);
         return GamesBuildScriptHandoff.DeclinedApproval.None;
     }
 

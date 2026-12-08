@@ -7,6 +7,20 @@ namespace Haven.Desktop.Tests;
 public sealed class GamesBuildScriptHandoffTests
 {
     [Fact]
+    public void Opens_ui_layout_using_the_same_canonical_shared_editor_document()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sample-game-ui"));
+        var saved = Project(root);
+        const string path = "UI/Hud.cui";
+        var expected = BuildBrowseAppContentAddress.ForManualDocument(
+            Assert.Single(DeveloperSavedProjectChoices.Build([saved], TestContext.Current.CancellationToken).Value!).Reference, path);
+        Assert.Equal(expected, GamesBuildScriptHandoff.Resolve([saved], root, path, TestContext.Current.CancellationToken));
+        Assert.True(GamesBuildScriptHandoff.Inspect([], root, path, TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/generated.cui", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Hud.cui", TestContext.Current.CancellationToken).CanRegister);
+    }
+
+    [Fact]
     public void Opens_exact_saved_build_project_and_csharp_document()
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sample-game"));

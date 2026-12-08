@@ -21,6 +21,12 @@ internal static class GamesBuildScriptHandoff
         _ => throw new ArgumentOutOfRangeException(nameof(result))
     };
 
+    internal static bool IsCuiDocument(string path) =>
+        string.Equals(Path.GetExtension(path), ".cui", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool SupportsSharedDocument(string path) => IsCuiDocument(path) ||
+        string.Equals(Path.GetExtension(path), ".cs", StringComparison.OrdinalIgnoreCase);
+
     // Only the owning Games/Build composition gets this result, never a path-bearing URI.
     // A failed or ambiguous lookup must not trigger another canonical project registration.
     internal static Resolution Inspect(IReadOnlyList<DeveloperWorkspace> workspaces,
@@ -28,7 +34,7 @@ internal static class GamesBuildScriptHandoff
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(gameRoot)
-            || !string.Equals(Path.GetExtension(script), ".cs", StringComparison.OrdinalIgnoreCase))
+            || !SupportsSharedDocument(script))
             return default;
         try { _ = BuildBrowseAppContentAddress.ValidateDocumentPath(script); }
         catch (FormatException) { return default; }

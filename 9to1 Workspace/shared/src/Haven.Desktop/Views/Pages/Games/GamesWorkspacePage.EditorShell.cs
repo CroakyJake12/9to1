@@ -112,6 +112,7 @@ internal sealed partial class GamesWorkspacePage
     {
         var extension = Path.GetExtension(file.RelativePath).ToLowerInvariant();
         if (IsGraphPath(file.RelativePath)) return "Visual script";
+        if (extension == ".cui") return "UI layout";
         return file.Kind switch
         {
             GodotFileKind.Scene => extension is ".glb" or ".gltf" or ".obj" ? "Model" : "Scene",
