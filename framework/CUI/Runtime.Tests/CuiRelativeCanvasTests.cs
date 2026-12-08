@@ -23,7 +23,7 @@ public class CuiRelativeCanvasTests
         var result = CuiHeadlessRenderer.Render("""
             <Cui><Container Type="Canvas">
               <Container id="stack" Type="Vertical Stack" Position="49.3, 18.2" Width="60" Height="40">
-                <Text Text="One" /><Text Text="Two" />
+                <Container Type="Vertical Stack" Height="10" /><Container Type="Vertical Stack" Height="10" />
               </Container>
             </Container></Cui>
             """);
@@ -50,8 +50,8 @@ public class CuiRelativeCanvasTests
     {
         var result = CuiHeadlessRenderer.Render("""
             <Cui><Container Type="Canvas">
-              <Text Position="40, 50" Width="45" Height="24" Text="First" OverlapEffect="Hide" />
-              <Text Position="60, 50" Width="45" Height="24" Text="Second" />
+              <Container Type="Vertical Stack" Position="40, 50" Width="45" Height="24" OverlapEffect="Hide" />
+              <Container Type="Vertical Stack" Position="60, 50" Width="45" Height="24" />
             </Container></Cui>
             """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
@@ -69,9 +69,9 @@ public class CuiRelativeCanvasTests
     {
         var result = CuiHeadlessRenderer.Render("""
             <Cui><Container Type="Grid" ColumnSizes="1fr 1fr">
-              <Text Column="0" Text="First" />
-              <Text Column="0" Text="Same cell" OverlapEvent="Hide" />
-              <Text Column="1" Text="Unaffected" />
+              <Container Type="Vertical Stack" Column="0" />
+              <Container Type="Vertical Stack" Column="0" OverlapEvent="Hide" />
+              <Container Type="Vertical Stack" Column="1" />
             </Container></Cui>
             """);
         Assert.True(result.Success, string.Join("; ", result.Errors));
