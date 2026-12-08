@@ -32,7 +32,7 @@
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the CUI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Visual" Action="dev.layout.split-visual"
                       id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="8 5" MinHeight="36"
-                      BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
+                      Tooltip="Edit source beside its rendering. This does not run the app." BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
             </Container>

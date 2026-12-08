@@ -121,7 +121,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         lock (_gate)
         {
-            if (!_active || _work.IsRetiring) { _cuiLiveReloadTimer?.Stop(); return; }
+            if (!_active || _work.IsRetiring || ShowsSavedLandingInVisual())
+            { _cuiLiveReloadTimer?.Stop(); return; }
             CaptureCuiLiveReloadDraftLocked();
             if (_cuiPreviewSlot is null || CurrentSourceTab() is not { } tab ||
                 !DeveloperCuiDraftPreviewCompiler.Supports(tab.Path, CurrentEditorText()))
@@ -143,7 +144,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         long generation;
         lock (_gate)
         {
-            if (!_active || _work.IsRetiring || _cuiLiveReloadMode != DeveloperLiveReloadMode.Automatic)
+            if (!_active || _work.IsRetiring || ShowsSavedLandingInVisual() || _cuiLiveReloadMode != DeveloperLiveReloadMode.Automatic)
             { _cuiLiveReloadTimer?.Stop(); return; }
             generation = _generation;
         }
