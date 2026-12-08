@@ -19,6 +19,24 @@ internal sealed class HomeDeveloperRootOnlyRegistrationReview(
     internal const string ResourceKind = "dev.project.existing-root-registration";
     internal const string Purpose = "record-existing-project-root-metadata-only";
     private readonly ConditionalWeakTable<Binding, CloudflareOriginalTaskLedger> _issued = new();
+    private readonly ConditionalWeakTable<IDeveloperProjectOriginalRootRegistrationSelection, Binding> _journalReservations = new();
+
+    internal bool IsBoundToProfiles(HomeLocalProfileIdentity candidate) => ReferenceEquals(profiles, candidate);
+
+    // Pure identity reservation, safe inside the journal's local gate. No sources, I/O,
+    // or admission can run here. A reconstructed binding cannot reserve the same selection.
+    internal void ReserveOriginalRootOnlyJournalPreparation(CloudflareOriginalTaskLedger sources, Binding binding)
+    {
+        if (!ReferenceEquals(this, binding.Issuer) || !_issued.TryGetValue(binding, out var original) ||
+            !ReferenceEquals(original, sources)) throw Refused();
+        lock (_journalReservations)
+        {
+            if (_journalReservations.TryGetValue(binding.Selection, out _))
+                throw new InvalidOperationException("This original root-only selection has already been reserved for a journal.");
+            _journalReservations.Add(binding.Selection, binding);
+        }
+    }
+
 
     // The exact future dispatch must compose this policy only with the genuine Files issuer
     // and journal-bound step sequence. Do not install a generic destination-write rule.
@@ -62,9 +80,9 @@ internal sealed class HomeDeveloperRootOnlyRegistrationReview(
 
     // The real encompassing original owns the raw read/revalidation tasks and the READ/witness
     // lifetime. It must join those failures and not release the witness while review is pending.
-    internal Task<Binding> BindOriginalAsync(CloudflareOriginalTaskLedger sources,
+    internal Task<Binding> BindOriginalAsync(CloudflareOriginalTaskLedger original,
         IDeveloperProjectOriginalRootRegistrationSelection selection, CancellationToken token) =>
-        sources.RunToOriginalSettlementAsync(async () =>
+        RunChildAsync(original, async sources =>
         {
             ArgumentNullException.ThrowIfNull(selection);
             var source = sources.Invoke(registrationSelections) ??
@@ -72,20 +90,32 @@ internal sealed class HomeDeveloperRootOnlyRegistrationReview(
             var actor = await GetActorAsync(sources, token).ConfigureAwait(false);
             var observation = await ReadCurrentAsync(sources, source, selection, actor, token).ConfigureAwait(false);
             var binding = new Binding(this, selection, source, observation, actor);
-            _issued.Add(binding, sources);
+            _issued.Add(binding, original);
             return binding;
         });
 
-    internal Task ValidateOriginalAsync(CloudflareOriginalTaskLedger sources, Binding binding,
-        CancellationToken token) => sources.RunToOriginalSettlementAsync(async () =>
+    internal Task ValidateOriginalAsync(CloudflareOriginalTaskLedger original, Binding binding,
+        CancellationToken token) => RunChildAsync(original, async sources =>
     {
         ArgumentNullException.ThrowIfNull(binding);
-        if (!ReferenceEquals(this, binding.Issuer) || !_issued.TryGetValue(binding, out var original) ||
-            !ReferenceEquals(original, sources)) throw Refused();
+        if (!ReferenceEquals(this, binding.Issuer) || !_issued.TryGetValue(binding, out var issuedUnder) ||
+            !ReferenceEquals(issuedUnder, original)) throw Refused();
         var current = await ReadCurrentAsync(sources, binding.Source, binding.Selection, binding.Actor, token).ConfigureAwait(false);
         DemandSameObservation(binding.Observation, current);
         if (!StringComparer.Ordinal.Equals(binding.Scope.Revision, current.Intent.Digest())) throw Refused();
+        return true;
     });
+
+    // Do not drain the encompassing ledger: it may already retain the exact journal
+    // operation that is awaiting this child. Retain the joined child in that ledger and
+    // preserve its finite callback authority for every actual independent source call.
+    private static Task<T> RunChildAsync<T>(CloudflareOriginalTaskLedger original,
+        Func<CloudflareOriginalTaskLedger, Task<T>> operation)
+    {
+        var child = new CloudflareOriginalTaskLedger();
+        child.BindOriginalCallerCallback(body => original.Invoke(() => { body(); return true; }));
+        return original.Track(child.RunToOriginalSettlementAsync(() => operation(child)));
+    }
 
     private async Task<AuthenticatedResourceActor> GetActorAsync(CloudflareOriginalTaskLedger sources,
         CancellationToken token) =>

@@ -58,6 +58,55 @@ public sealed class HomeDeveloperRootOnlyRegistrationReviewTests
         finally { Directory.Delete(temp, recursive: true); }
     }
 
+    [Fact]
+    public async Task Root_only_readiness_retains_the_once_issued_plan_without_publication_or_parent_self_join()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "9to1-root-ready-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var store = new FileHomeCoreStateStore(Path.Combine(temp, "home.json"));
+            var profiles = new HomeLocalProfileIdentity(store, new Principal());
+            var actor = Assert.IsType<AuthenticatedResourceActor>(await profiles.GetCurrentAsync(default));
+            var files = new SyntheticFiles(actor, Path.Combine(temp, "existing-root"));
+            var review = new HomeDeveloperRootOnlyRegistrationReview(profiles, files, files, () => files);
+            var journal = new HomeDeveloperProjectSetupJournal(store, profiles, new NoManifest());
+            journal.BindRootOnlyReviewReadinessOwner(review);
+            var parent = new CloudflareOriginalTaskLedger();
+            var binding = await review.BindOriginalAsync(parent, files.Selection, default);
+            var pending = parent.Track(journal.PrepareOriginalRootOnlyReviewReadinessAsync(binding, parent, default));
+            var actual = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            await parent.Track(journal.ValidateOriginalRootOnlyReviewReadinessAsync(actual, parent, default))
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Same(binding.Observation.Intent, actual.Intent);
+            for (var i = 0; i < actual.Intent.Steps.Length; i++)
+                Assert.Same(files.Current.Intent.Steps[i], actual.Intent.Steps[i]);
+            Assert.All(parent.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
+            Assert.Single((await store.ReadAsync()).State!.Records);
+
+            var duplicate = await Assert.ThrowsAsync<AggregateException>(async () =>
+                await journal.PrepareOriginalRootOnlyReviewReadinessAsync(binding, parent, default));
+            Assert.Contains(duplicate.Flatten().InnerExceptions, error => error is InvalidOperationException);
+            var copied = new HomeDeveloperProjectSetupJournal.RootOnlyReviewPreparation(journal, binding);
+            await Refuses(() => journal.ValidateOriginalRootOnlyReviewReadinessAsync(copied, parent, default));
+            Assert.Single((await store.ReadAsync()).State!.Records);
+            var drained = await Assert.ThrowsAsync<AggregateException>(() => journal.CloseAndDrainAsync());
+            Assert.Contains(drained.Flatten().InnerExceptions, error => error is InvalidOperationException);
+            Assert.Contains(drained.Flatten().InnerExceptions, error => error is UnauthorizedAccessException);
+        }
+        finally { Directory.Delete(temp, recursive: true); }
+    }
+
+    private sealed class NoManifest : IDeveloperProjectOriginalCaptureAuthority
+    {
+        public bool IsIssuedOriginal(IDeveloperProjectOriginalSourceCapture original) =>
+            throw new InvalidOperationException("Root readiness cannot consult the legacy capture owner.");
+        public Task RevalidateOriginalAsync(IDeveloperProjectOriginalSourceCapture original,
+            AuthenticatedResourceActor actor, CancellationToken token) =>
+            throw new InvalidOperationException("Root readiness has no file manifest.");
+        public void DemandExternalOriginalCaptureJoin() { }
+    }
+
     private static async Task Refuses(Func<Task> operation)
     {
         var error = await Assert.ThrowsAsync<AggregateException>(operation);
