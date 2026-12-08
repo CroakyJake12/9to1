@@ -1,6 +1,10 @@
 # Developing and testing 9to1
 
-Use the [current contributor instructions](../../AGENTS.md) and [22 November product and design sources](../specification/owner-references/2026-11-22-atlas-v4/README.md). Work on the existing main checkout. Before an edit, record the revision, dirty paths, owning component and user interaction. Track the implementation and its evidence separately.
+Use the [current contributor instructions](../../AGENTS.md) and the latest applicable Owner-approved Specification and Atlas. The [22 November product and design sources](../specification/owner-references/2026-11-22-atlas-v4/README.md) are historical references for requirements that remain applicable. Work on the existing main checkout or assigned worktree. Before an edit, record the revision, dirty paths, owning component and user interaction. Track the implementation and its evidence separately.
+
+## Product-first testing
+
+Follow the Testing and acceptance rules in the root AGENTS.md. A test can be a direct end-to-end clickthrough of the actual application. For user-facing changes, use real product workflows, discoverability, usability, visual quality and applicable performance as the primary development acceptance evidence. Group related edits into meaningful implementation passes. Use existing automated checks selectively, and add test code only for a specific justified technical need. Do not run every test layer after every edit. The test layers below describe evidence scope, not a compulsory sequence for every development change. Automated RED proofs apply when an automated regression check is needed; they are not a prerequisite for every product correction. Preserve mandatory security, data integrity, runtime, packaging and release gates. Use the existing guard and preview procedures for real application tests.
 
 ## Native development on the owner’s PC
 
@@ -459,7 +463,7 @@ loads the copy-budget regressions; broad discovery runs each suite once.
 
 ## October implementation window
 
-The timed 24 October implementation window is historical. Its recorded owner decision is retained for interpreting that day’s evidence. Current work follows the 22 November pass and its live acceptance targets. [Historical owner decision](../specification/owner-references/2026-10-23-implementation-window/owner-correction.json)
+The timed 24 October implementation window is historical. Its recorded owner decision is retained for interpreting that day’s evidence. Current work follows the latest applicable Owner-approved Specification, Atlas and active task requirements. [Historical owner decision](../specification/owner-references/2026-10-23-implementation-window/owner-correction.json)
 
 ## Current execution admission immediately before launch
 

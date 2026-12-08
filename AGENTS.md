@@ -23,6 +23,11 @@ These rules apply to all 9to1 applications, services, libraries, runtimes, platf
 - Donor App: An external application or engine that 9to1 incorporates to provide functionality.
 - Default: The value that the system uses when no valid override applies.
 - User preference: A value that an End User selects through supported settings. A supported user preference is not an exception to these rules.
+- Test: An operation that verifies a defined requirement by observation or measurement. A test does not require new test code.
+- End-to-end test: A test that starts at a normal product entry point, performs a complete task through the supported product interface and verifies the actual result.
+- Automated technical check: A test that executes code to verify a defined technical condition. This includes unit, component, integration and automated regression checks.
+- Acceptance criterion: An observable condition that must be true for a requirement to pass.
+- User workflow: The sequence of actions that an End User performs to achieve a defined result.
 
 ## Architecture
 
@@ -116,7 +121,7 @@ These stages control the order of implementation. They do not give permission to
 - If two or more applications need the same new functionality, put the common functionality in one shared component or service.
 - Adapt shared components with configuration, context, registered actions, properties and extension interfaces. Keep application-specific logic in the application.
 - Use the same canonical implementation and public contract across hosted, standalone, desktop, mobile and web surfaces. Share platform-independent logic and state. Use platform adapters for operations that require different platform APIs. Do not create independent app implementations to avoid an adapter.
-- Test changes to a shared component in each affected consumer. A correction to a shared component must benefit all its consumers.
+- Test affected workflows in each affected consumer of a shared component. Use the testing rules in this file. A correction to a shared component must benefit all its consumers.
 - Keep a shared component register. Record the canonical source, owner, interface, consumers, configuration, tests and known duplicates. Distinguish existing components from proposed components.
 - If a duplicate implementation exists, consolidate it into the canonical component within the approved work scope. Record unresolved duplicates and their migration requirements.
 - If the correction is outside the assigned scope, record the violation, affected components, required migration and blocker. Do not classify the violation as accepted architecture or report the affected requirement as complete.
@@ -183,7 +188,7 @@ The following examples define reuse boundaries. They do not establish implementa
 - Use one document state for visual editing, source editing and preview. Apply changes to the canonical state. Use one edit history for undo and redo.
 - Keep equivalent keyboard, pointer and touch interactions consistent. Preserve focus, selection, scroll position, context and saved state when applicable.
 - Verify accessibility, responsive layout, supported themes, contrast, spacing and typography.
-- In a visual editor, verify that a new user can find and use the applicable add, select, move, configure, delete, save and undo actions without documentation.
+- In a visual editor, verify that an End User can find and use the applicable add, select, move, configure, delete, save and undo actions. Use the discoverability and usability acceptance criteria in this file.
 - Use simple and consistent public APIs. Use the approved naming and language requirements. Use C# for 9to1-authored Games scripts. Do not add GDScript as an alternative.
 - Preserve existing compatible capabilities and stable identities. Do not remove a feature because a prototype does not show it.
 - Do not reduce quality to increase the number of completed tasks.
@@ -222,24 +227,102 @@ The following examples define reuse boundaries. They do not establish implementa
 - Record each changed capability, requirement, exact revision and evidence in the [feature inventory](docs/development/refactor-2026-11-18/feature-inventory.md) or its approved successor.
 - Make reversible decisions within the assigned scope. Obtain Owner permission before destructive or irreversible actions that are not explicitly authorised. Obtain permission before changes outside scope that affect user data, security, access limits, cost or production runtime settings.
 
-### Build and test
+### Testing and acceptance
 
-- Follow the [development workflow](docs/development/workflow.md) and [native preview procedure](docs/development/live-preview.md).
+#### Purpose and test selection
+
+- Develop the product to satisfy the End User's requirements. Do not develop the product to increase the number of automated tests, assertions, passing checks or test reports.
+- For a user-facing capability, use an end-to-end test in the running application as the primary acceptance test. Verify functionality, discoverability, interaction quality, visual quality, persistence and applicable performance in the same workflow.
+- A manual clickthrough is a valid test. An automated clickthrough is also valid if it uses the actual rendered interface and ordinary input actions.
+- For a capability with no user interface, test the actual service or runtime through its supported public interface. Verify the complete operation and actual result. Use a technical check when it is the appropriate way to observe the requirement.
+- Use existing automated technical checks when they provide relevant evidence. Add or change an automated technical check only when a specific technical risk, regression, required gate or repeatable verification need justifies it. Record the reason. Do not write a new automated check for every UI change or every corrected defect.
+- Do not use an automated technical check as a substitute for observing the real product workflow. Do not require an automated test script when direct product interaction provides sufficient evidence for the applicable requirement.
+- Group related source changes into a coherent implementation pass. Build and test the affected workflow at a meaningful checkpoint. Do not rebuild or run a suite after each small edit unless an immediate check is necessary to diagnose a concrete risk.
+- Keep required security, permission, data integrity, compatibility, runtime safety and release checks. The rules in this section change how development tests are selected. They do not remove mandatory release gates or authorise weaker safeguards.
+
+#### End-to-end test procedure
+
+1. Define the user goal, initial product state, expected result and applicable acceptance criteria before testing. Use the Specification and Atlas. Record the target platform, viewport, theme and input method.
+2. Start the actual application or verified development candidate at the normal entry point. Use representative data and a safe test profile. Use ordinary user inputs, such as clicking, typing, dragging, scrolling, keyboard navigation or touch.
+3. Perform the complete workflow. Do not use an internal API, direct state injection, debug command, source edit or special test-only control to perform an action that the End User must perform through the interface. Use technical instrumentation only to observe or diagnose the result.
+4. Verify the visible result and the real underlying result. If the task changes data, verify the changed data. If the task saves data, reopen the saved artifact and verify its contents. If the task supports undo, verify the undo and redo result.
+5. Apply the usability and visual acceptance criteria below. Verify applicable error, cancellation and recovery behaviour. Observe responsiveness during ordinary use.
+6. Record PASS, FAIL, NOT VERIFIED or NOT APPLICABLE for each criterion. Give a reason for NOT APPLICABLE. Record the action sequence, observed result and relevant evidence. Do not mark the workflow as passed if a required criterion fails or has not been verified.
+
+#### Discoverability and usability
+
+Use these criteria as the objective 9to1 development acceptance rubric for intuitive operation. Apply the stricter approved Specification or Atlas requirement when one exists. A passing rubric is evidence of the tested workflow, not proof that every End User will find the interface intuitive.
+
+| Criterion | Observable acceptance condition |
+| --- | --- |
+| Entry point | The tester starts at the normal entry point. The tester receives the user goal, not the action sequence, internal implementation details or hints about hidden controls. |
+| Discoverability | The tester identifies the correct first action within 30 seconds of active exploration for a primary action on a ready interface. The tester does not consult documentation, source code or an undocumented shortcut. |
+| Recognition | The necessary controls have visible labels, recognised icons with accessible names, or clear contextual indicators. The control's purpose can be identified before activation. Icon-only controls have the approved tooltip or accessible label where applicable. |
+| Workflow completion | The tester achieves the defined goal without assistance, developer-only tools or an undocumented interaction. The actual result matches the expected result. |
+| Efficiency | The workflow does not require redundant navigation, repeated input, avoidable mode changes or repeated confirmation. Record the number of actions and active interaction time. Compare them with the approved Atlas flow or an applicable donor/reference workflow. Use the approved action budget if one exists. Otherwise, set a justified task-specific action budget before the test, based on the shortest supported workflow and required safeguards. The observed action count must not exceed the budget. Record the reason for any difference from the reference workflow. |
+| Predictability | Equivalent controls have equivalent behaviour throughout 9to1. The label, icon, enabled state and selected state correspond to the actual action and state. |
+| Feedback | Each applicable action provides an observable result, selection change, progress state, error or other appropriate feedback. The interface does not leave the tester uncertain whether the action occurred. |
+| Control and recovery | The tester can cancel an applicable operation, correct invalid input, undo reversible edits and recover from applicable errors without losing unrelated work. |
+| Accessibility | Required actions are reachable with the supported input methods. Focus, accessible names, contrast, text size and interaction targets meet the approved CUI and platform requirements. |
+| Responsiveness | The interface accepts ordinary input without unintended blocking, lost actions or repeated activation. Long operations report progress and support cancellation where required. Measure against approved performance targets. |
+
+- Test discoverability with an independent reviewer who has not received implementation details or the intended action sequence. Give the reviewer the goal and normal starting state only. Do not coach the reviewer during the test.
+- If an independent reviewer is not available, conduct a goal-based self-review and label it as a self-review. Do not claim independent first-use or human usability evidence. An agent reviewer is not a human End User study.
+- Record elapsed active exploration time separately from application loading, background processing and delays caused by the test tools. The 30-second discovery limit is a default development criterion for primary actions, not a time limit for a complete complex task. Use an approved task-specific limit when the Specification or Atlas requires one.
+- If a tester cannot discover an essential operation, correct the interface. Do not classify documentation or a hidden shortcut as the correction unless the operation explicitly requires that interaction.
+
+#### Visual acceptance
+
+Assess actual rendered screens during the end-to-end test. Use the approved Atlas, CUI theme and current user settings as the reference. Do not assess visual quality by source code alone.
+
+| Criterion | Observable acceptance condition |
+| --- | --- |
+| Atlas conformity | Required regions, hierarchy, control placement, navigation and interactions match the applicable approved Atlas. Record each difference. A donor-parity checkpoint uses the donor layout reference until Atlas alignment. |
+| Shared appearance | Controls use canonical CUI styles and shared theme tokens. The interface respects the selected font, theme and applicable user preferences. |
+| Layout integrity | No unintended clipping, overlap, off-screen essential control, truncated essential label or inaccessible content occurs at the tested viewport. Intended Canvas overlap is not a defect. |
+| Alignment and spacing | Related controls align to the applicable layout guides and use the approved spacing, padding and margin tokens. No accidental gaps or inconsistent control sizes occur. |
+| Visual hierarchy | Primary actions, headings, selection, active modes and secondary controls have distinct and consistent visual roles. The tester can identify the current context and primary action. |
+| Legibility and accessibility | Text and controls satisfy applicable contrast, font, scaling and target-size requirements. Text does not disappear when the user changes a supported theme or font. |
+| Interaction states | Applicable default, hover, focus, pressed, selected, disabled, loading, empty and error states are visually distinguishable and match actual functionality. |
+| Stability | Panels, labels and controls do not jump, flicker, resize unexpectedly or obscure the task during ordinary interaction. |
+| Adaptation | The interface remains usable at each required viewport and scaling setting affected by the change. Use a representative set during development and complete the required platform/viewport gates before release. |
+
+- Capture relevant real screenshots during the workflow. Compare corresponding screens with the applicable Atlas reference at comparable viewport, theme and state. Use pixel or layout measurements where the Atlas or CUI defines measurable values. Do not require pixel identity when user settings or responsive layout legitimately change the appearance.
+- Record each visual criterion as PASS, FAIL, NOT VERIFIED or NOT APPLICABLE. Describe any visible defect and its location. Do not mark a screen as accepted solely because it renders, looks similar to a reference or has a successful screenshot.
+- Do not invent numeric design requirements where the approved reference does not specify them. Use the observable rubric and record material design decisions. Obtain an Owner decision for unresolved material visual differences.
+
+#### Example: Place a component on the CUI Canvas
+
+- Goal: Add an object to a Canvas, move it, change its properties and save the result.
+- Starting state: Open the application through Haven and open or create a test UI document with a Canvas through the normal UI.
+- Perform the task: Find the component insertion control. Insert a component through the actual interface. Drag the component to a new location. Select it. Change an applicable property. Inspect the preview and source view if applicable. Undo and redo a change. Save and reopen the document.
+- Verify the result: The object appears at the expected position. The component tree, property panel, source view and preview represent the same document state. Undo and redo restore the correct state. The reopened document retains the saved result.
+- Verify discoverability, layout, visual feedback and responsiveness during the same workflow. Record defects that prevent the task or reduce its usability.
+- This is a valid end-to-end test without writing a new automated test. A passing coordinate calculation or serialization test alone does not establish that the Canvas workflow works.
+
+#### Test frequency and defect correction
+
+- Use one meaningful end-to-end test pass for a coherent implementation batch. Test each affected user workflow and required adjacent regression. Reuse applicable evidence only when its source, runtime, environment and dependency scope remain valid.
+- If a test fails, record the observable product defect, affected workflow and suspected cause. Reproduce the defect only as necessary to locate its cause. Correct the cause in the maintained source.
+- After a correction, retest the affected workflow and the necessary adjacent functionality. Do not repeat unrelated successful tests or rebuild an unchanged candidate solely to obtain more evidence.
+- If two successive correction attempts fail to resolve the same observed defect, stop repeating the current approach. Inspect the shared component, state ownership, integration or donor contract that can cause the failure. Select a different corrective approach or record the exact blocker. Continue independent work when possible.
+- Do not spend development time increasing test coverage without a specific acceptance, safety or regression need. Do not create new test harnesses when the existing application and supported test tools can verify the requirement.
+- Do not delete, skip, weaken or change a required test to obtain a passing result. Change a test only when an approved requirement changes or evidence establishes that the test is incorrect. Record the reason and replacement evidence.
+- Do not hide errors, suppress failures or fabricate success. Do not publish test doubles as production services.
+- Keep evidence concise. Record the actual workflow, revision, environment, applicable criteria, result, defects and next action. Retain raw evidence where necessary. Do not create multiple reports that repeat the same result.
+
+#### Build, runtime and release safeguards
+
+- Follow the [development workflow](docs/development/workflow.md) and [native preview procedure](docs/development/live-preview.md). Use the test selection and acceptance rules in this file when procedural documents describe development testing. Retain mandatory safety and release gates.
 - On the PC, use the existing serial SDK lock and `eng/development/guarded_lowmem_build.py`. Preserve the memory floor, disk reserve, immutable runtime approval and managed profile. Retain build commands, exit statuses, raw results and guard receipts.
 - Preserve resident workloads. Do not start or reconfigure inference as a side effect of development.
-- Run a focused build or owning test after each coherent change. Compare unexplained failures with a suitable baseline. Keep failed test evidence.
-- Add or update regression tests for corrected defects and changed behaviour. Test the real production code path. Use test doubles only for isolated test purposes. Do not ship test doubles as production services.
-- Do not delete, skip, weaken or change a test solely to obtain a passing result. Change an acceptance condition only when an approved requirement changes or the test is demonstrably incorrect. Record the reason and replacement evidence.
-- Verify both success and failure paths. Check for regressions in existing capabilities. Do not hide errors, suppress failures or return fabricated success values.
-- Test affected functionality in the real application. Test ordinary use, invalid input, failure, cancellation, persistence and recovery when applicable. Record a blocker if a required check cannot run.
-- Test each affected consumer of a shared component. Verify the actual supported platform and architecture.
-- Do not use a headless check as evidence of native interface usability. Do not use device discovery, a small operation or a passing kernel as evidence of full-model or mixed-device qualification. Test the actual model, runtime, placement and required operation.
+- Verify the actual supported platform and architecture. Do not use a headless check as evidence of native usability. Do not use device discovery, a small operation or a passing kernel as evidence of full-model or mixed-device qualification. Test the actual model, runtime, placement and required operation.
 - Preserve the original user profile during preview. Respect the application's close decision. Use the documented recovery procedure after a failed exit. Do not restart or replace the user's running application without the required permission.
-- Record the source revision, runtime revision, environment, command and result. Separate automated tests, native observations, Owner reports, failed checks and checks not run.
+- Record the source revision, runtime revision, environment and result. Separate automated checks, manual or automated end-to-end interactions, self-reviews, independent observations, Owner reports, failures and checks not run.
 - Follow current authorised resource and usage limits. At an observed 10% remaining development allowance, checkpoint and refresh the testing copy through its managed lifecycle. At 5%, stop development and preserve the handoff. Use observed allowance, not estimates. Apply stricter current Owner-authorised limits.
 - Preserve a rollback path. Verify the exact candidate and published revisions. Do not publish an unverified build or claim a successful push or deployment without evidence.
 - Verify the packaged application, not only a development checkout. Include required donor and runtime dependencies in the supported distribution process. Do not require manual developer setup for ordinary use.
-- Verify that the tested source revision produced the candidate that will be distributed. Record any differences between the tested candidate and the running application.
+- Verify that the tested source revision produced the candidate that will be distributed. Record any differences between the tested candidate and the running application. Complete the mandatory release checks for the exact release candidate.
 
 ### Coordination and recovery
 
@@ -258,8 +341,8 @@ The following examples define reuse boundaries. They do not establish implementa
 
 ### Completion
 
-- Mark a task complete only when the applicable approved user flow works, the canonical architecture is used, existing compatible functionality is preserved and all required acceptance checks pass.
-- Distinguish source implementation, passing automated checks, native verification, integration and release acceptance. Identify which stages have been verified. Do not use completion of one stage as evidence of a different stage.
+- Mark a user-facing task complete only when its required end-to-end workflows pass the applicable functionality, discoverability, usability, visual and performance acceptance criteria, the canonical architecture is used and existing compatible functionality is preserved. For a non-UI task, verify the complete actual operation and applicable technical acceptance criteria. Complete any additional required checks.
+- Distinguish source implementation, automated technical checks, end-to-end product verification, independent acceptance, integration and release acceptance. Identify which stages have been verified. Do not use completion of one stage as evidence of a different stage.
 - If an acceptance check cannot run, record it as not verified. Do not classify an unverified or blocked feature as complete.
 - Keep unresolved requirements and known regressions in the maintained feature inventory. Do not remove them because a development pass or milestone ended.
 - Record the exact revision, test evidence, failures and remaining checks. Do not label an unverified condition as passed.
