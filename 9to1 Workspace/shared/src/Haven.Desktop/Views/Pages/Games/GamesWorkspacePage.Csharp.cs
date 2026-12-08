@@ -65,7 +65,7 @@ internal sealed partial class GamesWorkspacePage
         var decision = GamesCsharpProjectScaffold.Decide(project, writtenScript);
         if (decision == GamesCsharpScaffoldDecision.NotNeeded) return "";
         if (decision == GamesCsharpScaffoldDecision.ProjectListTruncated)
-            return " The project file list is capped, so no C# project file was added: refresh Contents, then create or Play again.";
+            return " Your script was saved, but C# setup did not complete because the project file list is incomplete.";
         try
         {
             // Engine discovery may probe a few installed executables, so it runs
@@ -81,11 +81,9 @@ internal sealed partial class GamesWorkspacePage
                 return (sdk, dotnet, GamesCsharpBuildRunner.FindTargetFramework(dotnet));
             }, token);
             if (sdk is null)
-                return " No .NET-enabled game engine is installed, so no C# project file was added: " +
-                    "install the .NET build of the game engine, then create or Play again.";
+                return " Your script was saved, but C# setup needs a .NET-enabled game engine.";
             if (dotnet is null || framework is null)
-                return " No usable .NET SDK was found, so no C# project file was added: " +
-                    "install the .NET SDK, then create or Play again.";
+                return " Your script was saved, but C# setup needs a usable .NET SDK.";
             var scaffolder = _workspace as IGodotCsharpProjectScaffolder
                 ?? throw new InvalidOperationException(
                     "This project provider does not support adding a C# project file.");
@@ -101,7 +99,7 @@ internal sealed partial class GamesWorkspacePage
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or NotSupportedException)
         {
-            return " Its C# project file was not added: " + error.Message;
+            return " Your script was saved, but C# project setup did not complete. Check whether there is already a C# project file before making further changes.";
         }
     }
 
