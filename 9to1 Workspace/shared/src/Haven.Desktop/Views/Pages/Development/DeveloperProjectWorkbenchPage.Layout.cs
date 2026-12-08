@@ -143,7 +143,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
         "dev.layout.search-filenames" or "dev.layout.search-contents" or
-        "dev.preview.details" or "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.text-tools" or "dev.preview.stack-tools" or "dev.preview.toggle-inspector" or
+        "dev.preview.details" or "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.text-tools" or "dev.preview.stack-tools" or "dev.preview.canvas-tools" or "dev.preview.toggle-inspector" or
         "dev.layout.output" or "dev.layout.problems" or "dev.layout.terminal" or "dev.layout.tests" or "dev.layout.tasks" or
         "dev.layout.hide-output" or "dev.layout.find" or "dev.layout.line-endings" or "dev.layout.review";
 
@@ -203,8 +203,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         _draftPreviewOpened = true;
                         _draftPreviewShowComponents = true;
                         break;
-                    case "dev.preview.text-tools": ToggleCuiChildForm(stack: false); break;
-                    case "dev.preview.stack-tools": ToggleCuiChildForm(stack: true); break;
+                    case "dev.preview.text-tools": ToggleCuiChildForm(CuiChildFormKind.Text); break;
+                    case "dev.preview.stack-tools": ToggleCuiChildForm(CuiChildFormKind.Stack); break;
+                    case "dev.preview.canvas-tools": ToggleCuiChildForm(CuiChildFormKind.Canvas); break;
                     case "dev.preview.toggle-inspector":
                         if (ShowsCuiVisualEditor && CuiDesignerViewportWidth < CuiDesignerWideWidth &&
                             CurrentCuiPropertyInspection() is not null)
@@ -257,13 +258,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             "dev.add-cui-text-child" => _cuiNewTextId,
             "dev.add-cui-stack-child" => _cuiNewStackId,
+            "dev.add-cui-canvas-child" => _cuiNewCanvasId,
             "dev.remove-cui-text" => null,
             _ => CurrentCuiPropertyInspection()?.AuthoredId
         };
         await (command switch
         {
-            "dev.add-cui-text-child" => DispatchCuiChildAsync(stack: false, token),
-            "dev.add-cui-stack-child" => DispatchCuiChildAsync(stack: true, token),
+            "dev.add-cui-text-child" => DispatchCuiChildAsync(CuiChildFormKind.Text, token),
+            "dev.add-cui-stack-child" => DispatchCuiChildAsync(CuiChildFormKind.Stack, token),
+            "dev.add-cui-canvas-child" => DispatchCuiChildAsync(CuiChildFormKind.Canvas, token),
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
             _ => DispatchCuiTextEditingAsync(command, token)
         });

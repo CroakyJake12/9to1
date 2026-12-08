@@ -194,7 +194,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewShowInspectorSwitch" => !wide && hasInspection && !showAdd,
             "CuiDraftPreviewInspectorSwitchLabel" => compactProperties ? "Tree" : "Properties",
             "CuiDraftPreviewInspectorHeading" => compactProperties && !showAdd ? "Properties" : "Component tree",
-            "CuiDraftPreviewAddLabel" => showAdd && !_draftPreviewAddingStack ? "Cancel" : "+ Add Text",
+            "CuiDraftPreviewAddLabel" => showAdd && AddingText ? "Cancel" : "+ Add Text",
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),

@@ -316,6 +316,8 @@
                             Selected="{Binding CuiChildFormIsText}" IsVisible="{Binding CuiChildShowTextLauncher}" />
                     <Button id="dev-preview-toggle-stack-tools" Action="dev.preview.stack-tools" Content="{Binding CuiChildStackLauncherLabel}" MinHeight="36"
                             Selected="{Binding CuiChildFormIsStack}" IsVisible="{Binding CuiChildShowStackLauncher}" />
+                    <Button id="dev-preview-toggle-canvas-tools" Action="dev.preview.canvas-tools" Content="{Binding CuiChildCanvasLauncherLabel}" MinHeight="36"
+                            Selected="{Binding CuiChildFormIsCanvas}" IsVisible="{Binding CuiChildShowCanvasLauncher}" />
                     <Button id="dev-preview-analyze-cui" Action="dev.analyze-cui-draft" Content="Update outline" MinHeight="36"
                             IsVisible="{Binding CuiDraftPreviewNeedsOutline}" Interactive="{Binding CanAnalyzeCuiDraft}" />
                   </Container>
@@ -334,11 +336,26 @@
                          AccessibleName="{Binding CuiChildIdAccessibleName}" Interactive="{Binding CanEditCuiChildForm}"
                          FocusRequested="{Binding CuiDraftPreviewShowAdd}" SelectOnFocusRequest="True" />
                   <Input id="dev-cui-new-text-value" Type="Text" Value="{Binding CuiNewTextValue}" Multiline="true"
-                         AccessibleName="{Binding CuiChildTextAccessibleName}" Interactive="{Binding CanEditCuiChildForm}" />
+                         AccessibleName="{Binding CuiChildTextAccessibleName}" Interactive="{Binding CanEditCuiChildForm}"
+                         IsVisible="{Binding CuiChildFormUsesText}" />
+                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" IsVisible="{Binding CuiChildFormIsCanvas}">
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text Text="Width" />
+                      <Input id="dev-cui-new-canvas-width" Type="Text" Value="{Binding CuiNewCanvasWidth}" Interactive="{Binding CanEditCuiChildForm}"
+                             AccessibleName="Canvas width in CUI units" />
+                    </Container>
+                    <Container Column="1" Type="Vertical Stack" CellGap="4">
+                      <Text Text="Height" />
+                      <Input id="dev-cui-new-canvas-height" Type="Text" Value="{Binding CuiNewCanvasHeight}" Interactive="{Binding CanEditCuiChildForm}"
+                             AccessibleName="Canvas height in CUI units" />
+                    </Container>
+                  </Container>
                   <Button id="dev-add-cui-text-child" Action="dev.add-cui-text-child" Content="Add Text to draft"
                           HorizontalAlignment="Left" IsVisible="{Binding CuiChildFormIsText}" Interactive="{Binding CanAddCuiTextChild}" />
                   <Button id="dev-add-cui-stack-child" Action="dev.add-cui-stack-child" Content="Add Stack to draft"
                           HorizontalAlignment="Left" IsVisible="{Binding CuiChildFormIsStack}" Interactive="{Binding CanAddCuiStackChild}" />
+                  <Button id="dev-add-cui-canvas-child" Action="dev.add-cui-canvas-child" Content="Add Canvas to draft"
+                          HorizontalAlignment="Left" IsVisible="{Binding CuiChildFormIsCanvas}" Interactive="{Binding CanAddCuiCanvasChild}" />
                   <Text Text="{Binding CuiTextChildStatus}" TextWrapping="Wrap" AccessibleName="Component insertion result" />
                 </Container>
                 <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="{Binding CuiDraftPreviewInspectorPropertiesRow}" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiDraftPreviewShowProperties}">

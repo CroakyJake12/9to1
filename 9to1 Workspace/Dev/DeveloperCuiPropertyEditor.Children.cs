@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 using CakeOS.Cui;
 using CakeOS.Cui.Compiler;
@@ -9,6 +10,10 @@ namespace HavenOS.Apps.Dev;
 public static partial class DeveloperCuiPropertyEditor
 {
     private const string StackTextIdSuffix = "-text";
+    private const string CanvasStarterOutline = "#767676";
+    public const int MinimumCanvasDimension = 16, MaximumCanvasDimension = 4096;
+    private enum ChildKind { Text, VerticalStack, Canvas }
+    private sealed record CanvasBounds(string Width, string Height);
     public const int MaximumTextChildIdCharacters = 128;
     public const int MaximumStackChildIdCharacters = MaximumTextChildIdCharacters - 5;
     private sealed record ChildAnchor(string ElementName, int Offset, int ReplacedLength, bool Empty, int ElementCount);
@@ -18,15 +23,30 @@ public static partial class DeveloperCuiPropertyEditor
     /// by the maintained language pipeline. Returns an unsaved draft only, with no IO or grant.</summary>
     public static DeveloperCuiPropertyChange AddTextChild(DeveloperCuiPropertyInspection inspection, string currentText,
         string childId, string value, CancellationToken token = default) =>
-        AddLiteralChild(inspection, currentText, childId, value, verticalStack: false, token);
+        AddLiteralChild(inspection, currentText, childId, value, ChildKind.Text, token);
 
     /// <summary>Adds a real Vertical Stack and one named literal Text child in the SAME draft splice.</summary>
     public static DeveloperCuiPropertyChange AddVerticalStackChild(DeveloperCuiPropertyInspection inspection, string currentText,
         string childId, string starterText, CancellationToken token = default) =>
-        AddLiteralChild(inspection, currentText, childId, starterText, verticalStack: true, token);
+        AddLiteralChild(inspection, currentText, childId, starterText, ChildKind.VerticalStack, token);
+
+    /// <summary>Creates one genuinely sized, empty Canvas with an editable authored outline.</summary>
+    public static DeveloperCuiPropertyChange AddCanvasChild(DeveloperCuiPropertyInspection inspection, string currentText,
+        string childId, string width, string height, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!IsValidCanvasDimension(width) || !IsValidCanvasDimension(height))
+            return new(currentText, $"Enter a width and height between {MinimumCanvasDimension} and {MaximumCanvasDimension} CUI units.");
+        return AddLiteralChild(inspection, currentText, childId, "", ChildKind.Canvas, token,
+            new(width.Trim(), height.Trim()));
+    }
+
+    public static bool IsValidCanvasDimension(string value) => value.Length <= 24 &&
+        double.TryParse(value.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var length) &&
+        double.IsFinite(length) && length is >= MinimumCanvasDimension and <= MaximumCanvasDimension;
 
     private static DeveloperCuiPropertyChange AddLiteralChild(DeveloperCuiPropertyInspection inspection, string currentText,
-        string childId, string value, bool verticalStack, CancellationToken token)
+        string childId, string value, ChildKind kind, CancellationToken token, CanvasBounds? bounds = null)
     {
         ArgumentNullException.ThrowIfNull(inspection); ArgumentNullException.ThrowIfNull(currentText);
         ArgumentNullException.ThrowIfNull(childId); ArgumentNullException.ThrowIfNull(value); token.ThrowIfCancellationRequested();
@@ -34,6 +54,7 @@ public static partial class DeveloperCuiPropertyEditor
             return new(currentText, "Visual insertion supports .cui source up to 256,000 characters.");
         if (Hash(currentText) != inspection.ContentSha256)
             return new(currentText, "The source changed. Check CUI and select the current parent again.");
+        var verticalStack = kind == ChildKind.VerticalStack;
         var maximumId = verticalStack ? MaximumStackChildIdCharacters : MaximumTextChildIdCharacters;
         if (childId.Length < 1 || childId.Length > maximumId || value.Length > MaximumPropertyCharacters)
             return new(currentText, $"Enter a component ID up to {maximumId} characters and text up to 16,000 characters.");
@@ -47,7 +68,8 @@ public static partial class DeveloperCuiPropertyEditor
             XmlConvert.VerifyXmlChars(value);
         }
         catch (XmlException) { return new(currentText, "Use a valid XML component ID and text characters."); }
-        if (CuiRichParser.ParseValue(value, CakeOS.Cui.Language.CuiSourceSpan.At(inspection.RelativePath, 1, 1)) is not CuiLiteralValue)
+        if (kind != ChildKind.Canvas &&
+            CuiRichParser.ParseValue(value, CakeOS.Cui.Language.CuiSourceSpan.At(inspection.RelativePath, 1, 1)) is not CuiLiteralValue)
             return new(currentText, "Visual insertion accepts fixed text. Enter bindings and resources in source.");
         ChildAnchor anchor;
         try { anchor = FindChildAnchor(currentText, inspection.AuthoredId, childId, starterId, token); }
@@ -58,22 +80,26 @@ public static partial class DeveloperCuiPropertyEditor
         var fresh = Capture(inspection.RelativePath, currentText, inspection.AuthoredId, token);
         var parent = fresh.Component;
         if (fresh.Element is null || fresh.Inspection.UnavailableReason is not null || parent is null || fresh.Document is null ||
-            !(verticalStack ? fresh.Inspection.CanAddVerticalStackChild : fresh.Inspection.CanAddTextChild))
+            !(kind == ChildKind.Text ? fresh.Inspection.CanAddTextChild : fresh.Inspection.CanAddStaticLayoutChild))
             return new(currentText, fresh.Inspection.UnavailableReason ?? "Select a Page, basic layout Container or literal Canvas. Scene-controlled layouts stay in source.");
         static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("\r", "&#xD;", StringComparison.Ordinal)
             .Replace("\n", "&#xA;", StringComparison.Ordinal).Replace("\t", "&#x9;", StringComparison.Ordinal);
         var textChild = "<Text id=\"" + Escape(starterId ?? childId) + "\" text=\"" + Escape(value) + "\" />";
-        var child = verticalStack
-            ? "<Container id=\"" + Escape(childId) + "\" Type=\"Vertical Stack\">" + textChild + "</Container>"
-            : textChild;
+        var child = kind switch
+        {
+            ChildKind.VerticalStack => "<Container id=\"" + Escape(childId) + "\" Type=\"Vertical Stack\">" + textChild + "</Container>",
+            ChildKind.Canvas when bounds is not null => "<Container id=\"" + Escape(childId) + "\" Type=\"Canvas\" Width=\"" +
+                bounds.Width + "\" Height=\"" + bounds.Height + "\" BorderBrush=\"" + CanvasStarterOutline + "\" BorderThickness=\"1\" />",
+            _ => textChild
+        };
         var insertion = anchor.Empty ? ">" + child + "</" + anchor.ElementName + ">" : child;
         if ((long)currentText.Length - anchor.ReplacedLength + insertion.Length > DeveloperCuiSourceAnalysis.MaximumAnalysisCharacters)
             return new(currentText, "The changed source would exceed the 256,000-character designer limit.");
         var revised = string.Concat(currentText.AsSpan(0, anchor.Offset), insertion.AsSpan(), currentText.AsSpan(anchor.Offset + anchor.ReplacedLength));
         token.ThrowIfCancellationRequested();
         CuiDocument compiled;
-        if (verticalStack || !IsBasicAuthoringContext(fresh.Document, parent))
+        if (kind != ChildKind.Text || !IsBasicAuthoringContext(fresh.Document, parent))
         {
             // Use exactly the editor's existing static admission for a stack and
             // for a Text insertion in a Canvas scope that the basic editor did not admit.
@@ -97,12 +123,24 @@ public static partial class DeveloperCuiPropertyEditor
             .Concat(compiled.Templates.Values.SelectMany(template => Descendants(template.Content)))
             .Where(component => component.AuthoredId == inspection.AuthoredId).ToArray();
         var children = parents.Length == 1 ? parents[0].Children.Where(component => component.AuthoredId == childId).ToArray() : Array.Empty<CuiComponent>();
-        if (children.Length != 1 || (IsLiteralCanvas(parent) || verticalStack) && children[0].Properties.Keys.Any(IsCanvasPosition) ||
-            (verticalStack
-                ? !HasLiteralContainerLayout(children[0], "Vertical Stack") || children[0].Children is not [var starter] ||
-                    starter.AuthoredId != starterId || !MatchesText(starter)
-                : !MatchesText(children[0])))
-            return new(currentText, "The compiler could not verify the new component in the selected parent. The draft is unchanged.");
+        if (children.Length != 1 || (IsLiteralCanvas(parent) || kind != ChildKind.Text) && children[0].Properties.Keys.Any(IsCanvasPosition))
+            return Unverified();
+        var inserted = children[0];
+        var matches = kind switch
+        {
+            ChildKind.VerticalStack => HasLiteralContainerLayout(inserted, "Vertical Stack") &&
+                inserted.Children is [var starter] && starter.AuthoredId == starterId && MatchesText(starter),
+            ChildKind.Canvas => bounds is not null && IsLiteralCanvas(inserted) && inserted.Children.Count == 0 &&
+                ExactLiteral(inserted, "Width", bounds.Width) && ExactLiteral(inserted, "Height", bounds.Height) &&
+                ExactLiteral(inserted, "BorderBrush", CanvasStarterOutline) && ExactLiteral(inserted, "BorderThickness", "1"),
+            _ => MatchesText(inserted)
+        };
+        if (!matches) return Unverified();
+
+        DeveloperCuiPropertyChange Unverified() =>
+            new(currentText, "The compiler could not verify the new component in the selected parent. The draft is unchanged.");
+        static bool ExactLiteral(CuiComponent component, string property, string expected) =>
+            component.TryGetLiteralAttribute(property, out var actual) && actual == expected;
         bool MatchesText(CuiComponent component) => component.Type == "Text" &&
             component.TryGetLiteralAttribute("text", out var actual) && actual == value;
         return new(revised);

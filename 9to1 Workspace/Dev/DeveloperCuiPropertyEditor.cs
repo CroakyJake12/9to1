@@ -15,7 +15,8 @@ public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath
 {
     public bool CanDragCanvasChild { get; init; }
     public bool CanAddTextChild { get; init; }
-    public bool CanAddVerticalStackChild { get; init; }
+    public bool CanAddStaticLayoutChild { get; init; }
+    public bool CanAddVerticalStackChild => CanAddStaticLayoutChild;
     public bool CanRemoveText { get; init; }
     public bool CanMoveTextUp { get; init; }
     public bool CanMoveTextDown { get; init; }
@@ -144,7 +145,7 @@ public static partial class DeveloperCuiPropertyEditor
             { CanDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties),
                 CanAddTextChild = canAddStaticLayoutChild || SupportsTextChild(selectedComponent) &&
                     IsBasicAuthoringContext(document, selectedComponent),
-                CanAddVerticalStackChild = canAddStaticLayoutChild,
+                CanAddStaticLayoutChild = canAddStaticLayoutChild,
                 CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)
@@ -169,13 +170,13 @@ public static partial class DeveloperCuiPropertyEditor
 
     private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property, string value) =>
         property.Name == "Position" ? CuiCanvasCoordinates.TryParse(value, out _)
-        : property.Name == "Padding" && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
+        : property.Name is ("Padding" or "BorderThickness") && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
         : property.LanguageType == "brush" ? OpaqueColour(value)
         : property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
     private static bool ValidLiteral(CuiRuntimePropertyDescriptor property, string value) => property.AllowedValues.Count > 0 ? property.AllowedValues.Contains(value) : property.LanguageType switch
     {
         "brush" => OpaqueColour(value),
-        "thickness" when property.Name == "Padding" => TryParsePadding(value, out _),
+        "thickness" when property.Name is "Padding" or "BorderThickness" => TryParsePadding(value, out _),
         "text" when property.Name == "Position" => CuiCanvasCoordinates.TryParse(value, out _),
         "text" or "content" => true,
         "boolean" => bool.TryParse(value, out _),

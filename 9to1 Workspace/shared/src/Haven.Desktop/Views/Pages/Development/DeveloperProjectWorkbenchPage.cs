@@ -553,7 +553,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             });
             return true;
         }
-        if (value is not string text || path is not ("SourcePath" or "SearchQuery" or "FileNavigationQuery" or "DraftText" or "RecoveredMergedDraft" or "SourceLocation" or "SourceFindQuery" or "SourceReplaceText" or "CuiPropertyDraftValue" or "CuiNewTextId" or "CuiNewTextValue" or "NewFileName" or "Command" or "TestCommand" or "StageTaskId" or "StageId" or "BranchName")) return false;
+        if (value is not string text || path is not ("SourcePath" or "SearchQuery" or "FileNavigationQuery" or "DraftText" or "RecoveredMergedDraft" or "SourceLocation" or "SourceFindQuery" or "SourceReplaceText" or "CuiPropertyDraftValue" or "CuiNewTextId" or "CuiNewTextValue" or "CuiNewCanvasWidth" or "CuiNewCanvasHeight" or "NewFileName" or "Command" or "TestCommand" or "StageTaskId" or "StageId" or "BranchName")) return false;
         long generation; lock (_gate) generation = _generation;
         _work.RunSynchronous(original =>
         {
@@ -572,11 +572,15 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         case "NewFileName": ChangeNewFileName(text); break;
                         case "FileNavigationQuery": ChangeFileNavigationQuery(text); break;
                         case "CuiNewTextId":
-                            if (_draftPreviewAddingStack) _cuiNewStackId = text; else _cuiNewTextId = text;
+                            if (AddingCanvas) _cuiNewCanvasId = text;
+                            else if (AddingStack) _cuiNewStackId = text;
+                            else _cuiNewTextId = text;
                             break;
                         case "CuiNewTextValue":
-                            if (_draftPreviewAddingStack) _cuiNewStackText = text; else _cuiNewTextValue = text;
+                            if (AddingStack) _cuiNewStackText = text; else if (!AddingCanvas) _cuiNewTextValue = text;
                             break;
+                        case "CuiNewCanvasWidth": if (AddingCanvas) _cuiNewCanvasWidth = text; break;
+                        case "CuiNewCanvasHeight": if (AddingCanvas) _cuiNewCanvasHeight = text; break;
                         case "SearchQuery": if (!StringComparer.Ordinal.Equals(_searchQuery, text)) { _searchQuery = text; InvalidateProjectSearch(); } break;
                         case "RecoveredMergedDraft": UpdateRecoveryMerge(text); break;
                         case "SourceLocation": _sourceLocation = text; break;
@@ -637,9 +641,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.remove-cui-text") return CurrentCuiPropertyInspection() is { CanRemoveText: true };
             if (command == "dev.add-cui-text-child") return CanConfigureCuiTextChild() && !string.IsNullOrWhiteSpace(_cuiNewTextId) &&
                 _cuiNewTextId.Length <= DeveloperCuiPropertyEditor.MaximumTextChildIdCharacters && _cuiNewTextValue.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
-            if (command == "dev.add-cui-stack-child") return CanConfigureCuiStackChild() && !string.IsNullOrWhiteSpace(_cuiNewStackId) &&
+            if (command == "dev.add-cui-stack-child") return CanConfigureCuiLayoutChild() && !string.IsNullOrWhiteSpace(_cuiNewStackId) &&
                 _cuiNewStackId.Length <= DeveloperCuiPropertyEditor.MaximumStackChildIdCharacters && !string.IsNullOrWhiteSpace(_cuiNewStackText) &&
                 _cuiNewStackText.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
+            if (command == "dev.add-cui-canvas-child") return CanConfigureCuiLayoutChild() && !string.IsNullOrWhiteSpace(_cuiNewCanvasId) &&
+                _cuiNewCanvasId.Length <= DeveloperCuiPropertyEditor.MaximumTextChildIdCharacters &&
+                DeveloperCuiPropertyEditor.IsValidCanvasDimension(_cuiNewCanvasWidth) && DeveloperCuiPropertyEditor.IsValidCanvasDimension(_cuiNewCanvasHeight);
             if (command == "dev.select-cui-property") return CurrentCuiPropertyInspection()?.Properties.Take(100).Any(property => property.CanEdit) == true;
             if (command == "dev.change-cui-property") return SelectedCuiProperty() is { CanEdit: true } property && property.Value != _cuiPropertyDraftValue;
             if (command == "dev.preview-cui-draft") return _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && _cuiPreviewSlot is not null && CurrentSourceTab() is { } preview && DeveloperCuiDraftPreviewCompiler.Supports(preview.Path, CurrentEditorText());
@@ -717,7 +724,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
-        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.change-cui-property")
+        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.add-cui-canvas-child" or "dev.change-cui-property")
             return DispatchVisualDraftMutationAsync(command, cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);
         if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return DispatchCuiProblemPage(command, parameter, cancellationToken);

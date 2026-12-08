@@ -7,6 +7,48 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Canvas_insertion_uses_exact_logical_bounds_and_an_editable_outline_without_dummy_children()
+    {
+        const string prefix = "<Cui>\r\n<Page id='page'><Container id='parent' Type='Canvas'>\r\n<!-- keep -->";
+        const string suffix = "</Container></Page></Cui>";
+        var original = prefix + suffix;
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", original, "parent");
+        var added = DeveloperCuiPropertyEditor.AddCanvasChild(parent, original, "nested", " 320.5 ", "200");
+        Assert.Null(added.Error);
+        const string insertion = "<Container id=\"nested\" Type=\"Canvas\" Width=\"320.5\" Height=\"200\" BorderBrush=\"#767676\" BorderThickness=\"1\" />";
+        Assert.Equal(prefix + insertion + suffix, added.Text);
+        var nested = DeveloperCuiPropertyEditor.Inspect("Main.cui", added.Text, "nested");
+        Assert.True(nested.CanDragCanvasChild);
+        Assert.True(nested.CanAddTextChild);
+        Assert.True(nested.CanAddStaticLayoutChild);
+        Assert.DoesNotContain(nested.Properties, property => property.Name == "Position");
+        var border = Assert.Single(nested.Properties, property => property.Name == "BorderThickness");
+        Assert.True(border.CanEdit);
+        var outlineRemoved = DeveloperCuiPropertyEditor.Change(nested, added.Text, border.Name, "0");
+        Assert.Null(outlineRemoved.Error);
+        Assert.Equal(added.Text.Replace("BorderThickness=\"1\"", "BorderThickness=\"0\"", StringComparison.Ordinal), outlineRemoved.Text);
+        var filled = DeveloperCuiPropertyEditor.AddTextChild(nested, added.Text, "first", "First item");
+        Assert.Null(filled.Error);
+        Assert.True(DeveloperCuiDraftPreviewCompiler.Compile("Main.cui", filled.Text).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("0", "200")]
+    [InlineData("320", "-2")]
+    [InlineData("NaN", "320")]
+    [InlineData("320", "Infinity")]
+    [InlineData("4097", "200")]
+    [InlineData("32,5", "80")]
+    public void Canvas_insertion_refuses_unusable_dimensions_without_changing_source(string width, string height)
+    {
+        const string source = "<Cui><Page id='page' /></Cui>";
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", source, "page");
+        var refused = DeveloperCuiPropertyEditor.AddCanvasChild(parent, source, "canvas", width, height);
+        Assert.NotNull(refused.Error);
+        Assert.Equal(source, refused.Text);
+    }
+
+    [Fact]
     public void Vertical_stack_is_one_exact_splice_with_a_genuine_named_child_and_can_be_moved_or_extended()
     {
         const string prefix = "<Cui>\r\n<Page><Container id='canvas' Type='Canvas'>\r\n<!-- retain </Container> -->";
