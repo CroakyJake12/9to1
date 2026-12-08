@@ -326,9 +326,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         await ReleaseHostAsync(tab).ConfigureAwait(false);
         tab.Engine = engine;
         if (initialAddress is not null) tab.Address = AppContentAddress.Parse(initialAddress.AbsoluteUri);
+        var startup = persistTabOverride && initialAddress is null && engine == BrowseEngineKind.Chromium
+            ? new EngineStartupAttempt() : null;
         try
         {
-            if (IsEngineAvailable(tab.Engine)) await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
+            if (IsEngineAvailable(tab.Engine)) await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false);
             else
             {
                 tab.EngineState = BrowseEngineState.Unsupported;
@@ -363,6 +365,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.EngineState = BrowseEngineState.Crashed;
                 tab.Status = "Engine switch failed and the previous renderer could not be restored.";
                 throw new AggregateException(tab.Status, switchFailure, recoveryFailure);
+            }
+            if (startup is not null && switchFailure is ChromiumPreHandshakeUnavailable drained &&
+                TrySettleRestoredChromiumStartup(startup, drained))
+            {
+                _status = "Chromium could not start. This tab kept its previous engine and address.";
+                return Publish();
             }
             throw;
         }
@@ -980,14 +988,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         }
     }
 
-    private async Task AttachHostAsync(TabRuntime tab, CancellationToken cancellationToken)
+    private async Task AttachHostAsync(TabRuntime tab, CancellationToken cancellationToken, EngineStartupAttempt? startup = null)
     {
         using var transition = AdmitContentTransition();
-        var host = await CreateEngineHostAsync(tab, tab.Address.WebUri ?? throw new InvalidOperationException("A web renderer requires a real web address."), tab.Engine, cancellationToken).ConfigureAwait(false);
+        var host = await CreateEngineHostAsync(tab, tab.Address.WebUri ?? throw new InvalidOperationException("A web renderer requires a real web address."), tab.Engine, cancellationToken, startup).ConfigureAwait(false);
         AttachAcquiredHost(tab, host);
     }
 
-    private async Task<IBrowseEngineTab> CreateEngineHostAsync(TabRuntime tab, Uri address, BrowseEngineKind engine, CancellationToken cancellationToken)
+    private async Task<IBrowseEngineTab> CreateEngineHostAsync(TabRuntime tab, Uri address, BrowseEngineKind engine, CancellationToken cancellationToken, EngineStartupAttempt? startup = null)
     {
         if (_engineFactory is null || !IsEngineAvailable(engine)) throw new PlatformNotSupportedException(EngineUnavailableReason(engine));
         var profileRoot = tab.Privacy == BrowserTabPrivacy.Private
@@ -997,6 +1005,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         Directory.CreateDirectory(profile);
         var actual = _engineFactory.CreateAsync(
             new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), cancellationToken);
+        if (startup is not null) startup.Factory = actual;
         RetainContentSource(actual);
         return await actual.ConfigureAwait(false);
     }

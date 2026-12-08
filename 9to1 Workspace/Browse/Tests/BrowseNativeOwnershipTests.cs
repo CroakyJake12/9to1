@@ -33,6 +33,56 @@ public sealed partial class BrowseNativeOwnershipTests
     }
 
     [Fact]
+    public async Task Exact_drained_chromium_startup_keeps_gecko_tab_and_allows_close()
+    {
+        var paths = new PreservedPaths();
+        var failure = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        var factory = new ChromiumFixtureFactory { StartupFailure = _ => failure };
+        await using var chrome = await BrowseChrome.CreateAsync(paths, factory);
+        var previous = chrome.State.SelectedTab;
+        var result = await chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Chromium);
+        Assert.Equal(previous.Id, result.SelectedTab.Id);
+        Assert.Equal(previous.Address, result.SelectedTab.Address);
+        Assert.Equal(BrowseEngineKind.Gecko, result.SelectedTab.Engine);
+        Assert.Equal(BrowseEngineState.Unsupported, result.SelectedTab.EngineState);
+        var source = Assert.Single(chrome.DrainedEngineStartupFailures);
+        Assert.Same(failure, Assert.Single(source.Exception!.InnerExceptions));
+        Assert.DoesNotContain(source, chrome.OriginalContentTransitions);
+        Assert.False((await new BrowseEnginePreferencesStore(paths).LoadAsync(CancellationToken.None))
+            .TabOverrides?.ContainsKey(previous.Id) ?? false);
+    }
+
+    [Fact]
+    public async Task Startup_cleanup_sibling_is_not_mistaken_for_a_drained_switch()
+    {
+        var failure = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        var cleanup = new IOException("The owned startup did not close.");
+        var factory = new ChromiumFixtureFactory { StartupFailure = _ => new AggregateException(failure, cleanup) };
+        var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), factory);
+        RetainedFailedOwners.Add(chrome);
+        await Assert.ThrowsAsync<AggregateException>(() => chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Chromium));
+        Assert.Empty(chrome.DrainedEngineStartupFailures);
+        var close = await Assert.ThrowsAsync<AggregateException>(() => chrome.DisposeAsync().AsTask());
+        Assert.Contains(cleanup, close.Flatten().InnerExceptions);
+    }
+
+    [Fact]
+    public async Task Failed_rollback_blocks_close_even_after_a_drained_startup()
+    {
+        var startup = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        var rollback = new IOException("Original engine could not be restored.");
+        var factory = new ChromiumFixtureFactory(includeGecko: true);
+        var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), factory);
+        RetainedFailedOwners.Add(chrome);
+        factory.StartupFailure = request => request.Engine == BrowseEngineKind.Chromium ? startup : rollback;
+        var failure = await Assert.ThrowsAsync<AggregateException>(() => chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Chromium));
+        Assert.Contains(rollback, failure.InnerExceptions);
+        Assert.Empty(chrome.DrainedEngineStartupFailures);
+        var close = await Assert.ThrowsAsync<AggregateException>(() => chrome.DisposeAsync().AsTask());
+        Assert.Contains(rollback, close.Flatten().InnerExceptions);
+    }
+
+    [Fact]
     public async Task Only_actual_committed_source_records_history_and_restores_same_tab()
     {
         var paths = new PreservedPaths(); var factory = new ChromiumFixtureFactory();
@@ -302,12 +352,14 @@ public sealed partial class BrowseNativeOwnershipTests
         public List<BrowseEngineTabRequest> Requests { get; } = [];
         public List<FixtureTab> Hosts { get; } = [];
         public BrowseEngineKind? FailEngine { get; set; }
+        public Func<BrowseEngineTabRequest, Exception?>? StartupFailure { get; set; }
         public bool IsEngineSupported(BrowseEngineKind engine) => includeGecko || engine == BrowseEngineKind.Chromium;
         public string UnsupportedReasonFor(BrowseEngineKind engine) => "Fixture has no " + engine;
         public Task<IBrowseEngineTab> CreateAsync(BrowseEngineTabRequest request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); Requests.Add(request);
             if (request.Engine == FailEngine) throw new IOException("Fixture engine startup failed.");
+            if (StartupFailure?.Invoke(request) is { } failure) return Task.FromException<IBrowseEngineTab>(failure);
             var host = new FixtureTab(request); Hosts.Add(host);
             return Task.FromResult<IBrowseEngineTab>(host);
         }
