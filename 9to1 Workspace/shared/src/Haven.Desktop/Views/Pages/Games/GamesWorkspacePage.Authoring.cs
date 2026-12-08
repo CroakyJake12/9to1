@@ -136,7 +136,7 @@ internal sealed partial class GamesWorkspacePage
     {
         foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note attachment-current-script".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name component-query".Split(' ')) Mount(key, new TextBox());
-        foreach (var key in "scene-picker hud-anchor component-property component-category level-lighting attachment-script".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-category level-lighting attachment-script move-space".Split(' ')) Mount(key, new ComboBox());
         Mount("component-type", new ListBox());
         Mount("authoring-nodes", CreateSceneHierarchyList());
         AttachHierarchyContextMenu(Select("authoring-nodes"));
