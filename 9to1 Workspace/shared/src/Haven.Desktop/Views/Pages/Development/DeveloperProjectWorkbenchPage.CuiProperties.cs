@@ -87,12 +87,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return ValueTask.CompletedTask;
     }
 
-    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token)
+    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null)
     {
-        long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string property, value, text;
+        long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text;
         lock (_gate)
         {
-            if (IsActionAvailable("dev.change-cui-property") != true || CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab || _cuiPropertyName is null)
+            if (CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab || _pending ||
+                (canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
+                    : IsActionAvailable("dev.change-cui-property") != true || _cuiPropertyName is null))
                 throw new InvalidOperationException("Select an editable current literal before updating the draft.");
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; inspection = current;
             property = _cuiPropertyName; value = _cuiPropertyDraftValue; text = CurrentEditorText(); _pending = true;
@@ -106,7 +108,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 {
                     var (result, updatedAnalysis, updatedInspection) = await original.AwaitAsync(Task.Run(() =>
                     {
-                        var change = DeveloperCuiPropertyEditor.Change(inspection, text, property, value, token);
+                        var change = canvasDelta is { } delta
+                            ? DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, text, delta, token)
+                            : DeveloperCuiPropertyEditor.Change(inspection, text, property!, value, token);
                         if (change.Error is not null || change.Text == text) return (change, null, null);
                         var outline = DeveloperCuiSourceAnalysis.Analyze(inspection.RelativePath, change.Text, token);
                         var selected = DeveloperCuiPropertyEditor.Inspect(inspection.RelativePath, change.Text, inspection.AuthoredId, token);
@@ -128,7 +132,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             current.CuiAnalysisRevision = CurrentDraftRevision();
                             current.CuiProblemOffset = 0;
                             SetCuiPropertyInspection(tabId, updatedAnalysis.Id, updatedInspection);
-                            if (updatedInspection?.Properties.FirstOrDefault(item => item.Name == property && item.CanEdit) is { } attribute)
+                            if (updatedInspection?.Properties.FirstOrDefault(item => item.CanEdit && item.Name.Equals(canvasDelta is not null ? "Position" : property, StringComparison.OrdinalIgnoreCase)) is { } attribute)
                             {
                                 _cuiPropertyName = attribute.Name;
                                 _cuiPropertyDraftValue = attribute.Value;

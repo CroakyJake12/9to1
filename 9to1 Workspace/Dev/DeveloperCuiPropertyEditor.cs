@@ -13,6 +13,7 @@ public sealed record DeveloperCuiInspectableProperty(string Name, string Value, 
 public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath, string ContentSha256, string AuthoredId,
     string ComponentType, IReadOnlyList<DeveloperCuiInspectableProperty> Properties, string? UnavailableReason)
 {
+    public bool CanDragCanvasChild { get; init; }
     public bool CanAddTextChild { get; init; }
     public bool CanRemoveText { get; init; }
     public bool CanMoveTextUp { get; init; }
@@ -138,7 +139,8 @@ public static partial class DeveloperCuiPropertyEditor
         var canMoveDown = textContext is { } down && down.Index + 1 < down.Parent.Children.Count &&
             SimpleLiteralText(down.Parent.Children[down.Index + 1], down.Elements[down.Index + 1]);
         return new(new(Guid.NewGuid(), path, hash, authoredId, selectedComponent.Type, Array.AsReadOnly(properties.ToArray()), null)
-            { CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent),
+            { CanDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties),
+                CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent),
                 CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)

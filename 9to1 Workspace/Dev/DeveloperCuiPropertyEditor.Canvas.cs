@@ -1,0 +1,86 @@
+using System.Xml;
+using System.Xml.Linq;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+
+namespace HavenOS.Apps.Dev;
+
+public static partial class DeveloperCuiPropertyEditor
+{
+    private static bool IsCanvasPosition(string name) =>
+        CuiControlRegistry.Default.TryGetProperty(name, out var descriptor) && descriptor.Name == "Position";
+
+    private static bool CanDragCanvasChild(CuiDocument document, CuiComponent component, XElement target,
+        IReadOnlyList<DeveloperCuiInspectableProperty> properties)
+    {
+        // Author only within the ordinary static scene, never a class, template, conditional
+        // instance, computed position or property region. Verify both XML and semantic parent.
+        if (target.Parent is not { } xmlParent || xmlParent.Name != "Container" ||
+            document.Imports.Count != 0 || document.Styles.Count != 0 || document.Templates.Count != 0)
+            return false;
+        var parent = Descendants(document.Components).SingleOrDefault(parent => parent.Children.Contains(component));
+        if (parent is null || !parent.Type.Equals("Container", StringComparison.OrdinalIgnoreCase) ||
+            !parent.TryGetLiteralAttribute("Type", out var layout) || layout != "Canvas") return false;
+        if (target.AncestorsAndSelf().Any(element => element.Name.Namespace != XNamespace.None ||
+            element.Name.LocalName is not ("Cui" or "Page" or "Container" or "Text")) ||
+            component.Condition is not null || component.IsDefinition || component.Repeat is not null ||
+            component.PropertyRegion is not null || component.Classes.Count != 0) return false;
+
+        var count = target.Attributes().Count(attribute => IsCanvasPosition(attribute.Name.LocalName));
+        var semanticCount = component.Properties.Keys.Count(IsCanvasPosition);
+        return count == 0 && semanticCount == 0 ||
+            count == 1 && semanticCount == 1 && properties.Count(property => IsCanvasPosition(property.Name) && property.CanEdit) == 1;
+    }
+
+    public static DeveloperCuiPropertyChange MoveCanvasChild(DeveloperCuiPropertyInspection inspection,
+        string currentText, Avalonia.Point delta, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Hash(currentText) != inspection.ContentSha256)
+            return new(currentText, "The source changed. Select the current Canvas item before moving it.");
+        if (!double.IsFinite(delta.X) || !double.IsFinite(delta.Y))
+            return new(currentText, "The Canvas move is not a finite offset.");
+        var fresh = Capture(inspection.RelativePath, currentText, inspection.AuthoredId, token);
+        if (fresh.Element is not { } element || !fresh.Inspection.CanDragCanvasChild)
+            return new(currentText, "Only a uniquely named, literal direct Canvas item can be moved. Code-defined positions stay in source.");
+        var property = fresh.Inspection.Properties.SingleOrDefault(item => IsCanvasPosition(item.Name));
+        var anchor = CuiCanvasCoordinates.DefaultAnchor;
+        if (property is not null && !CuiCanvasCoordinates.TryParse(property.Value, out anchor))
+            return new(currentText, "This Canvas item has a code-defined position.");
+        var x = Math.Clamp(anchor.X + delta.X, 0, 100);
+        var y = Math.Clamp(anchor.Y + delta.Y, 0, 100);
+        if (x == anchor.X && y == anchor.Y) return new(currentText);
+        var value = FormattableString.Invariant($"{x:0.###}, {y:0.###}");
+        string revised;
+        if (property is not null)
+        {
+            var changed = Change(fresh.Inspection, currentText, property.Name, value, token);
+            if (changed.Error is not null) return changed;
+            revised = changed.Text;
+        }
+        else
+        {
+            var info = (IXmlLineInfo)element;
+            int start;
+            try { start = VerifyTagAnchor(currentText, info.LineNumber, info.LinePosition, "<" + element.Name.LocalName, token); }
+            catch (NotSupportedException error) { return new(currentText, error.Message); }
+            // Insert after the verified element name, leaving all attribute order, whitespace,
+            // comments and quote spelling untouched. The generated coordinate contains no XML syntax.
+            var insertion = " Position=\"" + value + "\"";
+            if ((long)currentText.Length + insertion.Length > DeveloperCuiSourceAnalysis.MaximumAnalysisCharacters)
+                return new(currentText, "The changed source would exceed the bounded designer limit.");
+            revised = currentText.Insert(start + 1 + element.Name.LocalName.Length, insertion);
+        }
+        if (revised == currentText) return new(currentText);
+        // This gesture belongs to the bounded static preview. Its normal admission rejects
+        // scene-controlled syntax throughout the document, including styles, bindings and regions.
+        var preview = DeveloperCuiDraftPreviewCompiler.Compile(inspection.RelativePath, revised, token);
+        var selected = preview.Document is { } document ? Descendants(document.Components)
+            .SingleOrDefault(node => node.AuthoredId == inspection.AuthoredId) : null;
+        if (!preview.Succeeded || selected is null ||
+            !selected.TryGetLiteralAttribute(property?.Name ?? "Position", out var compiled) || compiled != value)
+            return new(currentText, "The static preview could not verify an exact Canvas position. The draft is unchanged.");
+        return new(revised);
+    }
+}

@@ -7,6 +7,41 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Canvas_drag_inserts_exact_literal_from_default_anchor_and_moves_existing_lowercase_literal()
+    {
+        const string prefix = "<Cui>\r\n<!-- fake <Text id='target' /> -->\r\n<Page><Container Type='Canvas'><Text";
+        const string suffix = " id='target'  text='Keep &amp; >' /></Container></Page></Cui>";
+        var source = prefix + suffix;
+        var inspection = DeveloperCuiPropertyEditor.Inspect("Main.cui", source, "target");
+        Assert.True(inspection.CanDragCanvasChild);
+        var added = DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, source, new(12.5, -15));
+        Assert.Null(added.Error);
+        Assert.Equal(prefix + " Position=\"62.5, 35\"" + suffix, added.Text);
+
+        var positioned = prefix + " position='20, 30'" + suffix;
+        var moved = DeveloperCuiPropertyEditor.MoveCanvasChild(
+            DeveloperCuiPropertyEditor.Inspect("Main.cui", positioned, "target"), positioned, new(12, -42));
+        Assert.Null(moved.Error);
+        Assert.Equal(prefix + " position='32, 0'" + suffix, moved.Text);
+    }
+
+    [Theory]
+    [InlineData("<Container Type='Canvas'><Text id='target' Position='{Binding Location}' /></Container>")]
+    [InlineData("<Container Type='Canvas'><Text id='target' Position='{Resource Location}' /></Container>")]
+    [InlineData("<Container Type='Canvas'><Text id='target' class='managed' /></Container>")]
+    [InlineData("<Container Type='Canvas'><Container Type='Vertical Stack'><Text id='target' /></Container></Container>")]
+    [InlineData("<Container Type='Canvas'><Text id='target' /><Text id='target' /></Container>")]
+    public void Canvas_drag_never_rewrites_dynamic_ambiguous_or_non_direct_targets(string content)
+    {
+        var source = "<Cui><Page>" + content + "</Page></Cui>";
+        var inspection = DeveloperCuiPropertyEditor.Inspect("Main.cui", source, "target");
+        Assert.False(inspection.CanDragCanvasChild);
+        var change = DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, source, new(10, -10));
+        Assert.NotNull(change.Error);
+        Assert.Equal(source, change.Text);
+    }
+
+    [Fact]
     public void Text_child_insertion_preserves_every_character_outside_exact_closing_anchor_and_compiles_literal_entities()
     {
         const string prefix = "<Cui version='1'>\r\n<!-- keep <Container id='fake' /> exactly -->\r\n<Page id='page'><Container id='box' Type='Vertical Stack' margin='9' accessible-name='literal /> &amp; >'>\r\n<Text id='keep' text='A &amp; B' />\r\n";

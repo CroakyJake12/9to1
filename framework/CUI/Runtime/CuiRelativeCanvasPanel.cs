@@ -8,6 +8,8 @@ namespace CakeOS.Cui.Runtime;
 
 public static class CuiCanvasCoordinates
 {
+    public static Point DefaultAnchor { get; } = new(50, 50);
+
     public static bool TryParse(string text, out Point point)
     {
         point = default;
@@ -216,7 +218,7 @@ public sealed class CuiRelativeCanvasPanel : Panel
         var cells = Children.ToArray();
         var regions = cells.Select(cell =>
         {
-            var anchor = CuiCollisionLayout.For(CuiCollisionLayout.Child(cell)).Position ?? new Point(50, 50);
+            var anchor = CuiCollisionLayout.For(CuiCollisionLayout.Child(cell)).Position ?? CuiCanvasCoordinates.DefaultAnchor;
             var size = CuiCollisionLayout.NaturalSize(cell);
             return new Rect(anchor.X * finalSize.Width / 100 - size.Width / 2,
                 anchor.Y * finalSize.Height / 100 - size.Height / 2, size.Width, size.Height);

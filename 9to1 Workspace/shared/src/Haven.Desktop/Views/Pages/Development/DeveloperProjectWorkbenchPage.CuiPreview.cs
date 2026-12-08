@@ -109,16 +109,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 CurrentCuiPropertyInspection() is not { } selected || selected.AuthoredId != id) return;
             if (positionDelta is { } delta)
             {
-                var propertyIndex = Enumerable.Range(0, Math.Min(100, selected.Properties.Count))
-                    .SingleOrDefault(index => selected.Properties[index] is { CanEdit: true } property &&
-                        property.Name.Equals("Position", StringComparison.OrdinalIgnoreCase), -1);
-                if (propertyIndex < 0 || !CuiCanvasCoordinates.TryParse(selected.Properties[propertyIndex].Value, out var anchor)) return;
-                await SelectCuiProperty(PropertyKey(selected, propertyIndex));
-                var x = Math.Clamp(anchor.X + delta.X, 0, 100);
-                var y = Math.Clamp(anchor.Y + delta.Y, 0, 100);
-                TrySetValue("CuiPropertyDraftValue", FormattableString.Invariant($"{x:0.###}, {y:0.###}"));
-                if (IsActionAvailable("dev.change-cui-property") == true)
-                    await DispatchAsync("dev.change-cui-property", null, token);
+                if (selected.CanDragCanvasChild)
+                    await DispatchCuiPropertyChangeAsync(token, delta);
                 return;
             }
             // Only a drop on the exact adjacent movable Text qualifies. The existing
@@ -168,8 +160,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 CurrentCuiPropertyInspection() is { } pickedText &&
                 (pickedText.PreviousMovableTextId is not null || pickedText.NextMovableTextId is not null),
             "CuiDraftPreviewCanDragCanvasItem" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
-                CurrentCuiPropertyInspection()?.Properties.Any(property => property.CanEdit &&
-                    property.Name.Equals("Position", StringComparison.OrdinalIgnoreCase)) == true,
+                CurrentCuiPropertyInspection()?.CanDragCanvasChild == true,
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
