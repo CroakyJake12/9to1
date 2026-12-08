@@ -66,12 +66,12 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         await using var read = await pending;
         await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
 
-        var start = await rig.Keep(root.ReadDirectoryMetadataPageAsync("", null, rig.Token));
+        var start = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("", null, rig.Token)));
         Assert.Contains(start.Entries, item => item.Name == "nested" && item.Kind == DeveloperProjectDirectoryMetadataKind.Directory);
-        var first = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        var first = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token)));
         Assert.Equal(100, first.Entries.Count);
         Assert.NotNull(first.Next);
-        var last = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
+        var last = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token)));
         Assert.Null(last.Next);
         Assert.Equal(6, last.Entries.Count);
         Assert.Equal(Enumerable.Range(0, 104).Select(index => $"entry-{index:000}.cui"),
@@ -92,21 +92,42 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
         await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
         await using var read = await pending;
-        var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
 
         await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("../", null, rig.Token));
-        var first = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        var first = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token)));
         Assert.NotNull(first.Next);
-        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("", first.Next, rig.Token));
-        var last = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
+        AssertRefusedDirectoryPage(DeveloperProjectDirectoryMetadataRefusal.InvalidCursor,
+            await rig.Keep(root.ReadDirectoryMetadataPageAsync("", first.Next, rig.Token)));
+        var last = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token)));
         Assert.Equal(3, last.Entries.Count);
-        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token));
-        var second = await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token));
+        AssertRefusedDirectoryPage(DeveloperProjectDirectoryMetadataRefusal.InvalidCursor,
+            await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", first.Next, rig.Token)));
+        var second = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token)));
         Assert.NotNull(second.Next);
         await File.WriteAllTextAsync(Path.Combine(nested, "ordinary-new-entry.cui"), "synthetic", rig.Token);
-        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("nested", second.Next, rig.Token));
-        await rig.RefusesAsync(() => root.ReadDirectoryMetadataPageAsync("alias", null, rig.Token));
+        AssertRefusedDirectoryPage(DeveloperProjectDirectoryMetadataRefusal.FolderChanged,
+            await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", second.Next, rig.Token)));
+        AssertRefusedDirectoryPage(DeveloperProjectDirectoryMetadataRefusal.UnavailableFolder,
+            await rig.Keep(root.ReadDirectoryMetadataPageAsync("alias", null, rig.Token)));
+
+        // The same active root/READ can refresh and then close, with no deferred fault.
+        await rig.Keep(root.RevalidateOriginalAsync(rig.Token));
+        var fresh = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", null, rig.Token)));
+        Assert.NotNull(fresh.Next);
+        var tail = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("nested", fresh.Next, rig.Token)));
+        Assert.Contains(tail.Entries, item => item.Name == "ordinary-new-entry.cui");
+        Assert.Null(tail.Next);
+        await rig.Keep(root.DisposeAsync().AsTask());
+        await rig.Keep(read.DisposeAsync().AsTask());
     }
+
+    private static DeveloperProjectDirectoryMetadataPage ObservedDirectoryPage(DeveloperProjectDirectoryMetadataResult result) =>
+        Assert.IsType<DeveloperProjectDirectoryMetadataResult.Observed>(result).Page;
+
+    private static void AssertRefusedDirectoryPage(DeveloperProjectDirectoryMetadataRefusal reason,
+        DeveloperProjectDirectoryMetadataResult result) =>
+        Assert.Equal(reason, Assert.IsType<DeveloperProjectDirectoryMetadataResult.Refused>(result).Reason);
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_only_read_observes_no_children_and_grants_no_manifest_authority()
@@ -137,7 +158,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
         var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
         await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
-        await using var read = await pending;
+        var read = await pending;
         var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
         var original = rig.ProjectRoot + "-retained";
         Directory.Move(rig.ProjectRoot, original);
@@ -148,7 +169,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             Directory.Delete(rig.ProjectRoot);
             Directory.Move(original, rig.ProjectRoot);
         }
-        // The fixture drains the genuine owners and requires original failure provenance.
+        // Replacement is an original READ/custody veto, not a normal page refusal.
+        var close = await Assert.ThrowsAsync<AggregateException>(async () => await rig.Keep(read.DisposeAsync().AsTask()));
+        Assert.Contains(OriginalLeaves(close), cause => cause is UnauthorizedAccessException &&
+            cause.Message == "The actual original Linux descriptor resolves to another or removed path.");
+        rig.Expect(close);
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]

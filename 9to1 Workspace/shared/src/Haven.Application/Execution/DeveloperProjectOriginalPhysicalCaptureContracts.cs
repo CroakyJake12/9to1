@@ -26,7 +26,7 @@ public interface IDeveloperProjectOriginalExistingRootRead : IAsyncDisposable
     /// <summary>One bounded directory observation, not a file read or navigation authority.
     /// Empty path selects the held root. The next cursor is single-use and live only within
     /// this same root READ and directory; restarting a listing invalidates its previous cursor.</summary>
-    Task<DeveloperProjectDirectoryMetadataPage> ReadDirectoryMetadataPageAsync(string relativeDirectory,
+    Task<DeveloperProjectDirectoryMetadataResult> ReadDirectoryMetadataPageAsync(string relativeDirectory,
         IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken cancellationToken)
         => throw new NotSupportedException("The held native root cannot provide directory metadata pages.");
 }
@@ -37,6 +37,16 @@ public sealed record DeveloperProjectDirectoryMetadataEntry(string Name, Develop
 public sealed record DeveloperProjectDirectoryMetadataPage(
     IReadOnlyList<DeveloperProjectDirectoryMetadataEntry> Entries,
     int OmittedUnsafeNames, IDeveloperProjectDirectoryMetadataCursor? Next);
+
+/// <summary>Only bounded page outcomes, never a replacement for source/READ or cleanup failures.
+/// Refusals carry no rows, cursor or file authority.</summary>
+public abstract record DeveloperProjectDirectoryMetadataResult
+{
+    private DeveloperProjectDirectoryMetadataResult() { }
+    public sealed record Observed(DeveloperProjectDirectoryMetadataPage Page) : DeveloperProjectDirectoryMetadataResult;
+    public sealed record Refused(DeveloperProjectDirectoryMetadataRefusal Reason) : DeveloperProjectDirectoryMetadataResult;
+}
+public enum DeveloperProjectDirectoryMetadataRefusal { InvalidCursor, FolderChanged, UnavailableFolder, DirectoryLimit }
 
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {

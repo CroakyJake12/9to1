@@ -20,11 +20,12 @@ public sealed partial class WorkspaceToolService
             public SafeFileHandle Held => held;
             public IReadOnlyList<string> Names => names;
             public int Offset;
-            public void DemandCurrent()
+            public bool HasCurrentVersion()
             {
+                // Losing the held directory's path is a custody fault, not an ordinary
+                // contents/version change. Preserve that original exception.
                 DemandLinuxDescriptorPath(held, full);
-                if (!version.SameReadVersion(ReadLinuxIdentity(held)))
-                    throw new IOException("The observed project folder changed. Refresh it before continuing.");
+                return version.SameReadVersion(ReadLinuxIdentity(held));
             }
             public void Dispose() => held.Dispose();
         }
@@ -35,7 +36,7 @@ public sealed partial class WorkspaceToolService
             internal RootDirectoryCursor? NextDirectoryCursor;
             internal bool DirectoryPageBusy;
 
-            public Task<DeveloperProjectDirectoryMetadataPage> ReadDirectoryMetadataPageAsync(string relativeDirectory,
+            public Task<DeveloperProjectDirectoryMetadataResult> ReadDirectoryMetadataPageAsync(string relativeDirectory,
                 IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken cancellationToken) =>
                 Owner.ReadRootDirectoryPageAsync(this, relativeDirectory, cursor, cancellationToken);
 
@@ -49,7 +50,7 @@ public sealed partial class WorkspaceToolService
 
         }
 
-        private Task<DeveloperProjectDirectoryMetadataPage> ReadRootDirectoryPageAsync(RootRead witness,
+        private Task<DeveloperProjectDirectoryMetadataResult> ReadRootDirectoryPageAsync(RootRead witness,
             string relativeDirectory, IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken token)
         {
             ArgumentNullException.ThrowIfNull(relativeDirectory);
@@ -66,16 +67,18 @@ public sealed partial class WorkspaceToolService
             if (original.WindowsRoot is not null)
                 throw new NotSupportedException("Paged existing-project directory metadata is not available on this native provider.");
 
-            return Start(original, async () =>
+            return Start<DeveloperProjectDirectoryMetadataResult>(original, async () =>
             {
                 RootDirectoryScan? scan = null;
                 RootDirectoryScan? old = null;
                 lock (_gate)
                 {
-                    if (!ReferenceEquals(original.RootReadWitness, witness) || witness.DirectoryPageBusy ||
+                    if (!ReferenceEquals(original.RootReadWitness, witness))
+                        throw new UnauthorizedAccessException("The exact original root observation is no longer current.");
+                    if (witness.DirectoryPageBusy ||
                         cursor is not null && (!ReferenceEquals(cursor, witness.NextDirectoryCursor) ||
                             witness.DirectoryScan is not { } current || current.Relative != relativeDirectory))
-                        throw new UnauthorizedAccessException("This directory cursor is unavailable or does not belong to the exact current root and folder.");
+                        return new DeveloperProjectDirectoryMetadataResult.Refused(DeveloperProjectDirectoryMetadataRefusal.InvalidCursor);
                     if (cursor is not null) scan = witness.DirectoryScan;
                     else old = witness.DirectoryScan;
                     witness.DirectoryScan = null;
@@ -88,11 +91,17 @@ public sealed partial class WorkspaceToolService
                     await CheckRootReadAsync(original, witness.Logical, witness.Admission, token).ConfigureAwait(false);
                     var entries = new List<DeveloperProjectDirectoryMetadataEntry>();
                     var omitted = 0;
-                    Invoke(() => witness.Admission.RunOriginalRead(() =>
+                    var refusal = Invoke(() => witness.Admission.RunOriginalRead<DeveloperProjectDirectoryMetadataRefusal?>(() =>
                     {
                         DemandCurrent(original);
-                        var current = scan ??= OpenRootDirectoryScan(original, relativeDirectory, token);
-                        current.DemandCurrent();
+                        if (scan is null)
+                        {
+                            var opened = OpenRootDirectoryScan(original, relativeDirectory, token);
+                            if (opened.Refusal is { } reason) return reason;
+                            scan = opened.Scan ?? throw new InvalidOperationException("No original directory scan was returned.");
+                        }
+                        var current = scan ?? throw new InvalidOperationException("No original directory scan is active.");
+                        if (!current.HasCurrentVersion()) return DeveloperProjectDirectoryMetadataRefusal.FolderChanged;
                         var end = Math.Min(current.Offset + RootDirectoryMetadataPageSize, current.Names.Count);
                         for (; current.Offset < end; current.Offset++)
                         {
@@ -109,17 +118,25 @@ public sealed partial class WorkspaceToolService
                                 kind = observed.IsDirectory ? DeveloperProjectDirectoryMetadataKind.Directory :
                                     observed.IsRegular && observed.Links == 1 ? DeveloperProjectDirectoryMetadataKind.File : kind;
                             }
+                            catch (FileNotFoundException)
+                            {
+                                return DeveloperProjectDirectoryMetadataRefusal.FolderChanged;
+                            }
                             catch (UnauthorizedAccessException)
                             {
                                 // Unsafe entries may be displayed as unavailable; no route or handle escapes.
                             }
                             entries.Add(new(name, kind));
                         }
-                        current.DemandCurrent();
-                        return true;
+                        return current.HasCurrentVersion() ? null : DeveloperProjectDirectoryMetadataRefusal.FolderChanged;
                     }, token));
+                    // Even an ordinary folder refusal cannot conceal loss of the actual root,
+                    // Home READ, actor or original Files authority.
                     await CheckRootReadAsync(original, witness.Logical, witness.Admission, token).ConfigureAwait(false);
-                    Invoke(() => witness.Admission.RunOriginalRead(() => { scan!.DemandCurrent(); return true; }, token));
+                    if (refusal is { } declined) return new DeveloperProjectDirectoryMetadataResult.Refused(declined);
+                    var observed = scan ?? throw new InvalidOperationException("No original directory scan was observed.");
+                    if (!Invoke(() => witness.Admission.RunOriginalRead(observed.HasCurrentVersion, token)))
+                        return new DeveloperProjectDirectoryMetadataResult.Refused(DeveloperProjectDirectoryMetadataRefusal.FolderChanged);
 
                     RootDirectoryCursor? next = null;
                     lock (_gate)
@@ -127,14 +144,15 @@ public sealed partial class WorkspaceToolService
                         token.ThrowIfCancellationRequested();
                         if (original.Sealed || !ReferenceEquals(original.RootReadWitness, witness))
                             throw new UnauthorizedAccessException("The original root READ retired before directory publication.");
-                        if (scan!.Offset < scan.Names.Count)
+                        if (observed.Offset < observed.Names.Count)
                         {
                             next = new();
-                            witness.DirectoryScan = scan; witness.NextDirectoryCursor = next;
+                            witness.DirectoryScan = observed; witness.NextDirectoryCursor = next;
                             scan = null; // Original root drain now owns the child directory handle.
                         }
                     }
-                    return new DeveloperProjectDirectoryMetadataPage(Array.AsReadOnly(entries.ToArray()), omitted, next);
+                    return new DeveloperProjectDirectoryMetadataResult.Observed(
+                        new DeveloperProjectDirectoryMetadataPage(Array.AsReadOnly(entries.ToArray()), omitted, next));
                 }
                 finally
                 {
@@ -144,12 +162,24 @@ public sealed partial class WorkspaceToolService
             });
         }
 
-        private static RootDirectoryScan OpenRootDirectoryScan(PhysicalSelection original, string relativeDirectory, CancellationToken token)
+        private static (RootDirectoryScan? Scan, DeveloperProjectDirectoryMetadataRefusal? Refusal)
+            OpenRootDirectoryScan(PhysicalSelection original, string relativeDirectory, CancellationToken token)
         {
             var full = relativeDirectory.Length == 0 ? original.OriginalProjectRoot :
                 Path.Combine(original.OriginalProjectRoot, relativeDirectory);
-            var raw = OpenLinuxAt(original.Project, relativeDirectory.Length == 0 ? "." : relativeDirectory,
-                LinuxPath | LinuxDirectory | LinuxCloseOnExec);
+            SafeFileHandle? raw;
+            try
+            {
+                raw = OpenLinuxAt(original.Project, relativeDirectory.Length == 0 ? "." : relativeDirectory,
+                    LinuxPath | LinuxDirectory | LinuxCloseOnExec);
+            }
+            catch (Exception error) when (relativeDirectory.Length != 0 &&
+                (error is UnauthorizedAccessException or FileNotFoundException or System.ComponentModel.Win32Exception { NativeErrorCode: 20 }))
+            {
+                // Only this anchored child open maps a missing/non-directory or
+                // disallowed mount/symlink traversal to an ordinary refusal.
+                return (null, DeveloperProjectDirectoryMetadataRefusal.UnavailableFolder);
+            }
             try
             {
                 DemandLinuxDescriptorPath(raw, full);
@@ -160,17 +190,23 @@ public sealed partial class WorkspaceToolService
                 {
                     token.ThrowIfCancellationRequested();
                     if (names.Count == RootDirectoryMetadataMaximumNames)
-                        throw new IOException("This folder exceeds the supported directory listing bound. No partial list was published.");
+                    {
+                        DemandLinuxDescriptorPath(raw, full);
+                        return (null, before.SameReadVersion(ReadLinuxIdentity(raw))
+                            ? DeveloperProjectDirectoryMetadataRefusal.DirectoryLimit
+                            : DeveloperProjectDirectoryMetadataRefusal.FolderChanged);
+                    }
                     names.Add(Path.GetFileName(entry));
                 }
                 names.Sort(StringComparer.Ordinal);
-                for (var i = 1; i < names.Count; i++)
-                    if (names[i - 1] == names[i]) throw new IOException("The original directory returned a duplicate name.");
                 var result = new RootDirectoryScan(relativeDirectory, full, raw, before, names);
-                result.DemandCurrent();
-                return result;
+                if (!result.HasCurrentVersion()) return (null, DeveloperProjectDirectoryMetadataRefusal.FolderChanged);
+                for (var i = 1; i < names.Count; i++)
+                    if (names[i - 1] == names[i]) throw new IOException("The unchanged original directory returned a duplicate name.");
+                raw = null; // Transfer the same native handle into the scan.
+                return (result, null);
             }
-            catch { raw.Dispose(); throw; }
+            finally { raw?.Dispose(); }
         }
     }
 }
