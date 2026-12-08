@@ -13,7 +13,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private const double CanvasResizeHandleSize = 12;
     private const double CanvasResizeGeometryTolerance = .1;
     private sealed record CanvasResizeFrame(DeveloperCuiPropertyInspection Inspection, Control Item, Control Cell,
-        CuiRelativeCanvasPanel Panel, Point Center, Size AuthoredSize, Rect ItemFrame, Rect PanelFrame, Rect Handle);
+        CuiRelativeCanvasPanel Panel, Point Center, Size AuthoredSize, Rect ItemFrame, Rect PanelFrame, Rect Handle,
+        Size OverlaySize, Size ViewportSize);
     private CanvasGestureOverlay? _cuiGestureOverlay;
 
     private void RefreshCuiResizeHandle()
@@ -32,7 +33,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (!_active || _work.IsRetiring || _pending || !ShowsCuiVisualEditor || !IsCurrentCuiPreviewMounted() ||
             ShowsCuiChildForm || CurrentLayoutRemoval() is not null ||
-            !ReferenceEquals(overlay, _cuiGestureOverlay) || TopLevel.GetTopLevel(overlay) is null ||
+            !ReferenceEquals(overlay, _cuiGestureOverlay) || TopLevel.GetTopLevel(overlay) is not { } topLevel ||
             CurrentCuiPropertyInspection() is not { CanvasResizeSize: { } size } inspection ||
             _cuiPreviewLastValid?.Document is not { } document || ProposedCanvasSize() is not null ||
             !DeveloperCuiPropertyEditor.IsValidCanvasDimension(_canvasSizeWidth) ||
@@ -75,7 +76,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var top = PickCuiPreviewComponent(scene, overlay, handle.Center, _ => true);
         if (top is null || !ReferenceEquals(top, item) && !top.GetVisualAncestors().Any(ancestor => ReferenceEquals(ancestor, item)))
             return null;
-        return new(inspection, item, cell, panel, center, size, itemFrame, panelFrame, handle);
+        return new(inspection, item, cell, panel, center, size, itemFrame, panelFrame, handle,
+            overlay.Bounds.Size, topLevel.ClientSize);
     }
 
     private static bool HasManagedCanvasGeometry(string name) =>
