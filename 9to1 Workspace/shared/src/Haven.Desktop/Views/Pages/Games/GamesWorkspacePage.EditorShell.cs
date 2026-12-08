@@ -982,7 +982,9 @@ internal sealed partial class GamesWorkspacePage
             _selectedSceneNode = _sceneDocument?.Nodes.FirstOrDefault()?.NodePath;
         _inspectorIdentity = null;
         PresentAuthoring(); PresentSource();
-        Label("status", message + " Save scene to publish it.");
+        Label("status", message + (HasDirtySource
+            ? " Save scene to keep these changes."
+            : " The scene matches the saved version."));
     }
 
     private void QueueLiveEdit(string key)
