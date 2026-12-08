@@ -771,7 +771,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents-create-level"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
         var path = Control<TextBox>(page, "scene-create-path");
-        Assert.Equal("levels/new_level.tscn", path.Text);
+        Assert.Equal("levels/new_scene.tscn", path.Text);
 
         // The Create scene action shares the panel's second row with lighting.
         // Hit-test it as a real pointer target rather than invoking the action.
@@ -781,9 +781,9 @@ public sealed class GamesWorkspaceSprintTests
             "The Create scene action is painted but not reachable; hit " + Describe(hit));
         mount.Click(create);
         await SettleActionsAsync(page, mount, token);
-        Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_level.tscn")));
+        Assert.True(File.Exists(Path.Combine(rig.Project, "levels", "new_scene.tscn")));
         await page.ActAsync("contents"); mount.Refresh();
-        Assert.Equal("new_level.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
+        Assert.Equal("new_scene.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
 
         // The suggestion is only a prefill: replacing it with another bare name
         // must still create in the folder the owner is browsing, not at the root.
@@ -1334,7 +1334,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents"); mount.Refresh();
         await page.ActAsync("contents-new-scene"); mount.Refresh();
         Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
-        Assert.Equal("art/New folder/new_level.tscn", Control<TextBox>(page, "scene-create-path").Text);
+        Assert.Equal("art/New folder/new_scene.tscn", Control<TextBox>(page, "scene-create-path").Text);
     }
 
     [AvaloniaFact]
