@@ -818,8 +818,10 @@ internal sealed partial class GamesWorkspacePage
     private void PresentScriptAttachmentAction()
     {
         var node = SelectedSceneNode();
-        var hasScript = node?.Property("script") is { } script && script.RawValue.Trim() != "null";
-        ((Button)_controls["attach-script"]).Content = hasScript ? "Replace C# script" : "Attach C# script";
+        var hasScript = node?.ScriptPath is not null
+            || node?.Property("script") is { } script && script.RawValue.Trim() != "null";
+        CuiPropertyPresentation.Set(_controls["attach-script"], "Content",
+            hasScript ? "Replace C# script" : "Attach C# script", CuiPropertyLevel.Instance, "Games", order: 2);
         Enabled("attach-script", _scriptAttachmentTarget is not null && _initialized && !_busy
             && !_loadingProject && !_retiring && !IsPreview && CanAttachCsharpTo(node)
             && Select("attachment-script").SelectedItem is FileChoice choice && IsProjectCsharpScript(choice.File));
