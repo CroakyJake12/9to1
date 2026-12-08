@@ -9,7 +9,7 @@ public sealed class DeveloperCuiPropertyEditorTests
     [Fact]
     public void Canvas_Text_insertion_preserves_source_and_uses_implicit_position_until_first_drag()
     {
-        const string prefix = "<Cui>\r\n<Page><Container Type='Vertical Stack'><Container id='canvas' Type='Canvas'>\r\n" +
+        const string prefix = "<Cui>\r\n<Page><Container Type='Vertical Stack'><Container id='canvas' type='Canvas'>\r\n" +
             "<!-- preserve this fake close </Container> -->\r\n<Text id='keep' text='keep' Position='25, 30' />\r\n";
         const string suffix = "</Container></Container></Page></Cui>";
         var original = prefix + suffix;

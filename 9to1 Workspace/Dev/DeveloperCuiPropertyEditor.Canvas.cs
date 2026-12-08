@@ -20,8 +20,7 @@ public static partial class DeveloperCuiPropertyEditor
             document.Imports.Count != 0 || document.Styles.Count != 0 || document.Templates.Count != 0)
             return false;
         var parent = Descendants(document.Components).SingleOrDefault(parent => parent.Children.Contains(component));
-        if (parent is null || !parent.Type.Equals("Container", StringComparison.OrdinalIgnoreCase) ||
-            !parent.TryGetLiteralAttribute("Type", out var layout) || layout != "Canvas") return false;
+        if (parent is null || !IsLiteralCanvas(parent)) return false;
         if (target.AncestorsAndSelf().Any(element => element.Name.Namespace != XNamespace.None ||
             element.Name.LocalName is not ("Cui" or "Page" or "Container" or "Text")) ||
             component.Condition is not null || component.IsDefinition || component.Repeat is not null ||
