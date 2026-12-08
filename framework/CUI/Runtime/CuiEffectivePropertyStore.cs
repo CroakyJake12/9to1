@@ -59,15 +59,20 @@ public sealed class CuiEffectivePropertyStore
     public void RemoveSource(CuiPropertyLevel level, string source)
     { foreach (var name in _properties.Keys.ToArray()) Remove(name, level, source); }
 
-    public CuiEffectiveProperty Resolve(string name)
+    public CuiEffectiveProperty Resolve(string name) => ResolveExcluding(name, null);
+
+    internal CuiEffectiveProperty ResolveExcluding(string name, string? excludedOverlay)
     {
         if (!_properties.TryGetValue(name, out var property)) throw new KeyNotFoundException($"CUI property '{name}' is not registered.");
         Declaration? winner = null;
         foreach (var candidate in property.Values.Values)
+        {
+            if (candidate.Level == CuiPropertyLevel.Overlay && candidate.Source == excludedOverlay) continue;
             if (winner is null || candidate.Level > winner.Level ||
                 candidate.Level == winner.Level && (candidate.Order > winner.Order ||
                 candidate.Order == winner.Order && candidate.Sequence > winner.Sequence))
                 winner = candidate;
+        }
         // Register installs an undeletable built-in declaration, so a property
         // always has a winner. Avoid allocating sorting iterators on each read.
         return new(name, property.Type, winner!.Value, winner.Level, winner.Source, winner.Order);

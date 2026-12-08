@@ -87,9 +87,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
             // Resolve both points before revealing the rail, which can reflow the canvas.
-            var id = Pick(press.Position);
-            var onto = drag ? Pick(end) : null;
-            if (id is null || (drag && (onto is null || onto == id))) return;
+            var picked = Pick(press.Position);
+            var direct = drag ? CanvasItem(picked) : null;
+            var id = (direct?.Item ?? picked)?.Name;
+            var onto = drag && direct is null ? Pick(end)?.Name : null;
+            if (id is null || !ids.ContainsKey(id) || (drag && direct is null && (onto is null || onto == id))) return;
+            Point? positionDelta = null;
+            if (direct is { } canvas && canvas.Panel.Bounds.Width > 0 && canvas.Panel.Bounds.Height > 0 &&
+                overlay.TranslatePoint(press.Position, canvas.Panel) is { } start &&
+                overlay.TranslatePoint(end, canvas.Panel) is { } stop && new Rect(canvas.Panel.Bounds.Size).Contains(stop))
+                positionDelta = new Point((stop.X - start.X) * 100 / canvas.Panel.Bounds.Width,
+                    (stop.Y - start.Y) * 100 / canvas.Panel.Bounds.Height);
+            if (direct is not null && positionDelta is null) return;
             if (!_draftPreviewShowComponents)
                 await DispatchWorkbenchLayout("dev.preview.components", token);
             if (CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
@@ -98,6 +107,20 @@ public sealed partial class DeveloperProjectWorkbenchPage
             await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", ids[id]), token);
             if (!drag || CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
                 CurrentCuiPropertyInspection() is not { } selected || selected.AuthoredId != id) return;
+            if (positionDelta is { } delta)
+            {
+                var propertyIndex = Enumerable.Range(0, Math.Min(100, selected.Properties.Count))
+                    .SingleOrDefault(index => selected.Properties[index] is { CanEdit: true } property &&
+                        property.Name.Equals("Position", StringComparison.OrdinalIgnoreCase), -1);
+                if (propertyIndex < 0 || !CuiCanvasCoordinates.TryParse(selected.Properties[propertyIndex].Value, out var anchor)) return;
+                await SelectCuiProperty(PropertyKey(selected, propertyIndex));
+                var x = Math.Clamp(anchor.X + delta.X, 0, 100);
+                var y = Math.Clamp(anchor.Y + delta.Y, 0, 100);
+                TrySetValue("CuiPropertyDraftValue", FormattableString.Invariant($"{x:0.###}, {y:0.###}"));
+                if (IsActionAvailable("dev.change-cui-property") == true)
+                    await DispatchAsync("dev.change-cui-property", null, token);
+                return;
+            }
             // Only a drop on the exact adjacent movable Text qualifies. The existing
             // move command still validates the entire draft and keeps undo/source sync.
             var move = onto == selected.PreviousMovableTextId ? "dev.move-cui-text-up" :
@@ -105,11 +128,19 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (move is not null && IsActionAvailable(move) == true)
                 await DispatchAsync(move, null, token);
 
-            string? Pick(Point point) => press.Scene.GetVisualDescendants().OfType<Control>().Prepend(press.Scene).Reverse()
+            (Control Item, CuiRelativeCanvasPanel Panel)? CanvasItem(Control? hit)
+            {
+                for (var item = hit; item is not null; item = item.GetVisualAncestors().OfType<Control>().FirstOrDefault())
+                    if (item.GetVisualParent() is Border cell && cell.GetVisualParent() is CuiRelativeCanvasPanel panel)
+                        return (item, panel);
+                return null;
+            }
+
+            Control? Pick(Point point) => press.Scene.GetVisualDescendants().OfType<Control>().Prepend(press.Scene).Reverse()
                 .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && ids.ContainsKey(name) &&
                     ContainsCanvasPoint(overlay, candidate, point) &&
                     candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
-                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, point)))?.Name;
+                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, point)));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI canvas gesture failed: {0}", error); }
@@ -136,6 +167,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewCanDragSelectedText" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
                 CurrentCuiPropertyInspection() is { } pickedText &&
                 (pickedText.PreviousMovableTextId is not null || pickedText.NextMovableTextId is not null),
+            "CuiDraftPreviewCanDragCanvasItem" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
+                CurrentCuiPropertyInspection()?.Properties.Any(property => property.CanEdit &&
+                    property.Name.Equals("Position", StringComparison.OrdinalIgnoreCase)) == true,
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."

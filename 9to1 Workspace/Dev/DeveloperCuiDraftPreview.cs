@@ -31,7 +31,7 @@ public static class DeveloperCuiDraftPreviewCompiler
         "id", "Type", "text", "width", "height", "min-width", "min-height", "max-width", "max-height",
         "margin", "padding", "CellGap", "font-size", "font-family", "font-weight", "font-style",
         "text-wrapping", "text-alignment", "horizontal-alignment", "vertical-alignment",
-        "foreground", "background", "border-brush", "border-thickness", "corner-radius", "accessible-name"
+        "Position", "position", "OverlapEvent", "overlap-event", "OverlapEffect", "overlap-effect", "MinPadding", "MaxPadding", "MinMargin", "MaxMargin", "min-padding", "max-padding", "min-margin", "max-margin", "foreground", "background", "border-brush", "border-thickness", "corner-radius", "accessible-name"
     };
     // This reads only the installed maintained compiler's own immutable module, never project
     // paths. The actual binary hash identifies the producer of the generated V2 artifact.
@@ -130,8 +130,8 @@ public static class DeveloperCuiDraftPreviewCompiler
     private static void ValidateLiteral(string element, string name, string value)
     {
         var property = name.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
-        if (property == "type" && (element != "Container" || value is not ("Vertical Stack" or "Horizontal Stack" or "Wrap")))
-            throw new NotSupportedException("Preview Container Type supports Vertical Stack, Horizontal Stack and Wrap only.");
+        if (property == "type" && (element != "Container" || value is not ("Vertical Stack" or "Horizontal Stack" or "Wrap" or "Canvas")))
+            throw new NotSupportedException("Preview Container Type supports Vertical Stack, Horizontal Stack, Wrap and Canvas only.");
         if (property == "fontfamily" && value != "monospace")
             throw new NotSupportedException("Preview supports only the literal monospace font family; omit FontFamily to use the host font.");
         if (property is "foreground" or "background" or "borderbrush")
@@ -139,10 +139,10 @@ public static class DeveloperCuiDraftPreviewCompiler
             if (!(value.Length is 7 or 9 && value[0] == '#' && value.AsSpan(1).ToString().All(Uri.IsHexDigit)))
                 throw new NotSupportedException("Preview colours must be literal #RRGGBB or #AARRGGBB, without resources or media.");
         }
-        if (property is "width" or "height" or "minwidth" or "minheight" or "maxwidth" or "maxheight" or "fontsize" or "cellgap" or "cornerradius" or "margin" or "padding" or "borderthickness")
+        if (property is "width" or "height" or "minwidth" or "minheight" or "maxwidth" or "maxheight" or "fontsize" or "cellgap" or "cornerradius" or "margin" or "padding" or "minpadding" or "maxpadding" or "minmargin" or "maxmargin" or "borderthickness")
         {
             var pieces = value.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
-            var multiple = property is "margin" or "padding" or "borderthickness" or "cornerradius";
+            var multiple = property is "margin" or "padding" or "minpadding" or "maxpadding" or "minmargin" or "maxmargin" or "borderthickness" or "cornerradius";
             if (pieces.Length is < 1 or > 4 || !multiple && pieces.Length != 1 || pieces.Any(piece => !double.TryParse(piece, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number) || number < 0 || number > 4096))
                 throw new NotSupportedException("Preview layout values must be finite literal numbers between 0 and 4096.");
@@ -151,6 +151,8 @@ public static class DeveloperCuiDraftPreviewCompiler
         }
         var supported = property switch
         {
+            "position" => CuiCanvasCoordinates.TryParse(value, out _),
+            "overlapevent" or "overlapeffect" => value is "Share" or "Squash" or "Stretch" or "Hide",
             "fontweight" => value is "Thin" or "ExtraLight" or "Light" or "Normal" or "Medium" or "SemiBold" or "Bold" or "ExtraBold" or "Black",
             "fontstyle" => value is "Normal" or "Italic" or "Oblique",
             "textwrapping" => value is "NoWrap" or "Wrap" or "WrapWithOverflow",

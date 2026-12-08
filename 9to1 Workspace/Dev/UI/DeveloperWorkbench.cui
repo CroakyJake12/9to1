@@ -308,6 +308,8 @@
                 </Container>
                 <Container id="dev-static-preview-properties" Type="Vertical Stack" CellGap="8" IsVisible="{Binding CuiInspectorHasSelection}">
                   <Text Text="{Binding CuiInspectorHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Drag this item anywhere within its Canvas."
+                        TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CuiInspectorCanReorderText}">
             <Button id="dev-move-cui-text-up" action="dev.move-cui-text-up" content="Move up" IsVisible="{Binding CanMoveCuiTextUp}" Interactive="{Binding CanMoveCuiTextUp}" />
             <Button id="dev-move-cui-text-down" action="dev.move-cui-text-down" content="Move down" IsVisible="{Binding CanMoveCuiTextDown}" Interactive="{Binding CanMoveCuiTextDown}" />

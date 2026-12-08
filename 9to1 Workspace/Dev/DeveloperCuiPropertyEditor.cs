@@ -162,13 +162,15 @@ public static partial class DeveloperCuiPropertyEditor
     }
 
     private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property, string value) =>
-        property.Name == "Padding" && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
+        property.Name == "Position" ? CuiCanvasCoordinates.TryParse(value, out _)
+        : property.Name == "Padding" && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
         : property.LanguageType == "brush" ? OpaqueColour(value)
         : property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
     private static bool ValidLiteral(CuiRuntimePropertyDescriptor property, string value) => property.AllowedValues.Count > 0 ? property.AllowedValues.Contains(value) : property.LanguageType switch
     {
         "brush" => OpaqueColour(value),
         "thickness" when property.Name == "Padding" => TryParsePadding(value, out _),
+        "text" when property.Name == "Position" => CuiCanvasCoordinates.TryParse(value, out _),
         "text" or "content" => true,
         "boolean" => bool.TryParse(value, out _),
         "integer" => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
