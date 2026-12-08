@@ -732,7 +732,7 @@ internal sealed partial class GamesWorkspacePage
                 // because the level type and lighting are explicit owner choices.
                 if (!HasDirtySource && _project is not null)
                 {
-                    var relative = UniqueContentsPath("new_level", ".tscn", underscore: true);
+                    var relative = UniqueContentsPath("new_scene", ".tscn", underscore: true);
                     var folder = _contentsFolder;
                     var file = folder is { Length: > 0 } current
                         && relative.StartsWith(current + "/", StringComparison.Ordinal)
