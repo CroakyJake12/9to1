@@ -103,6 +103,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private IReadOnlyList<DeveloperProjectTreeEntry>? _projectEntries;
     private IReadOnlyList<DeveloperProjectTreeEntry> _projectDirectoryEntries = [];
     private readonly HashSet<string> _collapsedProjectFolders = new(StringComparer.Ordinal);
+    private string? _projectGeneratedCacheRoot;
+    private bool _projectGeneratedCacheRevealed;
     private int _projectEntryPage;
     private sealed record ProjectEntryItem(string SelectionKey, string Name, string AccessibleName, bool CanOpen, string Indent);
     [ThreadStatic] private static List<DeveloperProjectWorkbenchPage>? _sourceCallbacks;
@@ -484,11 +486,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "ProjectEntries" => ProjectFolderEntries().Skip(_projectEntryPage * ProjectExplorerPageSize).Take(ProjectExplorerPageSize)
                     .Select(entry =>
                     {
-                        var collapsed = _collapsedProjectFolders.Contains(entry.RelativePath);
+                        var collapsed = IsProjectFolderCollapsed(entry.RelativePath);
+                        var generated = IsProjectGeneratedCache(entry.RelativePath);
                         var depth = entry.RelativePath.Count(character => character == '/');
-                        var label = (entry.IsDirectory ? (collapsed ? "▸ " : "▾ ") : "") + entry.Name;
+                        var label = (entry.IsDirectory ? (collapsed ? "▸ " : "▾ ") : "") + entry.Name
+                            + (generated ? " (generated)" : "");
                         var indent = $"{Math.Min(depth, 10) * 10 + (entry.IsDirectory ? 0 : 10)} 0 0 0";
                         return new ProjectEntryItem(entry.SelectionKey, label, entry.RelativePath +
+                            (generated ? ", generated Godot files" : "") +
                             (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, indent);
                     }).ToArray(),
                 "ProjectFolder" => "Project files",
@@ -649,7 +654,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.search-next-page") return _manualReader is not null &&
                 _structuredSearch is { HasMore: true, SourceRevisionSha256: not null } page && page.Project == _project.Reference;
             if (command == "dev.open-search-result") return _manualReader is not null && _structuredSearch?.Project == _project.Reference && _searchMatches.Count > 0;
-            if (command == "dev.project-folder-up") return _projectEntries is not null && _collapsedProjectFolders.Count > 0;
+            if (command == "dev.project-folder-up") return _projectEntries is not null &&
+                (_collapsedProjectFolders.Count > 0 || _projectGeneratedCacheRoot is not null && !_projectGeneratedCacheRevealed);
             if (command == "dev.project-entries-previous") return _projectEntries is not null && _projectEntryPage > 0;
             if (command == "dev.project-entries-next") return _projectEntries is not null &&
                 ProjectFolderEntries().Count() > (_projectEntryPage + 1) * ProjectExplorerPageSize;
@@ -1194,6 +1200,21 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
 
     private IEnumerable<DeveloperProjectTreeEntry> ProjectFolderEntries() => _projectDirectoryEntries;
+    // A presentation rule over actual authorized observations: collapse the whole
+    // exact root Godot cache, not arbitrary author directories named bin/obj/temp.
+    // Keep the original manifest intact for Find, explicit open and normal folder expansion.
+    private static string? IdentifyGeneratedProjectCache(IReadOnlyList<DeveloperProjectTreeEntry> entries)
+    {
+        const string godotCache = ".godot";
+        return entries.Any(entry => !entry.IsDirectory && entry.RelativePath == "project.godot") &&
+            entries.Any(entry => entry.IsDirectory && entry.RelativePath == godotCache)
+            ? godotCache : null;
+    }
+
+    private bool IsProjectGeneratedCache(string path) => StringComparer.Ordinal.Equals(path, _projectGeneratedCacheRoot);
+    private bool IsProjectFolderCollapsed(string path) => IsProjectGeneratedCache(path)
+        ? !_projectGeneratedCacheRevealed : _collapsedProjectFolders.Contains(path);
+
     private void RebuildProjectFolderEntries()
     {
         var byParent = (_projectEntries ?? []).ToLookup(entry => entry.ParentPath, StringComparer.Ordinal);
@@ -1201,10 +1222,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         void Visit(string parent)
         {
             foreach (var entry in byParent[parent].OrderByDescending(entry => entry.IsDirectory)
+                .ThenBy(entry => IsProjectGeneratedCache(entry.RelativePath))
                 .ThenBy(entry => entry.Name, StringComparer.Ordinal))
             {
                 visible.Add(entry);
-                if (entry.IsDirectory && !_collapsedProjectFolders.Contains(entry.RelativePath)) Visit(entry.RelativePath);
+                if (entry.IsDirectory && !IsProjectFolderCollapsed(entry.RelativePath)) Visit(entry.RelativePath);
             }
         }
         Visit("");
@@ -1216,6 +1238,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _fileNavigationObservation = null;
         _fileNavigationStatus = "The file list changed. Find files again.";
         _projectEntries = entries;
+        var generatedCache = IdentifyGeneratedProjectCache(entries);
+        if (!StringComparer.Ordinal.Equals(_projectGeneratedCacheRoot, generatedCache))
+        {
+            _projectGeneratedCacheRoot = generatedCache;
+            _projectGeneratedCacheRevealed = false;
+        }
         _collapsedProjectFolders.RemoveWhere(folder => !entries.Any(entry => entry.IsDirectory && entry.RelativePath == folder));
         _projectEntryPage = 0; RebuildProjectFolderEntries();
         _status = "Project files refreshed.";
@@ -1232,7 +1260,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     {
                         if (folder.Length != 0 && _projectEntries?.Any(entry => entry.IsDirectory && entry.RelativePath == folder) != true)
                             throw new InvalidOperationException("The project folder is no longer in this captured tree. Refresh project files.");
-                        if (folder.Length == 0) _collapsedProjectFolders.Clear();
+                        if (folder.Length == 0)
+                        {
+                            _collapsedProjectFolders.Clear();
+                            if (_projectGeneratedCacheRoot is not null) _projectGeneratedCacheRevealed = true;
+                        }
+                        else if (IsProjectGeneratedCache(folder)) _projectGeneratedCacheRevealed = !_projectGeneratedCacheRevealed;
                         else if (!_collapsedProjectFolders.Add(folder)) _collapsedProjectFolders.Remove(folder);
                         RebuildProjectFolderEntries();
                         _projectEntryPage = Math.Min(_projectEntryPage, Math.Max(0, (_projectDirectoryEntries.Count - 1) / ProjectExplorerPageSize));
