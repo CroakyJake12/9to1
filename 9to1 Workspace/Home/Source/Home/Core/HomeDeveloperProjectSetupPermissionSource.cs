@@ -65,6 +65,8 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
         CancellationToken token, Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
     {
         ArgumentNullException.ThrowIfNull(intent); ArgumentNullException.ThrowIfNull(capture);
+        if (intent.Mode == DeveloperProjectSetupMode.RegisterExistingRootOnly)
+            throw new UnauthorizedAccessException("Root-only registration cannot use a captured-source setup claim.");
         DemandExternalOriginalSetupJoin();
         lock (_gate)
         {
