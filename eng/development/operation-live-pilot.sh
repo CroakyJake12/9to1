@@ -12,6 +12,36 @@ pinned_chromium_manifest() {
         [[ "$(sha256sum <"$1")" == "$chromium_manifest_sha  -" ]]
 }
 repo=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
+# These Home surfaces are loose CUI files loaded from AppContext.BaseDirectory.
+# Check Git blobs, not the current worktree or copy mtimes. Assembly ownership
+# and native visual acceptance are separate parts of the release check.
+verify_home_cui_assets() {
+    local stage=$1 revision=$2 name asset
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] &&
+        git -C "$repo" cat-file -e "$revision^{commit}" 2>/dev/null ||
+        { printf >&2 'Expected an exact tracked preview commit.\n'; return 2; }
+    if [[ -e "$stage/preview-source-commit.txt" || -L "$stage/preview-source-commit.txt" ]]; then
+        [[ -f "$stage/preview-source-commit.txt" && ! -L "$stage/preview-source-commit.txt" &&
+            "$(cat "$stage/preview-source-commit.txt")" == "$revision" ]] ||
+            { printf >&2 'The preview stamp does not match the requested commit.\n'; return 2; }
+    fi
+    for name in Home.cui ModelPicker.cui Onboarding.cui; do
+        asset="$stage/UI/$name"
+        if [[ -L "$stage/UI" || ! -f "$asset" || -L "$asset" ]] ||
+            ! git -C "$repo" cat-file blob "$revision:9to1 Workspace/Home/UI/$name" 2>/dev/null | cmp -s - "$asset"; then
+            printf >&2 'Preview UI/%s does not match commit %.12s. Rebuild from that commit into a fresh publish directory.\n' "$name" "$revision"
+            return 2
+        fi
+    done
+}
+# Read-only preflight, usable before recording the stamp or promoting the build.
+if [[ "${1:-}" == verify-assets ]]; then
+    [[ $# -eq 3 ]] || { printf >&2 'Usage: %s verify-assets PUBLISH_DIRECTORY FULL_COMMIT\n' "$0"; exit 2; }
+    stage=$(realpath -e -- "$2")
+    verify_home_cui_assets "$stage" "$3"
+    printf 'Verified three loose Home CUI assets for %.12s.\n' "$3"
+    exit 0
+fi
 base="${XDG_STATE_HOME:-$owner_home/.local/state}/9to1-live-pilot"
 profile="$base/profile"
 dedicated_root="$base/files"
@@ -90,6 +120,12 @@ case "${1:-paths}" in
         [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { printf >&2 'Run this from a graphical desktop terminal.\n'; exit 2; }
         stage=$(realpath -e -- "$2")
         [[ -x "$stage/Haven" && -f "$stage/Haven.deps.json" ]] || { printf >&2 'Expected a verified opt-in Haven publish, not the installed application.\n'; exit 2; }
+        stamp="$stage/preview-source-commit.txt"
+        if [[ -e "$stamp" || -L "$stamp" ]]; then
+            [[ -f "$stamp" && ! -L "$stamp" ]] ||
+                { printf >&2 'Invalid preview source stamp.\n'; exit 2; }
+            verify_home_cui_assets "$stage" "$(cat "$stamp")"
+        fi
         [[ -d "$owner_home/.dotnet" ]] || { printf >&2 'The local .NET runtime at ~/.dotnet is unavailable.\n'; exit 2; }
         exec 9>"$base/session.lock"
         flock -n 9 || { printf >&2 'A pilot is already open for this profile.\n'; exit 2; }
@@ -102,7 +138,7 @@ case "${1:-paths}" in
         exec env -i PATH=/usr/bin:/bin LANG="${LANG:-C.UTF-8}"             HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache"             XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"             XAUTHORITY="${XAUTHORITY:-$owner_home/.Xauthority}" DBUS_SESSION_BUS_ADDRESS="unix:path=$base/no-host-session-bus"             DOTNET_ROOT="$owner_home/.dotnet" HAVEN_OPERATION_LIVE_SOURCE="$project/$relative"             "${chromium_env[@]}"             "$stage/Haven"
         ;;
     *)
-        printf >&2 'Use paths, seed, stage-chromium, or launch.\n'
+        printf >&2 'Use paths, seed, stage-chromium, verify-assets, or launch.\n'
         exit 2
         ;;
 esac
