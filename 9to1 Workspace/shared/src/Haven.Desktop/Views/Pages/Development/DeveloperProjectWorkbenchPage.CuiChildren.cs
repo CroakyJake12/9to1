@@ -52,7 +52,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiNewTextValue" => AddingStack ? _cuiNewStackText : _cuiNewTextValue,
             "CuiNewCanvasWidth" => _cuiNewCanvasWidth,
             "CuiNewCanvasHeight" => _cuiNewCanvasHeight,
-            "CuiChildFormLabel" => AddingCanvas ? "Add a Canvas" : AddingStack ? "Add a Vertical Stack" : "Add a Text child",
+            "CuiChildFormLabel" => ShowsCuiChildForm && CurrentCuiPropertyInspection() is { } parent
+                ? (AddingCanvas ? "Add Canvas to " : AddingStack ? "Add Stack to " : "Add Text to ") + parent.AuthoredId
+                : "Add a component",
             "CuiChildIdPlaceholder" => AddingCanvas ? "new-canvas" : AddingStack ? "new-stack" : "new-text",
             "CuiChildIdAccessibleName" => AddingCanvas ? "Unique ID for the new Canvas" : AddingStack ? "Unique ID for the new Vertical Stack" : "Unique ID for the new Text component",
             "CuiChildTextAccessibleName" => AddingStack ? "Visible starter text for the new Vertical Stack" : "Fixed text for the new component",

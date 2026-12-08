@@ -332,6 +332,7 @@
                 </Container>
                 <Container Type="Vertical Stack" Row="1" MinHeight="0" CellGap="8" VerticalScrolling="True"
                            IsVisible="{Binding CuiDraftPreviewShowAdd}" AccessibleName="{Binding CuiChildFormLabel}">
+                  <Text Text="{Binding CuiChildFormLabel}" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" />
                   <Input id="dev-cui-new-text-id" Type="Text" Value="{Binding CuiNewTextId}" PlaceholderText="{Binding CuiChildIdPlaceholder}"
                          AccessibleName="{Binding CuiChildIdAccessibleName}" Interactive="{Binding CanEditCuiChildForm}"
                          FocusRequested="{Binding CuiDraftPreviewShowAdd}" SelectOnFocusRequest="True" />

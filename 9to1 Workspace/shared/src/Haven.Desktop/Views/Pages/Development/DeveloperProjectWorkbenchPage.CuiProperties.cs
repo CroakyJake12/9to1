@@ -17,7 +17,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private DeveloperCuiInspectableProperty? SelectedCuiProperty() => CurrentCuiPropertyInspection()?.Properties.SingleOrDefault(property => property.Name == _cuiPropertyName);
     private void SetCuiPropertyInspection(Guid tabId, Guid analysisId, DeveloperCuiPropertyInspection? inspection)
     {
-        if (_draftPreviewShowTextTools && !AddingText && (tabId != _cuiPropertyTabId ||
+        // Keep all Add forms tied to the exact component and source that opened them.
+        if (_draftPreviewShowTextTools && (tabId != _cuiPropertyTabId ||
             !StringComparer.Ordinal.Equals(inspection?.AuthoredId, _cuiPropertyInspection?.AuthoredId) ||
             !StringComparer.Ordinal.Equals(inspection?.ContentSha256, _cuiPropertyInspection?.ContentSha256)))
         {
