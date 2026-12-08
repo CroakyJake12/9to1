@@ -18,6 +18,10 @@
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HavenOS.Dev.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\framework\CUI\Core\CakeOS.Cui.Core.csproj" />
     <!--
       CUI Runtime supplies the compiled-artifact admission contracts the Dev document loader uses
