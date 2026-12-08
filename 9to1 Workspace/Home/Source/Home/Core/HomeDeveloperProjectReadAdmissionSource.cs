@@ -94,6 +94,17 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         return AcquireCore(selection, actualDescriptor, token, presentReview, allowDeclinedOutcome: false).RequiredOriginalAcquisition;
     }
 
+    /// <summary>Optional restored Explorer READ, with the same exact registered admission.
+    /// Only the matching explicit Home denial may settle without a read capability.</summary>
+    public Task<IDeveloperProjectOriginalReadAdmission?> TryAcquireRestoredExplorerReadAsync(
+        IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor actualDescriptor,
+        CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(actualDescriptor);
+        ArgumentNullException.ThrowIfNull(presentReview);
+        return AcquireCore(selection, actualDescriptor, token, presentReview, allowDeclinedOutcome: true).OriginalAcquisition;
+    }
+
     private Read AcquireCore(IDeveloperProjectOriginalReadSelection selection,
         IDeveloperOriginalRegisteredProjectDescriptor? descriptor, CancellationToken token,
         Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
@@ -243,13 +254,15 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                     await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                     observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.ObservePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
                 }
-                if (allowDeclinedOutcome && registeredDescriptor is null &&
+                if (allowDeclinedOutcome &&
                     observed is { State: HomePreparedReviewState.RequestObserved,
                         Request: { State: HomePermissionRequestState.Denied, ResultCode: "HOME_PERMISSION_DENIED" } denied }
                     && string.Equals(denied.RequestId, _review.RequestId, StringComparison.Ordinal))
                 {
                     // This exact durable decision is a terminal permission outcome, not a
                     // failed driver. Join its successful null result on close, with no grant.
+                    _stop.Token.ThrowIfCancellationRequested();
+                    DemandLive();
                     lock (_gate) _scopes = [];
                     return null;
                 }

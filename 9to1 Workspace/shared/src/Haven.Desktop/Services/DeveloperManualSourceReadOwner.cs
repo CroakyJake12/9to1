@@ -323,6 +323,25 @@ public sealed partial class DeveloperManualSourceReadOwner(
                 : home.AcquireOriginalAsync(selection, token, presentReview)).ConfigureAwait(false);
         }
         else throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        return await CaptureLeaseAsync(selection, admission, token).ConfigureAwait(false);
+    }
+
+    private async Task<ManualReadLease?> TryAcquireRestoredExplorerAsync(DeveloperResolvedProject project,
+        CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        var selection = await SelectRegisteredAsync(project, token).ConfigureAwait(false);
+        if (reads is not HomeDeveloperProjectReadAdmissionSource home)
+            throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+        if (!selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor))
+            return await AcquireAsync(selection, token, presentReview).ConfigureAwait(false);
+        var admission = await home.TryAcquireRestoredExplorerReadAsync(selection, descriptor, token, presentReview).ConfigureAwait(false);
+        return admission is null ? null : await CaptureLeaseAsync(selection, admission, token).ConfigureAwait(false);
+    }
+
+    private async Task<ManualReadLease> CaptureLeaseAsync(IDeveloperProjectOriginalReadSelection selection,
+        IDeveloperProjectOriginalReadAdmission admission, CancellationToken token)
+    {
         try
         {
             var capture = await selections.CaptureOriginalAsync(selection, admission, token).ConfigureAwait(false);

@@ -286,7 +286,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         {
             // Restore through exactly the same no-AI path as selecting this saved project.
             // The address supplies identity only; it does not replay template imports or commands.
-            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token, documentPath: _location.DocumentPath);
+            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token, documentPath: _location.DocumentPath,
+                restoredExplorer: _location.DocumentPath is null);
             return;
         }
 
@@ -374,7 +375,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     }
 
     private void PublishWorkbench(DeveloperProjectWorkbenchPage page, AppContentAddress address,
-        long generation, CancellationToken token)
+        long generation, CancellationToken token, bool restoredExplorer = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         DemandCurrentProjectOpen(generation, token);
@@ -408,7 +409,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         // The host persists the address observed from this same successful publication.
         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
         if (_presentSourceReview is { } presenter && _location.DocumentPath is null)
-            page.ArmOriginalExplorerAfterPublication(presenter);
+            page.ArmOriginalExplorerAfterPublication(presenter, restoredExplorer);
     }
 
     private void RetainWorkbench(DeveloperProjectWorkbenchPage page)
@@ -464,7 +465,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     }
 
     private async Task OpenExistingManualProjectCoreAsync(DeveloperProjectReference reference, CancellationToken caller,
-        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null)
+        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null, bool restoredExplorer = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         DemandAlive();
@@ -477,7 +478,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         var resolved = await ResolveAsync(reference, token);
         DemandCurrentProjectOpen(openGeneration, token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
-        var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template, documentPath);
+        var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template, documentPath, restoredExplorer);
         try { await RecordSuccessfulOpenAsync(BuildProjectStartIdentity.ForManual(reference), openedPage, token); }
         finally { if (_landing is { } landing) landing.Deactivate(); }
     }
@@ -508,7 +509,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     /// close; the published live page is set only after successful activation and swap.</summary>
     private async Task<DeveloperProjectWorkbenchPage> AcquireManualWorkbenchAsync(DeveloperResolvedProject resolved,
         AppContentAddress address, long openGeneration, CancellationToken token,
-        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null)
+        DeveloperProjectTemplateMaterialization? template = null, string? documentPath = null, bool restoredExplorer = false)
     {
         DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
@@ -572,7 +573,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
 #if HAVEN_OPERATION_LIVE
         await BindOperationLiveTestAsync(page, resolved, openGeneration, token);
 #endif
-        PublishWorkbench(page, address, openGeneration, token);
+        PublishWorkbench(page, address, openGeneration, token, restoredExplorer);
         return page;
     }
 

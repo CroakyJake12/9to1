@@ -1513,6 +1513,24 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     });
 
     [LinuxPublicationFact]
+    public Task Restored_Explorer_explicit_registered_READ_decline_yields_no_tree_and_drains_exact_original() => Run(async rig =>
+    {
+        var baseline = await File.ReadAllBytesAsync(rig.SeedPath, rig.Token);
+        var presented = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = rig.Keep(ProjectViewReader(rig).TryCaptureRestoredExplorerAsync(rig.Saved, rig.Token,
+            (id, _) => { presented.TrySetResult(id); return Task.CompletedTask; }));
+        var denied = await rig.DecideNextAsync(operation, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Decline);
+        Assert.Equal(denied.RequestId, await presented.Task.WaitAsync(rig.Token));
+        Assert.Null(await operation);
+        var observed = await rig.Keep(rig.Home.Permissions.ReadRequestObservationAsync(denied.RequestId, rig.Token));
+        Assert.Equal(HomePermissionRequestState.Denied, observed!.State);
+        Assert.Equal("HOME_PERMISSION_DENIED", observed.ResultCode);
+        Assert.False(await rig.Keep(rig.Home.Permissions.IsExecutionCurrentAsync(denied.RequestId, rig.Token)));
+        await rig.Keep(rig.Reads.CloseAndDrainOriginalReadsAsync());
+        Assert.Equal(baseline, await File.ReadAllBytesAsync(rig.SeedPath, rig.Token));
+    }, canonicalSavedProject: true);
+
+    [LinuxPublicationFact]
     public Task Manual_project_view_read_decline_returns_no_source_or_process_observation() => Run(async rig =>
     {
         var metadata = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);

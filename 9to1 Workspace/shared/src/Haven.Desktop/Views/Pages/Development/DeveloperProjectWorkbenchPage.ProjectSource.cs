@@ -12,15 +12,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private ProjectSourceObservation? _projectSource;
     private Func<string, CancellationToken, Task>? _presentOriginalProjectRead;
     private bool _originalExplorerStarted;
+    private bool _restoredExplorer;
     private string? _automaticExplorerStatus;
 
     // Only the actual Build session may arm this, after publishing its canonical workbench.
     // Wait for the genuine scene to mount so the exact Home prompt can be presented.
-    internal void ArmOriginalExplorerAfterPublication(Func<string, CancellationToken, Task> presenter)
+    internal void ArmOriginalExplorerAfterPublication(Func<string, CancellationToken, Task> presenter, bool restoredExplorer)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!_manual || _presentOriginalProjectRead is not null) return;
         _presentOriginalProjectRead = presenter;
+        _restoredExplorer = restoredExplorer;
         Loaded += OnOriginalExplorerLoaded;
         if (IsLoaded) Dispatcher.UIThread.Post(TryStartOriginalExplorer, DispatcherPriority.Loaded);
     }
@@ -49,11 +51,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 await PublishAsync(original, () => _automaticExplorerStatus = "Opening project files…").ConfigureAwait(false);
                 var project = await ResolveProjectAsync(original, scope.Token).ConfigureAwait(false);
-                var read = await InvokeOriginalSource(() =>
-                    _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), scope.Token, presenter)).ConfigureAwait(false);
+                DeveloperProjectViewRead? read = _restoredExplorer
+                    ? await InvokeOriginalSource(() => _manualReader!.TryCaptureRestoredExplorerAsync(project, scope.Token, presenter)).ConfigureAwait(false)
+                    : await InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
+                        project, Array.Empty<string>(), scope.Token, presenter)).ConfigureAwait(false);
                 await PublishAsync(original, () =>
                 {
-                    if (_project.Reference == project.Reference) PublishProjectSource(project, read);
+                    if (_project.Reference != project.Reference) return;
+                    if (read is not null) PublishProjectSource(project, read);
+                    else _automaticExplorerStatus = "Project files weren’t opened. Use Tools → Refresh Explorer to retry.";
                 }).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (scope.IsCancellationRequested)
