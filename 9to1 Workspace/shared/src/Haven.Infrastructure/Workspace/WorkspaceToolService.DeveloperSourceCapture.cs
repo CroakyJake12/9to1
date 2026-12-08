@@ -993,6 +993,7 @@ public sealed partial class WorkspaceToolService
                 capture.Closed = true;
             }
             try { actual.RootReadWitness?.RetireDirectoryPage(); } catch (Exception error) { AddOriginalErrors(errors, null, error); }
+            try { actual.RootReadWitness?.RetireExactFileTarget(); } catch (Exception error) { AddOriginalErrors(errors, null, error); }
             try { actual.Project?.Dispose(); } catch (Exception error) { AddOriginalErrors(errors, null, error); }
             try { actual.Root?.Dispose(); } catch (Exception error) { AddOriginalErrors(errors, null, error); }
             try { actual.WindowsRoot?.Dispose(); } catch (Exception error) { AddOriginalErrors(errors, null, error); }

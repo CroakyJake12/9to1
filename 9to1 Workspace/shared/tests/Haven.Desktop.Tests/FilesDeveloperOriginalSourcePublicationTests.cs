@@ -52,6 +52,58 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     public static bool UsesLinuxManualApprovalFixture => OperatingSystem.IsLinux();
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Exact_file_read_target_holds_metadata_without_following_aliases_or_accepting_changed_file()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
+        var file = Path.Combine(nested, "synthetic.cui");
+        const string source = "synthetic source";
+        await File.WriteAllTextAsync(file, source, rig.Token);
+        File.CreateSymbolicLink(Path.Combine(nested, "alias.cui"), file);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+
+        var alias = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Refused>(
+            await rig.Keep(root.PrepareExactFileReadTargetAsync("nested/alias.cui", rig.Token)));
+        Assert.Equal(DeveloperProjectExactFileTargetRefusal.UnavailableFile, alias.Reason);
+        var directory = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Refused>(
+            await rig.Keep(root.PrepareExactFileReadTargetAsync("nested", rig.Token)));
+        Assert.Equal(DeveloperProjectExactFileTargetRefusal.UnavailableFile, directory.Reason);
+        var exact = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Prepared>(
+            await rig.Keep(root.PrepareExactFileReadTargetAsync("nested/synthetic.cui", rig.Token))).Target;
+        Assert.Equal("nested/synthetic.cui", exact.RelativePath);
+        Assert.Equal((long)Encoding.UTF8.GetByteCount(source), exact.ObservedSizeBytes);
+        Assert.True(await rig.Keep(exact.IsOriginalVersionCurrentAsync(rig.Token)));
+
+        var competing = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Refused>(
+            await rig.Keep(root.PrepareExactFileReadTargetAsync("seed.txt", rig.Token)));
+        Assert.Equal(DeveloperProjectExactFileTargetRefusal.AnotherTargetHeld, competing.Reason);
+        await File.AppendAllTextAsync(file, "\nchanged", rig.Token);
+        Assert.False(await rig.Keep(exact.IsOriginalVersionCurrentAsync(rig.Token)));
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Exact_file_read_target_cannot_use_the_active_home_read_of_a_different_project()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var different = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "different-project")).FullName;
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var other = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, different, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+
+        await rig.RefusesAsync(() => rig.Selections.CaptureOriginalExistingRootReadAsync(other, read, rig.Token));
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+        var allowed = Assert.IsType<DeveloperProjectExactFileReadTargetResult.Prepared>(
+            await rig.Keep(root.PrepareExactFileReadTargetAsync("seed.txt", rig.Token)));
+        Assert.True(await rig.Keep(allowed.Target.IsOriginalVersionCurrentAsync(rig.Token)));
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_directory_pages_prove_order_and_show_symlinks_unavailable()
     {
         await using var rig = await Rig.CreateAsync();

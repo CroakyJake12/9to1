@@ -29,6 +29,12 @@ public interface IDeveloperProjectOriginalExistingRootRead : IAsyncDisposable
     Task<DeveloperProjectDirectoryMetadataResult> ReadDirectoryMetadataPageAsync(string relativeDirectory,
         IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken cancellationToken)
         => throw new NotSupportedException("The held native root cannot provide directory metadata pages.");
+    /// <summary>Prepares at most one exact file metadata witness under this live root READ.
+    /// The returned target is not an authorization to open a stream or disclose file bytes.
+    /// Future content READ needs its own Home claim on the SAME privately issued target.</summary>
+    Task<DeveloperProjectExactFileReadTargetResult> PrepareExactFileReadTargetAsync(string relativePath,
+        CancellationToken cancellationToken)
+        => throw new NotSupportedException("The held native root cannot prepare an exact file READ target.");
 }
 
 public interface IDeveloperProjectDirectoryMetadataCursor { }
@@ -47,6 +53,22 @@ public abstract record DeveloperProjectDirectoryMetadataResult
     public sealed record Refused(DeveloperProjectDirectoryMetadataRefusal Reason) : DeveloperProjectDirectoryMetadataResult;
 }
 public enum DeveloperProjectDirectoryMetadataRefusal { InvalidCursor, FolderChanged, UnavailableFolder, DirectoryLimit }
+
+/// <summary>Metadata only. Lifetime is owned by the original root READ; there is deliberately
+/// no public stream, handle, content method, write, or approval on this target.</summary>
+public interface IDeveloperProjectOriginalExactFileReadTarget
+{
+    string RelativePath { get; }
+    long ObservedSizeBytes { get; }
+    Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken);
+}
+public abstract record DeveloperProjectExactFileReadTargetResult
+{
+    private DeveloperProjectExactFileReadTargetResult() { }
+    public sealed record Prepared(IDeveloperProjectOriginalExactFileReadTarget Target) : DeveloperProjectExactFileReadTargetResult;
+    public sealed record Refused(DeveloperProjectExactFileTargetRefusal Reason) : DeveloperProjectExactFileReadTargetResult;
+}
+public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, UnavailableFile, ChangedFile }
 
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {

@@ -1,0 +1,130 @@
+using Haven.Application;
+using Microsoft.Win32.SafeHandles;
+
+namespace Haven.Infrastructure;
+
+public sealed partial class WorkspaceToolService
+{
+    private sealed partial class DeveloperCaptureSource
+    {
+        private sealed class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
+            string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
+        {
+            public RootRead Root => root;
+            public string RelativePath => relativePath;
+            public long ObservedSizeBytes => (long)version.Size;
+            public Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken) =>
+                owner.RevalidateExactFileTargetAsync(this, cancellationToken);
+            public bool HasOriginalVersion()
+            {
+                DemandLinuxDescriptorPath(metadata, full);
+                var current = ReadLinuxIdentity(metadata);
+                return ExactFileIsSupported(current) && version.SameReadVersion(current);
+            }
+            public void Retire() => metadata.Dispose();
+        }
+
+        private sealed partial class RootRead
+        {
+            internal ExactFileTarget? ExactTarget;
+            internal bool ExactTargetPreparing;
+
+            public Task<DeveloperProjectExactFileReadTargetResult> PrepareExactFileReadTargetAsync(string relativePath,
+                CancellationToken cancellationToken) => Owner.PrepareExactFileTargetAsync(this, relativePath, cancellationToken);
+
+            public void RetireExactFileTarget()
+            {
+                var target = ExactTarget;
+                ExactTarget = null;
+                target?.Retire();
+            }
+        }
+
+        private static bool ExactFileIsSupported(LinuxIdentity identity) =>
+            identity.IsRegular && identity.Links == 1 && identity.Size <= (ulong)DeveloperProjectSetupIntent.MaximumFileBytes;
+
+        private Task<DeveloperProjectExactFileReadTargetResult> PrepareExactFileTargetAsync(RootRead root,
+            string relativePath, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(relativePath);
+            if (relativePath.Length is 0 or > 2048 || Path.IsPathRooted(relativePath))
+                throw new ArgumentException("Select one safe project-relative file.", nameof(relativePath));
+            var parts = relativePath.Split('/');
+            if (parts.Length > 16 || parts.Any(part => !SafeLeaf(part)))
+                throw new ArgumentException("Select one safe project-relative file.", nameof(relativePath));
+            var physical = Require(root.Physical);
+            if (physical.WindowsRoot is not null)
+                throw new NotSupportedException("Exact file target metadata is not available on this native provider.");
+
+            return Start<DeveloperProjectExactFileReadTargetResult>(physical, async () =>
+            {
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(physical.RootReadWitness, root))
+                        throw new UnauthorizedAccessException("The original root READ does not own this file selection.");
+                    if (root.ExactTargetPreparing || root.ExactTarget is not null)
+                        return new DeveloperProjectExactFileReadTargetResult.Refused(DeveloperProjectExactFileTargetRefusal.AnotherTargetHeld);
+                    root.ExactTargetPreparing = true;
+                }
+                SafeFileHandle? metadata = null;
+                try
+                {
+                    await CheckRootReadAsync(physical, root.Logical, root.Admission, token).ConfigureAwait(false);
+                    var full = Path.Combine(physical.OriginalProjectRoot, relativePath);
+                    var target = Invoke(() => root.Admission.RunOriginalRead<ExactFileTarget?>(() =>
+                    {
+                        DemandCurrent(physical);
+                        try
+                        {
+                            // The rooted, no-symlink open is metadata-only. The descriptor
+                            // cannot be read as a stream and is never returned to a caller.
+                            metadata = OpenLinuxAt(physical.Project, relativePath, LinuxPath | LinuxCloseOnExec);
+                        }
+                        catch (Exception error) when (error is UnauthorizedAccessException or FileNotFoundException or
+                            System.ComponentModel.Win32Exception { NativeErrorCode: 20 })
+                        { return null; }
+                        DemandLinuxDescriptorPath(metadata, full);
+                        var identity = ReadLinuxIdentity(metadata);
+                        return ExactFileIsSupported(identity) ? new ExactFileTarget(this, root, relativePath, full, metadata, identity) : null;
+                    }, token));
+                    await CheckRootReadAsync(physical, root.Logical, root.Admission, token).ConfigureAwait(false);
+                    if (target is null)
+                        return new DeveloperProjectExactFileReadTargetResult.Refused(DeveloperProjectExactFileTargetRefusal.UnavailableFile);
+                    if (!Invoke(() => root.Admission.RunOriginalRead(target.HasOriginalVersion, token)))
+                        return new DeveloperProjectExactFileReadTargetResult.Refused(DeveloperProjectExactFileTargetRefusal.ChangedFile);
+                    lock (_gate)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (physical.Sealed || !ReferenceEquals(physical.RootReadWitness, root))
+                            throw new UnauthorizedAccessException("The original root READ retired before file target publication.");
+                        root.ExactTarget = target;
+                        metadata = null; // Only the exact original root drain now owns this descriptor.
+                    }
+                    return new DeveloperProjectExactFileReadTargetResult.Prepared(target);
+                }
+                finally
+                {
+                    try { metadata?.Dispose(); }
+                    finally { lock (_gate) root.ExactTargetPreparing = false; }
+                }
+            });
+        }
+
+        private Task<bool> RevalidateExactFileTargetAsync(ExactFileTarget witness, CancellationToken token)
+        {
+            var root = witness.Root;
+            var physical = Require(root.Physical);
+            return Start(physical, async () =>
+            {
+                lock (_gate)
+                    if (!ReferenceEquals(physical.RootReadWitness, root) || !ReferenceEquals(root.ExactTarget, witness))
+                        throw new UnauthorizedAccessException("The original root READ does not own this exact file target.");
+                await CheckRootReadAsync(physical, root.Logical, root.Admission, token).ConfigureAwait(false);
+                var before = Invoke(() => root.Admission.RunOriginalRead(witness.HasOriginalVersion, token));
+                await CheckRootReadAsync(physical, root.Logical, root.Admission, token).ConfigureAwait(false);
+                var after = Invoke(() => root.Admission.RunOriginalRead(witness.HasOriginalVersion, token));
+                return before && after;
+            });
+        }
+    }
+}
