@@ -27,6 +27,7 @@ internal sealed partial class GamesWorkspacePage
         _contentsListingRefreshQueued = true;
         Dispatcher.UIThread.Post(async () =>
         {
+            var newerChange = false;
             try
             {
                 if (_project is not { } current || !IsRetainedContents() || !IsAttachedToVisualTree()
@@ -42,6 +43,13 @@ internal sealed partial class GamesWorkspacePage
                 token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(_project, current) || revision != _sourceRevision || !IsRetainedContents()
                     || !IsEffectivelyVisible || _busy || _loadingProject || HasDirtySource) return;
+                // An accepted save/import raced this scan. Do not paint a listing
+                // we know may predate it; coalesce the observed invalidation.
+                if (_observeListingVersion(current.Root) != version)
+                {
+                    newerChange = true;
+                    return;
+                }
                 PublishRefreshedListing(refreshed, version);
                 PresentBrowsing();
                 PresentAuthoring();
@@ -53,7 +61,11 @@ internal sealed partial class GamesWorkspacePage
                 if (IsRetainedContents() && IsEffectivelyVisible)
                     Label("status", "Contents could not refresh: " + error.Message + " Use Refresh to try again.");
             }
-            finally { _contentsListingRefreshQueued = false; }
+            finally
+            {
+                _contentsListingRefreshQueued = false;
+                if (newerChange) ScheduleChangedContentsListing();
+            }
         }, DispatcherPriority.Background);
     }
 

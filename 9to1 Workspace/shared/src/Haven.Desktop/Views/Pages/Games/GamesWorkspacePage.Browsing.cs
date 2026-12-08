@@ -1049,11 +1049,14 @@ internal sealed partial class GamesWorkspacePage
                 if (_project!.Files.Any(existing => string.Equals(existing.RelativePath, relative, StringComparison.Ordinal))
                     || File.Exists(Path.Combine(project.Root, relative)))
                 { kept++; continue; }
-                try { imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token)); }
+                try
+                {
+                    imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token));
+                    _signalListingChange?.Invoke(project.Root);
+                }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
                 { firstFailure ??= error.Message; }
             }
-            if (imported.Count != 0) _signalListingChange?.Invoke(project.Root);
             await RefreshFilesAsync(token);
             PresentContentsFolders();
             var message = "Imported " + imported.Count + (imported.Count == 1 ? " file" : " files")
@@ -1110,11 +1113,14 @@ internal sealed partial class GamesWorkspacePage
             if (_project!.Files.Any(existing => string.Equals(existing.RelativePath, relative, StringComparison.Ordinal))
                 || File.Exists(Path.Combine(project.Root, relative)))
             { kept++; continue; }
-            try { imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token)); }
+            try
+            {
+                imported.Add(await FileOperations().ImportAssetAsync(project.Root, path, relative, token));
+                _signalListingChange?.Invoke(project.Root);
+            }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { firstFailure ??= error.Message; }
         }
-        if (imported.Count != 0) _signalListingChange?.Invoke(project.Root);
         await RefreshFilesAsync(token);
         PresentContentsFolders();
         var message = "Imported " + imported.Count + (imported.Count == 1 ? " dropped file" : " dropped files")

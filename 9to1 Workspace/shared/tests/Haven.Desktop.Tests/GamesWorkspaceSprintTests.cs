@@ -753,6 +753,64 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Retained_contents_on_return_reads_an_import_without_resetting_its_browse_state()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var versions = new GamesProjectListingChanges();
+        using var contents = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            observeListingVersion: root => versions.Version("test", root));
+        using var mount = new Mount(contents);
+        await contents.InitializeAsync(token);
+        await contents.OpenProjectAsync(rig.Project, token);
+        await contents.ActAsync("contents-view-list");
+        var search = Control<TextBox>(contents, "file-search");
+        var kind = Control<ComboBox>(contents, "file-kind");
+        var sort = Control<ComboBox>(contents, "file-sort");
+        var list = Control<SelectingItemsControl>(contents, "contents-list");
+        search.Text = "SPRITE";
+        kind.SelectedIndex = 5; // Media
+        sort.SelectedIndex = 1; // Name Z–A
+        mount.Refresh();
+        Assert.Contains("sprite.png", Assert.Single(list.Items.Cast<object>()).ToString());
+        Assert.Equal("sprite.png", Control<TextBlock>(contents, "contents-detail-name").Text);
+
+        using var writer = new GamesWorkspacePage(new Paths(Path.Combine(rig.Root, "writer-prefs")),
+            "test", _ => Task.CompletedTask, token, signalListingChange: root => versions.Changed("test", root));
+        await writer.InitializeAsync(token);
+        await writer.OpenProjectAsync(rig.Project, token);
+        var import = Path.Combine(rig.Root, "sprite-copy.png");
+        File.Copy(Path.Combine(rig.Project, "sprite.png"), import);
+        contents.IsVisible = false;
+        await writer.ImportDroppedFilesAsync([import], token);
+        contents.ScheduleChangedContentsListing();
+        mount.Refresh();
+        Assert.Single(list.Items.Cast<object>());
+        Assert.Equal(1L, versions.Version("test", rig.Project));
+        Assert.Equal(0L, versions.Version("different-profile", rig.Project));
+        Assert.Equal(0L, versions.Version("test", Path.Combine(rig.Root, "other-project")));
+
+        // The shell obtains the original view, then makes it visible. The
+        // queued refresh observes the final visibility, not the old tab state.
+        contents.ScheduleChangedContentsListing();
+        contents.IsVisible = true;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (list.ItemCount != 2 && DateTime.UtcNow < deadline)
+        {
+            mount.Refresh();
+            if (list.ItemCount != 2) await Task.Delay(15, token);
+        }
+        Assert.True(list.IsEffectivelyVisible);
+        Assert.Equal("SPRITE", search.Text);
+        Assert.Equal(5, kind.SelectedIndex);
+        Assert.Equal(1, sort.SelectedIndex);
+        Assert.Equal("sprite.png", Control<TextBlock>(contents, "contents-detail-name").Text);
+        Assert.Collection(list.Items.Cast<object>(),
+            item => Assert.Contains("sprite.png", item.ToString()),
+            item => Assert.Contains("sprite-copy.png", item.ToString()));
+    }
+
+    [AvaloniaFact]
     public async Task Create_level_from_Contents_starts_in_the_browsed_folder_and_its_action_is_clickable()
     {
         var token = TestContext.Current.CancellationToken;
