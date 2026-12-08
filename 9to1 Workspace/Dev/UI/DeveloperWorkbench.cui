@@ -290,7 +290,7 @@
               <Container Type="Vertical Stack" IsVisible="{Binding OperationLiveStaticVisual}">
                 <Text Text="{Binding CuiDraftPreviewHint}" IsVisible="{Binding CuiDraftPreviewShowHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Container Type="Vertical Stack" Row="1" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding OperationLiveStaticVisual}">
+              <Container Type="Vertical Stack" Row="1" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding CuiDraftPreviewShowScene}">
                 <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" accessible-name="Static CUI source rendering; app controls are not live" />
               </Container>
               <Object id="dev-native-saved-visual-target" Type="DeveloperOperationLiveVisualTarget" Row="1"

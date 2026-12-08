@@ -150,6 +150,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var hasSource = CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
         var wide = _workbenchWidth >= CuiDesignerWideWidth;
         var showRail = hasSource && _draftPreviewShowComponents;
+        var retainedForSource = HasMountedCuiPreviewForCurrentSource();
+        var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
         var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
         var hasInspection = CurrentCuiPropertyInspection() is not null;
         var compactProperties = !wide && hasInspection && _draftPreviewInspectorProperties;
@@ -158,7 +160,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             "CuiDraftPreviewHasSource" => hasSource,
             "CuiDraftPreviewNeedsOutline" => hasSource && CurrentCuiAnalysis() is null,
-            "CuiDraftPreviewHasDiagnostics" => _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
+            "CuiDraftPreviewHasDiagnostics" => attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
+            "CuiDraftPreviewShowScene" => !ShowsSavedLandingInVisual() && retainedForSource,
             "CuiDraftPreviewShowHint" => !IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewCanDragSelectedText" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
                 CurrentCuiPropertyInspection() is { } pickedText &&
@@ -168,8 +171,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
-                : _cuiPreviewLastValid is not null ? "Showing the last valid preview. Refresh to show the current draft."
-                : _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
+                : retainedForSource ? "Showing the last valid preview. Refresh to show the current draft."
+                : attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
                 : "Refresh preview to render the current draft.",
             "CuiDraftPreviewColumns" => wide && showRail ? $"1fr {railWidth:0}" : "1fr",
             "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : "3fr 2fr",
@@ -187,21 +190,29 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),
-            "CuiDraftPreviewBadge" => _cuiPreviewLastValid is null ? "Not previewed" : IsCurrentCuiPreviewMounted() ? "Current" : "Last valid",
+            "CuiDraftPreviewBadge" => !retainedForSource ? "Not previewed" : IsCurrentCuiPreviewMounted() ? "Current" : "Last valid",
             "CuiDraftPreviewDiagnostics" => CuiPreviewDiagnostics(),
             _ => null
         };
         return value is not null;
     }
 
-    private bool IsCurrentCuiPreviewMounted() => _cuiPreviewLastValid is { } valid &&
-        ReferenceEquals(valid, _cuiPreviewAttempt) && _cuiPreviewSlot is { } slot && ReferenceEquals(slot.Content, _cuiPreviewHost) &&
+    // Last-valid rendering belongs to the source document that produced it. Keep
+    // the one retained host for settlement/reuse, but never show another tab its scene.
+    private bool HasMountedCuiPreviewForCurrentSource() => _cuiPreviewLastValid is { } valid &&
         CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewTab && StringComparer.Ordinal.Equals(tab.Path, valid.RelativePath) &&
-        CurrentDraftRevision() == _cuiPreviewDraftRevision && StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewText);
+        _cuiPreviewSlot is { } slot && ReferenceEquals(slot.Content, _cuiPreviewHost);
+
+    private bool HasCuiPreviewAttemptForCurrentSource() => _cuiPreviewAttempt is { } attempt &&
+        CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewAttemptTab && StringComparer.Ordinal.Equals(tab.Path, attempt.RelativePath);
+
+    private bool IsCurrentCuiPreviewMounted() => HasMountedCuiPreviewForCurrentSource() &&
+        ReferenceEquals(_cuiPreviewLastValid, _cuiPreviewAttempt) && CurrentDraftRevision() == _cuiPreviewDraftRevision &&
+        StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewText);
 
     private string CuiPreviewDiagnostics()
     {
-        if (_cuiPreviewAttempt is not { Diagnostics.Count: > 0 } attempt) return "";
+        if (!HasCuiPreviewAttemptForCurrentSource() || _cuiPreviewAttempt is not { Diagnostics.Count: > 0 } attempt) return "";
         var current = CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewAttemptTab && tab.Path == attempt.RelativePath &&
             CurrentDraftRevision() == _cuiPreviewAttemptRevision && StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewAttemptText);
         return (current ? "Current draft" : "Earlier preview attempt") + $" · {attempt.RelativePath} · draft revision {_cuiPreviewAttemptRevision}" +
@@ -216,16 +227,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private string CuiPreviewStatus()
     {
-        var valid = _cuiPreviewLastValid;
-        var mounted = valid is not null && _cuiPreviewSlot is { } slot &&
-            ReferenceEquals(slot.Content, _cuiPreviewHost);
-        var current = valid is not null && ReferenceEquals(valid, _cuiPreviewAttempt) &&
-            CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewTab &&
-            StringComparer.Ordinal.Equals(tab.Path, valid.RelativePath) &&
-            CurrentDraftRevision() == _cuiPreviewDraftRevision &&
-            StringComparer.Ordinal.Equals(CurrentEditorText(), _cuiPreviewText);
-        return DeveloperPreviewEvidence.Describe(_cuiPreviewRuntimeStatus, valid?.RelativePath,
-            _cuiPreviewDraftRevision, mounted, current);
+        var mounted = HasMountedCuiPreviewForCurrentSource();
+        var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
+        return DeveloperPreviewEvidence.Describe(
+            attemptForSource ? _cuiPreviewRuntimeStatus : "Preview this draft to see it here.",
+            mounted ? _cuiPreviewLastValid?.RelativePath : null,
+            mounted ? _cuiPreviewDraftRevision : 0, mounted, IsCurrentCuiPreviewMounted());
     }
 
     private bool IsCuiPreviewCaptureCurrent(Guid tab, long revision, string path, string text, ContentControl slot) =>
