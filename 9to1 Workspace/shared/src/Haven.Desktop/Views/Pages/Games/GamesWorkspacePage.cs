@@ -81,10 +81,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         IGamesProjectTaskSession? projectTasks = null, string? projectTasksUnavailable = null,
         GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
         GamesPictureDocumentRoute? pictureDocument = null,
-        Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null)
+        Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
+        Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
+        _observeListingVersion = observeListingVersion;
+        _signalListingChange = signalListingChange;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
         _pictureDocument = pictureDocument;
@@ -338,7 +341,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
                     : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d", token); break;
                 case "assets": case "contents":
-                    DismissSceneCreationForDestination("assets"); SetWorkspaceView("assets"); break;
+                    DismissSceneCreationForDestination("assets"); SetWorkspaceView("assets");
+                    ScheduleChangedContentsListing();
+                    break;
                 case "settings":
                     DismissSceneCreationForDestination("settings"); SetWorkspaceView("settings");
                     await RefreshSettingsAsync(token); break;
@@ -479,6 +484,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         PersistDraftNow();
                         var revision = _sourceRevision;
                         _source = await _workspace.SaveAsync(_project.Root, _source, Input("source").Text ?? "", token);
+                        if (_source.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
+                            _signalListingChange?.Invoke(_project.Root);
                         RememberSceneLevel(_project, _source.RelativePath, Input("source").Text ?? "");
                         Label("status", "Source saved to the existing project.");
                         if (_sourceRevision == revision)

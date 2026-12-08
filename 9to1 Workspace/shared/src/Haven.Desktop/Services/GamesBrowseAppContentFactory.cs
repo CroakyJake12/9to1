@@ -25,6 +25,7 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly CuiThemePreferenceContext? _theme;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _navigate;
     private readonly BuildBrowseAppContentFactory? _build;
+    private readonly GamesProjectListingChanges _listingChanges = new();
     private GamesBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime, CuiThemePreferenceContext? theme,
         Func<BrowseNavigationIntent, Task, bool>? navigate, BuildBrowseAppContentFactory? build)
@@ -74,13 +75,27 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
                 projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture,
-                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>(), build: _build);
+                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>(), build: _build, listingChanges: _listingChanges);
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
         }
         catch { lifetime.Dispose(); throw; }
     }
+}
+
+// Invalidation only. The original workspace remains the only owner of the listing.
+internal sealed class GamesProjectListingChanges
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Profile, string Root), long> _versions = new();
+
+    private static (string Profile, string Root) Key(string profile, string root) =>
+        (profile, OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root);
+
+    internal long Version(string profile, string root) => _versions.TryGetValue(Key(profile, root), out var version) ? version : 0;
+
+    internal long Changed(string profile, string root) =>
+        _versions.AddOrUpdate(Key(profile, root), 1, static (_, current) => current + 1);
 }
 
 internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant
@@ -100,6 +115,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly GamesLevelDocumentRoute? _level;
     private readonly GamesCodeDocumentRoute? _code;
     private readonly GamesPictureDocumentRoute? _picture;
+    private readonly GamesProjectListingChanges? _listingChanges;
     private readonly object _gate = new();
     private IBuildBorrowedResources? _borrowed;
     private GamesWorkspacePage? _page;
@@ -113,11 +129,12 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
         IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
         GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null,
-        IDeveloperWorkspaceStore? buildWorkspaces = null, BuildBrowseAppContentFactory? build = null)
+        IDeveloperWorkspaceStore? buildWorkspaces = null, BuildBrowseAppContentFactory? build = null,
+        GamesProjectListingChanges? listingChanges = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _build = build; _level = level; _code = code; _picture = picture;
+        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _build = build; _listingChanges = listingChanges; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
@@ -183,6 +200,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             Dispatcher.UIThread.VerifyAccess();
             if (!IsPublicationCurrent || _page is null) throw new InvalidOperationException("The Games view is not ready.");
             Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+            _page.ScheduleChangedContentsListing();
             return _page;
         }
     }
@@ -230,7 +248,9 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 prepareHelp: _helpDrafts?.IsAvailable == true ? _helpDrafts.PrepareAsync : null,
                 projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage,
                 levelDocument: _level, codeDocument: _code, pictureDocument: _picture,
-                resolveBuildScript: ResolveBuildScriptAsync);
+                resolveBuildScript: ResolveBuildScriptAsync,
+                observeListingVersion: _listingChanges is null ? null : root => _listingChanges.Version(_request.ProfileId, root),
+                signalListingChange: _listingChanges is null ? null : root => _listingChanges.Changed(_request.ProfileId, root));
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;

@@ -995,6 +995,7 @@ internal sealed partial class GamesWorkspacePage
             var path = picked[0].TryGetLocalPath() ?? throw new InvalidDataException("Choose a local asset file.");
             if (destination.Length == 0 || destination.EndsWith('/')) destination += Path.GetFileName(path);
             var imported = await FileOperations().ImportAssetAsync(project.Root, path, destination, token);
+            _signalListingChange?.Invoke(project.Root);
             await RefreshFilesAsync(token);
             try
             {
@@ -1052,6 +1053,7 @@ internal sealed partial class GamesWorkspacePage
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
                 { firstFailure ??= error.Message; }
             }
+            if (imported.Count != 0) _signalListingChange?.Invoke(project.Root);
             await RefreshFilesAsync(token);
             PresentContentsFolders();
             var message = "Imported " + imported.Count + (imported.Count == 1 ? " file" : " files")
@@ -1112,6 +1114,7 @@ internal sealed partial class GamesWorkspacePage
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { firstFailure ??= error.Message; }
         }
+        if (imported.Count != 0) _signalListingChange?.Invoke(project.Root);
         await RefreshFilesAsync(token);
         PresentContentsFolders();
         var message = "Imported " + imported.Count + (imported.Count == 1 ? " dropped file" : " dropped files")
@@ -1126,11 +1129,10 @@ internal sealed partial class GamesWorkspacePage
     private async Task RefreshFilesAsync(CancellationToken token)
     {
         var project = Project(); var revision = _sourceRevision;
+        var version = _observeListingVersion?.Invoke(project.Root) ?? 0;
         var refreshed = await _workspace.OpenAsync(project.Root, token);
         DemandUnchangedSource(revision);
-        _project = refreshed;
-        Label("project", refreshed.Name);
-        PresentFiles(); PresentContentsFolders();
+        PublishRefreshedListing(refreshed, version);
         await RefreshAssetTilesAsync(token);
         Label("status", "Project listing refreshed. The selected source was retained.");
     }
