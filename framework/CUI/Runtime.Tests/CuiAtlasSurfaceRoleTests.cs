@@ -58,7 +58,15 @@ public sealed class CuiAtlasSurfaceRoleTests
         await session.Dispatch(() =>
         {
             var resources = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
+            // The loader publishes its own resource provider on each authored control.
+            // Supplying a Dark resource dictionary on the Window alone does not set
+            // that provider's appearance: an unspecified context boots SuperDark.
+            // Match the production path and prove the observed scoped token before
+            // asserting the resulting native interactive paint.
+            using var theme = new CuiThemePreferenceContext(new ProfessionalDarkPreference());
             using var loader = new CuiControlLoader();
+            loader.SetSurface("Dev", "app.dev");
+            loader.SetThemePreferenceContext(theme);
             var (root, diagnostics) = loader.LoadMarkup("""
                 <Page><Container Type="Vertical Stack">
                   <Button id="nav" Content="Projects" SelectionRole="Navigation" Selected="true" Background="{Resource CuiTransparentBrush}" />
@@ -68,7 +76,7 @@ public sealed class CuiAtlasSurfaceRoleTests
                 """);
             Assert.Empty(diagnostics);
             Assert.NotNull(root);
-            var window = new Window { Content = root, Resources = resources, Width = 480, Height = 320 };
+            var window = new Window { Content = root, Width = 480, Height = 320 };
             try
             {
                 window.Show();
@@ -76,6 +84,9 @@ public sealed class CuiAtlasSurfaceRoleTests
                 var buttons = root!.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Name is not null)
                     .ToDictionary(button => button.Name!);
+                Assert.True(buttons["nav"].Resources.TryGetResource("CuiNavigationSelectionBrush", null, out var navigationFill));
+                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(navigationFill).Color);
+                Assert.Equal(CuiSelectionRole.Navigation, CuiPropertyPresentation.For(buttons["nav"]).Resolve("SelectionRole").Value);
                 Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
                 Assert.Equal(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Foreground).Color);
@@ -93,6 +104,13 @@ public sealed class CuiAtlasSurfaceRoleTests
                 window.Close();
             }
         }, CancellationToken.None);
+    }
+
+    private sealed class ProfessionalDarkPreference : ICuiThemePreferenceSource
+    {
+        public CuiThemePreferenceSnapshot Current { get; } = new("Professional", 1, "account:atlas-role-test", false,
+            CuiAccessibilitySettings.Default, CuiAppearance.Dark);
+        public event EventHandler? Changed { add { } remove { } }
     }
 
     private static ResourceDictionary RoleResources(CuiAppearance appearance, CuiTheme theme,
