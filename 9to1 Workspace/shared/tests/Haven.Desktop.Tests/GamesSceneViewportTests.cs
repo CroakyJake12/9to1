@@ -15,6 +15,51 @@ namespace Haven.Desktop.Tests;
 
 public sealed class GamesSceneViewportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Constrained_move_reaches_ground_or_world_axis_in_both_projections(bool orthographic)
+    {
+        var bounds = new Rect(15, 25, 640, 480);
+        var pan = new Vector(12, -6);
+        var origin = new Vector3(0, 1, 0);
+        var projection = Matrix4x4.CreateLookAt(new Vector3(6, 5, 7), origin, Vector3.UnitY) *
+            (orthographic ? Matrix4x4.CreateOrthographic(8, 6, .1f, 100)
+            : Matrix4x4.CreatePerspectiveFieldOfView(1, 4f / 3, .1f, 100));
+
+        Point ToScreen(Vector3 world)
+        {
+            var clip = Vector4.Transform(new Vector4(world, 1), projection);
+            return bounds.Center + pan + new Vector(clip.X / clip.W * bounds.Width / 2, -clip.Y / clip.W * bounds.Height / 2);
+        }
+
+        foreach (var (space, expected) in new[]
+        {
+            (GamesSceneViewport.MoveSpace.Ground, new Vector3(2, 0, -1)),
+            (GamesSceneViewport.MoveSpace.X, new Vector3(2, 0, 0)),
+            (GamesSceneViewport.MoveSpace.Y, new Vector3(0, 2, 0)),
+            (GamesSceneViewport.MoveSpace.Z, new Vector3(0, 0, 2))
+        })
+        {
+            Assert.True(GamesSceneViewport.TryConstrainedMove(space, projection, bounds, pan, origin,
+                ToScreen(origin + expected) - ToScreen(origin), out var rendered));
+            Assert.InRange((rendered - expected).Length(), 0f, .001f);
+        }
+    }
+
+    [Fact]
+    public void Constrained_move_rejects_axis_along_view_and_edge_on_ground()
+    {
+        var view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
+        var projection = view * Matrix4x4.CreateOrthographic(8, 6, .1f, 100);
+        foreach (var space in new[] { GamesSceneViewport.MoveSpace.Z, GamesSceneViewport.MoveSpace.Ground })
+        {
+            Assert.False(GamesSceneViewport.TryConstrainedMove(space, projection, new Rect(0, 0, 640, 480),
+                default, Vector3.Zero, new Vector(30, 0), out var delta));
+            Assert.Equal(Vector3.Zero, delta);
+        }
+    }
+
     private static GamesViewportNode Node(string path, Vector3 position, Matrix4x4? parent = null)
     {
         var parentWorld = parent ?? Matrix4x4.Identity;

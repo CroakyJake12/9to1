@@ -301,6 +301,14 @@ internal sealed partial class GamesWorkspacePage
 
     private void InitializeAuthoring()
     {
+        var moveSpace = Select("move-space");
+        moveSpace.ItemsSource = new[] { "View", "Ground (XZ)", "X axis", "Y axis", "Z axis" };
+        moveSpace.SelectedIndex = (int)_sceneViewport.MoveConstraint;
+        moveSpace.SelectionChanged += (_, _) =>
+        {
+            if (moveSpace.SelectedIndex is >= 0 and <= 4)
+                _sceneViewport.MoveConstraint = (GamesSceneViewport.MoveSpace)moveSpace.SelectedIndex;
+        };
         Select("hud-anchor").ItemsSource = new[] { "Top left", "Top right", "Bottom left", "Bottom right", "Keep authored anchors" };
         InitializeComponentPicker();
         Select("level-lighting").ItemsSource = new[] { "In World", "Lit" };
@@ -1117,6 +1125,8 @@ internal sealed partial class GamesWorkspacePage
         _sceneViewport.ShowHudOverlay = IsPreview;
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
+        _bindings.Set("Games.MoveSpaceVisible", IsAuthoring && !IsPreview && !_enginePreview && !_authoringVisible &&
+            _sceneViewport.Tool == GamesSceneTool.Move && _sceneViewport.CanConstrainMove(_selectedSceneNode));
         var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
             ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
         Label("viewport-mode", (IsPreview ? (_enginePreview

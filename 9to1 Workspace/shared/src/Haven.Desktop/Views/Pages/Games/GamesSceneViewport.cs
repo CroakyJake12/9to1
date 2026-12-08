@@ -90,6 +90,16 @@ internal sealed class GamesSceneViewport : Control
     private Vector3 _cameraUp;
     private enum DragKind { None, Pan, Orbit, Transform, ResizeHud }
     private DragKind _drag;
+    internal enum MoveSpace { View, Ground, X, Y, Z }
+    internal MoveSpace MoveConstraint { get; set; }
+    internal bool CanConstrainMove(string? path) =>
+        ViewKind == GamesSceneViewKind.Perspective3D &&
+        _nodes.Any(n => n.NodePath == path && !n.Is2D && n.HudBounds is null && n.CanTransform);
+    private MoveSpace _dragMoveConstraint;
+    private Matrix4x4 _dragProjection;
+    private Rect _dragArea;
+    private Vector _dragPan;
+
     private IPointer? _pointer;
     private Point _dragStart;
     private Point _lastPointer;
@@ -693,7 +703,15 @@ internal sealed class GamesSceneViewport : Control
                     (selected.HudBounds is not null || !selected.CanRotateScale))
                     _interactionStatus = selected.HudBounds is not null ? "Edit UI anchors and bounds in the inspector." :
                         "This basis cannot safely be edited as Euler rotation and scale.";
-                else { _dragNode = selected; _drag = DragKind.Transform; }
+                else
+                {
+                    _dragNode = selected;
+                    _drag = DragKind.Transform;
+                    _dragMoveConstraint = CanConstrainMove(selected.NodePath) ? MoveConstraint : MoveSpace.View;
+                    _dragProjection = _viewProjection;
+                    _dragArea = DrawingArea;
+                    _dragPan = _pan;
+                }
             }
         }
         if (_drag != DragKind.None)
@@ -714,7 +732,11 @@ internal sealed class GamesSceneViewport : Control
             _proposal = _drag == DragKind.ResizeHud
                 ? BuildHudResizeProposal(_dragNode, point - _dragStart, _resizeCorner)
                 : BuildDragProposal(_dragNode, point - _dragStart);
-            _interactionStatus = _proposal is null ? "The transform could not be represented safely." : "Transform preview · release to update the source draft · Escape to cancel";
+            _interactionStatus = _proposal is not null
+                ? "Transform preview · release to update the source draft · Escape to cancel"
+                : Tool == GamesSceneTool.Move && _dragMoveConstraint != MoveSpace.View
+                    ? "No movement on this constraint · orbit the view or choose another axis or plane."
+                    : "The transform could not be represented safely.";
         }
         e.Handled = true; InvalidateVisual();
     }
@@ -749,7 +771,13 @@ internal sealed class GamesSceneViewport : Control
                 var movedBounds = new Rect(hud.X + delta.X / scale, hud.Y + delta.Y / scale, hud.Width, hud.Height);
                 return Finite(movedBounds) ? new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, movedBounds) : null;
             }
-            return TryMoveByWorldDelta(node, ScreenDeltaToWorld(node, delta), out var moved) ? moved : null;
+            var worldDelta = ScreenDeltaToWorld(node, delta);
+            if (_dragMoveConstraint != MoveSpace.View && !TryConstrainedMove(
+                _dragMoveConstraint, _dragProjection, _dragArea, _dragPan, node.WorldPosition, delta, out worldDelta))
+                return null;
+            if (_dragMoveConstraint != MoveSpace.View && worldDelta.LengthSquared() < 1e-12f)
+                return null;
+            return TryMoveByWorldDelta(node, worldDelta, out var moved) ? moved : null;
         }
         if (Tool == GamesSceneTool.Rotate)
             return TryRotate(node, delta.X * 0.5, out var rotated) ? rotated : null;
@@ -782,6 +810,68 @@ internal sealed class GamesSceneViewport : Control
         }
         return node.Is2D ? new((float)(delta.X / _pixelsPerUnit), (float)(delta.Y / _pixelsPerUnit), 0) :
             new((float)(delta.X / _pixelsPerUnit), 0, (float)(delta.Y / _pixelsPerUnit));
+    }
+
+    internal static bool TryConstrainedMove(MoveSpace space, Matrix4x4 projection, Rect area,
+        Vector pan, Vector3 origin, Vector drag, out Vector3 delta)
+    {
+        delta = default;
+        if (area.Width < 1 || area.Height < 1 || !Finite(area) ||
+            !Matrix4x4.Invert(projection, out var inverse) || !Finite(inverse)) return false;
+        var center = area.Center + pan;
+        var clip = Vector4.Transform(new Vector4(origin, 1), projection);
+        if (clip.W <= 0.001f || clip.Z < 0 || clip.Z > clip.W) return false;
+        var start = new Point(center.X + clip.X / clip.W * area.Width / 2,
+            center.Y - clip.Y / clip.W * area.Height / 2);
+        var destination = start + drag;
+        if (space is MoveSpace.X or MoveSpace.Y or MoveSpace.Z)
+        {
+            var axis = space == MoveSpace.X ? Vector3.UnitX : space == MoveSpace.Y ? Vector3.UnitY : Vector3.UnitZ;
+            var clipAxis = Vector4.Transform(new Vector4(axis, 0), projection);
+            // The screen projection of a world axis is a line; its derivative
+            // supplies direction even when a unit-length endpoint is behind us.
+            var direction = new Vector(
+                (clipAxis.X - clip.X / clip.W * clipAxis.W) / clip.W * area.Width / 2,
+                -(clipAxis.Y - clip.Y / clip.W * clipAxis.W) / clip.W * area.Height / 2);
+            if (!double.IsFinite(direction.Length) || direction.Length < 0.001) return false;
+            var unit = direction / direction.Length;
+            destination = start + unit * (drag.X * unit.X + drag.Y * unit.Y);
+            if (!Ray(destination, out var rayStart, out var rayDirection)) return false;
+            var alignment = Vector3.Dot(axis, rayDirection);
+            var divisor = 1 - alignment * alignment;
+            if (divisor < 1e-5f) return false;
+            var offset = rayStart - origin;
+            var travel = (Vector3.Dot(offset, axis) - alignment * Vector3.Dot(offset, rayDirection)) / divisor;
+            delta = axis * travel;
+        }
+        else if (space == MoveSpace.Ground)
+        {
+            if (!Ray(destination, out var rayStart, out var rayDirection) ||
+                Math.Abs(rayDirection.Y) < 0.001f ||
+                !Ray(start, out _, out var startDirection) || Math.Abs(startDirection.Y) < 0.001f ||
+                Math.Sign(rayDirection.Y) != Math.Sign(startDirection.Y)) return false;
+            var travel = (origin.Y - rayStart.Y) / rayDirection.Y;
+            if (travel < 0) return false;
+            var offset = rayStart + rayDirection * travel - origin;
+            delta = new Vector3(offset.X, 0, offset.Z);
+        }
+        else return false;
+        var target = Vector4.Transform(new Vector4(origin + delta, 1), projection);
+        return Finite(delta) && target.W > 0.001f && target.Z >= 0 && target.Z <= target.W;
+
+        bool Ray(Point screen, out Vector3 first, out Vector3 direction)
+        {
+            first = direction = default;
+            var x = (float)((screen.X - center.X) * 2 / area.Width);
+            var y = (float)((center.Y - screen.Y) * 2 / area.Height);
+            var near = Vector4.Transform(new Vector4(x, y, 0, 1), inverse);
+            var mid = Vector4.Transform(new Vector4(x, y, 0.5f, 1), inverse);
+            if (Math.Abs(near.W) < 1e-8f || Math.Abs(mid.W) < 1e-8f) return false;
+            first = new Vector3(near.X, near.Y, near.Z) / near.W;
+            var middle = new Vector3(mid.X, mid.Y, mid.Z) / mid.W;
+            direction = Vector3.Normalize(middle - first);
+            return Finite(first) && Finite(direction);
+        }
     }
 
     internal static bool TryMoveByWorldDelta(GamesViewportNode node, Vector3 worldDelta,
