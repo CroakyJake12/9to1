@@ -30,7 +30,7 @@ internal sealed partial class GamesWorkspacePage
             var newerChange = false;
             try
             {
-                if (_project is not { } current || !IsRetainedContents() || !IsAttachedToVisualTree()
+                if (_project is not { } current || !IsRetainedContents() || !this.IsAttachedToVisualTree()
                     || !IsEffectivelyVisible || _busy || _loadingProject || HasDirtySource
                     || !HasListingChange(current.Root)) return;
                 var version = _observeListingVersion(current.Root);
