@@ -571,8 +571,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             StoreSelectedTab(); _sourcePath = text; break;
                         case "NewFileName": ChangeNewFileName(text); break;
                         case "FileNavigationQuery": ChangeFileNavigationQuery(text); break;
-                        case "CuiNewTextId": _cuiNewTextId = text; break;
-                        case "CuiNewTextValue": _cuiNewTextValue = text; break;
+                        case "CuiNewTextId":
+                            if (_draftPreviewAddingStack) _cuiNewStackId = text; else _cuiNewTextId = text;
+                            break;
+                        case "CuiNewTextValue":
+                            if (_draftPreviewAddingStack) _cuiNewStackText = text; else _cuiNewTextValue = text;
+                            break;
                         case "SearchQuery": if (!StringComparer.Ordinal.Equals(_searchQuery, text)) { _searchQuery = text; InvalidateProjectSearch(); } break;
                         case "RecoveredMergedDraft": UpdateRecoveryMerge(text); break;
                         case "SourceLocation": _sourceLocation = text; break;
@@ -631,7 +635,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.move-cui-text-up") return CurrentCuiPropertyInspection() is { CanMoveTextUp: true };
             if (command == "dev.move-cui-text-down") return CurrentCuiPropertyInspection() is { CanMoveTextDown: true };
             if (command == "dev.remove-cui-text") return CurrentCuiPropertyInspection() is { CanRemoveText: true };
-            if (command == "dev.add-cui-text-child") return CanConfigureCuiTextChild() && !string.IsNullOrWhiteSpace(_cuiNewTextId) && _cuiNewTextId.Length <= 128 && _cuiNewTextValue.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
+            if (command == "dev.add-cui-text-child") return CanConfigureCuiTextChild() && !string.IsNullOrWhiteSpace(_cuiNewTextId) &&
+                _cuiNewTextId.Length <= DeveloperCuiPropertyEditor.MaximumTextChildIdCharacters && _cuiNewTextValue.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
+            if (command == "dev.add-cui-stack-child") return CanConfigureCuiStackChild() && !string.IsNullOrWhiteSpace(_cuiNewStackId) &&
+                _cuiNewStackId.Length <= DeveloperCuiPropertyEditor.MaximumStackChildIdCharacters && !string.IsNullOrWhiteSpace(_cuiNewStackText) &&
+                _cuiNewStackText.Length <= DeveloperCuiPropertyEditor.MaximumPropertyCharacters;
             if (command == "dev.select-cui-property") return CurrentCuiPropertyInspection()?.Properties.Take(100).Any(property => property.CanEdit) == true;
             if (command == "dev.change-cui-property") return SelectedCuiProperty() is { CanEdit: true } property && property.Value != _cuiPropertyDraftValue;
             if (command == "dev.preview-cui-draft") return _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && _cuiPreviewSlot is not null && CurrentSourceTab() is { } preview && DeveloperCuiDraftPreviewCompiler.Supports(preview.Path, CurrentEditorText());
@@ -709,7 +717,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
-        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.change-cui-property")
+        if (command is "dev.move-cui-text-up" or "dev.move-cui-text-down" or "dev.remove-cui-text" or "dev.add-cui-text-child" or "dev.add-cui-stack-child" or "dev.change-cui-property")
             return DispatchVisualDraftMutationAsync(command, cancellationToken);
         if (command is "dev.check-line-endings" or "dev.use-lf-endings" or "dev.use-crlf-endings") return DispatchLineEndingsAsync(command, cancellationToken);
         if (command is "dev.cui-problems-previous" or "dev.cui-problems-next") return DispatchCuiProblemPage(command, parameter, cancellationToken);

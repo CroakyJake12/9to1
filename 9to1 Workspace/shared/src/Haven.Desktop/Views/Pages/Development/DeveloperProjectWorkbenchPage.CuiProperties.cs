@@ -17,6 +17,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private DeveloperCuiInspectableProperty? SelectedCuiProperty() => CurrentCuiPropertyInspection()?.Properties.SingleOrDefault(property => property.Name == _cuiPropertyName);
     private void SetCuiPropertyInspection(Guid tabId, Guid analysisId, DeveloperCuiPropertyInspection? inspection)
     {
+        if (_draftPreviewAddingStack && (tabId != _cuiPropertyTabId ||
+            !StringComparer.Ordinal.Equals(inspection?.AuthoredId, _cuiPropertyInspection?.AuthoredId) ||
+            !StringComparer.Ordinal.Equals(inspection?.ContentSha256, _cuiPropertyInspection?.ContentSha256)))
+        {
+            _draftPreviewShowTextTools = false;
+            _draftPreviewAddingStack = false;
+        }
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
         _cuiPropertyName = null; _cuiPropertyDraftValue = "";
         OnCuiTextChildTargetChanged(inspection);

@@ -7,6 +7,68 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperCuiPropertyEditorTests
 {
     [Fact]
+    public void Vertical_stack_is_one_exact_splice_with_a_genuine_named_child_and_can_be_moved_or_extended()
+    {
+        const string prefix = "<Cui>\r\n<Page><Container id='canvas' Type='Canvas'>\r\n<!-- retain </Container> -->";
+        const string suffix = "</Container></Page></Cui>";
+        var original = prefix + suffix;
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", original, "canvas");
+        Assert.True(parent.CanAddVerticalStackChild);
+        var added = DeveloperCuiPropertyEditor.AddVerticalStackChild(parent, original, "stack", "A & B");
+        const string child = "<Container id=\"stack\" Type=\"Vertical Stack\"><Text id=\"stack-text\" text=\"A &amp; B\" /></Container>";
+        Assert.Null(added.Error);
+        Assert.Equal(prefix + child + suffix, added.Text);
+        var stack = DeveloperCuiPropertyEditor.Inspect("Main.cui", added.Text, "stack");
+        Assert.True(stack.CanDragCanvasChild);
+        Assert.True(stack.CanAddTextChild);
+        Assert.DoesNotContain(stack.Properties, property => property.Name == "Position");
+        var starter = DeveloperCuiPropertyEditor.Inspect("Main.cui", added.Text, "stack-text");
+        Assert.Equal("Text", starter.ComponentType);
+        Assert.False(starter.CanDragCanvasChild);
+
+        var moved = DeveloperCuiPropertyEditor.MoveCanvasChild(stack, added.Text, new(10, -20));
+        Assert.Null(moved.Error);
+        Assert.Equal(added.Text.Replace(child, child.Insert("<Container".Length, " Position=\"60, 30\""), StringComparison.Ordinal), moved.Text);
+        var extended = DeveloperCuiPropertyEditor.AddTextChild(stack, added.Text, "more-text", "Another row");
+        Assert.Null(extended.Error);
+        Assert.Contains("<Text id=\"more-text\" text=\"Another row\" /></Container>", extended.Text);
+        Assert.True(DeveloperCuiDraftPreviewCompiler.Compile("Main.cui", extended.Text).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("existing")]
+    [InlineData("derived")]
+    [InlineData("invalid name")]
+    public void Vertical_stack_refuses_conflicting_stack_and_starter_names_or_invalid_ID_without_changing_source(string id)
+    {
+        const string source = "<Cui><Page><Container id='canvas' Type='Canvas'>" +
+            "<Text id='existing' text='A' /><Text id='derived-text' text='B' /></Container></Page></Cui>";
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", source, "canvas");
+        var rejected = DeveloperCuiPropertyEditor.AddVerticalStackChild(parent, source, id, "Starter");
+        Assert.NotNull(rejected.Error);
+        Assert.Equal(source, rejected.Text);
+    }
+
+    [Fact]
+    public void Vertical_stack_rejects_overlong_derived_ID_blank_starter_and_scene_controlled_source()
+    {
+        const string source = "<Cui><Page><Container id='canvas' Type='Canvas' /></Page></Cui>";
+        var parent = DeveloperCuiPropertyEditor.Inspect("Main.cui", source, "canvas");
+        foreach (var (id, text) in new[] { (new string('a', DeveloperCuiPropertyEditor.MaximumStackChildIdCharacters + 1), "Visible"), ("stack", "  ") })
+        {
+            var rejected = DeveloperCuiPropertyEditor.AddVerticalStackChild(parent, source, id, text);
+            Assert.NotNull(rejected.Error);
+            Assert.Equal(source, rejected.Text);
+        }
+        const string bound = "<Cui><Page><Container id='canvas' Type='Canvas'><Text Text='{Binding Value}' /></Container></Page></Cui>";
+        var boundParent = DeveloperCuiPropertyEditor.Inspect("Main.cui", bound, "canvas");
+        Assert.False(boundParent.CanAddVerticalStackChild);
+        var refused = DeveloperCuiPropertyEditor.AddVerticalStackChild(boundParent, bound, "stack", "Visible");
+        Assert.NotNull(refused.Error);
+        Assert.Equal(bound, refused.Text);
+    }
+
+    [Fact]
     public void Canvas_Text_insertion_preserves_source_and_uses_implicit_position_until_first_drag()
     {
         const string prefix = "<Cui>\r\n<Page><Container Type='Vertical Stack'><Container id='canvas' type='Canvas'>\r\n" +

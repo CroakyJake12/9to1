@@ -15,6 +15,7 @@ public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath
 {
     public bool CanDragCanvasChild { get; init; }
     public bool CanAddTextChild { get; init; }
+    public bool CanAddVerticalStackChild { get; init; }
     public bool CanRemoveText { get; init; }
     public bool CanMoveTextUp { get; init; }
     public bool CanMoveTextDown { get; init; }
@@ -138,10 +139,12 @@ public static partial class DeveloperCuiPropertyEditor
         var canMoveUp = textContext is { Index: > 0 } up && SimpleLiteralText(up.Parent.Children[up.Index - 1], up.Elements[up.Index - 1]);
         var canMoveDown = textContext is { } down && down.Index + 1 < down.Parent.Children.Count &&
             SimpleLiteralText(down.Parent.Children[down.Index + 1], down.Elements[down.Index + 1]);
+        var canAddStaticLayoutChild = CanAddStaticLayoutChild(selectedComponent, text, token);
         return new(new(Guid.NewGuid(), path, hash, authoredId, selectedComponent.Type, Array.AsReadOnly(properties.ToArray()), null)
             { CanDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties),
-                CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent) ||
-                    CanAddCanvasTextChild(selectedComponent, text, token),
+                CanAddTextChild = canAddStaticLayoutChild || SupportsTextChild(selectedComponent) &&
+                    IsBasicAuthoringContext(document, selectedComponent),
+                CanAddVerticalStackChild = canAddStaticLayoutChild,
                 CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
                 PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
                 NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)

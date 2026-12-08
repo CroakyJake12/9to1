@@ -155,7 +155,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var showRail = hasSource && ShowsCuiComponentsRail;
         var retainedForSource = HasMountedCuiPreviewForCurrentSource();
         var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
-        var showAdd = _draftPreviewShowTextTools && CanConfigureCuiTextChild();
+        var showAdd = ShowsCuiChildForm;
         var hasInspection = CurrentCuiPropertyInspection() is not null;
         var compactProperties = !wide && hasInspection && _draftPreviewInspectorProperties;
         var railWidth = Math.Clamp(designerWidth * .30, 320, 480);
@@ -194,7 +194,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewShowInspectorSwitch" => !wide && hasInspection && !showAdd,
             "CuiDraftPreviewInspectorSwitchLabel" => compactProperties ? "Tree" : "Properties",
             "CuiDraftPreviewInspectorHeading" => compactProperties && !showAdd ? "Properties" : "Component tree",
-            "CuiDraftPreviewAddLabel" => showAdd ? "Cancel" : "+ Add Text",
+            "CuiDraftPreviewAddLabel" => showAdd && !_draftPreviewAddingStack ? "Cancel" : "+ Add Text",
             "CanPreviewCuiDraft" => IsActionAvailable("dev.preview-cui-draft"),
             "CuiDraftPreviewSubset" => DeveloperCuiDraftPreviewCompiler.SupportedSubset,
             "CuiDraftPreviewStatus" => CuiPreviewStatus(),
