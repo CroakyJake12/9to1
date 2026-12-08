@@ -738,6 +738,12 @@ internal sealed class GamesSceneViewport : Control
                     ? "No movement on this constraint · orbit the view or choose another axis or plane."
                     : "The transform could not be represented safely.";
         }
+        else if (_drag == DragKind.Transform && Tool == GamesSceneTool.Move && _dragMoveConstraint != MoveSpace.View)
+        {
+            // Returning to the starting point must not commit a stale preview.
+            _proposal = null;
+            _interactionStatus = null;
+        }
         e.Handled = true; InvalidateVisual();
     }
 
@@ -836,7 +842,9 @@ internal sealed class GamesSceneViewport : Control
             if (!double.IsFinite(direction.Length) || direction.Length < 0.001) return false;
             var unit = direction / direction.Length;
             destination = start + unit * (drag.X * unit.X + drag.Y * unit.Y);
-            if (!Ray(destination, out var rayStart, out var rayDirection)) return false;
+            if (!Ray(start, out _, out var startDirection) ||
+                Vector3.Cross(axis, startDirection).LengthSquared() < 1e-5f ||
+                !Ray(destination, out var rayStart, out var rayDirection)) return false;
             var alignment = Vector3.Dot(axis, rayDirection);
             var divisor = 1 - alignment * alignment;
             if (divisor < 1e-5f) return false;

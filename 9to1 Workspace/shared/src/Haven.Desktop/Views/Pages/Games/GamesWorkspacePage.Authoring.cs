@@ -1126,7 +1126,8 @@ internal sealed partial class GamesWorkspacePage
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
         _bindings.Set("Games.MoveSpaceVisible", IsAuthoring && !IsPreview && !_enginePreview && !_authoringVisible &&
-            _sceneViewport.Tool == GamesSceneTool.Move && _sceneViewport.CanConstrainMove(_selectedSceneNode));
+            _sceneViewport.Tool == GamesSceneTool.Move && SelectedSceneNode()?.TransformKind == GodotSceneTransformKind.Spatial3D &&
+            _sceneViewport.CanConstrainMove(_selectedSceneNode));
         var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
             ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
         Label("viewport-mode", (IsPreview ? (_enginePreview
