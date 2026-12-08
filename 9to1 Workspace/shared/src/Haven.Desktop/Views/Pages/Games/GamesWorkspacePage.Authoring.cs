@@ -642,10 +642,10 @@ internal sealed partial class GamesWorkspacePage
                     () => (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath, token);
                 break;
             case "attach-script":
-                if (Select("attachment-script").SelectedItem is not FileChoice script
-                    || !IsProjectCsharpScript(script.File))
+                if (Select("attachment-script").SelectedItem is not FileChoice attachmentChoice
+                    || !IsProjectCsharpScript(attachmentChoice.File))
                     throw new InvalidOperationException("Choose an existing C# project script first.");
-                await AssignSceneAssetAsync(script.File.RelativePath,
+                await AssignSceneAssetAsync(attachmentChoice.File.RelativePath,
                     () => (Select("attachment-script").SelectedItem as FileChoice)?.File.RelativePath, token);
                 break;
             case "tool-pan": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Pan; break;
