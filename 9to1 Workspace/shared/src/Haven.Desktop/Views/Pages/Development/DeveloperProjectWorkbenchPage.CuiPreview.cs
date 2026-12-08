@@ -88,7 +88,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             // input and can select or reorder supported authored components, never invoke actions.
             var overlay = new CanvasGestureOverlay { Background = Brushes.Transparent, Focusable = false };
             _cuiGestureOverlay = overlay;
-            ToolTip.SetTip(overlay, "Click to select. Drag a Canvas item to move it, or drag its square corner to resize.");
+            ToolTip.SetTip(overlay, "Click to select. Drag a Canvas item to move it. Drag the resize handle when shown.");
             overlay.LayoutUpdated += (_, _) => { if (ReferenceEquals(_cuiGestureOverlay, overlay)) RefreshCuiResizeHandle(); };
             overlay.AttachedToVisualTree += (_, _) => { _cuiGestureOverlay = overlay; RefreshCuiResizeHandle(); };
             overlay.PointerPressed += BeginCuiCanvasGesture;
