@@ -53,6 +53,8 @@ public sealed record CuiPalette(
     Color? SurfaceAccent = null)
 {
     internal CuiGlowMaterialOrigin? GlowOrigin { get; init; }
+    internal bool IsAtlasProfessionalDark { get; init; }
+    internal bool HasExplicitAccent { get; init; }
     public CuiGlowFieldBrush? GlowField { get; init; }
     /// <summary>Ink for an opaque primitive button, using existing palette roles only.</summary>
     public Color ButtonForeground => ResolveButtonForeground(Button);
@@ -190,7 +192,8 @@ public static class CuiSurfacePaletteCatalog
             ? Blend(accent, Colors.Red, .24) : null;
         if (anchors is not null)
             hue = hue with { Tide = Blend(Colors.White, surfaceAccent ?? accent, .28).ToString() };
-        var palette = Assemble(hue, appearance, theme, accent, secondary, strong, soft, surfaceAccent);
+        var palette = Assemble(hue, appearance, theme, accent, secondary, strong, soft, surfaceAccent)
+            with { HasExplicitAccent = accentOverride is not null };
         if (theme == CuiTheme.Cinematic)
             return Comic(palette with { Accent = accent, AccentSecondary = secondary, AccentStrong = strong },
                 appearance, accentOverride is not null);
@@ -392,6 +395,7 @@ public static class CuiSurfacePaletteCatalog
         var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2B2E35" : "#FFE7E9EE");
         return palette with
         {
+            IsAtlasProfessionalDark = appearance == CuiAppearance.Dark,
             TideBase = background,
             TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF17181B" : white ? "#FFFFFFFF" : "#FFF3F4F7"),
             Accent = accent, AccentSecondary = accent, AccentStrong = accent,

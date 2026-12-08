@@ -15,7 +15,7 @@
           <Text Text="Build" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center" IsVisible="{Binding StartSidebarLabels}" />
         </Container>
         <Container Type="Vertical Stack" CellGap="5">
-          <Button id="dev-start-projects" Action="dev.start.projects" Selected="{Binding StartProjectsSelected}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Projects" Tooltip="Projects" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
+          <Button id="dev-start-projects" Action="dev.start.projects" SelectionRole="Navigation" Selected="{Binding StartProjectsSelected}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Projects" Tooltip="Projects" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
             <Container Type="Horizontal Stack" CellGap="12">
               <Image Source="icon:folder" Width="17" Height="17" />
               <Text Text="Projects" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />

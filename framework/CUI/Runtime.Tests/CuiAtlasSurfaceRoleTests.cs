@@ -1,0 +1,109 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using CakeOS.Cui.Themes;
+using Xunit;
+
+namespace CakeOS.Cui.Runtime.Tests;
+
+public sealed class CuiAtlasSurfaceRoleTests
+{
+    [Fact]
+    public void Professional_dark_has_the_approved_search_and_navigation_roles_without_replacing_generic_roles()
+    {
+        var resources = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
+        Assert.Equal(Color.Parse("#242529"), Colour(resources, "CuiSearchSurfaceBrush"));
+        Assert.Equal(Color.Parse("#0020AF"), Colour(resources, "CuiNavigationSelectionBrush"));
+        Assert.Equal(Color.Parse("#212329"), Colour(resources, "CuiPanelBrush"));
+        Assert.NotEqual(Colour(resources, "CuiSelectionBrush"), Colour(resources, "CuiNavigationSelectionBrush"));
+        Assert.True(CuiContrast.Ratio(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
+            Colour(resources, "CuiNavigationSelectionBrush")) >= 4.5);
+    }
+
+    [Fact]
+    public void Other_themes_or_accessibility_settings_keep_the_original_roles_and_explicit_accent_keeps_its_selection()
+    {
+        var otherCases = new[]
+        {
+            RoleResources(CuiAppearance.Dark, CuiTheme.Glow),
+            RoleResources(CuiAppearance.Bright, CuiTheme.Professional),
+            RoleResources(CuiAppearance.SuperDark, CuiTheme.Professional),
+            RoleResources(CuiAppearance.Dark, CuiTheme.Professional, new() { HighContrast = true }),
+            RoleResources(CuiAppearance.Dark, CuiTheme.Professional, new() { Brightness = 70 }),
+            RoleResources(CuiAppearance.Dark, CuiTheme.Professional, new() { ColourContrast = 70 }),
+        };
+        foreach (var resources in otherCases)
+        {
+            Assert.Same(resources["CuiPanelBrush"], resources["CuiSearchSurfaceBrush"]);
+            Assert.Same(resources["CuiSelectionBrush"], resources["CuiNavigationSelectionBrush"]);
+            Assert.Null(resources["CuiNavigationSelectionForegroundBrush"]);
+        }
+        var explicitlyAccented = RoleResources(CuiAppearance.Dark, CuiTheme.Professional, accent: "#D146E6");
+        Assert.Equal(Color.Parse("#242529"), Colour(explicitlyAccented, "CuiSearchSurfaceBrush"));
+        Assert.Same(explicitlyAccented["CuiSelectionBrush"], explicitlyAccented["CuiNavigationSelectionBrush"]);
+        Assert.Null(explicitlyAccented["CuiNavigationSelectionForegroundBrush"]);
+
+        var custom = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
+        CuiCustomThemeResourceApplier.ApplyToResources(custom, CuiCustomTheme.CreateDefault("Testing"));
+        Assert.Same(custom["CuiPanelBrush"], custom["CuiSearchSurfaceBrush"]);
+        Assert.Same(custom["CuiSelectionBrush"], custom["CuiNavigationSelectionBrush"]);
+        Assert.Null(custom["CuiNavigationSelectionForegroundBrush"]);
+    }
+
+    [Fact]
+    public async Task Explicit_navigation_role_paints_only_when_selected_and_other_controls_keep_their_roles()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            var resources = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
+            using var loader = new CuiControlLoader();
+            var (root, diagnostics) = loader.LoadMarkup("""
+                <Page><Container Type="Vertical Stack">
+                  <Button id="nav" Content="Projects" SelectionRole="Navigation" Selected="true" Background="{Resource CuiTransparentBrush}" />
+                  <Button id="ordinary" Content="Item" Selected="true" />
+                  <Button id="primary" Content="Primary" Selected="true" AccentRole="Primary" />
+                </Container></Page>
+                """);
+            Assert.Empty(diagnostics);
+            Assert.NotNull(root);
+            var window = new Window { Content = root, Resources = resources, Width = 480, Height = 320 };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var buttons = root!.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name is not null)
+                    .ToDictionary(button => button.Name!);
+                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
+                Assert.Equal(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
+                    Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Foreground).Color);
+                Assert.Equal(Colour(resources, "CuiSelectionBrush"),
+                    Assert.IsAssignableFrom<ISolidColorBrush>(buttons["ordinary"].Background).Color);
+                Assert.IsAssignableFrom<IGradientBrush>(buttons["primary"].Background);
+
+                CuiPropertyPresentation.SetSelected(buttons["nav"], false, "CUI authored Instance");
+                Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
+                CuiPropertyPresentation.SetSelected(buttons["nav"], true, "CUI authored Instance");
+                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    private static ResourceDictionary RoleResources(CuiAppearance appearance, CuiTheme theme,
+        CuiAccessibilitySettings? accessibility = null, string? accent = null)
+    {
+        var resources = new ResourceDictionary();
+        CuiThemeResourceApplier.ApplyToResources(resources,
+            CuiSurfacePaletteCatalog.For("Home", appearance, theme, accent, "app.home"), accessibility);
+        return resources;
+    }
+
+    private static Color Colour(ResourceDictionary resources, string key) =>
+        Assert.IsAssignableFrom<ISolidColorBrush>(resources[key]).Color;
+}

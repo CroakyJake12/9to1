@@ -409,6 +409,24 @@ public static class CuiThemeResourceApplier
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
+        var atlasProfessionalDark = palette.IsAtlasProfessionalDark && !settings.HighContrast &&
+            settings.Brightness == 50 && settings.ColourContrast == 50;
+        ApplyApplicationSurfaceRoles(resources, atlasProfessionalDark,
+            atlasProfessionalDark && !palette.HasExplicitAccent);
+    }
+
+    // Consumer roles, not a replacement palette: other appearances and explicit
+    // appearance/contrast/accent choices keep their original semantic resources.
+    internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources, bool atlasSearch, bool atlasNavigation)
+    {
+        resources["CuiSearchSurfaceBrush"] = atlasSearch
+            ? new SolidColorBrush(Color.Parse("#FF242529")) : resources["CuiPanelBrush"];
+        var navigationFill = Color.Parse("#FF0020AF");
+        resources["CuiNavigationSelectionBrush"] = atlasNavigation
+            ? new SolidColorBrush(navigationFill) : resources["CuiSelectionBrush"];
+        resources["CuiNavigationSelectionForegroundBrush"] = atlasNavigation &&
+            resources["CuiTextBrush"] is ISolidColorBrush text
+            ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(text.Color, navigationFill, 4.5)) : null;
     }
 
     private static void ApplyGlowSurfaceResources(IResourceDictionary resources, CuiPalette palette, CuiAccessibilitySettings settings)

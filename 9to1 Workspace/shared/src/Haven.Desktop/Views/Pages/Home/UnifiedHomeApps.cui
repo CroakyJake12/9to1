@@ -21,7 +21,7 @@
                      ColumnSizes="{Binding apps.controlsColumns}" RowSizes="{Binding apps.controlsRows}" CellGap="12">
             <Container id="home-apps-search-row" Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto Auto"
                        ColumnSpan="{Binding apps.searchColumnSpan}" MinHeight="40" Padding="12 4" MaxWidth="520"
-                       HorizontalAlignment="Left" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                       HorizontalAlignment="Left" Background="{Resource CuiSearchSurfaceBrush}" CornerRadius="17">
               <Input id="home-app-search" Type="Text" Value="{Binding apps.query, mode=TwoWay}"
                      AccessibleName="Search apps" PlaceholderText="Search apps" MinWidth="0" FontSize="13" FontWeight="750"
                      Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="0" VerticalContentAlignment="Center" />
