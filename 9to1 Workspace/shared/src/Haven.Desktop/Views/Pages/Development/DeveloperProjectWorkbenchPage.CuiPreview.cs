@@ -324,7 +324,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 : attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
                 : "Refresh preview to render the current draft.",
             "CuiDraftPreviewColumns" => wide && showRail ? $"1fr {railWidth:0}" : "1fr",
-            "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : "3fr 2fr",
+            "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : GivesSplitPropertiesMoreRoom ? "1fr 1fr" : "3fr 2fr",
             "CuiDraftPreviewRailColumn" => wide && showRail ? 1 : 0,
             "CuiDraftPreviewRailRow" => wide || !showRail ? 0 : 1,
             "CuiDraftPreviewInspectorRows" => !wide || showAdd || !hasInspection ? "Auto 1fr Auto" : "Auto 4fr 5fr",

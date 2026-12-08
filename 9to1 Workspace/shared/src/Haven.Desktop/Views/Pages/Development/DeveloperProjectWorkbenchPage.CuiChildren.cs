@@ -41,6 +41,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     };
 
     private bool ShowsLauncher(CuiChildFormKind kind) =>
+        !GivesSplitPropertiesMoreRoom &&
         (kind == CuiChildFormKind.Text ? CanConfigureCuiTextChild() : CanConfigureCuiLayoutChild()) &&
         (!_draftPreviewShowTextTools || _draftPreviewChildKind == kind);
 

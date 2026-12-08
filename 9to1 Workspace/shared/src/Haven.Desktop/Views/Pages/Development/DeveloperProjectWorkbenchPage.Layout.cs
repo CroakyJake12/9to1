@@ -28,6 +28,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool NeedsFullVisualForComponents => ShowsCodeAndVisual && _workbenchWidth < SplitSideBySideWidth &&
         _workbenchHeight - (ShowsWorkbenchOutput ? WorkbenchOutputHeight : 0) < MinimumStackedSplitInspectorWorkbenchHeight;
     private bool ShowsCuiComponentsRail => _draftPreviewShowComponents && !NeedsFullVisualForComponents;
+    // Only the explicit Properties subview in a narrow, side-by-side designer
+    // shares the short vertical rail with its canvas. Keep Tree/Add and the
+    // already bounded short stacked editor on their established geometry.
+    private bool GivesSplitPropertiesMoreRoom => ShowsCodeAndVisual && _workbenchWidth >= SplitSideBySideWidth &&
+        CuiDesignerViewportWidth < CuiDesignerWideWidth && _draftPreviewInspectorProperties &&
+        CurrentCuiPropertyInspection() is not null && !ShowsCuiChildForm;
     private bool HasCuiDesignerSource() => CurrentSourceTab() is { } tab && DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText());
     private double WorkbenchExplorerThreshold => ShowsCodeAndVisual ? VisualSplitExplorerWidth :
         ShowsEditorSplit ? SplitExplorerWidth : SingleExplorerWidth;
