@@ -25,11 +25,16 @@ internal sealed partial class GamesWorkspacePage
         Input("component-query").TextChanged += (_, _) => RefilterComponentPicker();
         Input("component-query").AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
-            var list = Select("component-type");
+            var list = (ListBox)Select("component-type");
             if (!_showComponentDialog || args.Key != Key.Down || args.KeyModifiers != KeyModifiers.None
-                || list.ItemCount == 0 || !list.IsEffectivelyVisible || !list.IsEffectivelyEnabled || !list.Focus()) return;
-            // The first result is selected only by an explicit keyboard action.
-            if (list.SelectedIndex < 0) list.SelectedIndex = 0;
+                || list.ItemCount == 0 || !list.IsEffectivelyVisible || !list.IsEffectivelyEnabled) return;
+            var index = list.SelectedIndex >= 0 ? list.SelectedIndex : 0;
+            list.ScrollIntoView(index);
+            if (list.ContainerFromIndex(index) is null) list.UpdateLayout();
+            // The actual ListBoxItem, not the list wrapper, owns keyboard focus.
+            // Focus it first so native arrow selection works on subsequent presses.
+            if (list.ContainerFromIndex(index) is not ListBoxItem result || !result.Focus(NavigationMethod.Directional)) return;
+            list.SelectedIndex = index;
             args.Handled = true;
         }, RoutingStrategies.Tunnel);
         Select("component-category").SelectionChanged += (_, _) => RefilterComponentPicker();

@@ -392,7 +392,7 @@
                         <Image Source="icon:close" Width="14" Height="14" id="games-auto-322" />
                       </Button>
                     </Container>
-                    <Container Type="Grid" ColumnSizes="1fr 108" CellGap="8" id="games-component-search-row">
+                    <Container Type="Grid" ColumnSizes="1fr 132" CellGap="8" id="games-component-search-row">
                       <Input id="games-component-query" Type="Text" AccessibleName="Search scene object types" PlaceholderText="Search object types" MinHeight="30" />
                       <Input id="games-component-category" Column="1" Type="Select" AccessibleName="Scene object category" MinHeight="30" />
                     </Container>
