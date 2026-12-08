@@ -47,11 +47,20 @@ public sealed class DeveloperLandingLiveCompilerSidebarTests
         var source = ChangeLiteral(baseline, DeveloperLandingLiveCompiler.SidebarProjectsButtonId, "Background", "#234567");
         source = ChangeLiteral(source, DeveloperLandingLiveCompiler.ButtonId, "Padding", "18 10");
         var forbidden = DeveloperLandingLiveCompiler.CompileIndependent(baseline, source);
-        Assert.StartsWith("LR003:", forbidden.DocumentDiagnostic);
+        var structural = Assert.IsType<DeveloperLandingLiveCompiler.DocumentFailure>(forbidden.Failure);
+        Assert.Equal(("LR003", 0, 0), (structural.Code, structural.Line, structural.Column));
         Assert.Empty(forbidden.Groups);
-        var malformed = DeveloperLandingLiveCompiler.CompileIndependent(baseline, source.Remove(source.LastIndexOf('>'), 1));
-        Assert.StartsWith("LR006", malformed.DocumentDiagnostic);
+        var brokenSaved = source.Remove(source.LastIndexOf('>'), 1);
+        var expected = Assert.Throws<XmlException>(() => XDocument.Parse(brokenSaved));
+        var malformed = DeveloperLandingLiveCompiler.CompileIndependent(baseline, brokenSaved);
+        var xml = Assert.IsType<DeveloperLandingLiveCompiler.DocumentFailure>(malformed.Failure);
+        Assert.Equal(("LR006", expected.LineNumber, expected.LinePosition), (xml.Code, xml.Line, xml.Column));
+        Assert.True(xml.Line > 0 && xml.Column > 0);
         Assert.Empty(malformed.Groups);
+        var brokenBaseline = DeveloperLandingLiveCompiler.CompileIndependent(brokenSaved, baseline);
+        var baselineError = Assert.IsType<DeveloperLandingLiveCompiler.DocumentFailure>(brokenBaseline.Failure);
+        Assert.Equal(("LR006", 0, 0), (baselineError.Code, baselineError.Line, baselineError.Column));
+        Assert.Null(DeveloperLandingLiveCompiler.CompileIndependent(baseline, baseline).Failure);
     }
 
     // Change exactly the existing fixture value, rather than reformatting the shared document.

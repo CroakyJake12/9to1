@@ -41,7 +41,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return [];
 
         return receipt.Problems.Select(problem =>
-            $"Live Test · {tab.Path}:{problem.Line}:{problem.Column} — {problem.Message} Previous valid component retained.").ToArray();
+        {
+            var location = problem.Line <= 0 ? tab.Path : problem.Column <= 0
+                ? $"{tab.Path}:{problem.Line}" : $"{tab.Path}:{problem.Line}:{problem.Column}";
+            var retained = problem.Target is null ? "document" : "component";
+            return $"Live Test · {location} — {problem.Message} Previous valid {retained} retained.";
+        }).ToArray();
     }
 
     private DeveloperReloadOutcome? ReadOperationLiveOutcome()
