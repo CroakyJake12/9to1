@@ -329,6 +329,12 @@
                         <Button id="games-apply-level-lighting" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" Tooltip="Save the chosen lighting style on this scene and make sure play honours it" AccessibleName="Apply the scene lighting style" />
                       </Container>
                     </Container>
+                    <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.CanShowScriptAttachment}" id="games-script-attachment">
+                      <Text Text="C# script" FontSize="11" FontWeight="650" id="games-script-attachment-heading" />
+                      <Input id="games-attachment-script" Type="Select" AccessibleName="Existing C# project script for the selected object" HorizontalAlignment="Stretch" MinHeight="28" />
+                      <Button id="games-attach-script" Content="Attach C# script" FontSize="11" Padding="8 3" MinHeight="26" HorizontalAlignment="Left" Tooltip="Attach to the selected object in the scene draft. Use Save scene to publish." />
+                      <Text id="games-attachment-script-note" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
                     <Container Type="Wrap" CellGap="6" id="games-auto-594">
                       <Button id="games-entity-source" Content="Open script or source" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" />
                       <Button id="games-set-main-level" Content="Set as main scene" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" Tooltip="Make the open scene the scene the game starts" AccessibleName="Set the open scene as the game's main scene" />

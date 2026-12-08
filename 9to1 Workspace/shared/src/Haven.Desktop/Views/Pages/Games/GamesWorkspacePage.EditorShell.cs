@@ -846,27 +846,17 @@ internal sealed partial class GamesWorkspacePage
         // Games gameplay language, so dropping it must not silently attach it either.
         if (GodotGameplayScript.IsDefinition(drop.Tile.RelativePath))
             throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Drop a C# .cs file on a registered object instead.");
-        if (extension is ".png" or ".jpg" or ".jpeg" or ".webp")
-            await FileOperations().ReadAssetPreviewAsync(project.Root, drop.Tile.RelativePath, token);
-        else
-            _ = await _workspace.ReadAsync(project.Root, drop.Tile.RelativePath, token);
         var selected = DemandEditableSceneNode();
-        if (extension == GodotGameplayScript.Extension)
+        if (extension == GodotGameplayScript.Extension || selected.Type is "Sprite2D" or "TextureRect")
         {
-            if (selected.Type is null || !GodotSceneDocument.RegisteredNodeTypes.Contains(selected.Type))
-                throw new InvalidOperationException("Select a registered scene object before placing a script.");
-            EditScene((document, node) => document.AssignExternalResource(document.SourceText, node.Identity,
-                document.SourceSha256, drop.Tile.RelativePath), "asset:" + drop.Tile.RelativePath);
-            Label("status", "Placed " + drop.Tile.RelativePath + " on " + selected.Name + ". Save scene to publish it.");
+            await AssignSceneAssetAsync(drop.Tile.RelativePath, currentChoice: null, token);
             return;
         }
-        if (selected.Type is "Sprite2D" or "TextureRect")
-        {
-            EditScene((document, node) => document.AssignExternalResource(document.SourceText, node.Identity,
-                document.SourceSha256, drop.Tile.RelativePath), "asset:" + drop.Tile.RelativePath);
-            Label("status", "Placed " + drop.Tile.RelativePath + " on " + selected.Name + ". Save scene to publish it.");
-            return;
-        }
+        _ = await FileOperations().ReadAssetPreviewAsync(project.Root, drop.Tile.RelativePath, token);
+        DemandUnchangedSource(drop.Revision);
+        if (_selectedSceneNode != selected.NodePath || _project?.Root != project.Root
+            || _sceneDocument?.SourceSha256 != drop.SourceSha)
+            throw new InvalidOperationException("The scene or object changed during the drop. Its draft was preserved.");
         // A texture dropped on any other object becomes a new Sprite2D child of that object.
         var name = Path.GetFileNameWithoutExtension(drop.Tile.RelativePath);
         if (string.IsNullOrWhiteSpace(name)) name = "Sprite";

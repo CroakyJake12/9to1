@@ -102,6 +102,7 @@ internal sealed partial class GamesWorkspacePage
     private bool _enginePreview;
     private CancellationTokenSource? _ownedRunCancellation;
     private string? _inspectorIdentity;
+    private (string Root, string Scene, string Node)? _scriptAttachmentTarget;
     private string? _levelLightingIdentity;
     private string? _scenePickerSourceKey;
     private GamesHudEditBaseline? _hudBaseline;
@@ -127,15 +128,15 @@ internal sealed partial class GamesWorkspacePage
     ["save-scene", "scene-source", "play-scene", "stop-preview", "open-scene", "fit-scene", "inspect-asset", "set-main-level",
      "tool-select", "tool-pan", "tool-move", "tool-rotate", "tool-scale", "tool-resize", "preview-toggle", "preview-restart",
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
-     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset",
+     "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level"];
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name".Split(' ')) Mount(key, new TextBox());
-        foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting".Split(' ')) Mount(key, new ComboBox());
+        foreach (var key in "scene-picker hud-anchor component-property component-type level-lighting attachment-script".Split(' ')) Mount(key, new ComboBox());
         Mount("authoring-nodes", CreateSceneHierarchyList());
         AttachHierarchyContextMenu(Select("authoring-nodes"));
         Mount("scene-assets", new ListBox());
@@ -378,6 +379,7 @@ internal sealed partial class GamesWorkspacePage
                 Input("component-value").Text = choice.Property.RawValue;
         };
         Select("scene-assets").SelectionChanged += (_, _) => PresentAssetAssignment();
+        Select("attachment-script").SelectionChanged += (_, _) => PresentScriptAttachmentAction();
         _sceneViewport.SelectionChanged += async (_, e) =>
         {
             if (_presentingAuthoring || IsPreview) return;
@@ -633,7 +635,19 @@ internal sealed partial class GamesWorkspacePage
                 if (Select("scene-assets").SelectedItem is FileChoice asset)
                 { await OpenFileAsync(asset.File, token); SetWorkspaceView("development"); }
                 break;
-            case "assign-asset": await AssignSceneAssetAsync(token); break;
+            case "assign-asset":
+                if (Select("scene-assets").SelectedItem is not FileChoice assignment)
+                    throw new InvalidOperationException("Choose an existing project texture or C# gameplay script file.");
+                await AssignSceneAssetAsync(assignment.File.RelativePath,
+                    () => (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath, token);
+                break;
+            case "attach-script":
+                if (Select("attachment-script").SelectedItem is not FileChoice script
+                    || !IsProjectCsharpScript(script.File))
+                    throw new InvalidOperationException("Choose an existing C# project script first.");
+                await AssignSceneAssetAsync(script.File.RelativePath,
+                    () => (Select("attachment-script").SelectedItem as FileChoice)?.File.RelativePath, token);
+                break;
             case "tool-pan": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Pan; break;
             case "tool-select": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Select; break;
             case "tool-move": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Move; break;
@@ -737,27 +751,71 @@ internal sealed partial class GamesWorkspacePage
     private void PresentAssetAssignment() => Enabled("assign-asset", _initialized && !_busy && !_loadingProject
         && !_retiring && !IsPreview && CanAssignSelectedAsset());
 
-    private async Task AssignSceneAssetAsync(CancellationToken token)
+    private async Task AssignSceneAssetAsync(string relative, Func<string?>? currentChoice, CancellationToken token)
     {
         var node = DemandEditableSceneNode();
         var doc = _sceneDocument!; var project = Project(); var revision = _sourceRevision;
-        var selected = Select("scene-assets").SelectedItem as FileChoice
-            ?? throw new InvalidOperationException("Choose an existing project texture or C# gameplay script file.");
-        var relative = selected.File.RelativePath;
         if (!project.Files.Any(x => x.RelativePath == relative)) throw new InvalidOperationException("Refresh the project files before assigning this resource.");
         if (GodotGameplayScript.IsDefinition(relative))
             throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Assign a C# .cs file instead.");
-        if (Path.GetExtension(relative).Equals(GodotGameplayScript.Extension, StringComparison.OrdinalIgnoreCase))
+        var extension = Path.GetExtension(relative).ToLowerInvariant();
+        if (extension == GodotGameplayScript.Extension)
+        {
+            if (!CanAttachCsharpTo(node))
+                throw new InvalidOperationException("Select a registered editable scene object before attaching a C# script.");
             _ = await _workspace.ReadAsync(project.Root, relative, token);
-        else _ = await FileOperations().ReadAssetPreviewAsync(project.Root, relative, token);
+        }
+        else if (extension is ".png" or ".jpg" or ".jpeg" or ".webp" && node.Type is "Sprite2D" or "TextureRect")
+            _ = await FileOperations().ReadAssetPreviewAsync(project.Root, relative, token);
+        else throw new InvalidOperationException("Choose a C# script, or choose an image for a Sprite2D or TextureRect.");
         DemandUnchangedSource(revision);
         if (_project?.Root != project.Root || _sceneDocument?.SceneRelativePath != doc.SceneRelativePath
             || _selectedSceneNode != node.NodePath || _sceneDocument.SourceSha256 != doc.SourceSha256
-            || (Select("scene-assets").SelectedItem as FileChoice)?.File.RelativePath != relative)
+            || currentChoice is not null && currentChoice() != relative)
             throw new InvalidOperationException("The scene, object or asset selection changed before assignment. Its draft was preserved.");
         EditScene((current, selectedNode) => current.AssignExternalResource(current.SourceText, selectedNode.Identity, doc.SourceSha256, relative));
         Label("status", "Assigned " + relative + " to " + node.Name + ". Save scene, then Import / check to validate it with the engine.");
     }
+    private static bool CanAttachCsharpTo(GodotSceneDocumentNode? node) =>
+        node is { IsEditable: true, Type: { } type } && GodotSceneDocument.RegisteredNodeTypes.Contains(type);
+
+    private static bool IsProjectCsharpScript(GodotProjectFile file) =>
+        file.Kind == GodotFileKind.Script && file.CanEdit && !IsGeneratedProjectFile(file)
+        && Path.GetExtension(file.RelativePath).Equals(GodotGameplayScript.Extension, StringComparison.OrdinalIgnoreCase);
+
+    private void PresentScriptAttachment(GodotSceneDocumentNode? node)
+    {
+        var show = !IsPreview && IsSceneSource && _workspace is IGodotProjectFileOperations
+            && _project is not null && CanAttachCsharpTo(node);
+        _bindings.Set("Games.CanShowScriptAttachment", show);
+        var field = Select("attachment-script");
+        (string Root, string Scene, string Node)? target = show
+            ? (_project!.Root, _sceneDocument!.SceneRelativePath, node!.NodePath) : null;
+        var existing = target == _scriptAttachmentTarget
+            ? (field.SelectedItem as FileChoice)?.File.RelativePath : null;
+        _scriptAttachmentTarget = target;
+        var scripts = show ? _project!.Files.Where(IsProjectCsharpScript)
+            .OrderBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase).Select(file => new FileChoice(file)).ToArray() : [];
+        if (!field.Items.OfType<FileChoice>().Select(choice => choice.File).SequenceEqual(scripts.Select(choice => choice.File)))
+            field.ItemsSource = scripts;
+        var selected = field.Items.OfType<FileChoice>().FirstOrDefault(choice => choice.File.RelativePath == existing);
+        field.SelectedItem = selected;
+        var canChoose = show && _initialized && !_busy && !_loadingProject && !_retiring && scripts.Length != 0;
+        Enabled("attachment-script", canChoose);
+        Label("attachment-script-note", show && scripts.Length == 0 ? "No C# scripts yet. Create one from Contents." : "");
+        PresentScriptAttachmentAction();
+    }
+
+    private void PresentScriptAttachmentAction()
+    {
+        var node = SelectedSceneNode();
+        var hasScript = node?.Property("script") is { } script && script.RawValue.Trim() != "null";
+        ((Button)_controls["attach-script"]).Content = hasScript ? "Replace C# script" : "Attach C# script";
+        Enabled("attach-script", _scriptAttachmentTarget is not null && _initialized && !_busy
+            && !_loadingProject && !_retiring && !IsPreview && CanAttachCsharpTo(node)
+            && Select("attachment-script").SelectedItem is FileChoice choice && IsProjectCsharpScript(choice.File));
+    }
+
     private Vector3 NumberVector(string prefix) => new((float)(Number(prefix + "-x").Value ?? 0),
         (float)(Number(prefix + "-y").Value ?? 0), (float)(Number(prefix + "-z").Value ?? 0));
     private void SetNumberVector(string prefix, Vector3 value)
@@ -1210,6 +1268,7 @@ internal sealed partial class GamesWorkspacePage
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview;
         var editable = ready && IsSceneSource && selected?.IsEditable == true;
         PresentUiStyle(selected, newIdentity, editable);
+        PresentScriptAttachment(selected);
         var hasProperties = Select("component-property").Items.Count > 0;
         _bindings.Set("Games.TransformInspector", !IsPreview && _activeView != "ui" && selected is not null);
         _bindings.Set("Games.HudInspector", !IsPreview && _activeView == "ui" && selected?.Control is not null);
@@ -1333,7 +1392,7 @@ internal sealed partial class GamesWorkspacePage
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved" : "Saved scene source");
         Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene Tree");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "projection-perspective" or "projection-orthographic")))
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
         Enabled("projection-perspective", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && _sceneViewport.Orthographic);
         Enabled("projection-orthographic", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && !_sceneViewport.Orthographic);
