@@ -873,6 +873,14 @@ internal sealed partial class GamesWorkspacePage
             {
                 if (Select("diagnostics").SelectedItem is not DiagnosticChoice { Diagnostic.RelativePath: { } relative } choice) break;
                 DemandSaved();
+                if (IsCsharpDiagnosticPath(relative))
+                {
+                    // The scene tab retains its own saved source and revision.
+                    // The Build document address does not carry a caret position.
+                    var location = choice.Diagnostic.DisplayLocation ?? relative;
+                    await OpenEditableCodeDocumentAsync(relative, token, buildDiagnosticLocation: location);
+                    break;
+                }
                 await OpenSourceAsync(relative, token);
                 if (choice.Diagnostic.Line is { } line) SelectSourceLine(line);
                 _showProjects = false;

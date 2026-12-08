@@ -861,7 +861,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             identity, StringComparison.Ordinal))?.Root;
 
     // An explicit decline is ordinary feedback, not a fallback-open or an error.
-    private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token)
+    private async Task<GamesBuildScriptHandoff.DeclinedApproval> OpenEditableCodeDocumentAsync(string relative, CancellationToken token,
+        string? buildDiagnosticLocation = null)
     {
         var project = _project;
         var isUiDocument = GamesBuildScriptHandoff.IsCuiDocument(relative);
@@ -877,18 +878,25 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (_retiring || !ReferenceEquals(project, _project)) return GamesBuildScriptHandoff.DeclinedApproval.None;
             if (decision.Declined != GamesBuildScriptHandoff.DeclinedApproval.None)
             {
-                Label("status", (isUiDocument ? "The UI editor wasn’t opened." : GamesBuildScriptHandoff.DeclineNotice(decision.Declined))
-                    + " " + relative + " stays in your game project.");
+                Label("status", buildDiagnosticLocation is not null
+                    ? "Build access was declined. The scene stays open; the error is at " + buildDiagnosticLocation + "."
+                    : (isUiDocument ? "The UI editor wasn’t opened." : GamesBuildScriptHandoff.DeclineNotice(decision.Declined))
+                        + " " + relative + " stays in your game project.");
                 return decision.Declined;
             }
             if (decision.Address is { } address && _navigate(address.Value, _action ?? Task.CompletedTask))
             {
-                Label("status", "Opened " + relative + (isUiDocument ? " in the shared UI editor." : " in Build.") + " The Games scene stays open.");
+                Label("status", buildDiagnosticLocation is not null
+                    ? "Opened " + relative + " in Build. Find and go to " + buildDiagnosticLocation + "."
+                    : "Opened " + relative + (isUiDocument ? " in the shared UI editor." : " in Build.") + " The Games scene stays open.");
                 return GamesBuildScriptHandoff.DeclinedApproval.None;
             }
         }
         if (isUiDocument)
             Label("status", "The shared UI editor couldn’t open " + relative + ". Open the same game folder in Build, then try again.");
+        else if (buildDiagnosticLocation is not null)
+            Label("status", "Build couldn’t open " + relative + ". The scene stays open; the error is at "
+                + buildDiagnosticLocation + ".");
         else
             TryOpenCodeDocument(relative);
         return GamesBuildScriptHandoff.DeclinedApproval.None;

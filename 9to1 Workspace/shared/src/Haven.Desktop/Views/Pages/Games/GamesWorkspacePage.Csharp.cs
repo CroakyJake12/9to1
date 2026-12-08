@@ -6,6 +6,7 @@ namespace Haven.Desktop.Views.Pages.Games;
 internal sealed partial class GamesWorkspacePage
 {
     private readonly GamesCsharpBuildRunner _builds = new();
+    private string? _lastRevealedCsharpFailureRoot;
 
     /// <summary>
     /// C# gameplay does not load from its .cs file: the engine loads the class from
@@ -46,7 +47,7 @@ internal sealed partial class GamesWorkspacePage
         PresentCsharpBuild(selection.RelativePath, result);
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
-                "C# gameplay could not be built, so the saved scene was not started. Fix the reported errors, then Play again.");
+                "C# build failed. The scene did not start. Fix the error in Build, then Play again.");
     }
 
     /// <summary>
@@ -110,11 +111,31 @@ internal sealed partial class GamesWorkspacePage
     private void PresentCsharpBuild(string projectFile, GodotCsharpBuildResult result)
     {
         _receivingRunOutput = false;
-        Input("output").Text = result.Output;
-        var report = GodotDiagnostics.Parse(result.Output, Project().Root);
-        var diagnostics = report.Diagnostics.Select(x => new DiagnosticChoice(x)).ToArray();
+        var project = Project();
+        var report = GodotDiagnostics.Parse(result.Output, project.Root);
+        var firstError = report.Diagnostics.ToList().FindIndex(d =>
+            d is { Severity: GodotDiagnosticSeverity.Error, RelativePath: { } relative, Line: > 0 }
+            && IsCsharpDiagnosticPath(relative)
+            && project.Files.Any(f => f.CanEdit && f.Kind == GodotFileKind.Script && f.RelativePath == relative));
+        var managedFailure = result.ExitCode != 0 && firstError >= 0;
+        if (result.ExitCode == 0)
+            _lastRevealedCsharpFailureRoot = null;
+        else if (managedFailure && !string.Equals(_lastRevealedCsharpFailureRoot, project.Root,
+                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            // A new failure episode can present the next action. Do not fight the
+            // user's Close choice on every failed retry, or toggle an open panel shut.
+            _lastRevealedCsharpFailureRoot = project.Root;
+            _showOutput = true;
+        }
+        var diagnostics = report.Diagnostics.Select(d => new DiagnosticChoice(managedFailure
+            ? d with { Message = ManagedDiagnosticMessage(d.Message, Path.Combine(project.Root, projectFile)) }
+            : d)).ToArray();
+        Input("output").Text = managedFailure
+            ? string.Join(Environment.NewLine, diagnostics.Select(d => d.ToString()))
+            : result.Output;
         Select("diagnostics").ItemsSource = diagnostics;
-        Select("diagnostics").SelectedIndex = diagnostics.Length > 0 ? 0 : -1;
+        Select("diagnostics").SelectedIndex = managedFailure ? firstError : diagnostics.Length > 0 ? 0 : -1;
         var summary = diagnostics.Length == 0
             ? "No diagnostic entries recognised. Review the compiler output and test the game."
             : $"{report.ErrorCount} errors · {report.WarningCount} warnings. Select a located diagnostic to open its source.";
@@ -125,4 +146,24 @@ internal sealed partial class GamesWorkspacePage
             ? "Built " + projectFile + ". Starting the saved scene in the engine…"
             : "The C# gameplay build failed with exit code " + result.ExitCode + ". The saved scene was not started.");
     }
+
+    private static bool IsCsharpDiagnosticPath(string relative) =>
+        string.Equals(Path.GetExtension(relative), ".cs", StringComparison.OrdinalIgnoreCase);
+
+    // Roslyn appends the absolute project path as MSBuild context. Do not
+    // auto-reveal local or foreign paths embedded in compiler message text.
+    private static string ManagedDiagnosticMessage(string message, string projectFile)
+    {
+        var suffix = " [" + projectFile + "]";
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (message.EndsWith(suffix, comparison)) message = message[..^suffix.Length];
+        if (message.IndexOfAny(['/', '\\']) < 0) return message;
+        var separator = message.IndexOf(':');
+        var code = separator > 0 ? message[..separator] : "";
+        return code.Length > 2 && code.StartsWith("CS", StringComparison.Ordinal)
+            && code[2..].All(char.IsAsciiDigit)
+            ? code + ": Fix the error at the reported source location."
+            : "Check the reported source location in Build.";
+    }
+
 }
