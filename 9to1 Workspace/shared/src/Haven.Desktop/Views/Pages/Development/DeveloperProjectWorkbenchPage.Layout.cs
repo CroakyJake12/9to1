@@ -269,6 +269,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "dev.add-cui-stack-child" => DispatchCuiChildAsync(CuiChildFormKind.Stack, token),
             "dev.add-cui-canvas-child" => DispatchCuiChildAsync(CuiChildFormKind.Canvas, token),
             "dev.change-cui-property" => DispatchCuiPropertyChangeAsync(token, canvasDelta),
+            "dev.resize-cui-canvas-child" => DispatchCuiPropertyChangeAsync(token, resizeCanvas: true),
             _ => DispatchCuiTextEditingAsync(command, token)
         });
         await RefreshVisualAfterDraftChangeAsync(tabId, revision, selectedId, token);

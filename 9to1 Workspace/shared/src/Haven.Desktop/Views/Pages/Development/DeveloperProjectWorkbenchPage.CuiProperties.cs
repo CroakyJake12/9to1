@@ -9,6 +9,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private DeveloperCuiPropertyInspection? _cuiPropertyInspection;
     private Guid _cuiPropertyTabId, _cuiPropertyAnalysisId;
     private string? _cuiPropertyName;
+    private string _canvasSizeWidth = "", _canvasSizeHeight = "", _canvasSizeStatus = "";
+
+    private bool CanEditSelectedCanvasSize() => ShowsCuiVisualEditor && !_pending &&
+        CurrentCuiPropertyInspection()?.CanvasResizeSize is not null;
+
+    private Avalonia.Size? ProposedCanvasSize()
+    {
+        if (CurrentCuiPropertyInspection()?.CanvasResizeSize is not { } before ||
+            !DeveloperCuiPropertyEditor.IsValidCanvasDimension(_canvasSizeWidth) ||
+            !DeveloperCuiPropertyEditor.IsValidCanvasDimension(_canvasSizeHeight))
+            return null;
+        var size = new Avalonia.Size(double.Parse(_canvasSizeWidth, CultureInfo.InvariantCulture),
+            double.Parse(_canvasSizeHeight, CultureInfo.InvariantCulture));
+        return size == before ? null : size;
+    }
+
     private string _cuiPropertyDraftValue = "", _cuiPropertyStatus = "Select a named component in the CUI outline to inspect its existing properties.";
 
     private DeveloperCuiPropertyInspection? CurrentCuiPropertyInspection() => CurrentSourceTab()?.Id == _cuiPropertyTabId &&
@@ -27,6 +43,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
         _cuiPropertyName = null; _cuiPropertyDraftValue = "";
+        _canvasSizeStatus = "";
+        _canvasSizeWidth = inspection?.CanvasResizeSize?.Width.ToString("R", CultureInfo.InvariantCulture) ?? "";
+        _canvasSizeHeight = inspection?.CanvasResizeSize?.Height.ToString("R", CultureInfo.InvariantCulture) ?? "";
         OnCuiTextChildTargetChanged(inspection);
         OnCuiTextEditingTargetChanged(inspection);
         _cuiPropertyStatus = inspection?.UnavailableReason ?? (inspection is null
@@ -43,6 +62,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
             ? "No editable literal properties. Bindings and resources remain in source." : "");
         value = path switch
         {
+            "CuiInspectorHasCanvasSize" => inspection?.CanvasResizeSize is not null,
+            "CuiCanvasSizeWidth" => inspection?.CanvasResizeSize is not null ? _canvasSizeWidth : "",
+            "CuiCanvasSizeHeight" => inspection?.CanvasResizeSize is not null ? _canvasSizeHeight : "",
+            "CanEditCuiCanvasSize" => CanEditSelectedCanvasSize(),
+            "CanApplyCuiCanvasSize" => IsActionAvailable("dev.resize-cui-canvas-child"),
+            "HasCuiCanvasSizeStatus" => inspection?.CanvasResizeSize is not null && _canvasSizeStatus.Length != 0,
+            "CuiCanvasSizeStatus" => inspection?.CanvasResizeSize is not null ? _canvasSizeStatus : "",
             "CuiInspectorHasSelection" => inspection is not null,
             "CuiInspectorHeading" => inspection is null ? "" : $"{inspection.ComponentType} #{inspection.AuthoredId}",
             "CuiInspectorNote" => note,
@@ -95,17 +121,22 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return ValueTask.CompletedTask;
     }
 
-    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null)
+    private ValueTask DispatchCuiPropertyChangeAsync(CancellationToken token, Avalonia.Point? canvasDelta = null, bool resizeCanvas = false)
     {
-        long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text;
+        long generation, revision; Guid tabId; DeveloperCuiPropertyInspection inspection; string? property; string value, text, width, height;
+        Avalonia.Size? canvasSize;
         lock (_gate)
         {
             if (!_active || _work.IsRetiring || _pending || CurrentCuiPropertyInspection() is not { } current || CurrentSourceTab() is not { } tab ||
-                (canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
+                (resizeCanvas ? IsActionAvailable("dev.resize-cui-canvas-child") != true
+                    : canvasDelta is not null ? !current.CanDragCanvasChild || !IsCurrentCuiPreviewMounted()
                     : IsActionAvailable("dev.change-cui-property") != true || _cuiPropertyName is null))
                 throw new InvalidOperationException("Select an editable current literal before updating the draft.");
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; inspection = current;
-            property = _cuiPropertyName; value = _cuiPropertyDraftValue; text = CurrentEditorText(); _pending = true;
+            property = _cuiPropertyName; value = _cuiPropertyDraftValue; text = CurrentEditorText();
+            width = _canvasSizeWidth; height = _canvasSizeHeight;
+            canvasSize = resizeCanvas ? ProposedCanvasSize() : null;
+            _pending = true;
         }
         try
         {
@@ -116,8 +147,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 {
                     var (result, updatedAnalysis, updatedInspection) = await original.AwaitAsync(Task.Run(() =>
                     {
-                        var change = canvasDelta is { } delta
-                            ? DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, text, delta, token)
+                        var change = canvasSize is { } size
+                            ? DeveloperCuiPropertyEditor.ResizeCanvasChild(inspection, text, size, token)
+                            : canvasDelta is { } delta ? DeveloperCuiPropertyEditor.MoveCanvasChild(inspection, text, delta, token)
                             : DeveloperCuiPropertyEditor.Change(inspection, text, property!, value, token);
                         if (change.Error is not null || change.Text == text) return (change, null, null);
                         var outline = DeveloperCuiSourceAnalysis.Analyze(inspection.RelativePath, change.Text, token);
@@ -128,9 +160,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     {
                         token.ThrowIfCancellationRequested();
                         if (CurrentSourceTab() is not { } current || current.Id != tabId || CurrentDraftRevision() != revision ||
-                            !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || _cuiPropertyName != property || _cuiPropertyDraftValue != value || CurrentEditorText() != text)
+                            !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || _cuiPropertyName != property || _cuiPropertyDraftValue != value || CurrentEditorText() != text ||
+                            (resizeCanvas && (!ShowsCuiVisualEditor || _canvasSizeWidth != width || _canvasSizeHeight != height)))
                         { _cuiPropertyStatus = "Source or inspector input changed. Inspect the current component again before updating its draft."; return; }
-                        if (result.Error is { } error) { _cuiPropertyStatus = error; return; }
+                        if (result.Error is { } error)
+                        {
+                            _cuiPropertyStatus = error;
+                            if (resizeCanvas) _canvasSizeStatus = error;
+                            return;
+                        }
                         if (result.Text == text) { _cuiPropertyStatus = "This literal leaves the source unchanged."; return; }
                         InvokeOriginalSource(() => { UpdateCurrentDraftText(result.Text); return true; }); changed = true;
                         if (updatedAnalysis is not null)
@@ -146,7 +184,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                                 _cuiPropertyDraftValue = attribute.Value;
                             }
                         }
-                        _cuiPropertyStatus = "Updated the draft. Undo is available; review before saving.";
+                        _cuiPropertyStatus = resizeCanvas ? "Updated both dimensions in the draft. Undo restores both."
+                            : "Updated the draft. Undo is available; review before saving.";
                         _status = _cuiPropertyStatus;
                     }).ConfigureAwait(false);
                     if (changed) { ScheduleManualRecoverySave(); ScheduleTaskRecoverySave(); }

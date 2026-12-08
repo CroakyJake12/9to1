@@ -372,6 +372,27 @@
                 TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Text IsVisible="{Binding CuiInspectorCanReorderText}" text="{Binding CuiTextEditingStatus}" text-wrapping="Wrap" accessible-name="Text hierarchy editing status" />
                   <Text Text="{Binding CuiInspectorNote}" IsVisible="{Binding CuiInspectorHasNote}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CuiInspectorHasCanvasSize}" AccessibleName="Canvas child size">
+                    <Text Text="Size" FontSize="15" FontWeight="SemiBold" />
+                    <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                      <Container Type="Vertical Stack" CellGap="4" MinWidth="0">
+                        <Text Text="Width" />
+                        <Input id="dev-cui-size-width" Type="Text" Value="{Binding CuiCanvasSizeWidth}" MinWidth="0"
+                               AccessibleName="Width in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
+                      </Container>
+                      <Container Column="1" Type="Vertical Stack" CellGap="4" MinWidth="0">
+                        <Text Text="Height" />
+                        <Input id="dev-cui-size-height" Type="Text" Value="{Binding CuiCanvasSizeHeight}" MinWidth="0"
+                               AccessibleName="Height in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
+                      </Container>
+                    </Container>
+                    <Text Text="16 to 4096 CUI units per side. The Canvas position stays in place." FontSize="12"
+                          Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Button id="dev-cui-apply-size" Action="dev.resize-cui-canvas-child" Content="Apply size"
+                            HorizontalAlignment="Left" MinHeight="36" Interactive="{Binding CanApplyCuiCanvasSize}" />
+                    <Text Text="{Binding CuiCanvasSizeStatus}" IsVisible="{Binding HasCuiCanvasSizeStatus}"
+                          AccessibleName="Size editing status" TextWrapping="Wrap" />
+                  </Container>
           <Container Type="Vertical Stack" CellGap="4" AccessibleName="Existing CUI component attributes">
             <Repeat id="dev-cui-properties" Source="{Binding CuiEditableProperties}" As="property" Key="{Binding property.SelectionKey}">
               <Container Type="Vertical Stack" CellGap="2">
