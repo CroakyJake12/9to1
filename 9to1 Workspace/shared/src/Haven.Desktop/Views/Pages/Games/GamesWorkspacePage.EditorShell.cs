@@ -719,9 +719,10 @@ internal sealed partial class GamesWorkspacePage
             { Label("status", error.Message); }
             return;
         }
-        // A script or shader opened from the level's own drawer keeps its
-        // canonical Code document. It must not replace this level's source.
-        if (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(tile.RelativePath))
+        // A CUI layout uses the shared UI editor from both Contents and the
+        // level drawer. Scripts and shaders keep their canonical Code tab.
+        if (GamesBuildScriptHandoff.IsCuiDocument(tile.RelativePath) ||
+            (_navigate is not null && GamesCodeDocumentRoute.IsCodePath(tile.RelativePath)))
         {
             try { await OpenEditableCodeDocumentAsync(tile.RelativePath, _lifetime.Token); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
