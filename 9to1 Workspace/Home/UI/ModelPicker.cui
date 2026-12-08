@@ -84,32 +84,30 @@
                       Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Input id="compact-model-search" Type="Text" Value="{Binding CompactModelQuery, Mode=TwoWay}"
                        PlaceholderText="Search models" AccessibleName="Search models" />
-                <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
-                  <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
-                          AccentRole="{Binding model.CompactAccent}" IsEnabled="{Binding model.CanChoose, fallback=false}"
-                          HorizontalContentAlignment="Stretch" MinHeight="42" Padding="10 8" BorderWidth="0" Margin="0 1">
-                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
-                      <Container Type="Vertical Stack" CellGap="3">
-                        <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
-                        <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="11" TextWrapping="Wrap" />
+                <!-- Atlas V7.7.2 caps the choice list independently so a long catalogue does not
+                     push Model Hub, Context, or the role's assistant control out of the fold. -->
+                <Container id="compact-model-choices" Type="Vertical Stack" MaxHeight="177"
+                           VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5"
+                           AccessibleName="Available models">
+                  <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
+                    <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
+                            AccentRole="{Binding model.CompactAccent}" IsEnabled="{Binding model.CanChoose, fallback=false}"
+                            HorizontalContentAlignment="Stretch" MinHeight="42" Padding="10 8" BorderWidth="0" Margin="0 1">
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
+                        <Container Type="Vertical Stack" CellGap="3">
+                          <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
+                          <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="11" TextWrapping="Wrap" />
+                        </Container>
+                        <Text Column="1" Text="{Binding model.SelectedMark}" VerticalAlignment="Center" FontWeight="700" />
                       </Container>
-                      <Text Column="1" Text="{Binding model.SelectedMark}" VerticalAlignment="Center" FontWeight="700" />
-                    </Container>
-                  </Button>
-                </Repeat>
+                    </Button>
+                  </Repeat>
+                </Container>
                 <Text IsVisible="{Binding CompactModelsEmpty, fallback=false}" Text="{Binding CompactModelsEmptyMessage}"
                       Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Button id="compact-model-refresh" Action="RefreshCatalogue" Content="Refresh models" HorizontalAlignment="Left"
-                        Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                <Container id="compact-model-list-actions" Type="Wrap" CellGap="8">
-                  <Button id="compact-model-get-more" Action="GetMoreModels" Content="Model Hub"
-                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34"
-                          AccessibleDescription="Open Model Hub Discover to download or set up a model." />
-                  <!-- Keep the real route editor accessible during migration to Model Hub.
-                       This is not part of the collapsed everyday picker. -->
-                  <Button id="compact-model-picker-edit" Action="ShowModelSettings" Content="Model routes"
-                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34" />
-                </Container>
+                <Button id="compact-model-get-more" Action="GetMoreModels" Content="Model Hub"
+                        HorizontalAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34"
+                        AccessibleDescription="Open Model Hub Discover to download or set up a model." />
                 <Container id="compact-model-list-options" Type="Vertical Stack" CellGap="4" Padding="0 4 0 0">
                   <Button id="compact-model-context" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
                           Background="{Resource CuiTransparentBrush}" Padding="10" MinHeight="46" CornerRadius="12" BorderWidth="0">
@@ -169,6 +167,13 @@
                       </Container>
                     </If>
                   </If>
+                </Container>
+                <!-- These are retained recovery and advanced-route actions, not model choices. -->
+                <Container id="compact-model-list-actions" Type="Wrap" CellGap="8">
+                  <Button id="compact-model-refresh" Action="RefreshCatalogue" Content="Refresh models"
+                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34" />
+                  <Button id="compact-model-picker-edit" Action="ShowModelSettings" Content="Model routes"
+                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34" />
                 </Container>
               </Container>
             </If>
