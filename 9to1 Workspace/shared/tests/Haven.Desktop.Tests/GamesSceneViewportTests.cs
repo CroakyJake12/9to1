@@ -184,6 +184,29 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Idle_viewport_escape_bubbles_and_active_drag_consumes_it()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero));
+        host.Viewport.Tool = GamesSceneTool.Move;
+        Assert.True(host.Viewport.Focus());
+        var bubbled = 0;
+        var edits = new List<GamesViewportTransformEventArgs>();
+        host.Window.KeyDown += (_, e) => { if (e.Key == Key.Escape) bubbled++; };
+        host.Viewport.TransformProposed += (_, e) => edits.Add(e);
+        host.Key(Key.Escape);
+        Assert.Equal(1, bubbled);
+        var start = host.WindowPoint("Box");
+        var end = start + new Vector(40, 0);
+        host.Window.MouseMove(start);
+        host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(end);
+        host.Key(Key.Escape);
+        host.Window.MouseUp(end, MouseButton.Left);
+        Assert.Equal(1, bubbled);
+        Assert.Empty(edits);
+    }
+
+    [AvaloniaFact]
     public void Keyboard_selection_and_nudge_use_stable_scene_identity()
     {
         using var host = new Mounted(Node("Root/A", new(-2, 0, 0)), Node("Root/B", new(2, 0, 0)));

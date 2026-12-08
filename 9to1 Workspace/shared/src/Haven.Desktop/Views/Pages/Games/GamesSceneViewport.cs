@@ -963,7 +963,7 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnKeyDown(e);
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return;
-        if (e.Key == Key.Escape) { CancelDrag(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && _drag != DragKind.None) { CancelDrag(); e.Handled = true; return; }
         if (_drag != DragKind.None) return;
         PrepareProjection();
         if (e.Key == Key.F) { FitToScene(SelectedPath is not null); e.Handled = true; return; }
