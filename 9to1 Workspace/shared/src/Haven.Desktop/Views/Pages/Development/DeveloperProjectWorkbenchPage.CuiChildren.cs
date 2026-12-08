@@ -9,7 +9,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool _draftPreviewAddingStack;
     private string _cuiTextChildStatus = "Select a Page or layout Container in the CUI outline.";
     private bool CanConfigureCuiTextChild() => CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddTextChild: true };
-    private bool CanConfigureCuiStackChild() => CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddVerticalStackChild: true };
+    private bool CanConfigureCuiStackChild() => IsCurrentCuiPreviewMounted() &&
+        CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddVerticalStackChild: true };
     private bool ShowsCuiChildForm => _draftPreviewShowTextTools &&
         (_draftPreviewAddingStack ? CanConfigureCuiStackChild() : CanConfigureCuiTextChild());
     private void ToggleCuiChildForm(bool stack)
