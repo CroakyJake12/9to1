@@ -30,7 +30,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
-    private IReadOnlyList<BuildProblemItem> CurrentLiveTestProblems()
+    private IReadOnlyList<string> CurrentLiveTestProblems()
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_operationLiveTestView is not DeveloperSavedProjectsPage owner || owner.ReadLiveProblems() is not { } receipt ||
@@ -41,10 +41,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return [];
 
         return receipt.Problems.Select(problem =>
-        {
-            var label = $"Live Test (saved source) · {tab.Path}:{problem.Line}:{problem.Column} — {problem.Message} (previous valid component retained)";
-            return new BuildProblemItem($"live:{receipt.SavedRevision}:{problem.Target}", label, label, false);
-        }).ToArray();
+            $"Live Test · {tab.Path}:{problem.Line}:{problem.Column} — {problem.Message} Previous valid component retained.").ToArray();
     }
 
     private DeveloperReloadOutcome? ReadOperationLiveOutcome()
