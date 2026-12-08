@@ -313,6 +313,8 @@
             <Button id="dev-move-cui-text-down" action="dev.move-cui-text-down" content="Move down" IsVisible="{Binding CanMoveCuiTextDown}" Interactive="{Binding CanMoveCuiTextDown}" />
             <Button id="dev-remove-cui-text" action="dev.remove-cui-text" content="Remove Text" IsVisible="{Binding CanRemoveCuiText}" Interactive="{Binding CanRemoveCuiText}" />
           </Container>
+          <Text IsVisible="{Binding CuiDraftPreviewCanDragSelectedText}" Text="Drag this Text onto its neighbour to swap their order."
+                TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Text IsVisible="{Binding CuiInspectorCanReorderText}" text="{Binding CuiTextEditingStatus}" text-wrapping="Wrap" accessible-name="Text hierarchy editing status" />
                   <Button id="dev-preview-toggle-text-tools" Action="dev.preview.text-tools" Content="+ Add Text" MinHeight="36"
                           Selected="{Binding DraftPreviewShowTextTools}" IsVisible="{Binding CuiInspectorCanAddText}" HorizontalAlignment="Left" />

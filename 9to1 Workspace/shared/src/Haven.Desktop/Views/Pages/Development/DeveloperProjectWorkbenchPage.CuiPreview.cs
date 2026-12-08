@@ -13,6 +13,8 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private const int MaximumPreviewScenes = 128;
+    private sealed record CanvasPress(IPointer Pointer, Point Position, Guid TabId, long Revision, Control Scene);
+    private CanvasPress? _canvasPress;
     private ContentControl? _cuiPreviewSlot;
     private CuiSceneHost? _cuiPreviewHost;
     private readonly List<CuiSceneHost> _cuiPreviewScenes = [];
@@ -35,10 +37,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             var slot = new ContentControl { IsHitTestVisible = false, Focusable = false };
             _cuiPreviewSlot = slot;
             // Keep the admitted draft scene inert. Only our overlay receives pointer
-            // input, and it can select an authored component, never invoke its actions.
+            // input and can select or reorder supported authored components, never invoke actions.
             var overlay = new Border { Background = Brushes.Transparent, Focusable = false };
             ToolTip.SetTip(overlay, "Click a component to select it");
-            overlay.PointerPressed += SelectCuiComponentFromCanvas;
+            overlay.PointerPressed += BeginCuiCanvasGesture;
+            overlay.PointerReleased += CompleteCuiCanvasGesture;
+            overlay.PointerCaptureLost += (_, args) =>
+            {
+                if (ReferenceEquals(_canvasPress?.Pointer, args.Pointer)) _canvasPress = null;
+            };
             var canvas = new Grid { ClipToBounds = true };
             canvas.Children.Add(slot);
             canvas.Children.Add(overlay);
@@ -46,45 +53,70 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
-    private async void SelectCuiComponentFromCanvas(object? sender, PointerPressedEventArgs args)
+    private void BeginCuiCanvasGesture(object? sender, PointerPressedEventArgs args)
     {
-        if (sender is not Border overlay || !args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed ||
+        if (sender is not Border overlay ||
+            !args.GetCurrentPoint(overlay).Properties.IsLeftButtonPressed ||
             _workbenchPanel != "preview" || _pending || !IsCurrentCuiPreviewMounted() ||
             _cuiPreviewHost is not { Content: Control scene } || CurrentSourceTab() is not { } tab)
             return;
-        var position = args.GetPosition(overlay);
+        _canvasPress = new(args.Pointer, args.GetPosition(overlay), tab.Id, CurrentDraftRevision(), scene);
+        args.Pointer.Capture(overlay);
         args.Handled = true;
+    }
+
+    private async void CompleteCuiCanvasGesture(object? sender, PointerReleasedEventArgs args)
+    {
+        if (sender is not Border overlay || args.InitialPressMouseButton != MouseButton.Left ||
+            _canvasPress is not { } press || !ReferenceEquals(press.Pointer, args.Pointer))
+            return;
+        _canvasPress = null;
+        args.Pointer.Capture(null);
+        args.Handled = true;
+        if (!IsCurrentGesture()) return;
+        var end = args.GetPosition(overlay);
+        var drag = args.Pointer.Type == PointerType.Mouse &&
+            (Math.Abs(end.X - press.Position.X) >= 6 || Math.Abs(end.Y - press.Position.Y) >= 6);
         var token = _businessToken;
-        var revision = CurrentDraftRevision();
         try
         {
-            // Ensure source identity and authored IDs are current before looking at the
-            // inert layout. No selection from a stale or failed render is admitted.
             await PopulateVisibleCuiOutlineAsync(token);
-            if (_workbenchPanel != "preview" || CurrentSourceTab()?.Id != tab.Id ||
-                CurrentDraftRevision() != revision || !IsCurrentCuiPreviewMounted() ||
-                _cuiPreviewHost?.Content != scene || CurrentCuiAnalysis() is not { } outline)
-                return;
+            if (!IsCurrentGesture() || CurrentCuiAnalysis() is not { } outline) return;
             var ids = outline.Outline.Select((item, index) => (item.AuthoredId, Index: index))
                 .Where(item => !string.IsNullOrEmpty(item.AuthoredId))
                 .GroupBy(item => item.AuthoredId!, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Index, StringComparer.Ordinal);
-            // In reverse paint order, a named child wins over its containing layout.
-            // Require the point to be inside each clipping ancestor as well.
-            var picked = scene.GetVisualDescendants().OfType<Control>().Prepend(scene).Reverse()
-                .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && ids.ContainsKey(name) &&
-                    ContainsCanvasPoint(overlay, candidate, position) &&
-                    candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
-                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, position)));
-            if (picked?.Name is not { } id) return;
+            // Resolve both points before revealing the rail, which can reflow the canvas.
+            var id = Pick(press.Position);
+            var onto = drag ? Pick(end) : null;
+            if (id is null || (drag && (onto is null || onto == id))) return;
             if (!_draftPreviewShowComponents)
                 await DispatchWorkbenchLayout("dev.preview.components", token);
-            if (CurrentSourceTab()?.Id == tab.Id && CurrentDraftRevision() == revision &&
-                ReferenceEquals(CurrentCuiAnalysis(), outline) && IsActionAvailable("dev.go-to-cui-element") == true)
-                await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", ids[id]), token);
+            if (CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
+                !ReferenceEquals(CurrentCuiAnalysis(), outline) || IsActionAvailable("dev.go-to-cui-element") != true)
+                return;
+            await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", Key(outline, "e", ids[id]), token);
+            if (!drag || CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
+                CurrentCuiPropertyInspection() is not { } selected || selected.AuthoredId != id) return;
+            // Only a drop on the exact adjacent movable Text qualifies. The existing
+            // move command still validates the entire draft and keeps undo/source sync.
+            var move = onto == selected.PreviousMovableTextId ? "dev.move-cui-text-up" :
+                onto == selected.NextMovableTextId ? "dev.move-cui-text-down" : null;
+            if (move is not null && IsActionAvailable(move) == true)
+                await DispatchAsync(move, null, token);
+
+            string? Pick(Point point) => press.Scene.GetVisualDescendants().OfType<Control>().Prepend(press.Scene).Reverse()
+                .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.Name is { } name && ids.ContainsKey(name) &&
+                    ContainsCanvasPoint(overlay, candidate, point) &&
+                    candidate.GetVisualAncestors().TakeWhile(ancestor => ancestor != overlay.GetVisualParent())
+                        .Where(ancestor => ancestor.ClipToBounds).All(ancestor => ContainsCanvasPoint(overlay, ancestor, point)))?.Name;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI component selection failed: {0}", error); }
+        catch (Exception error) { System.Diagnostics.Trace.TraceError("CUI canvas gesture failed: {0}", error); }
+
+        bool IsCurrentGesture() => _workbenchPanel == "preview" && !_pending &&
+            CurrentSourceTab()?.Id == press.TabId && CurrentDraftRevision() == press.Revision &&
+            IsCurrentCuiPreviewMounted() && ReferenceEquals(_cuiPreviewHost?.Content, press.Scene);
     }
 
     private static bool ContainsCanvasPoint(Visual from, Visual target, Point point) =>
@@ -101,6 +133,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewNeedsOutline" => hasSource && CurrentCuiAnalysis() is null,
             "CuiDraftPreviewHasDiagnostics" => _cuiPreviewAttempt is { Diagnostics.Count: > 0 },
             "CuiDraftPreviewShowHint" => !IsCurrentCuiPreviewMounted(),
+            "CuiDraftPreviewCanDragSelectedText" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
+                CurrentCuiPropertyInspection() is { } pickedText &&
+                (pickedText.PreviousMovableTextId is not null || pickedText.NextMovableTextId is not null),
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
             "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
