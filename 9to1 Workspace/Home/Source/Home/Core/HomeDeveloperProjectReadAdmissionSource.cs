@@ -129,6 +129,18 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 ? actual : throw new UnauthorizedAccessException("SAME original Home READ issuer/selection required.");
         return original.RevalidateOriginalAsync(token);
     }
+    public Task ValidateOriginalRegisteredPurposeAsync(IDeveloperProjectOriginalReadSelection selection,
+        IDeveloperOriginalRegisteredProjectDescriptor descriptor, IDeveloperProjectOriginalReadAdmission admission,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        Read original;
+        lock (_sync)
+            original = admission is Read actual && _reads.TryGetValue(selection, out var issued) &&
+                ReferenceEquals(actual, issued) && actual.HasExactRegisteredPurpose(descriptor)
+                ? actual : throw new UnauthorizedAccessException("SAME original registered human READ and descriptor required.");
+        return original.RevalidateOriginalAsync(token);
+    }
     public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action, ResourceScope scope, CancellationToken token)
     {
         lock (_sync)
@@ -155,6 +167,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         private HomeClaimedResourceAttestation? _attestation; private Task? _close;
         private bool _exactRegisteredReadClaimed;
         internal string Action => registeredDescriptor is null ? ReadAction : RegisteredReadAction;
+        internal bool HasExactRegisteredPurpose(IDeveloperOriginalRegisteredProjectDescriptor descriptor) =>
+            registeredDescriptor is not null && ReferenceEquals(registeredDescriptor, descriptor);
         internal bool HasExactDescriptor(IDeveloperOriginalRegisteredProjectDescriptor? descriptor, bool allowDecline) =>
             ReferenceEquals(registeredDescriptor, descriptor) && allowDecline == allowDeclinedOutcome;
         private int _finiteCalls; private readonly List<Task> _finiteAdmissions = [];

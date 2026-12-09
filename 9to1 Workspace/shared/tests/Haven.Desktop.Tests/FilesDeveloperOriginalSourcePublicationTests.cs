@@ -251,6 +251,72 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         rig.Expect(close);
     }
 
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    [InlineData("continue")]
+    [InlineData("changed")]
+    [InlineData("revoked")]
+    public async Task Registered_directory_page_requires_the_active_exact_saved_and_read_witness(string outcome)
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(nested, $"entry-{index:000}.cui"), "contents not read", rig.Token);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, rig.Token,
+            (id, _) => { shown.TrySetResult(id); return Task.CompletedTask; }));
+        var presented = await shown.Task.WaitAsync(rig.Token);
+        var request = await rig.ObservePendingAsync(pending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction);
+        Assert.Equal(presented, request.RequestId);
+        var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
+        var actor = (await rig.Home.Profiles.GetCurrentAsync(rig.Token))!;
+        Assert.True((await rig.Home.Permissions.AcknowledgePromptDisplayedAsync(presented, digest, rig.Token)).Succeeded);
+        Assert.True((await rig.Home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
+            Assert.Single(request.Scope.Objects).ObjectId, digest, rig.Token)).Succeeded);
+        await using var read = await pending;
+        await using var directory = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
+            selection, descriptor, read, rig.Token));
+        var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
+        Assert.Equal(100, first.Entries.Count);
+        var cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
+        if (outcome == "continue")
+        {
+            var last = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
+            Assert.Equal(4, last.Entries.Count);
+            Assert.Null(last.Next);
+        }
+        else if (outcome == "changed")
+        {
+            var original = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);
+            await File.AppendAllTextAsync(rig.SavedMetadataPath, "\n ", rig.Token);
+            try { await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token)); }
+            finally { await File.WriteAllBytesAsync(rig.SavedMetadataPath, original, rig.Token); }
+        }
+        else
+        {
+            // Retire the authentic borrowed admission out of order to model loss of the READ
+            // while the directory view is alive. Its still-valid metadata cursor grants nothing.
+            await read.DisposeAsync();
+            await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token));
+        }
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Registered_directory_refuses_generic_Read_without_consuming_legacy_source_capture()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await rig.RefusesAsync(() => rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, read, rig.Token));
+        await rig.RefusesAsync(() => rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+        var legacy = await rig.Keep(rig.Selections.CaptureOriginalAsync(selection, read, rig.Token));
+        Assert.Contains(legacy.OriginalFiles, file => file.RelativePath == "seed.txt");
+    }
+
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Reviewed_save_reuses_only_existing_exact_read_scope_and_still_waits_for_its_own_write()
     {

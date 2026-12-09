@@ -20,6 +20,11 @@ public interface IDeveloperProjectOriginalReadAdmissionSource
         IDeveloperProjectOriginalReadSelection sameSelection, CancellationToken cancellationToken);
     Task ValidateOriginalAsync(IDeveloperProjectOriginalReadSelection sameSelection,
         IDeveloperProjectOriginalReadAdmission sameAdmission, CancellationToken cancellationToken);
+    /// <summary>Validates existing exact registered human READ; never acquires or promotes it.</summary>
+    Task ValidateOriginalRegisteredPurposeAsync(IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperOriginalRegisteredProjectDescriptor sameDescriptor,
+        IDeveloperProjectOriginalReadAdmission sameAdmission, CancellationToken cancellationToken)
+        => throw new UnauthorizedAccessException("This READ issuer does not verify the registered human purpose.");
 }
 public interface IDeveloperProjectOriginalReadAdmission : IAsyncDisposable
 {
