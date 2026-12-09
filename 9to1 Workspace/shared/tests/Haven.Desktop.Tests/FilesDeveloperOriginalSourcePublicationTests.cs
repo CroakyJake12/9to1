@@ -376,13 +376,20 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     {
         HomeDeveloperNativeRootRegistration? original = null;
         var channels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => original);
+        var sectionChannel = new OriginalLargeSectionReviewFixtureResolver();
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
-            enableActualProjectSetup: true, rootActivationChannels: channels);
+            enableActualProjectSetup: true, rootActivationChannels: channels, largeSectionReview: sectionChannel);
         var token = rig.Token;
         var source = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "new-large-project")).FullName;
         var binary = Path.Combine(source, "untouched.nupkg");
         await using (var file = File.Create(binary)) file.SetLength(4 * 1024 * 1024 + 127);
         var binaryPin = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(binary, token)));
+        const string sectionPrefix = "unmodified prefix\n";
+        const string sectionBefore = "old é text\r\n";
+        const string sectionAfter = "new 🎮 text\r\n";
+        var sectionTail = new string('k', 4 * 1024 * 1024 + 129) + "\nfinal line\n";
+        var sectionPath = Path.Combine(source, "large.txt");
+        await File.WriteAllTextAsync(sectionPath, sectionPrefix + sectionBefore + sectionTail, token);
         var nested = Directory.CreateDirectory(Path.Combine(source, "files")).FullName;
         for (var index = 0; index < 104; index++)
             await File.WriteAllTextAsync(Path.Combine(nested, $"part-{index:000}.txt"), "original text", token);
@@ -429,6 +436,29 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(100, page.Entries.Count);
         var remainder = ObservedDirectoryPage(await rig.Keep(browser.ReadPageAsync("files", page.Next, token)));
         Assert.Equal(4, remainder.Entries.Count);
+
+        // After cold lookup through the real marker, require a separate exact file read
+        // and a fresh original Home write. Root setup granting neither beforehand is essential.
+        var selectedRead = Assert.IsAssignableFrom<IFilesOriginalRegisteredSelectedFileRead>(browser);
+        var selected = await rig.Keep(selectedRead.PrepareFileAsync("large.txt", token));
+        var contentPending = rig.Keep(rig.Reads.AcquireExactRegisteredFileContentAsync(selected, token,
+            (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(contentPending, HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction, HomeApprovalChoice.Accept);
+        await using var content = await contentPending;
+        var publisher = Assert.IsAssignableFrom<IOriginalLargeSourceSectionPublisher>(
+            rig.Graph.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>());
+        var edit = new HomeDeveloperLargeSourceWriteReview(rig.Home.StateStore, rig.Home.Profiles, rig.Home.Broker, rig.Reads,
+            () => rig.Selections, () => publisher);
+        sectionChannel.Original = edit;
+        var proposal = new DeveloperLargeSourceSectionEdit(Encoding.UTF8.GetByteCount(sectionPrefix), sectionBefore, sectionAfter);
+        var reviewed = await rig.Keep(selectedRead.PrepareLargeSectionReviewAsync(selected, content, proposal, token));
+        var saving = rig.Keep(edit.ReviewAndApplyAsync(selected, content, reviewed, (_, _) => Task.CompletedTask, token));
+        await rig.ObservePendingAsync(saving, HomeDeveloperLargeSourceWriteReview.Action);
+        Assert.Equal(sectionPrefix + sectionBefore + sectionTail, await File.ReadAllTextAsync(sectionPath, token));
+        await rig.DecideNextAsync(saving, HomeDeveloperLargeSourceWriteReview.Action, HomeApprovalChoice.Accept);
+        Assert.Equal(reviewed.ReplacementSha256, await saving);
+        Assert.Equal(sectionPrefix + sectionAfter + sectionTail, await File.ReadAllTextAsync(sectionPath, token));
+        Assert.Empty(Directory.EnumerateFiles(source, ".haven-section-recovery-*"));
         Assert.Equal(binaryPin, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(binary, token))));
     }
 
