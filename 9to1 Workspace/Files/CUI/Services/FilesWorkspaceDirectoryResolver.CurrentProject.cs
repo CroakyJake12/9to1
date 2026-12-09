@@ -46,6 +46,7 @@ public sealed partial class FilesWorkspaceDirectoryResolver
             Invoke(() =>
             {
                 if (first.Binding != last.Binding || first.StateJson != last.StateJson ||
+                    first.RootPublication != last.RootPublication || first.ExactStagedRootRowJson != last.ExactStagedRootRowJson ||
                     !ReferenceEquals(_profileProviders?.Invoke(originalProfileId), originalProvider))
                     throw new UnauthorizedAccessException("The actual project registration changed during its source observation.");
                 token.ThrowIfCancellationRequested(); observed = last;
@@ -64,7 +65,7 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         {
             Task<VersionedJsonStateStore<BindingState>.ExistingReadLease>? acquire = null;
             VersionedJsonStateStore<BindingState>.ExistingReadLease? lease = null;
-            OriginalExecutionRegistrationSnapshot? result = null; var causes = new List<Exception>();
+            OriginalExecutionRegistrationSnapshot? result = null; BindingState? rootStageSnapshot = null; var causes = new List<Exception>();
             var scopeFailed = false;
             try
             {
@@ -78,6 +79,11 @@ public sealed partial class FilesWorkspaceDirectoryResolver
                     {
                         var matches = lease.Snapshot.Bindings.Where(value => value.AccountId == Guid.Empty &&
                             value.ProfileId == originalProfileId && value.OwningAppId == originalAppId).Take(2).ToArray();
+                        if (matches.Length == 0 && _rootPublications is not null)
+                        {
+                            rootStageSnapshot = lease.Snapshot;
+                            return;
+                        }
                         if (matches.Length != 1 || matches[0].LocationId != originalProvider.Location.Id ||
                             !Path.IsPathFullyQualified(matches[0].DirectoryPath) ||
                             !IsCurrentProjectWithin(configuredFilesRoot, matches[0].DirectoryPath) ||
@@ -112,6 +118,18 @@ public sealed partial class FilesWorkspaceDirectoryResolver
                 if (acquire?.IsCanceled == true && !scopeFailed && !callbackFailed && causes.All(value => value is OperationCanceledException))
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(causes[0]).Throw();
                 throw new AggregateException("The exact current registration read lease did not settle.", causes);
+            }
+            if (result is null && rootStageSnapshot is not null)
+            {
+                var projected = await FilesOriginalDeveloperTaskSource.ObserveAsync(() =>
+                    ObservePublishedRootBindingAsync(rootStageSnapshot, Guid.Empty, originalProfileId, originalAppId, null, token),
+                    body => Invoke(body), task => Invoke(() => retainOriginalTask(task))).ConfigureAwait(false);
+                if (projected is not null && projected.Publication.FilesStoreId == originalStoreId &&
+                    IsCurrentProjectWithin(configuredFilesRoot, projected.Binding.DirectoryPath) &&
+                    FilesPhysicalDirectory.IsDirectDirectory(projected.Binding.DirectoryPath))
+                    result = new(this, projected.Binding, _originalExecutionStatePath,
+                        JsonSerializer.Serialize(rootStageSnapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                        projected.Publication, JsonSerializer.Serialize(projected.Staged, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             }
             return result ?? throw new UnauthorizedAccessException("No actual current registration row was returned.");
         }

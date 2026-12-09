@@ -9,7 +9,14 @@ public sealed partial class FilesWorkspaceDirectoryResolver
     private readonly Func<IDeveloperRootPublicationReader>? _rootPublications;
     private readonly Guid? _originalRootStoreId;
 
+    private sealed record ProjectedRootPublication(FilesWorkspaceDirectoryBinding Binding,
+        RootOnlyStagedDirectoryBinding Staged, DeveloperRootPublication Publication);
+
     private async Task<FilesWorkspaceDirectoryBinding?> ResolvePublishedRootBindingAsync(BindingState state,
+        Guid accountId, Guid? profileId, string? appId, HostedItemId? folderId, CancellationToken token)
+        => (await ObservePublishedRootBindingAsync(state, accountId, profileId, appId, folderId, token).ConfigureAwait(false))?.Binding;
+
+    private async Task<ProjectedRootPublication?> ObservePublishedRootBindingAsync(BindingState state,
         Guid accountId, Guid? profileId, string? appId, HostedItemId? folderId, CancellationToken token)
     {
         if (accountId != Guid.Empty || profileId is not { } profile || profile == Guid.Empty ||
@@ -36,7 +43,7 @@ public sealed partial class FilesWorkspaceDirectoryResolver
             folder.OwnerPrincipalId != OwnerId(Guid.Empty, profile) || folder.Kind != HostedItemKind.Folder ||
             folder.CurrentRevisionId != staged.FolderRevision)
             return null;
-        return new FilesWorkspaceDirectoryBinding(Guid.Empty, staged.Folder, staged.Location, staged.CanonicalRoot,
-            staged.AppId, folder.CreatedAt, profile);
+        return new(new FilesWorkspaceDirectoryBinding(Guid.Empty, staged.Folder, staged.Location, staged.CanonicalRoot,
+            staged.AppId, folder.CreatedAt, profile), staged, marker);
     }
 }
