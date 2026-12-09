@@ -669,7 +669,11 @@ public sealed partial class WorkspaceToolService
                 => owner.Start(capture.Physical, () =>
                 {
                     token.ThrowIfCancellationRequested();
-                    DemandCurrentPrelude();
+                    lock (owner._gate)
+                    {
+                        DemandCurrentPrelude();
+                        DemandCapturedHudInputs(intent);
+                    }
                     using var verified = CaptureReviewedDistribution(intent);
                     verified.DemandCurrent();
                     return Task.FromResult(true);
@@ -809,33 +813,39 @@ public sealed partial class WorkspaceToolService
                     {
                         if (InspectOwnedPublicationProgress(permit.Intent.Effects, expected) != GamesHudRecoveryProgress.MatchesRecordedPrefix)
                             throw new UnauthorizedAccessException("The original HUD transaction's exact durable prefix changed; no new effect was authorised.");
-                        var originalAsset = capture.Held.SingleOrDefault(item => item.RelativePath == permit.Intent.HudAsset)
-                            ?? throw new UnauthorizedAccessException("The original saved HUD layout is no longer retained.");
-                        var layout = Read(_hud!, Path.GetFileName(permit.Intent.HudAsset), permit.Intent.HudAsset,
-                            capture.OriginalExistingProjectRoot, GamesSavedHudPlayDeclaration.MaximumAssetBytes, absentAllowed: false);
-                        if (layout.Identity is not { } current || !originalAsset.Identity.SameReadVersion(current)
-                            || layout.Observation.Sha256 != permit.Intent.HudSha256)
-                            throw new UnauthorizedAccessException("The original saved HUD layout changed during setup.");
-                        var scene = permit.Intent.Effects[3];
-                        var heldScene = capture.Held.Single(file => file.RelativePath == scene.Path);
-                        var originText = ReadOriginalBoundedText(heldScene, scene.BeforeSha256!,
-                            GodotSceneDocument.MaximumSourceBytes + 3);
-                        var rootScript = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, originText)
-                            .ReadHudRootScript();
-                        var heldScript = capture.Held.SingleOrDefault(file => file.RelativePath == rootScript);
-                        var scriptDigest = capture.OriginalFiles.SingleOrDefault(file => file.RelativePath == rootScript)?.ContentSha256;
-                        if (heldScript is null || scriptDigest is null)
-                            throw new UnauthorizedAccessException("The actual same-root C# action source must be retained from the original review.");
-                        var currentScript = Read(_root!, rootScript, rootScript,
-                            capture.OriginalExistingProjectRoot, 65536, absentAllowed: false);
-                        if (currentScript.Identity is not { } scriptIdentity || !heldScript.Identity.SameReadVersion(scriptIdentity)
-                            || currentScript.Observation.Sha256 != scriptDigest)
-                            throw new UnauthorizedAccessException("The reviewed root C# action script changed during HUD setup.");
+                        DemandCapturedHudInputs(permit.Intent);
                     }
 
                     static Exception NativeFailure(string step) =>
                         new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), step);
                 });
+            }
+
+            // Only called with the native capture owner's gate retained.
+            private void DemandCapturedHudInputs(HomeGamesHudAttachmentIntent intent)
+            {
+                var originalAsset = capture.Held.SingleOrDefault(item => item.RelativePath == intent.HudAsset)
+                    ?? throw new UnauthorizedAccessException("The original saved HUD layout is no longer retained.");
+                var layout = Read(_hud!, Path.GetFileName(intent.HudAsset), intent.HudAsset,
+                    capture.OriginalExistingProjectRoot, GamesSavedHudPlayDeclaration.MaximumAssetBytes, absentAllowed: false);
+                if (layout.Identity is not { } current || !originalAsset.Identity.SameReadVersion(current)
+                    || layout.Observation.Sha256 != intent.HudSha256)
+                    throw new UnauthorizedAccessException("The original saved HUD layout changed during setup.");
+                var scene = intent.Effects[3];
+                var heldScene = capture.Held.Single(file => file.RelativePath == scene.Path);
+                var originText = ReadOriginalBoundedText(heldScene, scene.BeforeSha256!,
+                    GodotSceneDocument.MaximumSourceBytes + 3);
+                var rootScript = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, originText)
+                    .ReadHudRootScript();
+                var heldScript = capture.Held.SingleOrDefault(file => file.RelativePath == rootScript);
+                var scriptDigest = capture.OriginalFiles.SingleOrDefault(file => file.RelativePath == rootScript)?.ContentSha256;
+                if (heldScript is null || scriptDigest is null)
+                    throw new UnauthorizedAccessException("The actual same-root C# action source must be retained from the original review.");
+                var currentScript = Read(_root!, rootScript, rootScript,
+                    capture.OriginalExistingProjectRoot, 65536, absentAllowed: false);
+                if (currentScript.Identity is not { } scriptIdentity || !heldScript.Identity.SameReadVersion(scriptIdentity)
+                    || currentScript.Observation.Sha256 != scriptDigest)
+                    throw new UnauthorizedAccessException("The reviewed root C# action script changed during HUD setup.");
             }
 
             private static string ReadOriginalBoundedText(HeldFile source, string digest, int limit)
