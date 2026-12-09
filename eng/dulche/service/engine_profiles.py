@@ -348,7 +348,10 @@ def _basalt_receipt_path(pack):
     return Path(str(pack) + ".verified.json")
 
 
-def register_basalt_installation(engine_root, server_root, pack, cuda_lib_dir=None):
+BASALT_SERVE_PACKAGES = ("regex", "jinja2", "numpy", "yaml", "tqdm", "PIL", "pypdf", "psutil", "markupsafe")
+
+
+def register_basalt_installation(engine_root, server_root, pack, cuda_lib_dir=None, serve_pythonpath=None):
     """Register the exact pinned Basalt installation after full digest proof.
 
     Hashes both artifacts now (the pack is multi-GiB; this is an explicit,
@@ -377,6 +380,22 @@ def register_basalt_installation(engine_root, server_root, pack, cuda_lib_dir=No
         cuda_lib_dir = Path(cuda_lib_dir).resolve()
         if not cuda_lib_dir.is_dir():
             raise EngineError("Basalt CUDA library directory is missing")
+    # The donor launcher execs python3 -m serve.server; its pinned serving
+    # packages (donor requirements.txt) must be importable by that python.
+    # Registration requires an explicit site-packages directory carrying
+    # them — validated here, recorded in the pointer, set at launch.
+    if serve_pythonpath is None:
+        raise EngineError(
+            "Basalt registration requires serve_pythonpath: a site-packages directory "
+            "with the donor's pinned requirements installed (regex, jinja2, numpy, ...)"
+        )
+    serve_pythonpath = Path(serve_pythonpath).resolve()
+    if not serve_pythonpath.is_dir() or any(
+        not (serve_pythonpath / package).is_dir() for package in BASALT_SERVE_PACKAGES
+    ):
+        raise EngineError(
+            "Basalt serve_pythonpath does not contain the donor's pinned serving packages"
+        )
     if _sha256_file(server) != BASALT_SERVER_SHA256:
         raise EngineError("Basalt server binary digest does not match the pinned source build")
     if _sha256_file(pack) != BASALT_PACK_SHA256:
@@ -399,6 +418,7 @@ def register_basalt_installation(engine_root, server_root, pack, cuda_lib_dir=No
         "server_root": str(root),
         "pack": str(pack),
         "cuda_lib_dir": str(cuda_lib_dir) if cuda_lib_dir else None,
+        "serve_pythonpath": str(serve_pythonpath),
     }
     atomic_json(Path(engine_root) / "basalt-source.json", pointer)
     return find_basalt_installation(engine_root)
@@ -448,11 +468,15 @@ def find_basalt_installation(engine_root):
     ):
         raise EngineError("Basalt verified installation fingerprints changed; refusing to load")
     cuda_lib_dir = pointer.get("cuda_lib_dir")
+    serve_pythonpath = pointer.get("serve_pythonpath")
+    if not serve_pythonpath or not Path(serve_pythonpath).is_dir():
+        raise EngineError("Basalt verified installation has no serving Python path; re-register")
     return {
         "server_root": root,
         "server_bin": server,
         "pack": pack,
         "cuda_lib_dir": Path(cuda_lib_dir) if cuda_lib_dir else None,
+        "serve_pythonpath": Path(serve_pythonpath),
         "pack_sha256": BASALT_PACK_SHA256,
         "server_sha256": BASALT_SERVER_SHA256,
     }

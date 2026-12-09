@@ -47,6 +47,10 @@ class FakeInstallation:
         self.pack.write_bytes(b"fake-nvfp4-pack")
         self.cuda_lib = self.dir / "cuda-lib64"
         self.cuda_lib.mkdir()
+        self.serve_pythonpath = self.dir / "site-packages"
+        self.serve_pythonpath.mkdir()
+        for package in engine_profiles.BASALT_SERVE_PACKAGES:
+            (self.serve_pythonpath / package).mkdir()
         self.patches = [
             patch.object(engine_profiles, "BASALT_PACK_SHA256", _sha256(self.pack)),
             patch.object(engine_profiles, "BASALT_PACK_BYTES", self.pack.stat().st_size),
@@ -59,7 +63,8 @@ class FakeInstallation:
 
     def register(self, engine_root):
         return register_basalt_installation(
-            engine_root, self.server_root, self.pack, self.cuda_lib)
+            engine_root, self.server_root, self.pack, self.cuda_lib,
+            self.serve_pythonpath)
 
 
 class BasaltVerifiedInstallationTests(unittest.TestCase):
@@ -94,6 +99,11 @@ class BasaltVerifiedInstallationTests(unittest.TestCase):
         self.fake.server_bin.write_bytes(b"different-server-binary!")
         with self.assertRaises(EngineError):
             find_basalt_installation(self.root)
+
+    def test_missing_serve_pythonpath_refused_at_registration(self):
+        with self.assertRaises(EngineError):
+            register_basalt_installation(
+                self.root, self.fake.server_root, self.fake.pack, self.fake.cuda_lib)
 
     def test_wrong_pack_name_refused_at_registration(self):
         renamed = self.dir_copy = self.fake.pack.with_name("other.basalt")

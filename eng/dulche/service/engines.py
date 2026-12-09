@@ -520,13 +520,24 @@ class EngineManager:
                 return ((Path("/proc") / str(pid)).stat().st_uid == os.getuid()
                         and owns(self, unit, private_json(self._record(INKLING_POOL)), args, exe))
             if spec["id"] == BASALT:
+                # The pinned binary is a launcher: the listening process is
+                # python3 -m serve.server --engine-bin <server_bin> --config
+                # <owned config>. Accept only that exact shape (or the direct
+                # binary form), never a lookalike process.
+                if (Path("/proc") / str(pid)).stat().st_uid != os.getuid():
+                    return False
+                if "--config" not in args:
+                    return False
+                if args[args.index("--config") + 1] != str(self.root / "basalt-owned.json"):
+                    return False
+                if exe == Path(spec["server_bin"]).resolve():
+                    return "serve" in args
                 return (
-                    (Path("/proc") / str(pid)).stat().st_uid == os.getuid()
-                    and exe == Path(spec["server_bin"]).resolve()
-                    and "serve" in args
-                    and "--config" in args
-                    and args[args.index("--config") + 1]
-                    == str(self.root / "basalt-owned.json")
+                    exe.name == "python3.12"
+                    and "serve.server" in args
+                    and "--engine-bin" in args
+                    and args[args.index("--engine-bin") + 1]
+                    == str(Path(spec["server_bin"]).resolve())
                 )
             if spec["id"] in (PRIMARY, INKLING):
                 return (
@@ -644,7 +655,7 @@ class EngineManager:
                 not native_unloaded
                 and (not cpu_sleep or type(sleeping) is bool)
                 and health.get("status") == "ok"
-                and ((mid not in (PRIMARY, V100, INKLING, BASALT)) or health.get("model") == mid)
+                and ((mid not in (PRIMARY, V100, INKLING)) or health.get("model") == mid)
                 and (mid != BASALT or (
                     health.get("model") == BASALT_ALIAS
                     and health.get("service") == "basalt"
@@ -1361,6 +1372,7 @@ class EngineManager:
                 f"--setenv=CUDA_VISIBLE_DEVICES={gpu_index}",
                 f"--setenv=HOME={home}",
                 "--setenv=PYTHONUNBUFFERED=1",
+                f"--setenv=PYTHONPATH={installation['serve_pythonpath']}",
             ]
             if installation["cuda_lib_dir"] is not None:
                 env.append(f"--setenv=LD_LIBRARY_PATH={installation['cuda_lib_dir']}")

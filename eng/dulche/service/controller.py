@@ -993,6 +993,7 @@ class Controller:
                 body.get("server_root"),
                 body.get("pack"),
                 body.get("cuda_lib_dir"),
+                body.get("serve_pythonpath"),
             )
         except EngineError as exc:
             raise Fault(422, str(exc))
