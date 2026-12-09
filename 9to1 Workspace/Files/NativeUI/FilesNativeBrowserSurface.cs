@@ -121,10 +121,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
         AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
         CuiThemePreferenceContext? interfaceTheme = null, IFilesNativeBoardOpenHost? boards = null,
-        Func<string, CancellationToken, Task>? presentCreateFolderReview = null)
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null, IFilesNativeStackOpenHost? stacks = null)
     {
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
         _boards = boards;
+        _stacks = stacks;
         _presentCreateFolderReview = presentCreateFolderReview;
         _interfaceTheme = interfaceTheme; // Borrowed from the original host; this surface never disposes it.
         ArgumentNullException.ThrowIfNull(originalActor);
@@ -389,6 +390,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.Back" => Available && _pendingMutation is null && _historyIndex > 0,
         "9to1.Files.Forward" => Available && _pendingMutation is null && _historyIndex + 1 < _history.Count,
         "9to1.Files.More" => Available && _pendingMutation is null && _page?.Next is not null,
+        "9to1.Files.OpenStacks" => Available && _pendingMutation is null && CanOpenStackSelection,
         "9to1.Files.Open" => Available && _pendingMutation is null && CanOpenSelection,
         "9to1.Files.Preview" => Available && _pendingMutation is null && CanPreviewTextSelection,
         "9to1.Files.Preview.Close" => Available && _textPreview is not null,
@@ -491,6 +493,21 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (command is not ("9to1.Files.Refresh" or "9to1.Files.RetryAudit" or "9to1.Files.CancelReview") && originalPage is not null)
                 await _browser.RevalidateAsync(originalPage, _originalActor, linked.Token);
             RequireRetainedPage();
+            if (command == "9to1.Files.OpenStacks")
+            {
+                var stackHost = _stacks ?? throw new UnauthorizedAccessException("Stacks is unavailable here.");
+                bool SelectionCurrent() => originalSelectionEpoch == _selectionEpoch &&
+                    ReferenceEquals(_page, originalPage) && ReferenceEquals(_items.SelectedItem, originalSelection) &&
+                    OriginalAlive();
+                var stacksPage = originalPage!; var folder = originalSelection!;
+                if (!SelectionCurrent() || !_browser.HasOriginalStacksSelection(stacksPage, folder, _originalActor, directChildOnly: true))
+                    throw new UnauthorizedAccessException("Choose a registered Stacks project folder.");
+                var stacksPageOwner = _originalPageCurrent ?? throw new UnauthorizedAccessException("The selected Files folder changed.");
+                await RequireOriginalOwnerAsync(stacksPageOwner, linked.Token);
+                var queued = await stackHost.OpenOriginalAsync(stacksPage, folder, _originalActor, SelectionCurrent, originalSettlement, linked.Token);
+                _status = queued ? "Opening in Stacks…" : "Could not open this project in Stacks. Refresh Files and try again.";
+                return;
+            }
             if (command == "9to1.Files.Preview")
             { await PreviewOriginalTextAsync(originalPage!, originalSelection!, linked.Token); return; }
             if (command == "9to1.Files.TechnicalDetails")
@@ -684,7 +701,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         {
             RequireOriginalAlive(linked.Token);
             if (!ReferenceEquals(_page, originalPage) || _historyIndex != originalHistoryIndex ||
-                (command is "9to1.Files.Open" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
+                (command is "9to1.Files.Open" or "9to1.Files.OpenStacks" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
                     && _items.SelectedItem as HostedItemMetadata != originalSelection)
                 throw new InvalidOperationException("The original Files selection changed before navigation.");
             if (command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
@@ -948,7 +965,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _detailsRowItems.Remove(row.Key); _detailsRowLoaders.Remove(row.Key);
         }
     }
-    private static readonly string[][] RowContextMenuCommands = [["Open", "9to1.Files.Open"], ["Preview", "9to1.Files.Preview"],
+    private static readonly string[][] RowContextMenuCommands = [["Open", "9to1.Files.Open"], ["Open in Stacks", "9to1.Files.OpenStacks"], ["Preview", "9to1.Files.Preview"],
         ["Rename", "9to1.Files.Rename"], ["Cut", "9to1.Files.ChooseMove"], ["Move to Trash", "9to1.Files.Delete"], ["Restore", "9to1.Files.Restore"],
         ["Manage access", "9to1.Files.Share.Get"], ["Technical details", "9to1.Files.TechnicalDetails"]];
     private ContextMenu BuildRowContextMenu(Control container)
@@ -1000,7 +1017,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             captured = (page, row, _selectionEpoch);
             caption.Text = row.Name;
             foreach (var (menuItem, command) in commandItems)
-                menuItem.IsEnabled = CanInvokeRowMenu(command);
+            {
+                var available = CanInvokeRowMenu(command);
+                if (command == "9to1.Files.OpenStacks") menuItem.IsVisible = available;
+                menuItem.IsEnabled = available;
+            }
         };
         context.Closed += (_, _) =>
         {

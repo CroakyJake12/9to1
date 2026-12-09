@@ -95,6 +95,14 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         }
     }
 
+    internal bool IsPendingStacksBuildRead(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_originalSync)
+            return _snapshot?.PendingRequests.Any(request => request.RequestId == requestId &&
+                request.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" }) == true;
+    }
+
     /// <summary>Observation only, over this actual surface's settled CUI decision. Opening,
     /// focusing, cancellation and window closure cannot manufacture a decision or grant.</summary>
     internal Task<HomeNativeApprovalDecisionObservation> ObserveOriginalDecisionAsync(string requestId, CancellationToken token)
@@ -394,13 +402,16 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
             HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
         var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
+        var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
+            : readStacksFile ? "Allow Build to read this Stacks file?"
             : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         SetOriginalModel("InlineOrdinary", !registeredRead);
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
+            "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" => "Register this project in Build",

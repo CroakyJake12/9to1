@@ -394,6 +394,33 @@ public sealed partial class App
             var persistence = _session.OpenWindow(_session.MainWindowId, _actor.ProfileId);
             var actualTheme = _homeTheme
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
+            var stacks = new StacksBuildContentBinding(_actor, this, actualTheme.Context, _windowLifetime, () => IsCurrent,
+                (intent, settlement) => IsCurrent && _workspace is { } workspace &&
+                    workspace.TryQueueNavigationOriginal(intent, settlement, out var navigation) ? navigation : null,
+                actual => { _ = Track(actual); },
+                (BuildStackVirtualReadAdmission)(_home.Services.GetService(typeof(BuildStackVirtualReadAdmission))
+                    ?? throw new InvalidOperationException("The original Home Stacks review is unavailable.")),
+                PresentOriginalStackReadReviewAsync);
+            Task PresentOriginalStackReadReviewAsync(string requestId, Task originalSettlement, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested(); DemandCurrent();
+                var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                if (!approvals.IsBoundToOriginalComposition(_home))
+                    throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                return approvals.PresentCancellableStacksReadAsync(_actualWindow, requestId, token,
+                    () => this.GetVisualDescendants().OfType<Button>()
+                        .SingleOrDefault(button => button.Name == "BrowseWindowCloseButton" && button.IsEffectivelyVisible),
+                    () => _app.RequestOriginalPrimaryUserClose(_actualWindow),
+                    () => { _ = Track(ResumeOwnerCloseAfterReviewAsync(originalSettlement)); });
+            }
+            async Task ResumeOwnerCloseAfterReviewAsync(Task originalSettlement)
+            {
+                await originalSettlement.ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (IsCurrent) _app.RequestOriginalPrimaryUserClose(_actualWindow);
+                });
+            }
             var files = FilesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 actualTheme.Context, CreateFilesBoardOpenHost,
                 presentCreateFolderReview: async (requestId, token) =>
@@ -407,7 +434,7 @@ public sealed partial class App
                         return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
                     }, DispatcherPriority.Normal, token);
                     await pending;
-                });
+                }, stackHost: stacks.ForFilesTab);
             var spaces = SpacesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context);
@@ -450,7 +477,7 @@ public sealed partial class App
             // dev, boards, canvas, present); legacy callers retain their existing registration set.
             // Chat is canonicalized to the Spaces Chat resource by HomeLaunchRouteResolver before admission.
             var apps = new NativeAppContentRegistry(modes,
-                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, build, boards, canvas, present, write, mesh, games)
+                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());

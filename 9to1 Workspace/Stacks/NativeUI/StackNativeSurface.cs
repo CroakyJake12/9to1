@@ -1,3 +1,4 @@
+using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 
 namespace HavenOS.Apps.Stacks.NativeUI;
@@ -5,10 +6,13 @@ namespace HavenOS.Apps.Stacks.NativeUI;
 public static class StackNativeSurface
 {
     public static CuiNativeScene CreateScene(StackCuiWorkspace workspace, ICuiSceneReadiness originalHomeReadiness)
+        => CreateScene(workspace, originalHomeReadiness, StackCuiWorkspace.LoadDocument());
+
+    internal static CuiNativeScene CreateScene(StackCuiWorkspace workspace, ICuiSceneReadiness originalHomeReadiness, CuiDocument document)
     {
         ArgumentNullException.ThrowIfNull(workspace); ArgumentNullException.ThrowIfNull(originalHomeReadiness);
-        return new("stacks", "Stacks", "Dev", StackCuiWorkspace.LoadDocument(), workspace, workspace, originalHomeReadiness)
-        { IsPublicationCurrent = () => workspace.OriginalClose is null };
+        return new("stacks", "Stacks", "Dev", document, workspace, workspace, originalHomeReadiness)
+        { IsPublicationCurrent = () => workspace.CanPublishOriginal };
     }
     public static int RunSetupRequired(string[] arguments)
     {

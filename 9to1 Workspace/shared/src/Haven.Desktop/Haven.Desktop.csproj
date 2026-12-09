@@ -67,6 +67,7 @@
     <ProjectReference Include="../../../Sites/HavenOS.Sites.csproj" />
     <ProjectReference Include="../../../Sites/NativeUI/HavenOS.Sites.NativeUI.csproj" />
     <ProjectReference Include="../../../Files/NativeHost/HavenOS.Files.NativeHost.csproj" />
+    <ProjectReference Include="../../../Stacks/NativeUI/HavenOS.Stacks.NativeUI.csproj" />
     <Using Include="HavenOS.Files.NativeHost" />
     <!-- Legacy Haven.Automations project retired; scheduled Tasks live in Haven.Application. -->
     <!-- Select the approved source fork (framework/CUI/vendor/Avalonia) consistently across the
@@ -110,6 +111,7 @@
     <EmbeddedResource Include="Views/Pages/Home/Dulche/DulcheSwarm.cui" LogicalName="Haven.Desktop.Home.DulcheSwarm.cui" />
     <EmbeddedResource Include="Views/Pages/Training/Train.cui" LogicalName="Haven.Desktop.Train.cui" />
     <EmbeddedResource Include="Views/Pages/Games/GamesWorkspace.cui" LogicalName="Haven.Desktop.GamesWorkspace.cui" />
+    <EmbeddedResource Include="Views/Pages/Development/StacksSourceReadOnly.cui" LogicalName="Haven.Desktop.Dev.StacksSourceReadOnly.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Dulche/Dulche.cui" LogicalName="Haven.Desktop.Home.Dulche.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Discover.cui" LogicalName="Haven.Desktop.Home.Discover.cui" />
     <EmbeddedResource Include="Views/Pages/Home/HuggingFace/HomeHuggingFace.cui" LogicalName="Haven.Desktop.Home.HuggingFace.cui" />

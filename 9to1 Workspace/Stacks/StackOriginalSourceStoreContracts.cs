@@ -17,3 +17,9 @@ public interface IStackOriginalSourceProjectStore : IStackProjectStore
     Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Storage-only observation through an existing writer fence. This cannot attest Home or Files admission.</summary>
+public interface IStackBorrowedOriginalSourceProjectStore : IStackOriginalSourceProjectStore
+{
+    Task<StackOriginalSourceLoad> LoadBorrowedOriginalAsync(CancellationToken cancellationToken = default);
+}

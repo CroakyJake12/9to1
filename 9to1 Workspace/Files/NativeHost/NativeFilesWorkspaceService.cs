@@ -158,8 +158,7 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
         try
         {
             await ownership.BindNewEmptyAsync(ResourceKind, evidence.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);
-            foreach (var (appId, name) in new[] { ("write", "Write"), ("present", "Present"), ("canvas", "Canvas"),
-                ("picture", "Picture"), ("media", "Media"), ("sites", "Sites"), ("boards", "Boards"), ("games", "Games") })
+            foreach (var (appId, name) in LocalWorkspaceFolders.KnownAppFolders)
             {
                 if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor) throw new UnauthorizedAccessException("Home profile changed during Files setup.");
                 RequireDirectDirectory(root);

@@ -98,6 +98,7 @@ public sealed partial class StackCuiWorkspace
     }
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (_borrowedAuthority.IsCancellationRequested) { value = null; return true; }
         value = item switch
         {
             StackNativeRow row => path switch { "Key" => row.Key, "Label" => row.Label, "Target" => row.Target, "HierarchyMargin" => row.HierarchyMargin, _ => null },

@@ -108,6 +108,12 @@ public interface IBrowseAppContentSession
     Task CloseAndDrainAsync();
 }
 
+/// <summary>Optional plain-language empty state from the actual registered app owner.</summary>
+public interface IBrowseAppUnavailableStatus
+{
+    string? UnavailableStatus { get; }
+}
+
 /// <summary>Optional reversible preparation. Capability is not authorization. Legacy
 /// bool participants remain supported without claiming a frozen edit boundary.</summary>
 public interface IBrowseAppContentClosePreparationParticipant

@@ -70,7 +70,7 @@ public interface IStackProjectStore
 /// <summary>
 /// A durable Files-backed Stack manifest store. Metadata is written atomically and the managed layout is validated on every open.
 /// </summary>
-public sealed partial class JsonFileStackProjectStore : IStackOriginalSourceProjectStore
+public sealed partial class JsonFileStackProjectStore : IStackBorrowedOriginalSourceProjectStore
 {
     public const string ManifestRelativePath = ".branches/stack.manifest.json";
     public const string RootsRelativePath = ".roots/roots.json";

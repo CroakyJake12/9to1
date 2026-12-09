@@ -1,0 +1,12 @@
+<Cui id="dev.stacks-source" version="1">
+  <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+    <Container Type="Grid" RowSizes="Auto 1fr" Padding="16" CellGap="12" AccessibleName="Read-only Stacks file in Build">
+      <Container Type="Vertical Stack" CellGap="4">
+        <Text text="{Binding Path}" font-size="22" font-weight="800" text-wrapping="Wrap" />
+        <Text text="{Binding Context}" font-weight="650" text-wrapping="Wrap" />
+        <Text text="Read-only snapshot from Stacks. Changes are not saved here." text-wrapping="Wrap" />
+      </Container>
+      <Object Row="1" type="ReadOnlyText" id="dev-stacks-source" text="{Binding Source}" font-family="monospace" accessible-name="Read-only source" />
+    </Container>
+  </Page>
+</Cui>

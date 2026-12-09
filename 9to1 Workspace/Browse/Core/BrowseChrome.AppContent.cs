@@ -215,7 +215,11 @@ public sealed partial class BrowseChrome
         var session = owner.Session;
         var persistedBefore = (tab.Address.Value, tab.Title);
         if (!session.IsPublicationCurrent)
-        { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = "The original native app is no longer available. Its owner is retained."; }
+        {
+            tab.EngineState = BrowseEngineState.Unsupported;
+            tab.Status = (session as IBrowseAppUnavailableStatus)?.UnavailableStatus
+                ?? "The original native app is no longer available. Its owner is retained.";
+        }
         else
         {
             var address = session.Address;

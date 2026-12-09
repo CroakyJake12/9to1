@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.ComponentModel;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
@@ -33,6 +34,15 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     private readonly Dictionary<string, string> _fields = new(StringComparer.Ordinal)
     { ["DomainName"] = "", ["SourcePath"] = "", ["SourceText"] = "", ["CommitMessage"] = "", ["FileFilter"] = "" };
     private ProjectTab? _tab;
+    private readonly CancellationToken _borrowedAuthority;
+    private readonly Func<CancellationToken, Task>? _demandBorrowedAuthority;
+    private readonly Guid? _registeredProjectId;
+    private Func<StackBorrowedSourceSelection, CancellationToken, Task<string>>? _openSelectedInBuild;
+
+    internal void BindOriginalBuildHandoff(Func<StackBorrowedSourceSelection, CancellationToken, Task<string>>? open)
+        => _openSelectedInBuild = open;
+    private bool IsRetiring => _retiring || _borrowedAuthority.IsCancellationRequested;
+    internal bool CanPublishOriginal => !_borrowedAuthority.IsCancellationRequested && OriginalClose is null;
     private object _snapshot = new();
     private string _loadedText = "", _status = "Open a project supplied by Home.";
     private bool _initialized, _busy, _retiring, _failed;
@@ -40,12 +50,35 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     private string _homePage = "Projects";
     public event PropertyChangedEventHandler? PropertyChanged;
     public Task OriginalInitialization { get; }
-    public Guid? ProjectId => _tab?.Summary?.ProjectId;
-    public Guid? DomainId => _tab?.Domain?.Id;
-    public Guid? ActiveDomainId => _tab?.Summary?.ActiveDomainId;
+    public Guid? ProjectId => _borrowedAuthority.IsCancellationRequested ? null : _tab?.Summary?.ProjectId;
+    public Guid? DomainId => _borrowedAuthority.IsCancellationRequested ? null : _tab?.Domain?.Id;
+    public Guid? ActiveDomainId => _borrowedAuthority.IsCancellationRequested ? null : _tab?.Summary?.ActiveDomainId;
     public bool HasDraft => !string.Equals(_fields["SourceText"], _loadedText, StringComparison.Ordinal);
-    public StackCuiWorkspace(IReadOnlyList<StackNativeProject> projects)
+    public StackCuiWorkspace(IReadOnlyList<StackNativeProject> projects) : this(projects, null, default, null) { }
+
+    /// <summary>
+    /// Borrows an already authorised original source. This method cannot grant access.
+    /// The original owner must revoke the token when the registered source or actor ceases
+    /// to match and unmount and join the scene before releasing the borrowed engine.
+    /// Writes require a separate execution-time owner contract and are not admitted here.
+    /// </summary>
+    public static StackCuiWorkspace FromBorrowedReadOnly(StackNativeProject original,
+        Guid registeredProjectId, CancellationToken ownerRevocation, Func<CancellationToken, Task>? demandBorrowedAuthority = null)
     {
+        ArgumentNullException.ThrowIfNull(original);
+        if (registeredProjectId == Guid.Empty) throw new ArgumentException("A registered project identity is required.", nameof(registeredProjectId));
+        if (!ownerRevocation.CanBeCanceled) throw new ArgumentException("An owner revocation lifetime is required.", nameof(ownerRevocation));
+        ownerRevocation.ThrowIfCancellationRequested();
+        DemandView(original);
+        var viewOnly = new StackActor(original.Actor.ActorId, new[] { StackCapability.ViewSource }.ToFrozenSet());
+        return new([new(original.Engine, viewOnly)], registeredProjectId, ownerRevocation, demandBorrowedAuthority);
+    }
+
+    private StackCuiWorkspace(IReadOnlyList<StackNativeProject> projects, Guid? registeredProjectId, CancellationToken ownerRevocation, Func<CancellationToken, Task>? demandBorrowedAuthority)
+    {
+        _registeredProjectId = registeredProjectId;
+        _borrowedAuthority = ownerRevocation;
+        _demandBorrowedAuthority = demandBorrowedAuthority;
         ArgumentNullException.ThrowIfNull(projects);
         if (projects.Count > 64) throw new ArgumentOutOfRangeException(nameof(projects));
         _projects = projects.Select(source =>
@@ -69,14 +102,14 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         foreach (var tab in _projects)
         {
             DemandView(tab.Source);
-            var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(null, null, false, tab.Source.Actor));
-            await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor));
+            var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(_registeredProjectId, null, false, tab.Source.Actor, _borrowedAuthority));
+            await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, _borrowedAuthority));
             tab.Summary = observed.Summary;
             DemandView(tab.Source);
         }
         if (_projects.Select(p => p.Summary!.ProjectId).Distinct().Count() != _projects.Length)
             throw new InvalidOperationException("Home supplied the same canonical project more than once.");
-        if (_retiring) return;
+        if (IsRetiring) return;
         _initialized = true; PublishRows(); Changed();
         }
         catch { _failed = true; throw; }
@@ -108,6 +141,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (_borrowedAuthority.IsCancellationRequested) { value = null; return true; }
         if (TryGetConflictValue(path, out value)) return true;
         if (_fields.TryGetValue(path, out var field)) { value = field; return true; }
         value = path switch
@@ -124,19 +158,30 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "Counts" => _tab?.Changes is { } changes ? $"{changes.Added} added · {changes.Deleted} deleted · {changes.Modified} modified · {changes.Renamed} renamed" : "",
             "Conflicts" => _tab is null ? "" : $"{_tab.Conflicts.Count(c => !c.IsResolved)} unresolved conflicts",
             "SourceDescription" => _diff?.Description ?? "Select a file to view its effective source and owned changes.",
+            "IsBorrowedReadOnly" => _registeredProjectId.HasValue,
+            "ShowsAuthoring" => !_registeredProjectId.HasValue,
+            "CanSetActiveDomain" => IsActionAvailable("9to1.Stacks.SetActive"),
+            "CanRenameDomain" => IsActionAvailable("9to1.Stacks.RenameDomain"),
+            "CanNewTextFile" => IsActionAvailable("9to1.Stacks.NewTextFile"),
+            "CanOfferBuildRead" => HasBuildReadableSource,
+            "CanOpenInBuild" => IsActionAvailable("9to1.Stacks.OpenInBuild"),
+            "HasSelectedSource" => _tab?.SelectedPath is not null,
             "HasDraft" => HasDraft, "CanEditText" => CanEditText, "CanApply" => IsActionAvailable("9to1.Stacks.ApplyText"),
             "CanCreateDomain" => IsActionAvailable("9to1.Stacks.CreateDomain"), "CanCommit" => IsActionAvailable("9to1.Stacks.Commit"),
-            "CanNavigate" => !_busy && !_retiring && !HasDraft,
+            "CanNavigate" => !_busy && !IsRetiring && !HasDraft,
             "DomainPageLabel" => $"Domains · page {(_tab?.DomainPage ?? 0) + 1}",
             "FilePageLabel" => $"Files · page {(_tab?.FilePage ?? 0) + 1}",
             "DiffPageLabel" => $"Diff · page {(_tab?.DiffPage ?? 0) + 1}", _ => null
         };
         return value is not null;
     }
-    private bool CanEditText => !_busy && !_retiring && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _diff?.IsText == true;
+    private bool HasBuildReadableSource => _openSelectedInBuild is not null && _diff?.IsText == true &&
+        _tab is { Observation: { } observed, SelectedPath: { } path } && observed.ContainsEffectiveFile(path);
+    private bool CanEditText => !_busy && !IsRetiring && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _diff?.IsText == true;
     public bool TrySetValue(string path, object? value)
     {
-        if (_busy || _retiring || _failed || value is not string text || !_fields.ContainsKey(path)) return false;
+        if (_busy || IsRetiring || _failed || value is not string text || !_fields.ContainsKey(path)) return false;
+        if (_registeredProjectId.HasValue && path != "FileFilter") return false;
         if (text.Length > (path == "SourceText" ? StackNativeSourceDiff.MaximumSourceBytes : 2048)) return false;
         if (path == "SourceText" && !CanEditText) return false;
         if (path == "SourcePath" && _tab?.SelectedPath is not null) return false;
@@ -151,7 +196,13 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     }
     public bool? IsActionAvailable(string command)
     {
-        if (!_initialized || _retiring || _busy || _failed) return false;
+        if (!_initialized || IsRetiring || _busy || _failed) return false;
+        if (_registeredProjectId.HasValue && command is not (
+            "9to1.Stacks.Home" or "9to1.Stacks.About" or "9to1.Stacks.OpenProject" or "9to1.Stacks.SelectDomain" or
+            "9to1.Stacks.Back" or "9to1.Stacks.Forward" or "9to1.Stacks.Refresh" or "9to1.Stacks.SelectFile" or "9to1.Stacks.OpenInBuild" or
+            "9to1.Stacks.PreviewPromotion" or "9to1.Stacks.PreviousDomains" or "9to1.Stacks.NextDomains" or
+            "9to1.Stacks.PreviousFiles" or "9to1.Stacks.NextFiles" or "9to1.Stacks.PreviousDiff" or "9to1.Stacks.NextDiff" or
+            "9to1.Stacks.ConflictShow" or "9to1.Stacks.ConflictClose" or "9to1.Stacks.ConflictPrevious" or "9to1.Stacks.ConflictNext")) return false;
         if (command.StartsWith("9to1.Stacks.Conflict", StringComparison.Ordinal)) return CanUseConflictCommand(command);
         var navigating = command is "9to1.Stacks.Home" or "9to1.Stacks.OpenProject" or "9to1.Stacks.SelectDomain"
             or "9to1.Stacks.Back" or "9to1.Stacks.Forward" or "9to1.Stacks.SelectFile" or "9to1.Stacks.Refresh";
@@ -162,6 +213,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "9to1.Stacks.SelectDomain" or "9to1.Stacks.SelectFile" or "9to1.Stacks.Refresh" => _tab is not null,
             "9to1.Stacks.Back" => _tab?.NavigationIndex > 0,
             "9to1.Stacks.Forward" => _tab is not null && _tab.NavigationIndex + 1 < _tab.Navigation.Count,
+            "9to1.Stacks.OpenInBuild" => HasBuildReadableSource,
             "9to1.Stacks.CreateDomain" => !string.IsNullOrWhiteSpace(_fields["DomainName"]) && !HasDraft && _tab?.Source.Actor.Can(StackCapability.CreateDomain) == true && _tab.Domain?.Kind != StackDomainKind.Leaf,
             "9to1.Stacks.RenameDomain" => !string.IsNullOrWhiteSpace(_fields["DomainName"]) && !HasDraft && _tab?.Domain is { Kind: not StackDomainKind.Main } && _tab.Source.Actor.Can(StackCapability.CreateDomain),
             "9to1.Stacks.SetActive" => !HasDraft && _tab?.Domain is { IsDeleted: false } &&
@@ -199,6 +251,12 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         if (command.StartsWith("9to1.Stacks.Conflict", StringComparison.Ordinal))
         {
             await RunConflictCommandAsync(command, parameter, token);
+            return;
+        }
+        if (command == "9to1.Stacks.OpenInBuild")
+        {
+            var captured = await (Task<StackBorrowedSourceSelection>)parameter!;
+            _status = await _openSelectedInBuild!(captured, token);
             return;
         }
         ClearConflictReview();
@@ -246,7 +304,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 var comparedDomain = comparing.Domain!;
                 var preview = await SourceAsync(() => comparing.Source.Engine.PreviewPromotionAsync(comparedDomain.Id, comparing.Source.Actor, token));
                 DemandView(comparing.Source);
-                if (!_retiring && ReferenceEquals(_tab, comparing) && ReferenceEquals(comparing.Domain, comparedDomain))
+                if (!IsRetiring && ReferenceEquals(_tab, comparing) && ReferenceEquals(comparing.Domain, comparedDomain))
                     _promotion = preview;
                 break;
             case "9to1.Stacks.Commit":
@@ -269,7 +327,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         // Browsing has its own per-tab selection/history. Only SetActive changes the stored
         // default development domain used by editors/builds.
         await RefreshAsync(tab, token, id);
-        if (addHistory && !_retiring)
+        if (addHistory && !IsRetiring)
         {
             if (tab.NavigationIndex + 1 < tab.Navigation.Count) tab.Navigation.RemoveRange(tab.NavigationIndex + 1, tab.Navigation.Count - tab.NavigationIndex - 1);
             tab.Navigation.Add(id); tab.NavigationIndex = tab.Navigation.Count - 1;
@@ -288,7 +346,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, token));
         DemandView(tab.Source);
         token.ThrowIfCancellationRequested();
-        if (_retiring) return;
+        if (IsRetiring) return;
         if (tab.Domain?.Id != domain.Id || requestedDomain is not null) tab.SelectedPath = null;
         _tab = tab;
         _promotion = null;

@@ -71,6 +71,8 @@ public sealed partial class StackCuiWorkspace
                 _ = DemandActiveConflictReview(parameter);
             else if (parameter is not null) return Task.FromException(new InvalidOperationException("This Stacks action does not accept a row target."));
             CheckSourceCapacity();
+            if (command == "9to1.Stacks.OpenInBuild")
+                parameter = CaptureSelectedBorrowedSourceAsync(token);
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _busy = true;
             var original = _originalCommand = RunPublishedCommandAsync(gate.Task, command, parameter, token);
@@ -81,7 +83,20 @@ public sealed partial class StackCuiWorkspace
     {
         using var invocation = EnterDriver(); await gate;
         var failures = new List<Exception>();
-        try { Changed(); token.ThrowIfCancellationRequested(); await RunCommandAsync(command, parameter, token); }
+        using var linked = _borrowedAuthority.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(token, _borrowedAuthority) : null;
+        var effectiveToken = linked?.Token ?? token;
+        try
+        {
+            Changed();
+            effectiveToken.ThrowIfCancellationRequested();
+            if (_demandBorrowedAuthority is { } demand)
+                await SourceAsync(() => demand(effectiveToken));
+            effectiveToken.ThrowIfCancellationRequested();
+            await RunCommandAsync(command, parameter, effectiveToken);
+            if (_demandBorrowedAuthority is { } revalidate)
+                await SourceAsync(() => revalidate(effectiveToken));
+        }
         catch (Exception failure) { _failed = true; failures.Add(failure); _status = failure.Message; }
         finally
         {

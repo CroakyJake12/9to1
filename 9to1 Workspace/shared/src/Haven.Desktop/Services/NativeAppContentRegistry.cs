@@ -132,7 +132,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         && string.Equals(app.Key, binding.AppKey, StringComparison.OrdinalIgnoreCase)
         && HavenAppRoutePolicy.Resolve(app).Kind == binding.RouteKind;
 
-    private sealed partial class RegisteredSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant
+    private sealed partial class RegisteredSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant, IBrowseAppUnavailableStatus
     {
         private readonly NativeAppContentRegistry _registry;
         private readonly BrowseAppContentRequest _request;
@@ -167,6 +167,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         }
         public string Title => IsPublicationCurrent ? _inner!.Title : _title;
         public string IconKey => IsPublicationCurrent ? _inner!.IconKey : _icon;
+        public string? UnavailableStatus => _published && !_retiring && _inner is IBrowseAppUnavailableStatus status
+            ? status.UnavailableStatus : null;
         public event EventHandler? StateChanged;
         public bool IsPublicationCurrent => _published && !_retiring && _registry._hostIsCurrent()
             && OriginalInitialization is { IsCompletedSuccessfully: true }
