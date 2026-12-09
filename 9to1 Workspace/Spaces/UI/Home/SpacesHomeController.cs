@@ -392,7 +392,7 @@ public sealed class SpacesHomeController
         var admittedRequest = Volatile.Read(ref _requestVersion);
         try
         {
-            var created = await _model.CreateCustomSpaceAsync("New Space", null, cancellationToken).ConfigureAwait(false);
+            var created = await _model.CreateDefaultCustomSpaceAsync(cancellationToken).ConfigureAwait(false);
             var id = created.Scope.RegisteredSpaceId ?? throw new InvalidOperationException("Created Space did not receive an identifier.");
             // Creation has its own durable identity. If a newer selection superseded this
             // action, retain the created record without redirecting the newer workspace.

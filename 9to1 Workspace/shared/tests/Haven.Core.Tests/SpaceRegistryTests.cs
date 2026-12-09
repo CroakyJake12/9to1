@@ -54,6 +54,48 @@ public sealed class SpaceRegistryTests
     }
 
     [Fact]
+    public async Task Default_names_skip_archived_and_saved_draft_reservations_without_relaxing_explicit_names()
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var archived = await registry.CreateAsync("new space");
+        await registry.SetArchivedAsync(archived.Id, true);
+        var peer = await registry.CreateAsync("Another Space");
+        await registry.SaveDraftAsync(peer.Id, SpaceConfigurationDocument.From(peer) with { Name = "NEW SPACE 2" },
+            peer.Revision, peer.DraftConfigurationRevision, peer.ActiveConfigurationRevision);
+
+        var created = await registry.CreateDefaultAsync();
+        Assert.Equal("New Space 3", created.Name);
+        Assert.False(created.IsBuiltIn);
+        Assert.Null(created.ForkedFromSpaceId);
+        Assert.Null(created.DraftConfiguration);
+        Assert.Equal("Another Space", (await registry.ReadExistingAsync(peer.Id))!.Name);
+        Assert.Equal("NEW SPACE 2", (await registry.ReadExistingAsync(peer.Id))!.DraftConfiguration!.Name);
+        Assert.True((await registry.ReadExistingAsync(archived.Id))!.IsArchived);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => registry.CreateAsync("new space 3"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => registry.CreateAsync("new space 2"));
+    }
+
+    [Fact]
+    public async Task Concurrent_default_creations_allocate_distinct_names_and_keep_all_records()
+    {
+        var registry = new SpaceRegistry(new MemorySettingsStore());
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await start.Task;
+            return await registry.CreateDefaultAsync();
+        }).ToArray();
+        start.SetResult();
+        var created = await Task.WhenAll(pending);
+
+        Assert.Equal(8, created.Select(space => space.Id).Distinct().Count());
+        var expected = Enumerable.Range(1, 8).Select(n => n == 1 ? "New Space" : $"New Space {n}");
+        Assert.Equal(expected, created.Select(space => space.Name).Order(StringComparer.Ordinal));
+        var stored = await registry.GetAllAsync();
+        Assert.All(created, space => Assert.Contains(stored, item => item.Id == space.Id && item.Name == space.Name));
+    }
+
+    [Fact]
     public async Task Fork_copies_configuration_but_gets_independent_identity()
     {
         var store = new MemorySettingsStore();
