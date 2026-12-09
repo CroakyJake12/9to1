@@ -52,7 +52,7 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
     }
 
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) => appId == "dev" && actionId == ActionId
-        ? new(HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
+        ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
 
     public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action, ResourceScope scope,
         CancellationToken token) => ValueTask.FromResult(Decision(actor, scope, false));
