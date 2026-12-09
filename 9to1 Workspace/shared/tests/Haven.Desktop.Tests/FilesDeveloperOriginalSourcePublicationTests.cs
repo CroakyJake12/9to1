@@ -286,6 +286,67 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                     scope.Revision, actor.OrganisationId));
     }
 
+    [LinuxPublicationFact]
+    public async Task Ordinary_large_folder_registration_waits_for_the_exact_marker_then_reopens_native_pages()
+    {
+        HomeDeveloperNativeRootRegistration? original = null;
+        var channels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => original);
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
+            enableActualProjectSetup: true, rootActivationChannels: channels);
+        var token = rig.Token;
+        var source = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "new-large-project")).FullName;
+        var binary = Path.Combine(source, "untouched.nupkg");
+        await using (var file = File.Create(binary)) file.SetLength(4 * 1024 * 1024 + 127);
+        var binaryPin = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(binary, token)));
+        var nested = Directory.CreateDirectory(Path.Combine(source, "files")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(nested, $"part-{index:000}.txt"), "original text", token);
+        var files = rig.Graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var cfg = (await rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var journal = rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var native = Assert.IsType<WorkspaceToolService>(rig.Graph.GetRequiredService<IWorkspaceToolService>());
+        original = new(rig.Home, journal, rig.Selections, rig.Reads, files, rig.SavedStore,
+            native.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore, () => files));
+        var adapter = new DeveloperManualProjectEntryAdapter(rig.Selections, rig.Reads, files, journal,
+            rig.Graph.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
+            rig.Graph.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(), rig.SavedStore,
+            (_, _) => Task.CompletedTask, nativeLargeRegistration: original);
+        var run = rig.Keep(adapter.RegisterExistingFolderAsync(cfg.Configuration.StoreId,
+            cfg.Configuration.AppFolders["write"].Value, source, token));
+        await rig.DecideNextAsync(run, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(run, HomeDeveloperRootFolderReviewSource.Action, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(run, HomeDeveloperRootBindingReviewSource.Action, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(run, HomeDeveloperRootWorkspaceReviewSource.Action, HomeApprovalChoice.Accept);
+        var final = await rig.ObservePendingAsync(run, HomeDeveloperProjectSetupJournal.RootPublicationAction);
+        Assert.Single((await rig.SavedStore.ListAsync(token)).Value!);
+        var mappingBefore = await new VersionedJsonStateStore<FilesWorkspaceDirectoryResolver.BindingState>(
+            rig.SavedRegistryPath, 1, () => throw new InvalidOperationException("The actual mapping must already exist.")).ReadExistingAsync(token);
+        var staged = Assert.Single(mappingBefore.RootOnlyStagedBindings!);
+        Assert.Null(await journal.ReadProjectPublicationAsync(staged.ProjectId, token));
+        Assert.False((await cfg.Directories.ResolveProfileAsync(staged.ProfileId, "dev.project." + staged.ProjectId.ToString("N"), token)).IsSuccess);
+        await rig.DecideNextAsync(run, HomeDeveloperProjectSetupJournal.RootPublicationAction, HomeApprovalChoice.Accept);
+        var reference = await run;
+        Assert.Equal(staged.ProjectId, reference.ProjectId);
+        Assert.Equal(HomePermissionRequestState.Succeeded, (await rig.Home.Broker.GetAuthorizationAsync(final.RequestId, token)).State);
+        var active = Assert.IsType<DeveloperRootPublication>(await journal.ReadWorkspacePublicationAsync(reference.WorkspaceId, token));
+        Assert.Equal(source, active.CanonicalRoot);
+        var cold = new FileDeveloperWorkspaceStore(Path.GetDirectoryName(rig.SavedStore.OriginalWorkspaceMetadataDirectory)!, () => journal);
+        var reopened = (await cold.GetAsync(reference.WorkspaceId, token)).Value!;
+        var resolved = new DeveloperResolvedProject(reference, reopened, Assert.Single(reopened.Projects), Assert.Single(reopened.Roots), null);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, resolved, token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var readPending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token,
+            (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(readPending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Accept);
+        await using var read = await readPending;
+        await using var browser = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, read, token));
+        var page = ObservedDirectoryPage(await rig.Keep(browser.ReadPageAsync("files", null, token)));
+        Assert.Equal(100, page.Entries.Count);
+        var remainder = ObservedDirectoryPage(await rig.Keep(browser.ReadPageAsync("files", page.Next, token)));
+        Assert.Equal(4, remainder.Entries.Count);
+        Assert.Equal(binaryPin, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(binary, token))));
+    }
+
     [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     [InlineData(false, false, null, 0, false)]
     [InlineData(true, true, null, 0, false)]
@@ -2624,7 +2685,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             RootFolderReviewFixtureResolver? rootFolderReview = null,
             RootFolderReviewFixtureResolver? rootBindingReview = null,
             IHomePersistedWriteObserver? persistedObserver = null,
-            RootFolderReviewFixtureResolver? rootWorkspaceReview = null)
+            RootFolderReviewFixtureResolver? rootWorkspaceReview = null,
+            HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[]? rootActivationChannels = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2638,7 +2700,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 {
                     var buildRoot = Directory.CreateDirectory(Path.Combine(rig._root, "Build")).FullName;
                     File.SetUnixFileMode(buildRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                    rig._savedStore = new(buildRoot);
+                    rig._savedStore = new(buildRoot, rootActivationChannels is null
+                        ? null : () => rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>());
                     rig._savedStores.Add(rig._savedStore);
                 }
                 var homeRoot = Directory.CreateDirectory(Path.Combine(rig._root, "Home")).FullName;
@@ -2676,6 +2739,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                     resolvers.Add(rootWorkspaceReview);
                     policies.Add(rootWorkspaceReview);
                 }
+                if (rootActivationChannels is not null)
+                {
+                    resolvers.AddRange(rootActivationChannels);
+                    policies.AddRange(rootActivationChannels);
+                }
                 var homeStatePath = Path.Combine(homeRoot, "state.json");
                 var homeState = persistedObserver is null ? new FileHomeCoreStateStore(homeStatePath)
                     : new FileHomeCoreStateStore(homeStatePath, persistedObserver);
@@ -2684,7 +2752,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                     originalResolvers: resolvers, originalPolicies: policies,
                     configureOriginalStores: identity =>
                     {
-                        files = new(identity.StateStore, identity.Profiles);
+                        files = new(identity.StateStore, identity.Profiles, rootActivationChannels is null
+                            ? null : () => rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>());
                         return new([files], new Dictionary<Type, object> { [typeof(NativeFilesWorkspaceService)] = files });
                     },
                     configureOriginalResolvers: components =>
