@@ -170,11 +170,11 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: Teams roster *editing UI* (the persistent store and production
-  factory wiring shipped — see follow-up below; leader absence degrades to
-  automatic coordination), relevance classification heuristics, tool execution
-  inside collaborative turns, and procedure-graph supervisor wiring
-  (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was
+  Remaining: relevance classification heuristics, tool execution inside
+  collaborative turns, and procedure-graph supervisor wiring
+  (s4.C.a.ii.6.e/f) remain future integration work. (Persistent store,
+  production factory wiring and roster editing UI shipped — see follow-ups
+  below; leader absence degrades to automatic coordination.) Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
   the CUI fields persist requested values through the existing profile save;
@@ -197,10 +197,9 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Add Teams roster editing UI on top of the persistent store, and wire the
-   procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative turns.
-   (Model Hub per-session application state and the persistent Teams store
-   shipped — see follow-ups below.)
+4. Wire the procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative
+   turns. (Model Hub per-session application state, the persistent Teams
+   store and its roster editing UI shipped — see follow-ups below.)
 
 
 ## Follow-up verification (wiring pass)
@@ -362,5 +361,29 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   conversation falls back to catalogue), and `AddHavenInfrastructure`
   resolves the store over `IAppPaths` with disk persistence. Combined with
   existing roster tests: **9/9**; page Send-to-team regression **1/1**;
-  `Haven.Core.Tests` collaborative/chat-loop **26/26**. Roster *editing UI*
-  remains future work (store API is the editing boundary today).
+  `Haven.Core.Tests` collaborative/chat-loop **26/26**.
+
+## Follow-up verification (Teams roster editing UI)
+
+- `AssistantTeamsPanel` (`Views/Pages/Chat/AssistantTeamsPanel.cs` +
+  `AssistantTeams.cui`, embedded as `Haven.Desktop.Chat.AssistantTeams.cui`):
+  CUI editor over `IAssistantTeamStore` — saved-team selector, refresh/new/
+  delete, name, per-line participant identities with the eligible catalogue
+  shown from the canonical bridge, leader, coordination mode, visibility,
+  maximum rounds, conversation binding (Guid field + "Bind to this
+  conversation"), save with in-place validation/binding-conflict reporting
+  (nothing partial is written). Mounted into the Chat Space sidebar via the
+  authored `team-editor-mount` slot; `ChatSpacePage` accepts an optional
+  panel (disposed with the page) and `MainView.Spaces` constructs it from
+  the same composed store the roster factory resolves, so edited teams are
+  exactly what "Send to team" uses. Known bound: the panel's bound
+  conversation is the page's initial conversation (`SetConversationId`);
+  the Guid field remains editable for any other conversation.
+- Tests (`AssistantTeamsPanelTests`, Avalonia): **2 new passed** — full
+  create→bind→edit→delete cycle through the rendered controls with reopen
+  through a fresh real store instance proving revision/timestamp/binding
+  persistence; invalid leader and duplicate conversation binding reported
+  in place with nothing written. Combined team suites **11/11**.
+  `ChatSpacePageAcceptance` unchanged: same 3 pre-existing failures
+  (composer automation id / styled `Name` on reactivation), Send-to-team
+  page test still passes with the unbound mount slot present.

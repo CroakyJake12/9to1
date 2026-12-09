@@ -10,6 +10,9 @@
           <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" accessible-name="Open this conversation" />
           <Text text="{Binding recent.UpdatedLabel}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
         </Repeat>
+        <!-- Assistant team editor (AssistantTeamsPanel) mounted here by ChatSpacePage when the
+             canonical team store is composed; unbound, this slot renders empty. -->
+        <Container id="team-editor-mount" Type="Vertical Stack" accessible-name="Assistant teams" />
       </Container>
 
       <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="12" accessible-name="Conversation">

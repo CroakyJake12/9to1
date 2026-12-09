@@ -29,6 +29,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 {
     private readonly ChatSpaceController _controller;
     private readonly Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? _collaborativeRoster;
+    private readonly AssistantTeamsPanel? _teamEditor;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -44,9 +45,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public ChatSpacePage(IChatSpaceBackend backend, ICuiSceneReadiness readiness, Guid? conversationId = null, IPlatformShellService? clipboard = null,
         Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
-        Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? collaborativeRoster = null)
+        Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? collaborativeRoster = null,
+        AssistantTeamsPanel? teamEditor = null)
     {
         _collaborativeRoster = collaborativeRoster;
+        _teamEditor = teamEditor;
+        _teamEditor?.SetConversationId(conversationId);
         _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
@@ -70,6 +74,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _composerView = composerView;
         var controlRegistry = new CuiControlRegistry();
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
+        if (_teamEditor is not null)
+            controlRegistry.BindAuthoredControl("team-editor-mount", _ => _teamEditor);
         _host = new CuiSceneHost(controlRegistry);
         AutomationProperties.SetAutomationId(this, "ChatSpacePage");
         AutomationProperties.SetName(this, "Chat Space (CUI)");
@@ -416,7 +422,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         await Dispatcher.UIThread.InvokeAsync(() => _composerView.Dispose()).GetTask().ConfigureAwait(false);
     }
 
-    public void Dispose() => RequestRetirement();
+    public void Dispose()
+    {
+        _teamEditor?.Dispose();
+        RequestRetirement();
+    }
     public ValueTask DisposeAsync() => new(CloseAndDrainAsync());
 
     private sealed class ImmediateReadiness : ICuiSceneReadiness
