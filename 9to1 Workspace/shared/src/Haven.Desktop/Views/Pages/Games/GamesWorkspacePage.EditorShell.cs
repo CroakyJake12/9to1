@@ -282,7 +282,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void UpdateSurfaceOcclusion()
     {
-        var modal = _showContentsCreate || _showSceneCreation || _showComponentDialog;
+        var modal = _showContentsCreate || _showSceneCreation || _showComponentDialog || _pendingHudReview is not null;
         _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Modal, modal);
         _embeddedHost.SetSurfaceOccluded(SurfaceOcclusionReason.Menu, _openGamesMenus.Count > 0);
         if (modal) _sceneViewport.InvalidateVisual();
@@ -602,9 +602,11 @@ internal sealed partial class GamesWorkspacePage
         var move = new HavenMenuItem
         { Header = "Move to folder…", Icon = GamesMenuIcon("move", list) };
         move.Click += async (_, _) => await ActAsync("contents-move");
+        var attachHud = new HavenMenuItem { Header = "Attach HUD…", Icon = GamesMenuIcon("layers", list) };
+        attachHud.Click += async (_, _) => await ActAsync("hud-attach-review");
         menu.ItemsSource = new Control[]
         {
-            open, mainLevel, new Separator(), rename, move, duplicateScene, copyAsset, new Separator(), importFiles, create, new Separator(),
+            open, mainLevel, attachHud, new Separator(), rename, move, duplicateScene, copyAsset, new Separator(), importFiles, create, new Separator(),
             copy, copyAbsolute, reveal
         };
         CompactMenu(menu);
@@ -614,6 +616,8 @@ internal sealed partial class GamesWorkspacePage
             var relative = _contentsBrowser?.SelectedPath;
             var commands = relative is null ? [] : _contentsBrowser?.CommandsFor(relative) ?? [];
             var selected = relative is not null;
+            attachHud.IsVisible = CanReviewPreparedHud(relative);
+            attachHud.IsEnabled = attachHud.IsVisible && !_busy && !_loadingProject;
             open.IsVisible = selected;
             copy.IsVisible = selected;
             copyAbsolute.IsVisible = selected;

@@ -110,7 +110,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice hud-attach-detail contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
@@ -135,7 +135,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate contents-new-project contents-open-project".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate hud-attach-apply hud-attach-cancel contents-new-project contents-open-project".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -336,6 +336,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
                 case "clear-search": Input("project-search").Text = ""; break;
+                case "hud-attach-review": await ReviewPreparedHudAsync(token); break;
+                case "hud-attach-apply": await ApplyPreparedHudReviewAsync(token); break;
+                case "hud-attach-cancel": CancelPreparedHudReview(); break;
                 case "new-script": case "new-folder": case "import-asset":
                 case "new-scene-from-contents": case "new-interface-from-contents": case "new-material":
                 case "contents-new-folder": case "contents-new-script": case "contents-new-material":
@@ -496,7 +499,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         PersistDraftNow();
                         var revision = _sourceRevision;
-                        _source = await _workspace.SaveAsync(_project.Root, _source, Input("source").Text ?? "", token);
+                        var saved = _source;
+                        var draft = Input("source").Text ?? "";
+                        try { await DemandPreparedHudDraftSaveAsync(saved, draft, token); }
+                        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                        { RevealPreparedHudFailure(error); throw; }
+                        _source = await _workspace.SaveAsync(_project.Root, saved, draft, token);
+                        RetirePreparedHudReviews();
                         if (_source.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
                             _signalListingChange?.Invoke(_project.Root);
                         RememberSceneLevel(_project, _source.RelativePath, Input("source").Text ?? "");
@@ -1037,6 +1046,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 throw new InvalidOperationException($"A recovery draft already exists for this {createdKind}. The current source and recovery draft were retained; open it in Development to review it.");
             if (reuseDraftStore) ClearDraft();
             else ReleaseCleanDraft();
+            RetirePreparedHudReviews();
             _draftStore = candidate; candidate = null;
             _source = recovered?.Base ?? opened;
             FollowOpenedScene(relative);
@@ -1297,6 +1307,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsView", !pictureDocument && destination == "assets");
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
+        _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
+        Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
+        Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);
         // The native engine surface is a raised child window, not page content.
         // A CUI modal or menu cannot cover it, so remove the surface while either
         // is open and restore the same visible region when the last one closes.
@@ -1376,6 +1389,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         ClearAssetPreview();
         ClearPicturePreview();
         _runner.StateChanged -= OnEngineStateChanged;
+        RetirePreparedHudReviews();
         _sceneTreePopup?.Dispose();
         _sceneTreePopup = null;
         _embeddedHost.Dispose();

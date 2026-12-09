@@ -181,7 +181,8 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             if (e.Key == Key.Escape)
             {
-                if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
+                if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
+                else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
                 else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }

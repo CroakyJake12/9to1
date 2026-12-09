@@ -730,6 +730,17 @@
             </Container>
           </Container>
 
+          <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.HudAttachReview}" Background="#66000000" id="games-hud-attach-review">
+            <Container Type="Vertical Stack" CellGap="12" Padding="16" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-hud-attach-dialog">
+              <Text Text="Attach HUD" FontSize="16" FontWeight="700" id="games-hud-attach-heading" />
+              <Text id="games-hud-attach-detail" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Horizontal Stack" HorizontalAlignment="Right" CellGap="8" id="games-hud-attach-actions">
+                <Button id="games-hud-attach-cancel" Content="Cancel" />
+                <Button id="games-hud-attach-apply" Content="Add to scene draft" AccentRole="Primary" />
+              </Container>
+            </Container>
+          </Container>
+
           <!-- OUTPUT DRAWER -->
           <Container Row="1" Type="Vertical Stack" CellGap="5" Padding="10 5 10 7" IsVisible="{Binding Games.Output}" Background="{Resource CuiPanelBrush}" Height="190" ClipToBounds="True" id="games-auto-572">
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-573">
