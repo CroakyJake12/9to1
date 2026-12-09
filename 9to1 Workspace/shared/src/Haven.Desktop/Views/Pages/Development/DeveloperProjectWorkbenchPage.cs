@@ -430,6 +430,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetReloadPresentationValue(path, out value)) return true;
             if (TryGetFileNavigationValue(path, out value)) return true;
             if (TryGetPagedDirectoryValue(path, out value)) return true;
+            if (TryGetSelectedTextValue(path, out value)) return true;
             if (path == "ProjectFolderUpLabel") { value = "Expand all"; return true; }
             if (TryGetProjectSourceValue(path, out value)) return true;
             if (TryGetBuildProblemsValue(path, out value)) return true;
@@ -620,6 +621,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (IsAutonomousCommand(command)) return IsAutonomousActionAvailable(command);
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
             if (_pending) return false;
+            if (IsLargeSourceCommand(command)) return IsLargeSourceActionAvailable(command);
             if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return CanInspectManualGit();
             if (command == "dev.check-line-endings") return CanInspectLineEndings();
             if (command == "dev.use-lf-endings") return CanUseLineEndings(DeveloperTextLineEndingTarget.Lf);
@@ -731,6 +733,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (IsLargeSourceCommand(command)) return DispatchLargeSourceAsync(command, cancellationToken);
         if (IsWorkbenchLayoutCommand(command)) return DispatchWorkbenchLayout(command, cancellationToken);
         if (IsCuiLiveReloadCommand(command)) return DispatchCuiLiveReloadMode(command, cancellationToken);
         RevealWorkbenchCommand(command, cancellationToken);
@@ -1109,14 +1112,50 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
-                    var tree = _queueHavenSourceDocument is not null && _havenSourceDocumentPath == path &&
-                        CurrentProjectSourceObservation() is null && CurrentDirectoryExplorer() is null
-                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
-                            project, [path], cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
-                        : null;
-                    var text = tree is null
-                        ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
-                        : tree.Source.Texts[path];
+                    DeveloperProjectViewRead? tree = null;
+                    string text;
+                    if (_presentOriginalProjectRead is { } filePresenter &&
+                        await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, cancellationToken))).ConfigureAwait(false))
+                    {
+                        var selected = await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _manualReader!.OpenOriginalSelectedTextAsync(project, path, filePresenter, cancellationToken))).ConfigureAwait(false);
+                        try
+                        {
+                            if (selected.RequiresPagedViewer)
+                            {
+                                if (searchSelection is not null)
+                                    throw new InvalidOperationException("This result no longer matches the same saved file. Search again.");
+                                await PublishSelectedLargeSourceAsync(original, project, selected, () =>
+                                {
+                                    if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
+                                    if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
+                                }, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+                            text = await original.AwaitAsync(InvokeOriginalSource(() =>
+                                selected.ReadCompleteEditorTextAsync(cancellationToken))).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            if (!ReferenceEquals(_largeText, selected))
+                                await original.AwaitAsync(selected.DisposeAsync().AsTask()).ConfigureAwait(false);
+                        }
+                    }
+                    else
+                    {
+                        tree = _queueHavenSourceDocument is not null && _havenSourceDocumentPath == path &&
+                            CurrentProjectSourceObservation() is null && CurrentDirectoryExplorer() is null
+                            ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
+                                project, [path], cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                            : null;
+                        text = tree is null
+                            ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(
+                                project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                            : tree.Source.Texts[path];
+                    }
+                    if (_largeText is { } openReadOnly)
+                        await original.AwaitAsync(openReadOnly.DisposeAsync().AsTask()).ConfigureAwait(false);
                     if (searchSelection is not null) DemandSearchOpenedContent(searchSelection, project, text);
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
@@ -1126,6 +1165,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                         if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                         if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
+                        _largeText = null; _largeTextPage = null; _largeTextStatus = "";
                         if (tree is not null) PublishProjectSource(project, tree);
                         StoreSelectedTab();
                         var tab = _sourceTabs.SingleOrDefault(item => StringComparer.Ordinal.Equals(item.Path, path));
@@ -1778,6 +1818,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private async Task DetachOriginalPresentationAsync()
     {
         var errors = new List<Exception>();
+        if (_largeText is { } selected)
+            try { await selected.DisposeAsync().ConfigureAwait(false); _largeText = null; _largeTextPage = null; }
+            catch (Exception error) { errors.Add(error); }
         if (_directoryExplorer is { } directory)
             try { await directory.DisposeAsync().ConfigureAwait(false); _directoryExplorer = null; }
             catch (Exception error) { errors.Add(error); }

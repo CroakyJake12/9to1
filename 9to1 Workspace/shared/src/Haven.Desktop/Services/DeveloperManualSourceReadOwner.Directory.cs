@@ -26,6 +26,7 @@ public sealed partial class DeveloperManualSourceReadOwner
         }
 
         internal DeveloperResolvedProject Project { get; }
+        internal IFilesOriginalRegisteredDirectoryRead OriginalMetadata => _metadata;
         internal DeveloperPagedProjectExplorerOwner Navigation { get; }
 
         public ValueTask DisposeAsync()

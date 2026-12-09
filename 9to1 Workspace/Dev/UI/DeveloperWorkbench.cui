@@ -143,7 +143,7 @@
           </Container>
         </Container>
         <Container id="dev-editor-section" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="0" Background="{Resource CuiWorkspaceBrush}" CornerRadius="0" Padding="0" IsVisible="{Binding LayoutEditorVisible}" Column="{Binding LayoutEditorColumn}" Margin="4 3 4 0">
-          <Container id="dev-editor-header" Type="Vertical Stack" CellGap="0" MaxHeight="160" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
+          <Container id="dev-editor-header" IsVisible="{Binding StandardSourceVisible}" Type="Vertical Stack" CellGap="0" MaxHeight="160" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
             <Container id="dev-editor-tab-strip" IsVisible="{Binding LayoutShowLegacySourceTabs}" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" MinHeight="44" Padding="10 0" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" accessible-name="Open source documents">
               <Container Column="0" Type="Wrap" CellGap="6" HorizontalAlignment="Left">
                 <Repeat id="dev-source-tabs" Source="{Binding SourceTabs}" As="item" Key="{Binding item.SelectionKey}">
@@ -166,7 +166,19 @@
               </Container>
             </Container>
           </Container>
-          <Container id="dev-editor-body" Type="Grid" ColumnSizes="{Binding LayoutEditorBodyColumns}" RowSizes="{Binding LayoutEditorBodyRows}" CellGap="0" Row="1">
+          <Container id="dev-large-source" Row="1" Type="Grid" RowSizes="Auto 1fr" CellGap="8" Padding="12 8" IsVisible="{Binding LargeSourceVisible}">
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text text="{Binding LargeSourceName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <Container Type="Wrap" CellGap="8">
+                <Button action="dev.large-source-previous" content="Previous section" Interactive="{Binding CanReadPreviousSourceSection}" />
+                <Button action="dev.large-source-next" content="Next section" Interactive="{Binding CanReadNextSourceSection}" />
+                <Button action="dev.large-source-close" content="Close read-only file" />
+                <Text text="{Binding LargeSourceRange}" foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              </Container>
+            </Container>
+            <Object Row="1" type="ReadOnlyText" text="{Binding LargeSourceText}" font-family="monospace" accessible-name="Read-only source section" />
+          </Container>
+          <Container id="dev-editor-body" IsVisible="{Binding StandardSourceVisible}" Type="Grid" ColumnSizes="{Binding LayoutEditorBodyColumns}" RowSizes="{Binding LayoutEditorBodyRows}" CellGap="0" Row="1">
             <Input id="dev-code-editor" font-family="monospace" min-height="0" min-width="0" accessible-name="Complete source editor" Type="Text" Value="{Binding DraftText}" TextSelection="{Binding EditorTextSelection}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
             <Container id="dev-editor-details" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutEditorDetailsVisible}" Column="{Binding LayoutEditorDetailsColumn}" Row="{Binding LayoutEditorDetailsRow}" Padding="12" Margin="8 0 0 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Current draft tools and review">
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasRecoveredConflicts}" accessible-name="Protected drafts requiring explicit reconciliation" Padding="10 8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="8">
