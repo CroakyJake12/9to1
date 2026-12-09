@@ -417,7 +417,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" or "dev.project.existing-root.activate" => "Register this project in Build",
             "dev.project.existing-root.stage-workspace" => "Prepare the Build project",
-            "dev.project.existing-root.bind" => "Link the project folder",
+            "dev.project.existing-root.bind-directory" => "Link the project folder",
+            "dev.project.existing-root.record-folder" => "Register the project folder in Files",
             "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
             _ => request is null ? "" : request.Scope.ActionName
         });

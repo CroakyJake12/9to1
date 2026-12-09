@@ -292,7 +292,11 @@ public sealed partial class WorkspaceToolService
                 if (read.WindowsSid is not null) read.Fingerprint = WindowsFingerprint(read, selected.RootElement);
                 else read.Fingerprint = Digest(JsonSerializer.SerializeToUtf8Bytes(new
                 {
-                    Registration = selected.RootElement, Root = new { read.WorkingIdentity.Inode, read.WorkingIdentity.DeviceMajor,
+                    Registration = descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: { } published }
+                        ? state.GetProperty("rootOnlyStagedBindings").EnumerateArray()
+                            .Single(row => row.GetProperty("setupId").GetGuid() == published.SetupId)
+                        : selected.RootElement,
+                    Root = new { read.WorkingIdentity.Inode, read.WorkingIdentity.DeviceMajor,
                         read.WorkingIdentity.DeviceMinor, read.WorkingIdentity.MountId }, descriptor.ConfiguredFilesRoot,
                     descriptor.RegisteredProjectRoot, read.OriginalUid
                 }));
