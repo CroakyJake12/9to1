@@ -27,7 +27,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         private sealed class Review(GamesHudWriteScopeResolver issuer, Selection selection,
             IDeveloperProjectOriginalExistingSourceCapture capture, HomeGamesHudAttachmentIntent intent, ResourceScope scope,
             IDeveloperProjectOriginalGamesHudPrelude prelude)
-            : IOriginalCanonicalWriteContext, IAsyncDisposable
+            : IHomeOriginalGamesHudReview, IAsyncDisposable
         {
             internal GamesHudWriteScopeResolver Issuer { get; } = issuer;
             internal Selection Source { get; } = selection;
@@ -37,6 +37,10 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             private int _retired;
             internal bool Retired => Volatile.Read(ref _retired) != 0;
             public ResourceScope OriginalScope { get; } = scope;
+            public IHomeGamesHudNativeEffectOwner NativeEffectOwner => Prelude as IHomeGamesHudNativeEffectOwner
+                ?? throw new NotSupportedException("The original Files source has no native HUD publication owner.");
+            public Task<GamesHudRecoveryProgress> InspectOriginalProgressAsync(
+                GamesHudRecoveryJournalCursor cursor, CancellationToken token) => Issuer.InspectOwnerAsync(this, cursor, token);
             public ValueTask DisposeAsync()
             {
                 Interlocked.Exchange(ref _retired, 1);
@@ -79,6 +83,20 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         // for Home's authenticated journal or a new publication/recovery grant.
         // Unlike the initial write review, this permits observing an already
         // changed, still-retained original footprint, not a different workspace.
+        private Task<GamesHudRecoveryProgress> InspectOwnerAsync(Review review, GamesHudRecoveryJournalCursor cursor,
+            CancellationToken token) => _owner.Start(async sources =>
+        {
+            if (review.Retired || !ReferenceEquals(review.Issuer, this)
+                || !_owner.IsIssuedOriginal(review.Source) || !_owner.IsIssuedOriginal(review.Capture))
+                return GamesHudRecoveryProgress.Hold;
+            var actor = review.Source.Workspace.Actor;
+            await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
+            var observed = sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, cursor));
+            await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
+            return observed == sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, cursor))
+                ? observed : GamesHudRecoveryProgress.Hold;
+        });
+
         public Task<GamesHudRecoveryProgress> InspectExactOwnedProgressAsync(IOriginalCanonicalWriteContext context,
             AuthenticatedResourceActor actor, HomeGamesHudAttachmentCheckpoint checkpoint, CancellationToken token)
             => _owner.Start(async sources =>
