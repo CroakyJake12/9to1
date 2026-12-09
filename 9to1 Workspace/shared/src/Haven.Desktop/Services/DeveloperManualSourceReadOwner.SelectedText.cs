@@ -8,6 +8,14 @@ namespace Haven.Desktop.Services;
 
 public sealed partial class DeveloperManualSourceReadOwner
 {
+    internal bool CanEditLargeSourceSections => largeTextWrites is not null && capture is IOriginalLargeSourceSectionPublisher;
+
+    internal Task<string?> SaveOriginalLargeSourceSectionAsync(OriginalSelectedText selected, SelectedTextPage exactPage,
+        string edited, Func<string, CancellationToken, Task> presentReview, CancellationToken token) =>
+        CanEditLargeSourceSections && largeTextWrites is { } owner
+            ? selected.SaveReviewedSectionAsync(exactPage, edited, owner, presentReview, token)
+            : throw new InvalidOperationException("This source section cannot be saved in the current editor.");
+
     internal sealed record SelectedTextPage(string Text, long FirstByte, long NextByte, long TotalBytes);
 
     /// <summary>The ordinary editor keeps using complete strings for its draft primitives.
@@ -78,6 +86,56 @@ public sealed partial class DeveloperManualSourceReadOwner
                 if (line >= 0) start += line + 1;
             }
             return new(Decode(bytes, start, bytes.Length - start), offset + start, end, SizeBytes);
+        }
+
+        internal async Task<string?> SaveReviewedSectionAsync(SelectedTextPage exactPage, string edited,
+            HomeDeveloperLargeSourceWriteReview writes, Func<string, CancellationToken, Task> presentReview, CancellationToken token)
+        {
+            if (!RequiresPagedViewer || exactPage.TotalBytes != SizeBytes || exactPage.FirstByte < 0 ||
+                exactPage.NextByte <= exactPage.FirstByte || exactPage.NextByte > SizeBytes ||
+                StrictUtf8.GetByteCount(exactPage.Text) != exactPage.NextByte - exactPage.FirstByte)
+                throw new IOException("The selected source section must be reopened before editing.");
+            string normalized = NormalizeEditedSection(exactPage.FirstByte, exactPage.Text, edited);
+            if (string.Equals(exactPage.Text, normalized, StringComparison.Ordinal))
+                throw new InvalidOperationException("Make a change to this section before saving.");
+            var edit = new DeveloperLargeSourceSectionEdit(exactPage.FirstByte, exactPage.Text, normalized);
+            var review = await source.PrepareLargeSectionReviewAsync(binding, content, edit, token).ConfigureAwait(false);
+            return await writes.ReviewAndApplyAsync(binding, content, review, presentReview, token).ConfigureAwait(false);
+        }
+
+        internal static string NormalizeEditedSection(long offset, string exact, string edited)
+        {
+            if (offset == 0)
+            {
+                var withBom = exact.StartsWith('\uFEFF');
+                edited = edited.TrimStart('\uFEFF');
+                if (withBom) edited = "\uFEFF" + edited;
+            }
+            var breaks = NewlineKinds(exact);
+            var proposed = NewlineKinds(edited);
+            if (breaks.Count == 1)
+            {
+                // The multiline editor may present CRLF and CR as LF. Preserve
+                // the selected text's unambiguous original file convention.
+                var logical = edited.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal);
+                return breaks.Single() == "\n" ? logical : logical.Replace("\n", breaks.Single(), StringComparison.Ordinal);
+            }
+            if (breaks.Count > 1 && !breaks.SetEquals(proposed))
+                throw new InvalidDataException("This section uses mixed line endings. Keep those line endings to save without changing its format.");
+            return edited;
+
+            static HashSet<string> NewlineKinds(string value)
+            {
+                var kinds = new HashSet<string>(StringComparer.Ordinal);
+                for (var i = 0; i < value.Length; i++)
+                    if (value[i] == '\n') kinds.Add("\n");
+                    else if (value[i] == '\r')
+                    {
+                        if (i + 1 < value.Length && value[i + 1] == '\n') { kinds.Add("\r\n"); i++; }
+                        else kinds.Add("\r");
+                    }
+                return kinds;
+            }
         }
 
         private static bool Continuation(byte value) => (value & 0xc0) == 0x80;

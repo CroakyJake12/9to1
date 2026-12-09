@@ -7,10 +7,12 @@ public sealed partial class WorkspaceToolService
 {
     private sealed partial class DeveloperCaptureSource : IDeveloperProjectOriginalExactFileReadTargetAuthority, IDeveloperExactFileChunkSource
     {
-        private sealed class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
+        private sealed partial class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
             string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
         {
             public RootRead Root => root;
+            private string OriginalFullPath => full;
+            private LinuxIdentity OriginalReadVersion => version;
             public string RelativePath => relativePath;
             public long ObservedSizeBytes => (long)version.Size;
             public Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken) =>
@@ -41,6 +43,19 @@ public sealed partial class WorkspaceToolService
                 if (!version.SameReadVersion(ReadLinuxIdentity(handle)) || !HasOriginalVersion())
                     throw new IOException("The selected file changed during its content read.");
                 return output;
+            }
+            internal Stream OpenOriginalLargeSourceStream(DeveloperCaptureSource source, IDeveloperProjectOriginalReadAdmission content)
+            {
+                if (!HasOriginalVersion()) throw new IOException("The original selected file changed before review.");
+                var opened = OpenLinuxAt(root.Physical.Project, relativePath, LinuxCloseOnExec | LinuxNonBlocking);
+                try
+                {
+                    DemandLinuxDescriptorPath(opened, full);
+                    if (!version.SameReadVersion(ReadLinuxIdentity(opened)))
+                        throw new IOException("The descriptor no longer points to the same reviewed file version.");
+                    return new ExactLargeContentStream(source, this, content, opened);
+                }
+                catch { opened.Dispose(); throw; }
             }
             public void Retire() => metadata.Dispose();
         }

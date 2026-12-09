@@ -14,6 +14,9 @@ public interface IFilesOriginalRegisteredDirectoryRead : IAsyncDisposable
 
 public interface IFilesOriginalRegisteredSelectedFileRead : IFilesOriginalRegisteredDirectoryRead
 {
+    Task<DeveloperLargeSourceSectionReview> PrepareLargeSectionReviewAsync(DeveloperExactFileReadBinding binding,
+        IDeveloperProjectOriginalReadAdmission contentAdmission, DeveloperLargeSourceSectionEdit edit, CancellationToken token);
+
     Task<DeveloperExactFileReadBinding> PrepareFileAsync(string path, CancellationToken token);
     Task<byte[]> ReadFileChunkAsync(DeveloperExactFileReadBinding binding,
         IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int count, CancellationToken token);
@@ -170,6 +173,15 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperEx
                 !ReferenceEquals(binding.MetadataRead, admission) || owner._physical is not IDeveloperExactFileChunkSource chunks)
                 throw new UnauthorizedAccessException("The exact registered file and native content provider are required.");
             return Run(() => chunks.ReadOriginalExactFileChunkAsync(binding, contentAdmission, offset, count, token), token);
+        }
+
+        public Task<DeveloperLargeSourceSectionReview> PrepareLargeSectionReviewAsync(DeveloperExactFileReadBinding binding,
+            IDeveloperProjectOriginalReadAdmission contentAdmission, DeveloperLargeSourceSectionEdit edit, CancellationToken token)
+        {
+            if (!ReferenceEquals(binding.Root, root) || !ReferenceEquals(binding.Selection, selection) ||
+                !ReferenceEquals(binding.MetadataRead, admission) || owner._physical is not IDeveloperLargeSourceSectionReviewSource source)
+                throw new UnauthorizedAccessException("The exact registered large source and original native review provider are required.");
+            return Run(() => source.PrepareOriginalLargeSourceReviewAsync(binding, contentAdmission, edit, token), token);
         }
 
         private Task<T> Run<T>(Func<Task<T>> operation, CancellationToken token)
