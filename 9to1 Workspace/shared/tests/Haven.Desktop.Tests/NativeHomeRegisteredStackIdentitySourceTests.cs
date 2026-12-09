@@ -115,11 +115,18 @@ public sealed class NativeHomeRegisteredStackIdentitySourceTests
                 [write.OriginalScope with { Id = root.ToString() }]));
             Assert.False((await graph.GetRequiredService<FilesArtifactResourceResolver>()
                 .EvaluateAsync(actor, action, write.OriginalScope, token)).Allowed);
+            var intent = JsonSerializer.SerializeToElement(new { project = project.ProjectId, operation = "test-selected-branch-write" });
             var approval = await broker.AuthorizeOriginalWriteForActorAsync(actor, write, "files", action,
-                [write.OriginalScope], JsonSerializer.SerializeToElement(new { project = project.ProjectId, operation = "test-selected-branch-write" }),
+                [write.OriginalScope], intent,
                 "Review a single working change within the original Stacks branch.", null, "private-stacks-branch-fixture", token);
             Assert.Equal(HomePermissionRequestState.PendingApproval, approval.State);
             Assert.False(approval.IsAllowed);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => broker.WithdrawOriginalStacksBranchWriteAsync(
+                approval.RequestId, actor, write.OriginalScope, JsonSerializer.SerializeToElement(new { project = Guid.NewGuid() })));
+            Assert.Equal(HomePermissionRequestState.PendingApproval, (await broker.GetAuthorizationAsync(approval.RequestId, token)).State);
+            await broker.WithdrawOriginalStacksBranchWriteAsync(approval.RequestId, actor, write.OriginalScope, intent);
+            Assert.Equal(HomePermissionRequestState.Cancelled, (await broker.GetAuthorizationAsync(approval.RequestId, token)).State);
+            Assert.Null(await broker.BeginExecutionCapabilityAsync(approval.RequestId, intent, token));
             Assert.Equal(manifest, await File.ReadAllBytesAsync(sourceManifest, token));
             Assert.Equal(roots, await File.ReadAllBytesAsync(sourceRoots, token));
 

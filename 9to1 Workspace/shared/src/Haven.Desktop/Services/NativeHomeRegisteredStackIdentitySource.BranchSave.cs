@@ -76,53 +76,62 @@ internal sealed partial class NativeHomeRegisteredStackIdentitySource
         var approval = await broker.AuthorizeOriginalWriteForActorAsync(owning.Actor, write, "files", action, scopes,
             args, $"Save the reviewed working change to {ReviewLabel(id.Path)} in {ReviewLabel(clicked.DomainName)}.",
             null, session, token).ConfigureAwait(false);
-        if (approval.State == HomePermissionRequestState.PendingApproval)
-            await presentOriginalReview(approval, token).ConfigureAwait(false);
-        if (!Current()) return null;
-        approval = await broker.GetAuthorizationAsync(approval.RequestId, token).ConfigureAwait(false);
-        if (!approval.IsAllowed || approval.State != HomePermissionRequestState.Approved) return null;
-        await DemandSourceAsync().ConfigureAwait(false);
-        var claim = await broker.BeginExecutionCapabilityAsync(approval.RequestId, args, token).ConfigureAwait(false);
-        if (claim is null) return null;
-        var execution = await broker.ClaimExecutionObservedAsync(claim, "files", action, scopes, args, token).ConfigureAwait(false);
-        if (execution.Disposition != HomeResourceClaimDisposition.Claimed || execution.Actor != owning.Actor) return null;
-        StackVirtualBranchDeltaReview? published = null;
-        var attempted = false;
-        Exception? originalFailure = null;
         try
         {
+            if (approval.State == HomePermissionRequestState.PendingApproval)
+                await presentOriginalReview(approval, token).ConfigureAwait(false);
+            if (!Current()) return null;
+            approval = await broker.GetAuthorizationAsync(approval.RequestId, token).ConfigureAwait(false);
+            if (!approval.IsAllowed || approval.State != HomePermissionRequestState.Approved) return null;
             await DemandSourceAsync().ConfigureAwait(false);
-            await engine.OpenProjectAsync(token).ConfigureAwait(false);
-            if (await engine.CheckOpenedOriginalBranchWriteBaselineAsync(frozen, author, token).ConfigureAwait(false) != approvalTarget)
-                throw new UnauthorizedAccessException("The opened Stacks authoring baseline changed during review.");
-            await using var held = await browser.CaptureClaimedOriginalStacksBranchCommitAsync(owning.Page, owning.Row, owning.Actor,
-                write, owning.Store.ProjectDirectory, broker, claim, Current, token).ConfigureAwait(false);
-            attempted = true;
-            // Only held Files/claimed Home and immutable owner lifetime remain in this guard.
-            // Re-entering either live store while it holds the lease would deadlock its owner.
-            published = await engine.PublishReviewedOwnedBranchWorkingEditAsync(frozen, approvalTarget, author,
-                (same, ct) => same == approvalTarget && Current() ? held.IsCurrentAsync(ct) : ValueTask.FromResult(false), token)
-                .ConfigureAwait(false);
+            var claim = await broker.BeginExecutionCapabilityAsync(approval.RequestId, args, token).ConfigureAwait(false);
+            if (claim is null) return null;
+            var execution = await broker.ClaimExecutionObservedAsync(claim, "files", action, scopes, args, token).ConfigureAwait(false);
+            if (execution.Disposition != HomeResourceClaimDisposition.Claimed || execution.Actor != owning.Actor) return null;
+            StackVirtualBranchDeltaReview? published = null;
+            var attempted = false;
+            Exception? originalFailure = null;
+            try
+            {
+                await DemandSourceAsync().ConfigureAwait(false);
+                await engine.OpenProjectAsync(token).ConfigureAwait(false);
+                if (await engine.CheckOpenedOriginalBranchWriteBaselineAsync(frozen, author, token).ConfigureAwait(false) != approvalTarget)
+                    throw new UnauthorizedAccessException("The opened Stacks authoring baseline changed during review.");
+                await using var held = await browser.CaptureClaimedOriginalStacksBranchCommitAsync(owning.Page, owning.Row, owning.Actor,
+                    write, owning.Store.ProjectDirectory, broker, claim, Current, token).ConfigureAwait(false);
+                attempted = true;
+                // Only held Files/claimed Home and immutable owner lifetime remain in this guard.
+                // Re-entering either live store while it holds the lease would deadlock its owner.
+                published = await engine.PublishReviewedOwnedBranchWorkingEditAsync(frozen, approvalTarget, author,
+                    (same, ct) => same == approvalTarget && Current() ? held.IsCurrentAsync(ct) : ValueTask.FromResult(false), token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception failure) { originalFailure = failure; }
+            try
+            {
+                var audit = await broker.CompleteExecutionAsync(claim, new(
+                    originalFailure is null && published is not null ? HomePermissionRequestState.Succeeded :
+                        attempted ? HomePermissionRequestState.PartiallyCompleted : HomePermissionRequestState.Failed,
+                    originalFailure is null && published is not null ? "STACKS_BRANCH_WORKING_EDIT_SAVED" :
+                        attempted ? "STACKS_BRANCH_WORKING_EDIT_REQUIRES_REOPEN" : "STACKS_BRANCH_WORKING_EDIT_REFUSED",
+                    originalFailure is null && published is not null ? "Saved the reviewed change without publishing to Main." :
+                        attempted ? "Reopen the original Stacks project and check its retained save before retrying." : "No branch edit was started.",
+                    published is null ? [] : [new(write.OriginalScope.Kind, write.OriginalScope.Id)]), CancellationToken.None)
+                    .ConfigureAwait(false);
+                if (!audit.Succeeded) throw new InvalidOperationException("Home could not record the exact Stacks working change.");
+            }
+            catch (Exception audit) when (originalFailure is not null)
+            { throw new AggregateException("The Stacks write and its Home audit could not complete.", originalFailure, audit); }
+            if (originalFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(originalFailure).Throw();
+            return published;
         }
-        catch (Exception failure) { originalFailure = failure; }
-        try
+        finally
         {
-            var audit = await broker.CompleteExecutionAsync(claim, new(
-                originalFailure is null && published is not null ? HomePermissionRequestState.Succeeded :
-                    attempted ? HomePermissionRequestState.PartiallyCompleted : HomePermissionRequestState.Failed,
-                originalFailure is null && published is not null ? "STACKS_BRANCH_WORKING_EDIT_SAVED" :
-                    attempted ? "STACKS_BRANCH_WORKING_EDIT_REQUIRES_REOPEN" : "STACKS_BRANCH_WORKING_EDIT_REFUSED",
-                originalFailure is null && published is not null ? "Saved the reviewed change without publishing to Main." :
-                    attempted ? "Reopen the original Stacks project and check its retained save before retrying." : "No branch edit was started.",
-                published is null ? [] : [new(write.OriginalScope.Kind, write.OriginalScope.Id)]), CancellationToken.None)
-                .ConfigureAwait(false);
-            if (!audit.Succeeded) throw new InvalidOperationException("Home could not record the exact Stacks working change.");
+            if (!string.IsNullOrWhiteSpace(approval.RequestId))
+                await broker.WithdrawOriginalStacksBranchWriteAsync(approval.RequestId, owning.Actor, write.OriginalScope, args)
+                    .ConfigureAwait(false);
         }
-        catch (Exception audit) when (originalFailure is not null)
-        { throw new AggregateException("The Stacks write and its Home audit could not complete.", originalFailure, audit); }
-        if (originalFailure is not null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(originalFailure).Throw();
-        return published;
     }
 
     private static string ReviewLabel(string value)
