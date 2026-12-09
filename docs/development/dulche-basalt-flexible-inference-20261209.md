@@ -20,3 +20,14 @@ Status: source reference and integration design only. No runtime activation, ben
 - Benchmark 1, 2, 4 and 8 concurrent real coding/agent requests; include 8K, 32K and 64K contexts where admitted. Measure actual completed work, not only synthetic code or prefill. Reject OOM, regressions, unapproved fallbacks, thermal violations, tool corruption and starvation. Verify recovery and rollback before merging.
 
 This branch records a donor pin and design only; no adapter implementation or performance qualification has been completed.
+
+## Implementation status (2026-12-09, same branch)
+
+The inactive-by-default Basalt adapter described above has now been implemented
+in source (capability-based selection, canonical factory/scheduler/lifecycle,
+streaming/tools/usage contracts, adaptive concurrency, and CPU-runnable
+comparative benchmark tooling) and CPU-verified. No live GPU benchmark or
+performance qualification has been performed; the deferred checkpoint
+acceptance above still applies in full. See
+`docs/development/dulche-basalt-handoff-20261209.md` for the implementation
+record, limitations and next steps.
