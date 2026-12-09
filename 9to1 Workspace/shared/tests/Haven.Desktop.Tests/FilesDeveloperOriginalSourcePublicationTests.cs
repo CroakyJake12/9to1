@@ -371,15 +371,15 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var scopedReview = driver.OriginalReviews;
         deferred.Owner = scopedReview;
         string? presented = null;
-        var pending = await rig.Keep(driver.BeginOriginalAsync(actualAttempt, (id, _) =>
+        var folderApproval = await rig.Keep(driver.BeginOriginalAsync(actualAttempt, (id, _) =>
         {
             presented = id;
             return Task.CompletedTask;
         }, token));
         Assert.NotNull(presented);
         Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Waiting>(
-            await driver.FinishOriginalAsync(pending, token));
-        var context = pending.Context;
+            await driver.FinishOriginalAsync(folderApproval, token));
+        var context = folderApproval.Context;
         Assert.Equal(DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder, context.Step.Kind);
         Assert.Equal(ready.Intent.Steps[0].StepId.ToString("N"), context.OriginalScope.Id);
         Assert.Equal(ready.Intent.Digest(), context.OriginalScope.Revision);
@@ -447,7 +447,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         else if (approveFolderStep)
         {
             expectedCheckpoint = Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.FolderAcknowledged>(
-                await rig.Keep(driver.FinishOriginalAsync(pending, token))).Checkpoint;
+                await rig.Keep(driver.FinishOriginalAsync(folderApproval, token))).Checkpoint;
             Assert.Equal(3L, expectedCheckpoint.Revision);
             Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[0].State);
             Assert.StartsWith("dev-original-root-folder:", expectedCheckpoint.Observations[0].OriginalReceiptReference);
@@ -457,7 +457,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 (await rig.Home.Broker.GetAuthorizationAsync(requestId, token)).State);
         }
         else Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Declined>(
-            await driver.FinishOriginalAsync(pending, token));
+            await driver.FinishOriginalAsync(folderApproval, token));
         if (approveFolderStep && !stopAfterAdmission)
         {
             var mappingBefore = await File.ReadAllBytesAsync(rig.SavedRegistryPath, token);
@@ -580,7 +580,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 var writer = physical.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore);
                 var devDirectory = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
                 Directory.CreateDirectory(devDirectory); // isolated pre-existing app-owned metadata parent
-                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-pending");
+                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-folderApproval");
                 Assert.False(File.Exists(hidden));
                 Assert.Equal(approveWorkspace, await rig.Keep(workspaceReview.RunApprovedOriginalWorkspaceStageAsync(
                     proposed, () => writer, token)));
