@@ -212,3 +212,18 @@ public interface IOriginalLargeSourceSectionPublisher : IDeveloperLargeSourceSec
         IDeveloperProjectOriginalReadAdmission content, DeveloperLargeSourceSectionReview review,
         HomeOriginalLargeSourceWriteEntry settledWrite, CancellationToken token);
 }
+/// <summary>Connects only the single captured original section-write owner to Home's native routes.</summary>
+public sealed class HomeDeveloperLargeSourceWriteChannel(Func<HomeDeveloperLargeSourceWriteReview?> configured)
+    : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+{
+    public string ResourceKind => "dev.project.file-section";
+    public HomePermissionActionPolicy? TryGet(string appId, string actionId) => configured()?.TryGet(appId, actionId);
+    public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
+        string action, ResourceScope scope) => configured()?.IsIssuedOriginalWrite(context, actor, action, scope) == true;
+    public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action,
+        ResourceScope scope, CancellationToken token) => ValueTask.FromResult(new ResourceAccessDecision(false,
+            "ORIGINAL_LARGE_SOURCE_ONLY", actor.ActorId, scope.Revision, actor.OrganisationId));
+    public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+        AuthenticatedResourceActor actor, string action, ResourceScope scope, CancellationToken token) =>
+        configured()?.EvaluateOriginalWriteAsync(context, actor, action, scope, token) ?? EvaluateAsync(actor, action, scope, token);
+}

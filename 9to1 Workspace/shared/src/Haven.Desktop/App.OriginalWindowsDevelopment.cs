@@ -31,6 +31,8 @@ public sealed partial class App
     private HomeDeveloperWorkspaceExecutionActionPolicySource? _windowsExecutionPolicy;
     private HomeDeveloperProjectReadAdmissionSource? _windowsDeveloperReads;
     private HomeDeveloperProjectEditAdmissionSource? _windowsDeveloperEdits;
+    private HomeDeveloperLargeSourceWriteReview? _desktopLinuxLargeSourceWriter;
+    private HomeDeveloperLargeSourceWriteChannel[] _desktopLinuxLargeSourceWriteChannels = [];
     private HomeDeveloperProjectSetupJournal? _windowsDeveloperJournal;
     private HomeDeveloperProjectSetupPermissionSource? _windowsDeveloperPermissions;
     private FilesDeveloperOriginalSourceSelection? _windowsDeveloperSelections;
@@ -64,6 +66,8 @@ public sealed partial class App
         _windowsManualRunResolver = new(() => _windowsManualRuns
             ?? throw new InvalidOperationException("The SAME Home manual Run owner is not captured."));
         _windowsManualRunPolicy = new();
+        if (OperatingSystem.IsLinux())
+            _desktopLinuxLargeSourceWriteChannels = [new(() => _desktopLinuxLargeSourceWriter)];
         if (!WindowsColdProjectRequested) return;
         _windowsColdProjectResolver = new(() => _windowsColdProjects
             ?? throw new InvalidOperationException("The SAME Windows cold project source is not captured."));
@@ -73,11 +77,11 @@ public sealed partial class App
         _windowsExecutionPolicy = new();
     }
     private ICanonicalResourceAccessResolver[] OriginalWindowsDeveloperResolvers() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!]
-        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!];
+        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxLargeSourceWriteChannels]
+        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxLargeSourceWriteChannels];
     private IHomeActionPolicySource[] OriginalWindowsDeveloperPolicies() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!]
-        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!];
+        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxLargeSourceWriteChannels]
+        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxLargeSourceWriteChannels];
 
     private void ConfigureOriginalWindowsDeveloperRegistrations(IServiceCollection services)
     {
@@ -119,11 +123,18 @@ public sealed partial class App
                 provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
             // The genuine manual (no-AI) read owner composes the REAL configured Files selection, Home
             // read admission and kernel capture owners registered above; it fails closed when absent.
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperLargeSourceWriteReview>(provider => new(home.StateStore, home.Profiles,
+                    home.Broker, provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
+                    () => provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                    () => provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>() as IOriginalLargeSourceSectionPublisher
+                        ?? throw new InvalidOperationException("The exact native desktop large source owner is unavailable.")));
             services.AddSingleton<DeveloperManualSourceReadOwner>(provider => new(
                 provider.GetRequiredService<NativeFilesWorkspaceService>(),
                 provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
                 provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
-                provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>()));
+                provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>(),
+                provider.GetService<HomeDeveloperLargeSourceWriteReview>()));
             // The genuine manual (no-AI) edit owner composes the REAL configured Files selection, Home
             // READ + WRITE admissions and kernel capture owners; it requires the configured edit scope
             // and WRITE admission owners and fails closed when absent.
@@ -189,6 +200,8 @@ public sealed partial class App
             Capture<IDeveloperProjectOriginalPhysicalCaptureSource>(actual => _windowsDeveloperPhysical = actual);
             Capture<FilesDeveloperOriginalSetupScopeSource>(actual => _windowsDeveloperScopes = actual);
             Capture<FilesDeveloperOriginalFolderSetupProducer>(actual => _windowsDeveloperSteps = actual);
+            if (OperatingSystem.IsLinux())
+                Capture<HomeDeveloperLargeSourceWriteReview>(actual => _desktopLinuxLargeSourceWriter = actual);
             if (WindowsColdProjectRequested)
             {
                 var journal = Capture<SqliteTaskRunColdRecoveryJournal>(_ => { });
