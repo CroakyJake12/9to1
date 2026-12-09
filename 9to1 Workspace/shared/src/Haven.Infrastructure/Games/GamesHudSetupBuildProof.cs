@@ -4,6 +4,8 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using Haven.Application.Games;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -19,7 +21,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
     public static bool HasInstalledReleaseTrust => GamesPrivateHudInstallFeed.HasReleaseTrust;
 
     public static async Task<GamesHudSetupBuildProof> CompileAsync(string projectFile, string revisedProject,
-        string rootScript, string action, IReadOnlyDictionary<string, string> approvedCsharpSources,
+        string engineProjectText, string rootScript, string action, IReadOnlyDictionary<string, string> approvedCsharpSources,
         CancellationToken cancellationToken)
     {
         if (projectFile.Contains('/') || GodotDiagnostics.SafeProjectRelativePath(projectFile) != projectFile
@@ -27,6 +29,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
             || !approvedCsharpSources.TryGetValue(rootScript, out var rootText)
             || !ValidAction(action))
             throw new InvalidDataException("Choose a saved C# scene action from this game project.");
+        DemandFiniteReviewCompilerProject(revisedProject);
         var className = Path.GetFileNameWithoutExtension(rootScript);
         DemandExplicitAction(rootText, className, action);
 
@@ -56,6 +59,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
                 Put(path, content);
             }
             Put(projectFile, revisedProject);
+            Put("project.godot", engineProjectText);
             Put(GamesSavedHudPlayDeclaration.CompanionPath, companion);
             Put(runtimeManifest, manifest);
             var start = GamesCsharpBuildRunner.Prepare(dotnet, stage, projectFile);
@@ -102,6 +106,64 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
             try { scratch.Delete(recursive: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    // It is not sufficient for the project to lack <Target/>. MSBuild
+    // property injection can select a compiler, extension or custom target.
+    // The pre-review compiler accepts only these ordinary C# scaffold settings
+    // and the two exact generated package/manifest declarations.
+    private static void DemandFiniteReviewCompilerProject(string projectText)
+    {
+        using var reader = XmlReader.Create(new StringReader(projectText), new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 66560
+        });
+        var root = XDocument.Load(reader).Root;
+        if (root is null || root.Name != "Project" || root.Attributes().Count() != 1
+            || (string?)root.Attribute("Sdk") != "Godot.NET.Sdk/4.7.2"
+            || root.Elements().Any(x => x.HasAttributes || x.Name != "PropertyGroup" && x.Name != "ItemGroup"))
+            throw new InvalidDataException("The game uses custom C# build settings. Review it in Build before installing a HUD.");
+        var properties = new HashSet<string>(StringComparer.Ordinal);
+        var items = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in root.Elements())
+        {
+            foreach (var element in group.Elements())
+            {
+                if (element.HasElements || element.Name.Namespace != XNamespace.None)
+                    throw new InvalidDataException("The game uses a custom C# build extension.");
+                var key = element.Name.LocalName;
+                if (group.Name == "PropertyGroup")
+                {
+                    var value = element.Value.Trim();
+                    var valid = key switch
+                    {
+                        "TargetFramework" => value == "net10.0",
+                        "AssemblyName" or "RootNamespace" => GamesCsharpProjectScaffold.IsAssemblyName(value),
+                        "EnableDynamicLoading" or "CopyLocalLockFileAssemblies" => value == "true",
+                        "Nullable" or "ImplicitUsings" => value is "enable" or "disable",
+                        _ => false
+                    };
+                    if (element.HasAttributes || !valid || !properties.Add(key))
+                        throw new InvalidDataException("The saved C# game uses settings outside the isolated HUD review.");
+                    continue;
+                }
+                var accepted = key switch
+                {
+                    "PackageReference" => element.Attributes().Count() == 2
+                        && (string?)element.Attribute("Include") == "NineToOne.Games.CuiHud.Runtime"
+                        && (string?)element.Attribute("Version") == "[0.1.0-preview.2]",
+                    "None" => element.Attributes().Count() == 3
+                        && (string?)element.Attribute("Update") == "Hud/9to1-game-hud-runtime.sha256"
+                        && (string?)element.Attribute("CopyToOutputDirectory") == "PreserveNewest"
+                        && (string?)element.Attribute("TargetPath") == "9to1-game-hud-runtime.sha256",
+                    _ => false
+                };
+                if (element.Value.Length != 0 || !accepted || !items.Add(key))
+                    throw new InvalidDataException("The C# game requests a dependency or build item outside the installed HUD.");
+            }
+        }
+        if (!properties.Contains("TargetFramework") || !properties.Contains("CopyLocalLockFileAssemblies") || items.Count != 2)
+            throw new InvalidDataException("The reviewed C# project does not contain the two exact HUD build inputs.");
     }
 
     private static bool ValidAction(string action) => action is { Length: > 0 and <= 64 }
