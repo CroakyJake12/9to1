@@ -28,6 +28,35 @@ public sealed partial class WorkspaceToolService
         await demandExactOwner(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         using var root = new OriginalLinuxPathLease(ancestor);
+        // The configured app-data folder may not yet exist for the very first
+        // larger project. Create only these bounded app-owned components under
+        // the already-approved stage entry; never create inside the source root.
+        var components = Path.GetRelativePath(ancestor, directory).Split(Path.DirectorySeparatorChar);
+        if (components.Length is < 1 or > 4 || components.Any(component => !SafeLeaf(component)))
+            throw new UnauthorizedAccessException("The configured Dev metadata path is outside its bounded native store.");
+        var progress = ancestor;
+        foreach (var component in components)
+        {
+            token.ThrowIfCancellationRequested();
+            using var currentParent = root.OpenDirectory(progress, flushable: true);
+            var expected = Path.Combine(progress, component);
+            try { using var existing = root.OpenDirectory(expected); }
+            catch (FileNotFoundException)
+            {
+                await demandExactOwner(token).ConfigureAwait(false);
+                root.DemandCurrent();
+                DemandLinuxDescriptorPath(currentParent, progress);
+                using var current = root.OpenDirectory(progress);
+                if (!ReadLinuxIdentity(current).SameFile(ReadLinuxIdentity(currentParent)))
+                    throw new IOException("The exact Dev metadata parent changed before creation.");
+                if (LinuxMetadataMkdirAt(LinuxDescriptor(currentParent), component, 0x1c0) != 0)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "The approved Dev metadata directory could not be created.");
+                if (LinuxFsync(LinuxDescriptor(currentParent)) != 0)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "The approved Dev metadata directory cannot be confirmed.");
+                using var createdDirectory = root.OpenDirectory(expected);
+            }
+            progress = expected;
+        }
         using var parent = root.OpenDirectory(directory, flushable: true);
         var parentIdentity = ReadLinuxIdentity(parent);
         var id = workspaceId.ToString("N");
