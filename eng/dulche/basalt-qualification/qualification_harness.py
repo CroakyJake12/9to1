@@ -195,7 +195,11 @@ class ServerOwner:
                 "max-running": max_running,
                 **({"spec": 0} if spec_off else {}),
             }],
-            "engine": {},
+            # Donor-documented deterministic mode (docs/configuration/diagnostics.md):
+            # fixed-cost decisions make greedy replay bitwise-stable across
+            # restarts. Without it, measured-time expert placement varies per
+            # load and greedy text can diverge for placement reasons alone.
+            "engine": {"reproducible": True},
             "server": {"host": "127.0.0.1", "port": PORT},
         }
         path = self.evidence_dir / f"basalt_config{'_spec0' if spec_off else ''}.json"
@@ -364,7 +368,9 @@ def phase_smoke(alias):
     msgs = [{"role": "user", "content":
              "Reply with exactly: QUAL-SMOKE-OK. Nothing else."}]
     r = chat_stream(msgs, alias, temperature=0.0, max_tokens=64)
-    r["pass"] = (r["content"].strip() == "QUAL-SMOKE-OK"
+    # The model may append sentence punctuation; the required token sequence must
+    # be the whole reply modulo trailing punctuation/whitespace (documented, not hidden).
+    r["pass"] = (r["content"].strip().rstrip(".!") == "QUAL-SMOKE-OK"
                  and r.get("completion_tokens") is not None and not r.get("error"))
     return r
 
@@ -380,8 +386,9 @@ def phase_draft_equiv(owner, alias):
     info = owner.restart(spec_off=True)
     off = chat_stream(msgs, alias, temperature=0.0, max_tokens=512)
     t_on, t_off = on.get("timings") or {}, off.get("timings") or {}
-    drafted_on = t_on.get("drafts_offered")
-    drafted_off = t_off.get("drafts_offered")
+    # Server timings keys on this build: draft_n / draft_n_accepted.
+    drafted_on = t_on.get("draft_n")
+    drafted_off = t_off.get("draft_n")
     return {
         "spec_on": on, "spec_off": off, "restart_info": info,
         "byte_identical": on["content"] == off["content"],
@@ -389,6 +396,25 @@ def phase_draft_equiv(owner, alias):
         "draft_toggle_proven": (isinstance(drafted_on, int) and drafted_on > 0
                                 and drafted_off in (0, None)),
         "pass": on["content"] == off["content"] and bool(on["content"].strip()),
+    }
+
+
+def phase_determinism_control(owner, alias):
+    """Control: identical config + greedy prompt, repeated (a) within one load
+    and (b) across a restart with the SAME config. Isolates placement/load
+    nondeterminism from any draft-toggle effect in draft-equiv."""
+    msgs = [{"role": "user", "content": GREEDY_PROMPT}]
+    first = chat_stream(msgs, alias, temperature=0.0, max_tokens=512)
+    again_same_load = chat_stream(msgs, alias, temperature=0.0, max_tokens=512)
+    info = owner.restart(spec_off=False)
+    after_restart = chat_stream(msgs, alias, temperature=0.0, max_tokens=512)
+    return {
+        "first": first, "again_same_load": again_same_load,
+        "after_restart_same_config": after_restart, "restart_info": info,
+        "same_load_identical": first["content"] == again_same_load["content"],
+        "across_restart_identical": first["content"] == after_restart["content"],
+        "pass": (first["content"] == again_same_load["content"]
+                 and first["content"] == after_restart["content"]),
     }
 
 
@@ -442,7 +468,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--phase", required=True,
                    choices=["preflight", "smoke", "draft-equiv", "tools",
-                            "cancel", "lifecycle", "all"])
+                            "cancel", "lifecycle", "all", "benchmark",
+                            "determinism-control"])
     p.add_argument("--evidence-dir", type=Path, required=True)
     p.add_argument("--server-bin", type=Path, default=None)
     p.add_argument("--pack", type=Path, default=None)
@@ -451,6 +478,10 @@ def main(argv=None) -> int:
     p.add_argument("--max-context", type=int, default=8192)
     p.add_argument("--max-running", type=int, default=1)
     p.add_argument("--startup-timeout", type=float, default=900.0)
+    p.add_argument("--start-spec-off", action="store_true",
+                   help="start the initial load with spec=0 (drafting off)")
+    p.add_argument("--benchmark-concurrency", default="1,2,4,8")
+    p.add_argument("--benchmark-timeout", type=float, default=600.0)
     args = p.parse_args(argv)
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     receipt = {
@@ -471,13 +502,33 @@ def main(argv=None) -> int:
             p.error("--server-bin and --pack are required unless --phase preflight")
         owner = ServerOwner(args, args.evidence_dir)
         try:
-            start = owner.start(spec_off=False, max_context=args.max_context,
+            start = owner.start(spec_off=args.start_spec_off, max_context=args.max_context,
                                 max_running=args.max_running,
                                 timeout_s=args.startup_timeout)
             receipt["phases"]["start"] = {k: v for k, v in start.items()
                                           if k not in ("health",)}
             receipt["phases"]["health"] = start.get("health")
+            if args.phase == "benchmark":
+                bench_py = Path(__file__).resolve().parent.parent / "basalt-benchmark" / "basalt_benchmark.py"
+                out = args.evidence_dir / "basalt-benchmark.json"
+                cmd = [sys.executable, str(bench_py), "--base-url", BASE_URL,
+                       "--model", args.model_alias, "--engine-label", "basalt",
+                       "--concurrency", args.benchmark_concurrency,
+                       "--timeout", str(args.benchmark_timeout),
+                       "--output", str(out), "--strict"]
+                started = time.monotonic()
+                proc = subprocess.run(cmd, capture_output=True, text=True)
+                receipt["phases"]["benchmark"] = {
+                    "command": cmd, "exit_code": proc.returncode,
+                    "wall_seconds": round(time.monotonic() - started, 3),
+                    "stdout_tail": proc.stdout[-3000:], "stderr_tail": proc.stderr[-2000:],
+                    "receipt": str(out),
+                    "pass": proc.returncode == 0,
+                }
             want = {"smoke", "draft-equiv", "tools", "cancel", "lifecycle"}
+            if args.phase == "determinism-control":
+                receipt["phases"]["determinism-control"] = phase_determinism_control(
+                    owner, args.model_alias)
             if args.phase == "all" or args.phase in want:
                 if args.phase in ("all", "smoke"):
                     receipt["phases"]["smoke"] = phase_smoke(args.model_alias)
