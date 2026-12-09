@@ -20,7 +20,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         var late = new IOException("Lost fixture acknowledgement after actual FileHome publication.");
         rig.Observer.FailNext = late;
         var observed = await Assert.ThrowsAsync<IOException>(() =>
-            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Intent, rig.Token));
+            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation, rig.Intent, rig.Token));
         Assert.Same(late, observed);
         Assert.Equal(1, rig.Observer.BindsPublished);
 
@@ -41,9 +41,9 @@ public sealed class HomeGamesHudAttachmentJournalTests
         Assert.Equal(new GamesHudRecoveryJournalCursor(0, false), actual.Cursor);
         Assert.Equal(1L, actual.Revision);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Intent, rig.Token));
+            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation, rig.Intent, rig.Token));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            recovery.BindOriginalOnceAsync(actor, rig.Capability, rig.Intent, rig.Token));
+            recovery.BindOriginalOnceAsync(actor, rig.Capability, rig.Observation, rig.Intent, rig.Token));
         Assert.Equal(1, rig.Observer.BindsPublished);
     }
 
@@ -55,13 +55,13 @@ public sealed class HomeGamesHudAttachmentJournalTests
         await using var rig = await Rig.CreateAsync();
         rig.Clock.ExpireAt = expireAtCall;
         await Assert.ThrowsAsync<IOException>(() =>
-            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Intent, rig.Token));
+            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation, rig.Intent, rig.Token));
         Assert.Null(await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token));
         Assert.Equal(0, rig.Observer.BindsPublished);
         Assert.Equal(expireAtCall, rig.Clock.Calls);
         rig.Clock.ExpireAt = int.MaxValue;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Intent, rig.Token));
+            rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation, rig.Intent, rig.Token));
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         })
         {
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, changed, rig.Token));
+                rig.Journal.BindOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation, changed, rig.Token));
         }
         Assert.Null(await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token));
         Assert.Equal(0, rig.Observer.BindsPublished);
@@ -112,6 +112,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         internal AuthenticatedResourceActor Actor = null!;
         internal HomeGamesHudAttachmentIntent Intent = null!;
         internal HomeResourceExecutionCapability Capability = null!;
+        internal IOriginalCanonicalWriteContext Observation = null!;
         internal HomeGamesHudAttachmentJournal Journal = null!;
         internal BoundedClock Clock = null!;
         internal readonly Observer Observer = new();
@@ -122,10 +123,11 @@ public sealed class HomeGamesHudAttachmentJournalTests
                     RequiresPerActionApproval: true) : null);
 
         internal static HomeResourceOperationBroker BrokerFor(HomeLocalProfileIdentity profiles,
-            HomePermissionTrustService permissions, AuthenticatedResourceActor actor, HomeGamesHudAttachmentIntent intent)
+            HomePermissionTrustService permissions, AuthenticatedResourceActor actor, HomeGamesHudAttachmentIntent intent,
+            IOriginalCanonicalWriteContext? original = null)
         {
             var resource = HomeGamesHudAttachmentJournal.Scope(intent);
-            return new(new ResourceAuthorizationService(profiles, [new ExactFixtureAcl(actor, resource)]), permissions);
+            return new(new ResourceAuthorizationService(profiles, [new ExactFixtureAcl(actor, resource, original)]), permissions);
         }
 
         internal static async Task<Rig> CreateAsync()
@@ -143,15 +145,16 @@ public sealed class HomeGamesHudAttachmentJournalTests
             var profiles = new HomeLocalProfileIdentity(state, new OperatingSystemPrincipalSource());
             rig.Actor = await profiles.GetCurrentAsync(rig.Token) ?? throw new InvalidOperationException("No actual fixture actor.");
             var permission = Permissions(state);
-            var broker = BrokerFor(profiles, permission, rig.Actor, rig.Intent);
             var scope = HomeGamesHudAttachmentJournal.Scope(rig.Intent);
+            rig.Observation = new FixtureObservation(scope);
+            var broker = BrokerFor(profiles, permission, rig.Actor, rig.Intent, rig.Observation);
             var args = HomeGamesHudAttachmentJournal.Arguments(rig.Intent);
-            var review = broker.PrepareReviewForActor(rig.Actor, "games", HomeGamesHudAttachmentJournal.Action,
-                [scope], args, "Review only the synthetic HUD journal intent, not any physical project effect.", null, "hud-journal-fixture");
-            var submitted = await broker.AuthorizePreparedReviewAsync(review, rig.Token);
+            var submitted = await broker.AuthorizeOriginalWriteForActorAsync(rig.Actor, rig.Observation, "games",
+                HomeGamesHudAttachmentJournal.Action, [scope], args,
+                "Review only the synthetic HUD journal intent, not any physical project effect.", null, "hud-journal-fixture", rig.Token);
             Assert.Equal(HomePermissionRequestState.PendingApproval, submitted.Request!.State);
-            Assert.True((await permission.DecideAsync(review.RequestId, HomeApprovalChoice.Accept, cancellationToken: rig.Token)).Succeeded);
-            rig.Capability = await broker.BeginExecutionCapabilityAsync(review.RequestId, args, rig.Token)
+            Assert.True((await permission.DecideAsync(submitted.RequestId, HomeApprovalChoice.Accept, cancellationToken: rig.Token)).Succeeded);
+            rig.Capability = await broker.BeginExecutionCapabilityAsync(submitted.RequestId, args, rig.Token)
                 ?? throw new InvalidOperationException("No actual fixture approval.");
             Assert.Equal(HomeResourceClaimDisposition.Claimed, (await broker.ClaimExecutionObservedAsync(rig.Capability, "games",
                 HomeGamesHudAttachmentJournal.Action, [scope], args, rig.Token)).Disposition);
@@ -167,13 +170,22 @@ public sealed class HomeGamesHudAttachmentJournalTests
         }
     }
 
-    private sealed class ExactFixtureAcl(AuthenticatedResourceActor original, ResourceScope resource) : ICanonicalResourceAccessResolver
+    private sealed record FixtureObservation(ResourceScope OriginalScope) : IOriginalCanonicalWriteContext;
+
+    private sealed class ExactFixtureAcl(AuthenticatedResourceActor original, ResourceScope resource,
+        IOriginalCanonicalWriteContext? observation) : IOriginalCanonicalWriteResolver
     {
         public string ResourceKind => resource.Kind;
+        public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
+            string action, ResourceScope scope) => ReferenceEquals(context, observation)
+            && actor == original && action == HomeGamesHudAttachmentJournal.Action && scope == resource;
         public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action,
-            ResourceScope scope, CancellationToken token) =>
-            ValueTask.FromResult(new ResourceAccessDecision(actor == original && action == HomeGamesHudAttachmentJournal.Action
-                && scope == resource, "CONTROLLED_HUD_JOURNAL_FIXTURE", actor.ActorId, scope.Revision, actor.OrganisationId));
+            ResourceScope scope, CancellationToken token) => ValueTask.FromResult(Result(false, actor, scope));
+        public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actor, string action, ResourceScope scope, CancellationToken token) =>
+            ValueTask.FromResult(Result(IsIssuedOriginalWrite(context, actor, action, scope), actor, scope));
+        private static ResourceAccessDecision Result(bool allowed, AuthenticatedResourceActor actor, ResourceScope scope)
+            => new(allowed, "CONTROLLED_HUD_JOURNAL_FIXTURE", actor.ActorId, scope.Revision, actor.OrganisationId);
     }
 
     private static string Sha(char digit) => new(digit, 64);

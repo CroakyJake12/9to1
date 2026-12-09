@@ -14,7 +14,16 @@ public sealed record HomeGamesHudAttachmentIntent(Guid OperationId, Guid FilesSt
     string RegisteredProjectRevision, string PhysicalRootBindingSha256, string HudAsset, string HudSha256,
     string CompiledRegistration, string ManagedAssemblySha256, string ManagedBuildReceiptSha256,
     string PackageSha256, string PackageSignerPublicKeySha256, string PackageSignatureSha256,
-    DateTimeOffset ExpiresAtUtc, ImmutableArray<GamesHudRecoveryFileEffect> Effects);
+    DateTimeOffset ExpiresAtUtc, ImmutableArray<GamesHudRecoveryFileEffect> Effects)
+{
+    public const string HomeAction = "games.hud.attach";
+    public const string RequiredResourceKind = "games.hud-attachment";
+    public JsonElement DescribeHomeArguments() => JsonSerializer.SerializeToElement(this);
+    public ResourceScope DescribeHomeScope() =>
+        new(RequiredResourceKind, OperationId.ToString("D"),
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(DescribeHomeArguments().GetRawText()))),
+            ResourceAccess.Write);
+}
 
 public sealed record HomeGamesHudAttachmentCheckpoint(HomeGamesHudAttachmentIntent Intent,
     AuthenticatedResourceActor OriginalActor, string OriginalRequestId, string IntentSha256,
@@ -27,25 +36,25 @@ public sealed record HomeGamesHudAttachmentCheckpoint(HomeGamesHudAttachmentInte
 internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store, HomeLocalProfileIdentity profiles,
     HomeResourceOperationBroker broker, HomePermissionTrustService permissions, TimeProvider clock)
 {
-    internal const string Action = "games.hud.attach";
+    internal const string Action = HomeGamesHudAttachmentIntent.HomeAction;
     internal const string RecordType = "home.games-hud-attachment";
     private readonly object _gate = new();
     private readonly HashSet<Guid> _reserved = [];
     private static readonly JsonSerializerOptions StrictJson = new()
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
-    internal static JsonElement Arguments(HomeGamesHudAttachmentIntent intent) => JsonSerializer.SerializeToElement(intent);
+    internal static JsonElement Arguments(HomeGamesHudAttachmentIntent intent) => intent.DescribeHomeArguments();
 
-    internal static ResourceScope Scope(HomeGamesHudAttachmentIntent intent) =>
-        new("games.hud-attachment", intent.OperationId.ToString("D"), Hash(Arguments(intent)), ResourceAccess.Write);
+    internal static ResourceScope Scope(HomeGamesHudAttachmentIntent intent) => intent.DescribeHomeScope();
 
     internal async Task<HomeGamesHudAttachmentCheckpoint> BindOriginalOnceAsync(
         AuthenticatedResourceActor actor, HomeResourceExecutionCapability capability,
-        HomeGamesHudAttachmentIntent intent, CancellationToken token)
+        IOriginalCanonicalWriteContext originalFilesObservation, HomeGamesHudAttachmentIntent intent, CancellationToken token)
     {
         DemandSameHost();
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(capability);
+        ArgumentNullException.ThrowIfNull(originalFilesObservation);
         ValidateIntent(intent);
         var now = clock.GetUtcNow();
         if (intent.ExpiresAtUtc <= now || intent.ExpiresAtUtc - now > TimeSpan.FromMinutes(15))
@@ -54,11 +63,16 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
         var original = broker.CaptureClaimedAttestation(capability);
         var scope = Scope(intent);
         if (original is null || original.Actor != actor
+            || !ReferenceEquals(original.OriginalWriteContext, originalFilesObservation)
+            || originalFilesObservation.OriginalScope != scope
             || original.Submission.Scope.TargetAppId != "games" || original.Submission.Scope.ActionName != Action
             || original.Submission.Impact.ArgumentsDigest != scope.Revision
             || original.Submission.Impact.ResourceBinding is not { SchemaVersion: 1 } binding
             || binding.OriginalActor != actor || !binding.Scopes.SequenceEqual([scope]))
             throw new UnauthorizedAccessException("The original individual Home approval must name this exact HUD attachment.");
+
+        if (!await broker.RevalidateClaimedOriginalWriteObservationAsync(original, originalFilesObservation, token).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The original Files HUD review observation changed before binding.");
 
         // Reserve before starting the actual write. A lost acknowledgement cannot
         // issue another operation ID, resend the write, or revive this exact claim.

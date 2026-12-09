@@ -458,6 +458,53 @@ public sealed partial class WorkspaceToolService
             catch { return false; }
         }
 
+        // Fixed Games HUD targets only. The existing direct-root CREATE writer and
+        // its generic exact target restrictions are not touched by this observation.
+        public Task ObserveOriginalGamesHudPreludeAbsenceAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
+            CancellationToken token)
+        {
+            if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical)
+                || !OperatingSystem.IsLinux() || actual.Physical.WindowsRoot is not null)
+                throw new UnauthorizedAccessException("A current, genuinely captured Linux Games project is required.");
+            if (!actual.OriginalFolderPaths.Contains("Hud", StringComparer.Ordinal))
+                throw new UnauthorizedAccessException("The exact existing Hud directory must be captured; no directory may be created.");
+            return Start(actual.Physical, async () =>
+            {
+                await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                Invoke(() =>
+                {
+                    DemandCurrent(actual.Physical);
+                    var project = actual.OriginalExistingProjectRoot;
+                    using var heldRoot = actual.Physical.Root.OpenDirectory(project);
+                    if (!ReadLinuxIdentity(heldRoot).SameFile(actual.Physical.ProjectIdentity))
+                        throw new UnauthorizedAccessException("The original Games project root changed.");
+                    using var hud = OpenLinuxAt(heldRoot, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                    var hudIdentity = ReadLinuxIdentity(hud);
+                    if (!hudIdentity.IsDirectory)
+                        throw new UnauthorizedAccessException("The original native Hud parent is not a directory.");
+                    DemandLinuxDescriptorPath(hud, Path.Combine(project, "Hud"));
+                    DemandAbsent(heldRoot, "GameCuiHud.cs");
+                    DemandAbsent(hud, "9to1-game-hud-runtime.sha256");
+                    DemandLinuxDescriptorPath(hud, Path.Combine(project, "Hud"));
+                    if (!ReadLinuxIdentity(hud).SameFile(hudIdentity))
+                        throw new IOException("The observed Games Hud parent changed.");
+                    DemandCurrent(actual.Physical);
+                    return true;
+                });
+                await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
+                return true;
+            });
+
+            static void DemandAbsent(SafeFileHandle parent, string leaf)
+            {
+                try { using var actual = OpenLinuxAt(parent, leaf, LinuxPath | LinuxCloseOnExec); }
+                catch (FileNotFoundException) { return; }
+                // Links, denied access, missing parents and mount changes never become absence.
+                throw new UnauthorizedAccessException("The reviewed Games HUD target already exists; no replacement is authorized.");
+            }
+        }
+
         public async Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
             string projectRelativePath, CancellationToken token)
         {

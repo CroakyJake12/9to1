@@ -78,6 +78,11 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         Func<IDeveloperOriginalRegisteredProjectSelectionSource> sameSelections,
         IDeveloperProjectOriginalWorkspaceMetadataStore sameConfiguredStore)
         => throw new NotSupportedException("The SAME kernel has no registered-project metadata custody.");
+    /// <summary>Read-only native absence observation of just the fixed Games HUD companion
+    /// and nested manifest. Does not widen generic CREATE, hold a commit pin or write bytes.</summary>
+    Task ObserveOriginalGamesHudPreludeAbsenceAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
+        CancellationToken cancellationToken)
+        => throw new NotSupportedException("The configured native source cannot observe reviewed Games HUD CREATE targets.");
     Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
         string projectRelativePath, CancellationToken cancellationToken)
         => throw new NotSupportedException("The native source cannot verify absent-target CREATE.");
