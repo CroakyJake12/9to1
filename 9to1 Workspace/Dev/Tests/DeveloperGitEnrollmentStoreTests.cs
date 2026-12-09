@@ -4,6 +4,10 @@ namespace HavenOS.Apps.Dev.Tests;
 
 public sealed class DeveloperGitEnrollmentStoreTests
 {
+    // Only a storage fixture. This stub is not evidence of genuine Home admission.
+    private static Task FixtureFinalPublication(Action rename, CancellationToken token)
+    { token.ThrowIfCancellationRequested(); rename(); return Task.CompletedTask; }
+
     [Fact]
     public async Task Exact_review_binds_only_the_current_root_without_writing_source_or_losing_clean_layout()
     {
@@ -30,14 +34,14 @@ public sealed class DeveloperGitEnrollmentStoreTests
                 "native-git:" + new string('d', 64), "refs/heads/reviewed", new string('c', 40));
             var denied = await store.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
                 _ => throw new InvalidOperationException("No draft key is required."),
-                (_, _) => throw new UnauthorizedAccessException("The scoped review was declined."));
+                (_, _) => throw new UnauthorizedAccessException("The scoped review was declined."), FixtureFinalPublication);
             Assert.False(denied.Succeeded);
             Assert.Empty((await store.GetAsync(persisted.WorkspaceId)).Value!.SourceControlBindings);
 
             var called = 0;
             var result = await store.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
                 _ => throw new InvalidOperationException("No draft key is required."),
-                (same, _) => { called++; Assert.Equal(review, same); return Task.CompletedTask; });
+                (same, _) => { called++; Assert.Equal(review, same); return Task.CompletedTask; }, FixtureFinalPublication);
             Assert.True(result.Succeeded, result.Error?.Message);
             Assert.True(called >= 2);
             var actual = Assert.IsType<DeveloperResolvedProject>(result.Value);
@@ -55,7 +59,7 @@ public sealed class DeveloperGitEnrollmentStoreTests
             Assert.Equal(layout, Assert.Single(retained.Value!.Tabs));
             Assert.False((await cold.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
                 _ => throw new InvalidOperationException("Stale approved input must not inspect keys."),
-                (_, _) => throw new InvalidOperationException("Stale approved input must not be admitted."))).Succeeded);
+                (_, _) => throw new InvalidOperationException("Stale approved input must not be admitted."), FixtureFinalPublication)).Succeeded);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
     }

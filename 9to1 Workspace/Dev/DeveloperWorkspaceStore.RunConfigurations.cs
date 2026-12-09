@@ -60,7 +60,8 @@ public sealed partial class FileDeveloperWorkspaceStore
     private async Task<DeveloperOperationResult<ReviewedMetadataEditResult>> SaveReviewedProjectMetadataAsync(
         DeveloperResolvedProject project, ReviewedProjectMetadata reviewed, DeveloperDraftRecoveryScope actualManualScope,
         long expectedRecoveryGeneration, Func<CancellationToken, Task<byte[]>> readRequiredOriginalProtectedKey,
-        Func<CancellationToken, Task> revalidateOriginalSource, CancellationToken token = default)
+        Func<CancellationToken, Task> revalidateOriginalSource, CancellationToken token = default,
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null)
     {
         ArgumentNullException.ThrowIfNull(reviewed); ArgumentNullException.ThrowIfNull(readRequiredOriginalProtectedKey);
         ArgumentNullException.ThrowIfNull(revalidateOriginalSource);
@@ -73,6 +74,8 @@ public sealed partial class FileDeveloperWorkspaceStore
         await using var writeLock = acquired.Lock!;
         try
         {
+            var canonicalPath = GetWorkspacePath(project.Reference.WorkspaceId);
+            var originalFileDigest = originalFinalPublication is null ? null : ReadBoundGitMetadataDigest(canonicalPath);
             var loaded = await ReadEditorDocumentAsync(project.Reference.WorkspaceId, token).ConfigureAwait(false);
             if (!loaded.Succeeded) return CopyEditorError<ReviewedMetadataEditResult>(loaded.Error!);
             var document = loaded.Value!;
@@ -130,7 +133,16 @@ public sealed partial class FileDeveloperWorkspaceStore
             var current = await ReadEditorDocumentAsync(project.Reference.WorkspaceId, token).ConfigureAwait(false);
             if (!current.Succeeded || JsonSerializer.Serialize(current.Value, JsonOptions) != JsonSerializer.Serialize(document, JsonOptions))
                 return EditorConflict<ReviewedMetadataEditResult>(project.Reference.WorkspaceId);
-            await WriteEditorDocumentAsync(GetWorkspacePath(project.Reference.WorkspaceId), updated, token).ConfigureAwait(false);
+            Func<Action, CancellationToken, Task>? final = originalFinalPublication is not { } held ? null :
+                (rename, ct) => held(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (originalFileDigest is null || !CryptographicOperations.FixedTimeEquals(originalFileDigest,
+                        ReadBoundGitMetadataDigest(canonicalPath)))
+                        throw new UnauthorizedAccessException("The saved Build document changed before the reviewed Git link could publish.");
+                    rename();
+                }, ct);
+            await WriteEditorDocumentAsync(canonicalPath, updated, token, originalFinalPublication: final).ConfigureAwait(false);
             var clean = sessions.SingleOrDefault(value => SameEditorKey(value, actualManualScope.ProfileId, nextReference));
             return DeveloperOperationResult<ReviewedMetadataEditResult>.Success(new(next, actualManualScope,
                 migrated?.Generation ?? 0, clean?.Generation, migrated is not null));
@@ -143,6 +155,20 @@ public sealed partial class FileDeveloperWorkspaceStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or CryptographicException or FormatException or ArgumentException or OverflowException)
         { return StorageFailure<ReviewedMetadataEditResult>(project.Reference.WorkspaceId, error); }
+    }
+
+    private static byte[] ReadBoundGitMetadataDigest(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException("Only the original canonical Build document can accept this Git link.");
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length > 1024 * 1024)
+            throw new IOException("The canonical Build metadata document is outside its native reader bound.");
+        var buffer = new byte[checked((int)file.Length)];
+        file.ReadExactly(buffer);
+        if (file.ReadByte() >= 0)
+            throw new IOException("The canonical Build metadata changed during its bounded read.");
+        return SHA256.HashData(buffer);
     }
 
     private static DeveloperCleanEditorSession MigrateRunEditSession(DeveloperResolvedProject before, DeveloperResolvedProject after,

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Haven.Application;
 using HavenOS.Apps.Dev;
 using HavenOS.Files.NativeHost;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -36,6 +37,34 @@ public sealed partial class DeveloperManualSourceReadOwner
             expectedRecoveryGeneration, originalCallerCallback, token).ConfigureAwait(false);
         return new(original.Result, original.Errors);
     }
+    /// <summary>Normal hosting entry for a deliberately selected, already registered
+    /// Build project. Observes Git through Home's process approval, then requests a
+    /// separate metadata-only Home approval. No automatic checkout or path discovery.</summary>
+    internal async Task<DeveloperGitEnrollmentObservation?> ReviewOriginalRegisteredGitEnrollmentAsync(
+        FileDeveloperWorkspaceStore store, FilesDeveloperOriginalCurrentProjectExecutionBridge? execution,
+        IProviderSecretStore keys, IAppPaths paths, DeveloperResolvedProject project,
+        DeveloperManualProjectProcessOwner gitOwner, HomeDeveloperGitEnrollmentReview homeReview,
+        long expectedRecoveryGeneration, Func<string, CancellationToken, Task> presentMetadataReview,
+        Action<Action> originalCallerCallback, CancellationToken token)
+    {
+        var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
+        var inspected = await gitOwner.PrepareOriginalGitEnrollmentAsync(project, configuration.StoreId,
+            originalCallerCallback, token).ConfigureAwait(false);
+        if (inspected is null) return null;
+        var selection = await SelectRegisteredAsync(project, token).ConfigureAwait(false);
+        DeveloperGitEnrollmentObservation? observation = null;
+        var published = await homeReview.ReviewAndPublishAsync(inspected, selection, presentMetadataReview, async (entry, ct) =>
+        {
+            observation = await SaveOriginalReviewedGitEnrollmentAsync(store, execution, keys, paths, project,
+                gitOwner, inspected, expectedRecoveryGeneration, entry, originalCallerCallback, ct).ConfigureAwait(false);
+            if (observation.OriginalErrors.Count != 0) throw new AggregateException(observation.OriginalErrors);
+            if (observation.OriginalStoreResult is not { Succeeded: true })
+                throw new IOException("The exact original Git repository link was not published.");
+        }, token).ConfigureAwait(false);
+        return published ? observation : null;
+    }
+
     /// <summary>Write one previously reviewed Git association to the actual Build
     /// metadata store; the coordinating host must demand its separately scoped approval.
     /// Neither the inspection nor this metadata update grants physical source writes.</summary>
@@ -43,18 +72,18 @@ public sealed partial class DeveloperManualSourceReadOwner
         FileDeveloperWorkspaceStore store, FilesDeveloperOriginalCurrentProjectExecutionBridge? execution,
         IProviderSecretStore keys, IAppPaths paths, DeveloperResolvedProject project,
         DeveloperManualProjectProcessOwner gitOwner, DeveloperGitEnrollmentReview reviewed, long expectedRecoveryGeneration,
-        Func<DeveloperGitEnrollmentReview, CancellationToken, Task> demandScopedApproval,
+        HomeDeveloperGitEnrollmentReview.OriginalCommit scopedApproval,
         Action<Action> originalCallerCallback, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(gitOwner);
-        ArgumentNullException.ThrowIfNull(demandScopedApproval);
+        ArgumentNullException.ThrowIfNull(scopedApproval);
         var result = await SaveReviewedMetadataAsync<DeveloperResolvedProject>(store, execution, keys, paths, project,
-            new GitEnrollmentDeclaration(reviewed), expectedRecoveryGeneration, originalCallerCallback, token,
+            new GitEnrollmentDeclaration(reviewed, scopedApproval), expectedRecoveryGeneration, originalCallerCallback, token,
             async current =>
             {
                 var configured = await files.GetConfigurationAsync(current).ConfigureAwait(false);
                 gitOwner.DemandOriginalGitEnrollment(reviewed, project, configured?.StoreId ?? Guid.Empty);
-                await demandScopedApproval(reviewed, current).ConfigureAwait(false);
+                await scopedApproval.DemandCurrentAsync(reviewed, current).ConfigureAwait(false);
             }).ConfigureAwait(false);
         return new(result.Result, result.Errors);
     }
@@ -84,13 +113,13 @@ public sealed partial class DeveloperManualSourceReadOwner
             store.SaveReviewedBuildStageAsync(project, value, scope, expectedGeneration, readKey, revalidate, token);
     }
 
-    private sealed class GitEnrollmentDeclaration(DeveloperGitEnrollmentReview value) : MetadataDeclaration<DeveloperResolvedProject>
+    private sealed class GitEnrollmentDeclaration(DeveloperGitEnrollmentReview value, HomeDeveloperGitEnrollmentReview.OriginalCommit receipt) : MetadataDeclaration<DeveloperResolvedProject>
     {
         internal override bool IsCurrent(DeveloperResolvedProject project) => value.Matches(project);
         internal override Task<DeveloperOperationResult<DeveloperResolvedProject>> SaveAsync(FileDeveloperWorkspaceStore store,
             DeveloperResolvedProject project, DeveloperDraftRecoveryScope scope, long expectedGeneration,
             Func<CancellationToken, Task<byte[]>> readKey, Func<CancellationToken, Task> revalidate, CancellationToken token) =>
-            store.SaveReviewedGitEnrollmentAsync(project, value, scope, expectedGeneration, readKey, (_, ct) => revalidate(ct), token);
+            store.SaveReviewedGitEnrollmentAsync(project, value, scope, expectedGeneration, readKey, (_, ct) => revalidate(ct), (rename, ct) => receipt.PublishFinalAsync(value, rename, ct), token);
     }
 
     /// <summary>Deliberate canonical declaration update after genuine registered Home READ.

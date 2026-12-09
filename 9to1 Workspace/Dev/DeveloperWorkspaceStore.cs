@@ -306,7 +306,8 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         WriteEditorDocumentAsync(path, new WorkspaceDocument(CurrentSchemaVersion, workspace, editorSessions, draftRecoveries), cancellationToken);
 
     private static async Task WriteEditorDocumentAsync(string path, WorkspaceDocument document, CancellationToken cancellationToken,
-        Action<ReadOnlyMemory<byte>>? observeOriginalSerializedDocument = null)
+        Action<ReadOnlyMemory<byte>>? observeOriginalSerializedDocument = null,
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
         // All writers share the genuine native reader's one-MiB bound, including ordinary
@@ -316,11 +317,12 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         // Original metadata provenance observes THESE exact bytes before any write. This is
         // an internal finite validation callback, not a grant or a second physical writer.
         observeOriginalSerializedDocument?.Invoke(bytes.AsMemory());
-        await WriteAtomicWorkspaceBytesAsync(path, bytes, true, null, cancellationToken).ConfigureAwait(false);
+        await WriteAtomicWorkspaceBytesAsync(path, bytes, true, null, cancellationToken, originalFinalPublication).ConfigureAwait(false);
     }
 
     private static async Task WriteAtomicWorkspaceBytesAsync(string path, byte[] bytes, bool overwrite,
-        Func<CancellationToken, Task>? demandBeforePublication, CancellationToken cancellationToken)
+        Func<CancellationToken, Task>? demandBeforePublication, CancellationToken cancellationToken,
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null)
     {
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -333,7 +335,19 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
                 output.Flush(flushToDisk: true);
             }
             if (demandBeforePublication is not null) await demandBeforePublication(cancellationToken).ConfigureAwait(false);
-            File.Move(temporaryPath, path, overwrite);
+            if (originalFinalPublication is null) File.Move(temporaryPath, path, overwrite);
+            else
+            {
+                var moved = false;
+                await originalFinalPublication(() =>
+                {
+                    if (moved) throw new UnauthorizedAccessException("The original canonical metadata can publish only once.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(temporaryPath, path, overwrite);
+                    moved = true;
+                }, cancellationToken).ConfigureAwait(false);
+                if (!moved) throw new UnauthorizedAccessException("The original canonical metadata did not enter its final publication.");
+            }
         }
         finally
         {

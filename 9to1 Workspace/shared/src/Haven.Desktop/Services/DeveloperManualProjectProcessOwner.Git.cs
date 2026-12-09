@@ -65,7 +65,7 @@ public sealed partial class DeveloperManualProjectProcessOwner
         return (actual, identity);
     }
 
-    private sealed record OriginalGitEnrollment(DeveloperResolvedProject Project, Guid StoreId);
+    private sealed record OriginalGitEnrollment(DeveloperResolvedProject Project, Guid StoreId, AuthenticatedResourceActor Actor);
     private readonly ConditionalWeakTable<DeveloperGitEnrollmentReview, OriginalGitEnrollment> _gitEnrollments = new();
 
     internal async Task<DeveloperGitEnrollmentReview?> PrepareOriginalGitEnrollmentAsync(DeveloperResolvedProject project,
@@ -73,6 +73,8 @@ public sealed partial class DeveloperManualProjectProcessOwner
     {
         if (project.Repository is not null || project.Reference.RepositoryBindingId is not null)
             throw new UnauthorizedAccessException("Select an unbound registered Build project to link Git.");
+        var actor = await selections.ObserveOriginalRegisteredActorAsync(selectedFilesStoreId, project, token).ConfigureAwait(false);
+        if (actor is null) return null;
         var inspected = await InspectOriginalGitWorktreeIdentityAsync(project, selectedFilesStoreId,
             originalCallerCallback, token).ConfigureAwait(false);
         if (inspected.Identity is not { NativeRepositoryId: { } nativeRepository } worktree ||
@@ -80,12 +82,14 @@ public sealed partial class DeveloperManualProjectProcessOwner
             return null;
         var review = new DeveloperGitEnrollmentReview(project.Reference, selectedFilesStoreId, operation, nativeRepository,
             worktree.FullReference, worktree.CommitObjectId);
-        if (!review.Matches(project)) return null;
+        if (!review.Matches(project) ||
+            await selections.ObserveOriginalRegisteredActorAsync(selectedFilesStoreId, project, token).ConfigureAwait(false) != actor)
+            return null;
         lock (_gate)
         {
             if (_sealed || _retirement.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The original Git worktree owner retired.");
-            _gitEnrollments.Add(review, new(project, selectedFilesStoreId));
+            _gitEnrollments.Add(review, new(project, selectedFilesStoreId, actor));
         }
         return review;
     }
@@ -96,6 +100,27 @@ public sealed partial class DeveloperManualProjectProcessOwner
             if (_sealed || _retirement.IsCancellationRequested || !_gitEnrollments.TryGetValue(review, out var original) ||
                 original.Project != project || original.StoreId != storeId || !review.Matches(project))
                 throw new UnauthorizedAccessException("The exact original registered Git enrollment review is no longer current.");
+    }
+
+    internal async Task<bool> ValidateOriginalGitEnrollmentEvidenceAsync(IDeveloperOriginalGitEnrollmentEvidence candidate,
+        IDeveloperProjectOriginalReadSelection selected, AuthenticatedResourceActor actor, CancellationToken token)
+    {
+        if (candidate is not DeveloperGitEnrollmentReview review) return false;
+        OriginalGitEnrollment issued;
+        lock (_gate)
+            if (_sealed || _retirement.IsCancellationRequested || !_gitEnrollments.TryGetValue(review, out issued!) ||
+                actor != issued.Actor) return false;
+        var configured = await files.GetConfigurationAsync(token).ConfigureAwait(false);
+        if (configured?.StoreId != issued.StoreId || !selections.IsIssuedOriginal(selected)) return false;
+        var registered = selections.GetOriginalRegisteredDescriptor(selected);
+        if (!selections.IsIssuedOriginalRegisteredDescriptor(selected, registered) || registered.OriginalActor != actor ||
+            registered.WorkspaceId != review.WorkspaceId || registered.WorkspaceRevision != review.WorkspaceRevision ||
+            registered.ProjectId != review.ProjectId || registered.ProjectRevision != review.ProjectRevision ||
+            registered.RootId != review.RootId || registered.RepositoryBindingId is not null)
+            return false;
+        await selections.RevalidateOriginalAsync(selected, actor, token).ConfigureAwait(false);
+        DemandOriginalGitEnrollment(review, issued.Project, issued.StoreId);
+        return true;
     }
 
     private static async Task<DeveloperManualGitObservation> ProjectGitAsync(Task<ManualProcessOutcome> original,

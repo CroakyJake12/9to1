@@ -20,6 +20,11 @@ public sealed partial class HomeResourceOperationBroker
             "files", "files.stacks.branch-working-edit", "files.item", ResourceAccess.Write,
             "HOME_STACKS_BRANCH_WRITE_WITHDRAWN", "The original branch save ended before Stacks admitted the write.");
 
+    internal Task WithdrawOriginalDeveloperGitEnrollmentAsync(string requestId, AuthenticatedResourceActor actor,
+        ResourceScope scope, JsonElement arguments) => WithdrawUnclaimedStacksSourceAsync(requestId, actor, scope, arguments,
+            "dev", HomeDeveloperGitEnrollmentReview.ActionId, HomeDeveloperGitEnrollmentReview.ScopeKind, ResourceAccess.Write,
+            "HOME_DEV_GIT_ENROLLMENT_WITHDRAWN", "The original Git link review ended before Build admitted the change.");
+
     private async Task WithdrawUnclaimedStacksSourceAsync(string requestId, AuthenticatedResourceActor actor,
         ResourceScope scope, JsonElement arguments, string app, string action, string kind, ResourceAccess access,
         string resultCode, string resultMessage)
@@ -27,7 +32,8 @@ public sealed partial class HomeResourceOperationBroker
         if (!_bindings.TryGetValue(requestId, out var binding))
             return; // Begin already consumed it, or the original was already withdrawn.
         if (binding is not { OriginalSubmission: { } submission,
-                            OriginalPolicy: { RequiresPerActionApproval: true, IsReversible: true, HasExternalSideEffects: false } } ||
+                            OriginalPolicy: { RequiresPerActionApproval: true, HasExternalSideEffects: false } policy } ||
+            policy.IsReversible != (action != HomeDeveloperGitEnrollmentReview.ActionId) ||
             binding.TargetAppId != app || binding.ActionId != action || binding.Actor != actor || scope.Kind != kind ||
             scope.Access != access || binding.Scopes.Length != 1 ||
             binding.Scopes[0] != scope || binding.Digest != Digest(arguments))

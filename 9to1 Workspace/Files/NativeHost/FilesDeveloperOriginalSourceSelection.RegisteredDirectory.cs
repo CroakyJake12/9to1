@@ -62,6 +62,24 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperEx
         }
     }
 
+    public async Task<AuthenticatedResourceActor?> ObserveOriginalRegisteredActorAsync(Guid storeId,
+        DeveloperResolvedProject project, CancellationToken token)
+    {
+        var selected = Require(await SelectOriginalRegisteredProjectAsync(storeId, project, token).ConfigureAwait(false));
+        try
+        {
+            var descriptor = GetOriginalRegisteredDescriptor(selected);
+            if (!IsIssuedOriginalRegisteredDescriptor(selected, descriptor)) return null;
+            await RevalidateOriginalAsync(selected, descriptor.OriginalActor, token).ConfigureAwait(false);
+            return descriptor.OriginalActor;
+        }
+        finally
+        {
+            await selected.Root.DisposeAsync().ConfigureAwait(false);
+            ReleaseSettledRegisteredSelection(selected);
+        }
+    }
+
     private void ReleaseSettledRegisteredSelection(Selection selected)
     {
         lock (_gate)

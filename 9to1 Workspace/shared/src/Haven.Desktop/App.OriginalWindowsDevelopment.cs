@@ -33,6 +33,8 @@ public sealed partial class App
     private HomeDeveloperProjectEditAdmissionSource? _windowsDeveloperEdits;
     private HomeDeveloperLargeSourceWriteReview? _desktopLinuxLargeSourceWriter;
     private HomeDeveloperLargeSourceWriteChannel[] _desktopLinuxLargeSourceWriteChannels = [];
+    private HomeDeveloperGitEnrollmentReview? _desktopLinuxGitEnrollment;
+    private HomeDeveloperGitEnrollmentChannel[] _desktopLinuxGitEnrollmentChannels = [];
     private HomeDeveloperProjectSetupJournal? _windowsDeveloperJournal;
     // The shared same-process host retains its historic compatibility name on Linux.
     private HomeDeveloperNativeRootRegistration? _desktopLinuxRootRegistration;
@@ -73,6 +75,7 @@ public sealed partial class App
         {
             _desktopLinuxRootChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _desktopLinuxRootRegistration);
             _desktopLinuxLargeSourceWriteChannels = [new(() => _desktopLinuxLargeSourceWriter)];
+            _desktopLinuxGitEnrollmentChannels = [new(() => _desktopLinuxGitEnrollment)];
         }
         if (!WindowsColdProjectRequested) return;
         _windowsColdProjectResolver = new(() => _windowsColdProjects
@@ -83,11 +86,11 @@ public sealed partial class App
         _windowsExecutionPolicy = new();
     }
     private ICanonicalResourceAccessResolver[] OriginalWindowsDeveloperResolvers() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels]
-        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels];
+        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
+        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
     private IHomeActionPolicySource[] OriginalWindowsDeveloperPolicies() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels]
-        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels];
+        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
+        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
 
     private void ConfigureOriginalWindowsDeveloperRegistrations(IServiceCollection services)
     {
@@ -147,6 +150,12 @@ public sealed partial class App
                     () => provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
                     () => provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>() as IOriginalLargeSourceSectionPublisher
                         ?? throw new InvalidOperationException("The exact native desktop large source owner is unavailable.")));
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperGitEnrollmentReview>(provider => new(home.StateStore, home.Profiles,
+                    home.Broker, () => provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                    (evidence, selection, actor, token) => (_windowsManualProcesses ??
+                        throw new UnauthorizedAccessException("The genuine Git enrollment inspector is not captured."))
+                        .ValidateOriginalGitEnrollmentEvidenceAsync(evidence, selection, actor, token)));
             services.AddSingleton<DeveloperManualSourceReadOwner>(provider => new(
                 provider.GetRequiredService<NativeFilesWorkspaceService>(),
                 provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
@@ -222,6 +231,7 @@ public sealed partial class App
             {
                 Capture<HomeDeveloperNativeRootRegistration>(actual => _desktopLinuxRootRegistration = actual);
                 Capture<HomeDeveloperLargeSourceWriteReview>(actual => _desktopLinuxLargeSourceWriter = actual);
+                Capture<HomeDeveloperGitEnrollmentReview>(actual => _desktopLinuxGitEnrollment = actual);
             }
             if (WindowsColdProjectRequested)
             {

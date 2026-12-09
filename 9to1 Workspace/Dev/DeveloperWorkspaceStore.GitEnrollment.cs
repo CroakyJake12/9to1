@@ -10,13 +10,14 @@ public sealed partial class FileDeveloperWorkspaceStore
         DeveloperDraftRecoveryScope actualManualScope, long expectedRecoveryGeneration,
         Func<CancellationToken, Task<byte[]>> readRequiredOriginalProtectedKey,
         Func<DeveloperGitEnrollmentReview, CancellationToken, Task> revalidateOriginalEnrollment,
-        CancellationToken token = default)
+        Func<Action, CancellationToken, Task> finalOriginalPublication, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(reviewed);
         ArgumentNullException.ThrowIfNull(revalidateOriginalEnrollment);
+        ArgumentNullException.ThrowIfNull(finalOriginalPublication);
         var original = await SaveReviewedProjectMetadataAsync(project, new ReviewedGitEnrollment(reviewed),
             actualManualScope, expectedRecoveryGeneration, readRequiredOriginalProtectedKey,
-            ct => revalidateOriginalEnrollment(reviewed, ct), token).ConfigureAwait(false);
+            ct => revalidateOriginalEnrollment(reviewed, ct), token, finalOriginalPublication).ConfigureAwait(false);
         return new(original.RequestId, original.Value?.Project, original.Error);
     }
 
