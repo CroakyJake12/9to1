@@ -115,7 +115,9 @@ public sealed class BuildStackVirtualReadAdmissionTests
             await using var approvalRuntime = new HomeCoreRuntime([new HomeCoreStateService(home),
                 new HomePermissionsCoreService(trust, profiles)]);
             await approvalRuntime.StartAsync(token);
-            await using var native = HeadlessUnitTestSession.StartNew(typeof(BuildStackVirtualReadTestApp));
+            // Borrow the same real Haven shell/template as the native inline-approval suite.
+            // Its data directory is independently isolated by the launcher/TestAppBuilder.
+            await using var native = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
             Assert.True(await native.Dispatch<bool>(async () =>
             {
                 async Task<(NativeHomeFilesStackReadSource.ReadLease Lease, Window Window, StackOwnedReadOnlyScene Mount)> OpenAsync(
@@ -129,6 +131,9 @@ public sealed class BuildStackVirtualReadAdmissionTests
                     var mount = lease.MountOriginal(new ActualFilesReadiness(authority, workspace), interfaceTheme: null);
                     var window = new Window { Width = 1280, Height = 820, Content = mount.View };
                     window.Show();
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
                     Assert.Equal(CuiSceneAvailabilityState.Ready, (await mount.OriginalShow).State);
                     var host = Assert.IsType<CuiSceneHost>(Assert.IsType<Border>(mount.View).Child);
                     await ClickAsync(host, mount, "OpenProject", projectName);
@@ -279,6 +284,9 @@ public sealed class BuildStackVirtualReadAdmissionTests
                     var approvals = new HomeNativeApprovalWindowOwner(approvalRuntime, profiles, trust);
                     var shell = new Window { Width = 1280, Height = 820 };
                     shell.Show();
+                    shell.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    shell.UpdateLayout();
                     var tickets = new Queue<(BrowseNavigationIntent Intent, Task Original, TaskCompletionSource Complete)>();
                     var originalTasks = new List<Task>();
                     var sessions = new List<IBrowseNativeAppContentSession>();
@@ -511,5 +519,3 @@ public sealed class BuildStackVirtualReadAdmissionTests
         }
     }
 }
-
-public sealed class BuildStackVirtualReadTestApp : Avalonia.Application { }
