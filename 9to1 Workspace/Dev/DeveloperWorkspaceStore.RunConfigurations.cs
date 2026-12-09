@@ -156,7 +156,13 @@ public sealed partial class FileDeveloperWorkspaceStore
             session.ProjectReference.RepositoryBindingId is not null && repository is null) return session;
         var original = before with { Reference = before.Reference with { RootId = root.RootId, RepositoryBindingId = session.ProjectReference.RepositoryBindingId }, Root = root, Repository = repository };
         if (session.ProjectStamp != EditorProjectStamp(original)) return session; // Already-stale layout stays preserved and unadopted.
-        var current = after with { Reference = after.Reference with { RootId = root.RootId, RepositoryBindingId = session.ProjectReference.RepositoryBindingId }, Root = root, Repository = repository };
+        // A reviewed Git enrollment advances the selected root's exact identity.
+        // Only clean sessions already pinned to that original unbound project/root
+        // migrate; every other root or existing repository retains its original key.
+        var currentRepository = root.RootId == after.Root.RootId && session.ProjectReference.RepositoryBindingId == before.Reference.RepositoryBindingId
+            ? after.Repository : repository;
+        var current = after with { Reference = after.Reference with { RootId = root.RootId, RepositoryBindingId = currentRepository?.BindingId },
+            Root = root, Repository = currentRepository };
         return session with { ProjectReference = current.Reference, ProjectStamp = EditorProjectStamp(current),
             Generation = checked(session.Generation + 1), SavedAt = DateTimeOffset.UtcNow,
             Tabs = Array.AsReadOnly(session.Tabs.ToArray()) };

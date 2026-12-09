@@ -1,0 +1,38 @@
+namespace HavenOS.Apps.Dev;
+
+public sealed partial class FileDeveloperWorkspaceStore
+{
+    /// <summary>Persist only the reviewed Build repository binding with the original
+    /// metadata/recovery owner. The host callback must retain scoped custody of the
+    /// reviewed Files root and Git observation until atomic publication.</summary>
+    public async Task<DeveloperOperationResult<DeveloperResolvedProject>> SaveReviewedGitEnrollmentAsync(
+        DeveloperResolvedProject project, DeveloperGitEnrollmentReview reviewed,
+        DeveloperDraftRecoveryScope actualManualScope, long expectedRecoveryGeneration,
+        Func<CancellationToken, Task<byte[]>> readRequiredOriginalProtectedKey,
+        Func<DeveloperGitEnrollmentReview, CancellationToken, Task> revalidateOriginalEnrollment,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(reviewed);
+        ArgumentNullException.ThrowIfNull(revalidateOriginalEnrollment);
+        var original = await SaveReviewedProjectMetadataAsync(project, new ReviewedGitEnrollment(reviewed),
+            actualManualScope, expectedRecoveryGeneration, readRequiredOriginalProtectedKey,
+            ct => revalidateOriginalEnrollment(reviewed, ct), token).ConfigureAwait(false);
+        return new(original.RequestId, original.Value?.Project, original.Error);
+    }
+
+    private sealed class ReviewedGitEnrollment(DeveloperGitEnrollmentReview review) : ReviewedProjectMetadata
+    {
+        internal override bool IsCurrent(DeveloperResolvedProject project) => review.Matches(project);
+
+        internal override DeveloperResolvedProject Apply(DeveloperResolvedProject canonical)
+        {
+            var repository = new DeveloperSourceControlBinding(review.BindingId, canonical.Root.RootId,
+                "git", review.NativeRepositoryId);
+            var next = AdvanceReviewedMetadata(canonical, canonical.Project, canonical.Workspace with
+            {
+                SourceControlBindings = Array.AsReadOnly(canonical.Workspace.SourceControlBindings.Append(repository).ToArray())
+            });
+            return next with { Reference = next.Reference with { RepositoryBindingId = repository.BindingId }, Repository = repository };
+        }
+    }
+}
