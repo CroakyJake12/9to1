@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Haven.Application;
 
 namespace HavenOS.Apps.Dev;
@@ -6,6 +8,25 @@ namespace HavenOS.Apps.Dev;
 /// This is data, never a workspace registration, write admission, or branch switch.</summary>
 public sealed record DeveloperGitWorktreeIdentity(string FullReference, string CommitObjectId)
 {
+    /// <summary>Data-minimal identity of the exact common Git directory in the
+    /// independently verified local Files store. Portable project metadata never stores
+    /// the absolute common path or every sibling worktree returned by Git.</summary>
+    public string? NativeRepositoryId { get; init; }
+
+    public static DeveloperGitWorktreeIdentity? FromCompletedNativeProbe(ProcessResult? process, string expectedRoot, Guid filesStoreId)
+    {
+        if (process is not { ExitCode: 0, TimedOut: false } || filesStoreId == Guid.Empty)
+            return null;
+        var newline = process.StandardOutput.IndexOf('\n');
+        if (newline <= 0) return null;
+        var common = process.StandardOutput[..newline];
+        if (common.Any(char.IsControl) || !Path.IsPathFullyQualified(common)) return null;
+        var identity = FromCompletedPorcelain(process with { StandardOutput = process.StandardOutput[(newline + 1)..] }, expectedRoot);
+        if (identity is null) return null;
+        var bytes = Encoding.UTF8.GetBytes(filesStoreId.ToString("N") + "\0" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(common)));
+        return identity with { NativeRepositoryId = "native-git:" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() };
+    }
+
     public static DeveloperGitWorktreeIdentity? FromCompletedPorcelain(ProcessResult? process, string expectedRoot)
     {
         if (process is not { ExitCode: 0, TimedOut: false } || !string.IsNullOrEmpty(process.StandardError) ||

@@ -131,13 +131,16 @@ internal sealed partial class NativeHomeRegisteredStackIdentitySource
     {
         if (!await buildSelections.ProbeOriginalRegisteredDirectoryAsync(proof.StoreId, resolved, false, token).ConfigureAwait(false))
             return null;
-        var observed = await gitOwner.InspectOriginalGitWorktreeIdentityAsync(resolved, actualCaller, token).ConfigureAwait(false);
+        var observed = await gitOwner.InspectOriginalGitWorktreeIdentityAsync(resolved, proof.StoreId, actualCaller, token).ConfigureAwait(false);
         var reference = resolved.Reference;
         var again = await ResolvePhysicalBuildAsync(buildStore, reference.WorkspaceId, reference.ProjectId,
             reference.RootId, resolved.Repository!.BindingId, token).ConfigureAwait(false);
         if (again is null || again.Reference != reference || again.Root != resolved.Root ||
             again.Repository != resolved.Repository ||
             !await buildSelections.ProbeOriginalRegisteredDirectoryAsync(proof.StoreId, again, false, token).ConfigureAwait(false))
+            return null;
+        if (resolved.Repository!.CanonicalRepositoryId.StartsWith("native-git:", StringComparison.Ordinal) &&
+            observed.Identity?.NativeRepositoryId != resolved.Repository.CanonicalRepositoryId)
             return null;
         return observed.Identity;
     }

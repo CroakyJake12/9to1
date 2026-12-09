@@ -59,7 +59,9 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
         internal override string ReceiptPrefix => "dev:manual-git:";
         internal override string SuccessCode => "DEV_MANUAL_GIT_EXIT_ZERO";
         internal override string FailureCode => "DEV_MANUAL_GIT_INSPECT_OR_FAILED";
-        internal override string ReviewText => "Run Git to inspect this saved repository. Git sees saved files; unsaved editor changes are kept separately. This starts a local program under your account and requires its own permission.";
+        internal override string ReviewText => value.Operation == DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity
+            ? "Check Git in this exact saved project folder before linking it. This observation does not change your files or link a repository."
+            : "Run Git to inspect this saved repository. Git sees saved files; unsaved editor changes are kept separately. This starts a local program under your account and requires its own permission.";
         internal override JsonElement ReviewArguments(Guid operation, ResourceScope scope) => JsonSerializer.SerializeToElement(new
         { operationId = operation, purpose = "git-inspection", value.Operation, operationName = value.Operation.ToString(), value.RepositoryBindingId, value.CanonicalRepositoryId,
             value.DefinitionSha256, value.CanonicalRoot, value.Command, value.TimeoutSeconds, scope,

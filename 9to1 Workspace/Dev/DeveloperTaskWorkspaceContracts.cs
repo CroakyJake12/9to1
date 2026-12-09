@@ -22,7 +22,7 @@ public sealed record DeveloperCanonicalActionContext(
 /// <summary>Exact reviewed edit; the shared change-set owner checks the current text hash before mutation.</summary>
 public sealed record DeveloperReviewedTextEdit(DeveloperCodeDocument Document, string ExpectedSha256, string NewText);
 
-public enum DeveloperGitOperation { Status, Diff, Branches, CreateBranch, SwitchBranch, WorktreeIdentity }
+public enum DeveloperGitOperation { Status, Diff, Branches, CreateBranch, SwitchBranch, WorktreeIdentity, EnrollWorktreeIdentity }
 
 /// <summary>
 /// The real tool observation and acknowledged canonical state are separate. A process being accepted

@@ -17,6 +17,7 @@ public sealed record DeveloperGitCommand(DeveloperProjectReference Project, Deve
             DeveloperProjectGitInspectionKind.Diff => DeveloperGitOperation.Diff,
             DeveloperProjectGitInspectionKind.Branches => DeveloperGitOperation.Branches,
             DeveloperProjectGitInspectionKind.WorktreeIdentity => DeveloperGitOperation.WorktreeIdentity,
+            DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity => DeveloperGitOperation.EnrollWorktreeIdentity,
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         });
 
@@ -25,24 +26,37 @@ public sealed record DeveloperGitCommand(DeveloperProjectReference Project, Deve
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!Enum.IsDefined(operation)) throw new ArgumentOutOfRangeException(nameof(operation));
-        if (project.Repository is not { ProviderId: "git" } repository || repository.RootId != project.Root.RootId ||
-            project.Reference.RootId != project.Root.RootId || project.Reference.RepositoryBindingId != repository.BindingId)
+        var repository = project.Repository;
+        var enrollment = operation == DeveloperGitOperation.EnrollWorktreeIdentity;
+        if (enrollment ? !OperatingSystem.IsLinux() || project.Root.EnvironmentId != "local" || repository is not null ||
+            project.Reference.RootId != project.Root.RootId || project.Reference.RepositoryBindingId is not null ||
+            project.Workspace.SourceControlBindings.Any(row => row.RootId == project.Root.RootId)
+            : repository is not { ProviderId: "git" } || repository.RootId != project.Root.RootId ||
+                project.Reference.RootId != project.Root.RootId || project.Reference.RepositoryBindingId != repository.BindingId)
             return DeveloperOperationResult<DeveloperGitCommand>.Failure(DeveloperOperationErrorCode.CapabilityUnavailable,
-                "This project root has no current Git repository binding.", project.Reference.RootId.ToString("D"));
+                "This exact current project root cannot perform the requested Git inspection.", project.Reference.RootId.ToString("D"));
         string[] arguments = operation switch
         {
             DeveloperGitOperation.Status => ["status", "--porcelain=v1", "--branch", "--untracked-files=all"],
             DeveloperGitOperation.Diff => ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--"],
             DeveloperGitOperation.Branches => ["branch", "--list", "--no-color"],
-            DeveloperGitOperation.WorktreeIdentity => ["worktree", "list", "--porcelain", "-z"],
+            DeveloperGitOperation.WorktreeIdentity or DeveloperGitOperation.EnrollWorktreeIdentity => ["worktree", "list", "--porcelain", "-z"],
             DeveloperGitOperation.CreateBranch => ["branch", "--", ValidateBranch(branchName)],
             DeveloperGitOperation.SwitchBranch => ["switch", "--no-guess", "--", ValidateBranch(branchName)],
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
         var inspection = operation is DeveloperGitOperation.Status or DeveloperGitOperation.Diff or DeveloperGitOperation.Branches or
-            DeveloperGitOperation.WorktreeIdentity;
+            DeveloperGitOperation.WorktreeIdentity or DeveloperGitOperation.EnrollWorktreeIdentity;
         var options = inspection ? " '--no-optional-locks' '-c' 'core.fsmonitor=false'" : "";
         var command = (OperatingSystem.IsWindows() ? "& " : "") + "'git' '--no-pager'" + options + " '-C' " + Quote(project.Root.Location) + " " + string.Join(" ", arguments.Select(Quote));
+        if (enrollment || operation == DeveloperGitOperation.WorktreeIdentity && OperatingSystem.IsLinux())
+        {
+            // One reviewed fixed native command. No caller text or Git-derived output is
+            // evaluated as shell syntax. The common metadata directory names the repository,
+            // and the subsequent NUL porcelain binds the exact registered worktree.
+            var rootCommand = "'git' '--no-pager'" + options + " '-C' " + Quote(project.Root.Location);
+            command = rootCommand + " 'rev-parse' '--path-format=absolute' '--git-common-dir' && " + command;
+        }
         // General JSON over the exact typed reference/root/repository, operation, literal command
         // and bounded timeout. Paths/IDs/command bytes are never normalised for this comparison.
         var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new

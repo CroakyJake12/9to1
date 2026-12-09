@@ -83,6 +83,39 @@ public sealed class DeveloperGitCommandTests
         Assert.Null(DeveloperGitWorktreeIdentity.FromCompletedPorcelain(Run(valid, timedOut: true), root));
     }
 
+    [Fact]
+    public void Native_enrollment_is_a_distinct_observation_for_only_the_unbound_local_root()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var project = Project();
+        var unbound = project with { Workspace = project.Workspace with { SourceControlBindings = [] },
+            Repository = null, Reference = project.Reference with { RepositoryBindingId = null } };
+        var native = DeveloperGitCommand.Prepare(unbound, DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity);
+        Assert.True(native.Succeeded);
+        Assert.Contains("'rev-parse' '--path-format=absolute' '--git-common-dir' &&", native.Value!.Command);
+        Assert.EndsWith("'worktree' 'list' '--porcelain' '-z'", native.Value.Command, StringComparison.Ordinal);
+        Assert.False(DeveloperGitCommand.Prepare(project, DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity).Succeeded);
+        Assert.False(DeveloperGitCommand.Prepare(unbound, DeveloperProjectGitInspectionKind.WorktreeIdentity).Succeeded);
+        Assert.False(DeveloperGitCommand.Prepare(unbound with { Workspace = project.Workspace },
+            DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity).Succeeded);
+        var sha = new string('a', 40);
+        var store = Guid.NewGuid();
+        var common = Path.GetFullPath("native-disposable-common");
+        var stdout = $"{common}\nworktree {unbound.Root.Location}\0HEAD {sha}\0branch refs/heads/test/worktree\0\0";
+        var output = new ProcessResult(0, stdout, "", TimeSpan.Zero, false);
+        var observed = Assert.IsType<DeveloperGitWorktreeIdentity>(
+            DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(output, unbound.Root.Location, store));
+        Assert.StartsWith("native-git:", observed.NativeRepositoryId!);
+        Assert.NotEqual(observed.NativeRepositoryId,
+            DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(output, unbound.Root.Location, Guid.NewGuid())!.NativeRepositoryId);
+        Assert.NotEqual(observed.NativeRepositoryId,
+            DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(output with { StandardOutput = stdout.Replace(common,
+                common + ".different", StringComparison.Ordinal) }, unbound.Root.Location, store)!.NativeRepositoryId);
+        Assert.Null(DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(output, Path.Combine(unbound.Root.Location, "subdir"), store));
+        Assert.Null(DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(output with { StandardOutput = stdout[..^1] },
+            unbound.Root.Location, store));
+    }
+
     private static DeveloperResolvedProject Project()
     {
         var root = new DeveloperWorkspaceRoot(Guid.NewGuid(), Path.GetFullPath("project's literal ; $(not-executed) root"));

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Haven.Application;
 using HavenOS.Apps.Dev;
 using HavenOS.Files.NativeHost;
@@ -6,7 +7,7 @@ namespace Haven.Desktop.Services;
 
 /// <summary>Actual Git inspection observation. No launch configuration or Task ID is invented.</summary>
 public sealed record DeveloperManualGitObservation(DeveloperProjectReference Project, DeveloperProjectGitInspectionKind Operation,
-    string RepositoryBindingId, string CanonicalRepositoryId, string DefinitionSha256, Guid? OperationId,
+    string? RepositoryBindingId, string? CanonicalRepositoryId, string DefinitionSha256, Guid? OperationId,
     ProcessResult? Process, WorkspaceToolPhysicalOutcome? PhysicalOutcome, bool CleanupCompleted, IReadOnlyList<Exception> OriginalErrors)
 {
     public bool ProcessSucceeded => CleanupCompleted && OriginalErrors.Count == 0 && Process is { ExitCode: 0, TimedOut: false } &&
@@ -22,7 +23,7 @@ public sealed partial class DeveloperManualProjectProcessOwner
     {
         ArgumentNullException.ThrowIfNull(originalCallerCallback); DemandExternalOriginalJoin();
         var prepared = DeveloperGitCommand.Prepare(project, kind);
-        if (!SupportsGitInspection || !prepared.Succeeded || prepared.Value?.DefinitionSha256 != definitionSha256 || project.Repository is null)
+        if (!SupportsGitInspection || !prepared.Succeeded || prepared.Value?.DefinitionSha256 != definitionSha256)
             throw new UnauthorizedAccessException("A current supported Git inspection and original process admission are required.");
         lock (_gate)
         {
@@ -38,27 +39,70 @@ public sealed partial class DeveloperManualProjectProcessOwner
     /// approved Git owner, preserving genuine process and cleanup evidence. No tracked file
     /// list or portable path is returned in the extracted identity.</summary>
     public async Task<(DeveloperManualGitObservation Observation, DeveloperGitWorktreeIdentity? Identity)>
-        InspectOriginalGitWorktreeIdentityAsync(DeveloperResolvedProject project, Action<Action> originalCallerCallback,
-            CancellationToken token)
+        InspectOriginalGitWorktreeIdentityAsync(DeveloperResolvedProject project, Guid originalFilesStoreId,
+            Action<Action> originalCallerCallback, CancellationToken token)
     {
-        const DeveloperProjectGitInspectionKind kind = DeveloperProjectGitInspectionKind.WorktreeIdentity;
+        var kind = project.Repository is null ? DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity
+            : DeveloperProjectGitInspectionKind.WorktreeIdentity;
         var prepared = DeveloperGitCommand.Prepare(project, kind);
         var pinned = prepared.Value ?? throw new UnauthorizedAccessException(prepared.Error?.Message);
+        // The actual process source uses the same configured Files owner, not a caller
+        // supplied project directory or unregistered working directory.
+        var configured = await files.GetConfigurationAsync(token).ConfigureAwait(false);
+        if (configured?.StoreId != originalFilesStoreId || originalFilesStoreId == Guid.Empty)
+            throw new UnauthorizedAccessException("The original configured Files store changed.");
         var actual = await InspectGitAsync(project, kind, pinned.DefinitionSha256, originalCallerCallback, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        var still = await files.GetConfigurationAsync(token).ConfigureAwait(false);
         var identity = actual.ProcessSucceeded && actual.OperationId is not null && actual.Project == project.Reference &&
-            actual.Operation == kind && actual.DefinitionSha256 == pinned.DefinitionSha256 &&
+            still?.StoreId == configured.StoreId && actual.Operation == kind && actual.DefinitionSha256 == pinned.DefinitionSha256 &&
             actual.RepositoryBindingId == project.Repository?.BindingId &&
             actual.CanonicalRepositoryId == project.Repository?.CanonicalRepositoryId
-            ? DeveloperGitWorktreeIdentity.FromCompletedPorcelain(actual.Process, project.Root.Location) : null;
+            ? OperatingSystem.IsLinux() ? DeveloperGitWorktreeIdentity.FromCompletedNativeProbe(actual.Process,
+                project.Root.Location, originalFilesStoreId)
+                : DeveloperGitWorktreeIdentity.FromCompletedPorcelain(actual.Process, project.Root.Location)
+            : null;
         return (actual, identity);
+    }
+
+    private sealed record OriginalGitEnrollment(DeveloperResolvedProject Project, Guid StoreId);
+    private readonly ConditionalWeakTable<DeveloperGitEnrollmentReview, OriginalGitEnrollment> _gitEnrollments = new();
+
+    internal async Task<DeveloperGitEnrollmentReview?> PrepareOriginalGitEnrollmentAsync(DeveloperResolvedProject project,
+        Guid selectedFilesStoreId, Action<Action> originalCallerCallback, CancellationToken token)
+    {
+        if (project.Repository is not null || project.Reference.RepositoryBindingId is not null)
+            throw new UnauthorizedAccessException("Select an unbound registered Build project to link Git.");
+        var inspected = await InspectOriginalGitWorktreeIdentityAsync(project, selectedFilesStoreId,
+            originalCallerCallback, token).ConfigureAwait(false);
+        if (inspected.Identity is not { NativeRepositoryId: { } nativeRepository } worktree ||
+            inspected.Observation is not { Operation: DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity, OperationId: { } operation })
+            return null;
+        var review = new DeveloperGitEnrollmentReview(project.Reference, selectedFilesStoreId, operation, nativeRepository,
+            worktree.FullReference, worktree.CommitObjectId);
+        if (!review.Matches(project)) return null;
+        lock (_gate)
+        {
+            if (_sealed || _retirement.IsCancellationRequested)
+                throw new UnauthorizedAccessException("The original Git worktree owner retired.");
+            _gitEnrollments.Add(review, new(project, selectedFilesStoreId));
+        }
+        return review;
+    }
+
+    internal void DemandOriginalGitEnrollment(DeveloperGitEnrollmentReview review, DeveloperResolvedProject project, Guid storeId)
+    {
+        lock (_gate)
+            if (_sealed || _retirement.IsCancellationRequested || !_gitEnrollments.TryGetValue(review, out var original) ||
+                original.Project != project || original.StoreId != storeId || !review.Matches(project))
+                throw new UnauthorizedAccessException("The exact original registered Git enrollment review is no longer current.");
     }
 
     private static async Task<DeveloperManualGitObservation> ProjectGitAsync(Task<ManualProcessOutcome> original,
         DeveloperResolvedProject project, DeveloperProjectGitInspectionKind kind, string digest)
     {
         var result = await original.ConfigureAwait(false);
-        return new(project.Reference, kind, project.Repository!.BindingId, project.Repository.CanonicalRepositoryId, digest,
+        return new(project.Reference, kind, project.Repository?.BindingId, project.Repository?.CanonicalRepositoryId, digest,
             result.OperationId, result.Process, result.PhysicalOutcome, result.CleanupCompleted, result.OriginalErrors);
     }
     private static async Task<DeveloperManualProcessObservation> ProjectConsoleAsync(Task<ManualProcessOutcome> original,
@@ -72,6 +116,13 @@ public sealed partial class DeveloperManualProjectProcessOwner
         bool CleanupCompleted, IReadOnlyList<Exception> OriginalErrors, bool ReviewDeclined);
     private abstract class ManualRequest
     {
+        internal virtual async Task<ProcessBinding> AcquireBindingAsync(FilesDeveloperOriginalSourceSelection selections,
+            IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission read,
+            CloudflareOriginalTaskLedger sources, CancellationToken token)
+        {
+            var capture = await sources.AwaitAsync(sources.Invoke(() => selections.CaptureOriginalAsync(selection, read, token))).ConfigureAwait(false);
+            return await CaptureAsync(selections, selection, read, capture, sources, token).ConfigureAwait(false);
+        }
         internal abstract Task<ProcessBinding> CaptureAsync(FilesDeveloperOriginalSourceSelection selections, IDeveloperProjectOriginalReadSelection selection,
             IDeveloperProjectOriginalReadAdmission read, IDeveloperProjectOriginalExistingSourceCapture capture, CloudflareOriginalTaskLedger sources, CancellationToken token);
     }
@@ -87,6 +138,16 @@ public sealed partial class DeveloperManualProjectProcessOwner
     }
     private sealed class GitRequest(DeveloperProjectGitInspectionKind kind, string digest) : ManualRequest
     {
+        internal override async Task<ProcessBinding> AcquireBindingAsync(FilesDeveloperOriginalSourceSelection selections,
+            IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission read,
+            CloudflareOriginalTaskLedger sources, CancellationToken token)
+        {
+            if (kind is not (DeveloperProjectGitInspectionKind.WorktreeIdentity or DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity))
+                return await base.AcquireBindingAsync(selections, selection, read, sources, token).ConfigureAwait(false);
+            var binding = await sources.AwaitAsync(sources.Invoke(() => selections.CaptureOriginalMetadataOnlyGitAsync(
+                selection, read, kind, digest, token))).ConfigureAwait(false);
+            return new GitProcessBinding(binding, () => selections.CloseOriginalMetadataOnlyGitAsync(binding));
+        }
         internal override async Task<ProcessBinding> CaptureAsync(FilesDeveloperOriginalSourceSelection selections, IDeveloperProjectOriginalReadSelection selection,
             IDeveloperProjectOriginalReadAdmission read, IDeveloperProjectOriginalExistingSourceCapture capture, CloudflareOriginalTaskLedger sources, CancellationToken token)
         {
@@ -99,6 +160,7 @@ public sealed partial class DeveloperManualProjectProcessOwner
         internal abstract string CanonicalRoot { get; }
         internal abstract string Command { get; }
         internal abstract int TimeoutSeconds { get; }
+        internal virtual ValueTask CloseAsync() => ValueTask.CompletedTask;
         internal virtual Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
             => throw new InvalidOperationException("This process binding requires a saved-stage admission.");
     }
@@ -110,11 +172,12 @@ public sealed partial class DeveloperManualProjectProcessOwner
         internal override Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
             => source.AcquireOriginalManualExecutionAsync(value, token);
     }
-    private sealed class GitProcessBinding(IDeveloperProjectOriginalManualGitBinding value) : ProcessBinding
+    private sealed class GitProcessBinding(IDeveloperProjectOriginalManualGitBinding value, Func<ValueTask>? close = null) : ProcessBinding
     {
         internal override string CanonicalRoot => value.CanonicalRoot;
         internal override string Command => value.Command;
         internal override int TimeoutSeconds => value.TimeoutSeconds;
+        internal override ValueTask CloseAsync() => close?.Invoke() ?? ValueTask.CompletedTask;
         internal override Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireAsync(IDeveloperProjectOriginalManualExecutionAdmissionSource source, CancellationToken token)
             => source is IDeveloperProjectOriginalManualGitAdmissionSource git ? git.AcquireOriginalManualGitAsync(value, token)
                 : throw new NotSupportedException("The configured Home owner cannot admit Git inspection.");
