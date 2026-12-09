@@ -17,6 +17,7 @@ public sealed partial class DeveloperManualSourceReadOwner
         IDeveloperProjectOriginalReadAdmission content) : IAsyncDisposable
     {
         private const int ChunkBytes = 65_536;
+        private const int LineBoundaryWindow = 1024;
         private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private readonly object _closeGate = new();
         private Task? _close;
@@ -52,6 +53,11 @@ public sealed partial class DeveloperManualSourceReadOwner
                 if (lead < 0) throw new InvalidDataException("The selected file is not UTF-8 text.");
                 var width = bytes[lead] switch { >= 0xC2 and <= 0xDF => 2, >= 0xE0 and <= 0xEF => 3, >= 0xF0 and <= 0xF4 => 4, _ => 1 };
                 if (count - lead < width) count = lead;
+                // Prefer finishing the visible section on a real line break,
+                // without retaining a huge line or changing a byte of the source.
+                var start = Math.Max(0, count - LineBoundaryWindow);
+                var newline = bytes.AsSpan(start, count - start).LastIndexOf((byte)'\n');
+                if (newline >= 0) count = start + newline + 1;
             }
             return new(Decode(bytes, 0, count), offset, offset + count, SizeBytes);
         }
@@ -66,6 +72,11 @@ public sealed partial class DeveloperManualSourceReadOwner
             if (offset > 0)
                 while (start < bytes.Length && Continuation(bytes[start])) start++;
             if (start > 3) throw new InvalidDataException("The selected file is not UTF-8 text.");
+            if (offset > 0 && bytes.Length - start > LineBoundaryWindow)
+            {
+                var line = bytes.AsSpan(start, LineBoundaryWindow).IndexOf((byte)'\n');
+                if (line >= 0) start += line + 1;
+            }
             return new(Decode(bytes, start, bytes.Length - start), offset + start, end, SizeBytes);
         }
 
