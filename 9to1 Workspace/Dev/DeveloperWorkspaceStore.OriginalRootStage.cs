@@ -5,7 +5,7 @@ using Haven.Application;
 
 namespace HavenOS.Apps.Dev;
 
-public sealed partial class FileDeveloperWorkspaceStore
+public sealed partial class FileDeveloperWorkspaceStore : IDeveloperProjectOriginalRootWorkspaceDocumentStore
 {
     // No production caller: the eventual native owner still needs a distinct
     // no-follow held physical writer and authenticated Home Dev-stage entry.
@@ -62,6 +62,14 @@ public sealed partial class FileDeveloperWorkspaceStore
 
     // Canonical serialization shared by the controlled store operation and the
     // future protected native owner. Creating these bytes provides no authority.
+    byte[] IDeveloperProjectOriginalRootWorkspaceDocumentStore.EncodeAdmittedOriginalRootWorkspace(DeveloperProjectSetupCheckpoint admitted)
+    {
+        if (admitted.Revision != 6 || admitted.Observations.Length != 4 || admitted.Observations[3].State != DeveloperProjectSetupStepState.Admitted)
+            throw new UnauthorizedAccessException("The exact admitted workspace stage is required.");
+        var initial = admitted.Observations[3] with { State = DeveloperProjectSetupStepState.NotStarted };
+        return CreateOriginalRootWorkspaceStageDocument(admitted with { Revision = 5, Observations = admitted.Observations.SetItem(3, initial) });
+    }
+
     internal byte[] CreateOriginalRootWorkspaceStageDocument(DeveloperProjectSetupCheckpoint exactOriginalShape)
     {
         ArgumentNullException.ThrowIfNull(exactOriginalShape);

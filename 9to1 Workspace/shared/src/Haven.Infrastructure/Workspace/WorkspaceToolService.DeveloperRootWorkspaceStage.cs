@@ -111,7 +111,29 @@ public sealed partial class WorkspaceToolService
         DemandLinuxDescriptorPath(named, path);
         if (!bytes.AsSpan().SequenceEqual(readback))
             throw new IOException("Complete exact workspace readback differs; preserve the staged record.");
-        return new(workspaceId, Convert.ToHexString(SHA256.HashData(readback)).ToLowerInvariant());
+        return new(workspaceId, Convert.ToHexString(SHA256.HashData(readback)).ToLowerInvariant(), VerifyFreshAsync);
+
+        async Task VerifyFreshAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var reopenedRoot = new OriginalLinuxPathLease(ancestor);
+            using var reopenedParent = reopenedRoot.OpenDirectory(directory);
+            if (!ReadLinuxIdentity(reopenedParent).SameFile(parentIdentity))
+                throw new IOException("The actual hidden workspace parent was replaced before readback.");
+            using var reopenedHandle = OpenLinuxAt(reopenedParent, leaf, LinuxCloseOnExec | LinuxNonBlocking);
+            CheckCommitted(ReadLinuxIdentity(reopenedHandle));
+            using var reopened = new FileStream(reopenedHandle, FileAccess.Read, 16 * 1024, isAsync: false);
+            var observed = new byte[bytes.Length];
+            await reopened.ReadExactlyAsync(observed.AsMemory(), ct).ConfigureAwait(false);
+            using var currentName = OpenLinuxAt(reopenedParent, leaf, LinuxPath | LinuxCloseOnExec);
+            reopenedRoot.DemandCurrent();
+            DemandLinuxDescriptorPath(reopenedParent, directory);
+            DemandLinuxDescriptorPath(currentName, path);
+            CheckCommitted(ReadLinuxIdentity(currentName));
+            CheckCommitted(ReadLinuxIdentity(reopenedHandle));
+            if (!observed.AsSpan().SequenceEqual(bytes))
+                throw new IOException("The exact current hidden workspace bytes changed.");
+        }
 
         void CheckCommitted(LinuxIdentity value)
         {
@@ -121,5 +143,5 @@ public sealed partial class WorkspaceToolService
         }
     }
 
-    internal sealed record OriginalRootWorkspaceNativeStage(Guid WorkspaceId, string DocumentSha256);
+    internal sealed record OriginalRootWorkspaceNativeStage(Guid WorkspaceId, string DocumentSha256, Func<CancellationToken, Task> VerifyFreshAsync);
 }

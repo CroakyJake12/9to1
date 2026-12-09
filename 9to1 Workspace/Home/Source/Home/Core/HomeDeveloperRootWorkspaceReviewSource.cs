@@ -18,12 +18,14 @@ public interface IOriginalRootWorkspaceReviewOwner : IDeveloperProjectOriginalRo
 
 /// <summary>Prepares only the separately reviewed, stage-only workspace intent. No active
 /// workspace writer is registered for this mode; the generic and legacy WRITE routes refuse.</summary>
-internal sealed class HomeDeveloperRootWorkspaceReviewSource : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+internal sealed partial class HomeDeveloperRootWorkspaceReviewSource : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
 {
     internal const string Action = "dev.project.existing-root.stage-workspace";
     internal const string Kind = "dev.project.existing-root.workspace-stage";
     private readonly HomeDeveloperRootOnlyPreparatoryOwner _preparator;
     private readonly HomeResourceOperationBroker _broker;
+    private readonly FileHomeCoreStateStore _store;
+    private readonly HomeLocalProfileIdentity _profiles;
     private readonly Func<IDeveloperProjectOriginalWorkspaceMetadataStore> _configuredStore;
     private readonly ConditionalWeakTable<HomeDeveloperRootOnlyPreparatoryOwner.Attempt, Context> _issued = new();
 
@@ -35,6 +37,7 @@ internal sealed class HomeDeveloperRootWorkspaceReviewSource : IOriginalCanonica
             !permissions.IsBoundToStore(store) || !broker.IsBoundToPermissions(permissions))
             throw new UnauthorizedAccessException("The original Home workspace-stage review requires the configured same actor/store/policy.");
         (_preparator, _broker, _configuredStore) = (preparator, broker, configuredStore);
+        (_store, _profiles) = (store, profiles);
     }
 
     internal sealed class Context(HomeDeveloperRootOnlyPreparatoryOwner.Attempt attempt,

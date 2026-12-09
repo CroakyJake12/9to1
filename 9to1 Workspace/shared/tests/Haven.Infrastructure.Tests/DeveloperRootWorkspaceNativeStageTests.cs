@@ -48,4 +48,34 @@ public sealed class DeveloperRootWorkspaceNativeStageTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+    [Fact]
+    public async Task Late_guard_failure_preserves_uncertain_hidden_stage_and_replaced_inode_is_not_readback()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var root = Directory.CreateTempSubdirectory("9to1-root-workspace-native-late-").FullName;
+        try
+        {
+            var store = Directory.CreateDirectory(Path.Combine(root, "dev-store")).FullName;
+            var pending = Guid.NewGuid();
+            var exact = new byte[] { 1, 2, 3 };
+            var called = 0;
+            var late = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                WorkspaceToolService.StageOriginalRootWorkspaceLinuxAsync(root, store, pending, exact, _ =>
+                    ++called == 3 ? Task.FromException(new UnauthorizedAccessException("Exact late fixture refusal.")) :
+                    Task.CompletedTask, default));
+            Assert.Equal("Exact late fixture refusal.", late.Message);
+            Assert.Equal(exact, await File.ReadAllBytesAsync(Path.Combine(store, "." + pending.ToString("N") + ".root-pending")));
+
+            var owned = Guid.NewGuid();
+            var original = await WorkspaceToolService.StageOriginalRootWorkspaceLinuxAsync(root, store, owned,
+                exact, _ => Task.CompletedTask, default);
+            await original.VerifyFreshAsync(default);
+            var path = Path.Combine(store, "." + owned.ToString("N") + ".root-pending");
+            File.Move(path, path + ".retired-control");
+            await File.WriteAllBytesAsync(path, exact); // same bytes, genuinely different inode
+            await Assert.ThrowsAsync<IOException>(() => original.VerifyFreshAsync(default));
+            Assert.Empty(Directory.GetFiles(store, "*.json"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
 }

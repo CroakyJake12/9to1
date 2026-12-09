@@ -543,9 +543,29 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 Assert.NotEqual(bindRequest.RequestId, workspaceRequest.RequestId);
                 Assert.True((await rig.Home.Permissions.DecideAsync(workspaceRequest.RequestId,
                     approveWorkspace ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline, cancellationToken: token)).Succeeded);
-                Assert.Equal(approveWorkspace, await workspaceReview.SettleOriginalReviewWithoutWorkspaceEffectAsync(proposed, token));
+                var physical = Assert.IsType<WorkspaceToolService>(rig.Graph.GetRequiredService<IWorkspaceToolService>());
+                var writer = physical.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore);
+                var devDirectory = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
+                Directory.CreateDirectory(devDirectory); // isolated pre-existing app-owned metadata parent
+                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-pending");
+                Assert.False(File.Exists(hidden));
+                Assert.Equal(approveWorkspace, await rig.Keep(workspaceReview.RunApprovedOriginalWorkspaceStageAsync(
+                    proposed, () => writer, token)));
+                Assert.Equal(approveWorkspace, File.Exists(hidden));
+                if (approveWorkspace)
+                {
+                    expectedCheckpoint = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(
+                        ready.Intent.SetupId, actor, token));
+                    Assert.Equal(7L, expectedCheckpoint.Revision);
+                    var stage = expectedCheckpoint.Observations[3];
+                    Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, stage.State);
+                    Assert.Equal("dev-original-root-workspace:" + ready.Intent.Steps[3].StepId.ToString("N"), stage.OriginalReceiptReference);
+                    var bytes = await File.ReadAllBytesAsync(hidden, token);
+                    Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant(),
+                        stage.OriginalOutcomeDigest);
+                }
                 Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
-                Assert.Equal(approveWorkspace ? HomePermissionRequestState.Cancelled : HomePermissionRequestState.Denied,
+                Assert.Equal(approveWorkspace ? HomePermissionRequestState.Succeeded : HomePermissionRequestState.Denied,
                     (await rig.Home.Broker.GetAuthorizationAsync(workspaceRequest.RequestId, token)).State);
             }
         }

@@ -46,3 +46,9 @@ public interface IDeveloperProjectOriginalWorkspaceMetadataObservation
     string OriginalCommittedDocument { get; }
     string OriginalDocumentSha256 { get; }
 }
+
+/// <summary>Encoding by the configured Dev owner; it does not grant or perform an effect.</summary>
+public interface IDeveloperProjectOriginalRootWorkspaceDocumentStore : IDeveloperProjectOriginalWorkspaceMetadataStore
+{
+    byte[] EncodeAdmittedOriginalRootWorkspace(DeveloperProjectSetupCheckpoint admitted);
+}

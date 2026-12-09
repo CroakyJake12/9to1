@@ -6,12 +6,12 @@ namespace HavenOS.Home.Core;
 public sealed partial class HomeDeveloperProjectSetupJournal
 {
     // A crash after this commit must not replay workspace creation. There is
-    // intentionally no workspace ACK entry until an exact native issuer retains
-    // the actual original outcome and proves a current independent readback.
-    internal Task<DeveloperProjectSetupCheckpoint> AdmitOriginalRootWorkspaceStageAsync(
+    // no workspace ACK until the actual configured native issuer verifies its own Task and immutable result.
+    internal Task<DeveloperProjectSetupCheckpoint> AdvanceOriginalRootWorkspaceStageAsync(
         HomeDeveloperRootWorkspaceReviewSource.Context context,
         HomeDeveloperRootWorkspaceReviewSource issuer, HomeResourceOperationBroker broker,
-        HomeClaimedResourceAttestation attested, CancellationToken token) => Run(async original =>
+        HomeClaimedResourceAttestation attested, CancellationToken token,
+        HomeDeveloperRootWorkspaceReviewSource.VerifiedWorkspace? retainedWorkspace = null) => Run(async original =>
     {
         var preparation = context.Attempt.Preparation;
         DemandIssuedRootOnlyPreparation(preparation);
@@ -37,18 +37,28 @@ public sealed partial class HomeDeveloperProjectSetupJournal
         var exact = read.State!.Records.SingleOrDefault(item => item.RecordId == id)
             ?? throw new UnauthorizedAccessException("The same original root-only attempt is missing.");
         var before = Decode(exact);
-        if (before.Revision != 5 || before.Intent.Digest() != intent.Digest() ||
+        if (retainedWorkspace is not null && !issuer.IsRetainedVerifiedWorkspace(context, retainedWorkspace))
+            throw new UnauthorizedAccessException("The exact original Home workspace verification receipt is not retained.");
+        var exactVerifiedWorkspace = retainedWorkspace?.Observation;
+        var isAcknowledgement = exactVerifiedWorkspace is not null;
+        if (exactVerifiedWorkspace is not null &&
+            (exactVerifiedWorkspace.OriginalReceiptReference != "dev-original-root-workspace:" + step.StepId.ToString("N") ||
+             exactVerifiedWorkspace.OriginalOutcomeDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)))
+            throw new UnauthorizedAccessException("The approved actual workspace writer did not produce an exact retained receipt.");
+        if (before.Revision != (isAcknowledgement ? 6 : 5) || before.Intent.Digest() != intent.Digest() ||
             before.Observations.Take(3).Any(row => row.State != DeveloperProjectSetupStepState.Acknowledged) ||
             before.Observations[2].OriginalReceiptReference != context.Staged.StagedBindOutcome.OriginalReceiptReference ||
             before.Observations[2].OriginalOutcomeDigest != context.Staged.StagedBindOutcome.OriginalOutcomeDigest ||
-            before.Observations[3].State != DeveloperProjectSetupStepState.NotStarted)
+            before.Observations[3].State != (isAcknowledgement
+                ? DeveloperProjectSetupStepState.Admitted : DeveloperProjectSetupStepState.NotStarted))
             throw new UnauthorizedAccessException("The exact workspace-stage journal preimage diverged; do not retry.");
 
         var next = before with
         {
-            Revision = 6,
+            Revision = before.Revision + 1,
             Observations = before.Observations.SetItem(3, new(step.StepId,
-                DeveloperProjectSetupStepState.Admitted, null, null, null))
+                isAcknowledgement ? DeveloperProjectSetupStepState.Acknowledged : DeveloperProjectSetupStepState.Admitted,
+                exactVerifiedWorkspace?.OriginalReceiptReference, exactVerifiedWorkspace?.OriginalOutcomeDigest, null))
         };
         var payload = JsonSerializer.SerializeToElement(next);
         if (!DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(payload))
