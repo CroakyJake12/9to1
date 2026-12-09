@@ -10,6 +10,15 @@ public sealed record GamesSavedHudPlayDeclaration(string AssetPath, string Asset
     public const string RuntimeManifestPath = ".godot/mono/temp/bin/Debug/9to1-game-hud-runtime.sha256";
     public const int MaximumAssetBytes = 4096;
 
+    internal static bool IsAllowedAsset(string? asset) =>
+        asset?.Split('/') is ["Hud", var name] && name.Length is > 4 and <= 56
+        && name.EndsWith(".cui", StringComparison.Ordinal)
+        && name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    internal static bool IsAllowedRegistration(string? registration) =>
+        registration is { Length: > 0 and <= 64 }
+        && registration.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
     public static bool HasCanonicalOptIn(string savedText) => GodotSceneDocument.HasSavedHudHeader(savedText);
 }
 
@@ -76,12 +85,9 @@ public sealed partial class GodotSceneDocument
         var digest = Literal(Require("HudAssetSha256"));
         var registration = Literal(Require("CapabilityRegistration"));
         var manifest = Literal(Require("RuntimeManifestSha256"));
-        if (asset.Split('/') is not ["Hud", var name] || name.Length is <= 4 or > 56
-            || !name.EndsWith(".cui", StringComparison.Ordinal)
-            || !name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
+        if (!GamesSavedHudPlayDeclaration.IsAllowedAsset(asset)
             || digest.Length != 64 || !digest.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
-            || registration.Length is 0 or > 64
-            || !registration.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
+            || !GamesSavedHudPlayDeclaration.IsAllowedRegistration(registration)
             || manifest != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
             throw new InvalidDataException("The saved CUI HUD needs its exact project asset, named gameplay registration and qualified runtime.");
         return new(asset, digest, registration, manifest);

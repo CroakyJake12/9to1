@@ -2,27 +2,27 @@ namespace Haven.Application.Games;
 
 public sealed partial class GodotSceneDocument
 {
-    // Only called with the validated, single-companion reviewed opt-in. Neither writes nor resolves files.
     public string DraftPreparedStarterHud(GamesSavedHudPlayDeclaration plan)
     {
+        if (plan.CapabilityRegistration != "hud.dismiss" || plan.AssetPath != "Hud/Starter.cui")
+            throw new InvalidDataException("This attachment requires the prepared starter HUD and its saved action.");
+        return DraftReviewedHudAttachment(plan, "StarterGame.cs");
+    }
+
+    // Source codec only, used after the same-root owner has obtained an exact
+    // saved script and compiled registration binding. This is not an execution
+    // capability, write permission or proof the game implements its action.
+    public string DraftReviewedHudAttachment(GamesSavedHudPlayDeclaration plan, string reviewedRootScript)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
         const string nodeName = "NineToOneCuiHud";
         const string resourceId = "9to1_cui_hud";
-        if (plan.CapabilityRegistration != "hud.dismiss" || plan.AssetPath != "Hud/Starter.cui"
+        if (!GamesSavedHudPlayDeclaration.IsAllowedAsset(plan.AssetPath)
+            || !GamesSavedHudPlayDeclaration.IsAllowedRegistration(plan.CapabilityRegistration)
             || plan.AssetSha256.Length != 64 || !plan.AssetSha256.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
-            || plan.RuntimeManifestSha256 != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
-            throw new InvalidDataException("This attachment requires the prepared starter HUD and its saved action.");
-        var scriptResources = _sections.Where(section => section.Kind == "ext_resource"
-            && section.Attributes.GetValueOrDefault("path") == "\"res://StarterGame.cs\""
-            && section.Attributes.GetValueOrDefault("type") == "\"Script\"").ToArray();
-        var roots = _sections.Where(section => section.Kind == "node"
-            && !section.Attributes.ContainsKey("parent")).ToArray();
-        if (scriptResources.Length != 1 || roots.Length != 1
-            || ScalarId(scriptResources[0].Attributes.GetValueOrDefault("id") ?? "") is not { } starterId
-            || _sections.Count(section => section.Kind == "ext_resource"
-                && ScalarId(section.Attributes.GetValueOrDefault("id") ?? "") == starterId) != 1
-            || roots[0].Properties.Count(p => p.Name == "script") != 1
-            || ReferenceId(roots[0].Properties.Single(p => p.Name == "script").RawValue, "ExtResource") != starterId)
-            throw new InvalidDataException("Open the starter scene whose root runs the prepared HUD action.");
+            || plan.RuntimeManifestSha256 != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256
+            || ReadHudRootScript() != reviewedRootScript)
+            throw new InvalidDataException("Choose a saved CUI HUD and the action registered by this scene’s root script.");
         var header = _sections.FirstOrDefault();
         var resourceInsertion = _sections.FirstOrDefault(s => s.Kind is "sub_resource" or "node");
         if (!IsEditable || header?.Kind != "gd_scene" || header.Attributes.GetValueOrDefault("format") != "3"
@@ -62,5 +62,27 @@ public sealed partial class GodotSceneDocument
             || updated.ReadCanonicalSavedHud() != plan)
             throw new InvalidDataException("The scene cannot safely represent the reviewed HUD addition.");
         return replacement;
+    }
+
+    // Resolve the one actual root script from the parsed scene; a resource merely
+    // present in the same document is not the equipped root script.
+    public string ReadHudRootScript()
+    {
+        var roots = _sections.Where(section => section.Kind == "node" && !section.Attributes.ContainsKey("parent")).ToArray();
+        if (!IsEditable || roots.Length != 1 || roots[0].Properties.Where(p => p.Name == "script").ToArray() is not [var script]
+            || ReferenceId(script.RawValue, "ExtResource") is not { } resourceId)
+            throw new InvalidDataException("The scene root has no single saved C# script for the HUD action.");
+        var matching = _sections.Where(section => section.Kind == "ext_resource"
+            && ScalarId(section.Attributes.GetValueOrDefault("id") ?? "") == resourceId).ToArray();
+        if (matching is not [var resource] || resource.Attributes.GetValueOrDefault("type") != "\"Script\""
+            || resource.Attributes.GetValueOrDefault("path") is not { } uri || !uri.StartsWith("\"res://", StringComparison.Ordinal)
+            || !uri.EndsWith("\"", StringComparison.Ordinal))
+            throw new InvalidDataException("The root action script must be an exact project-contained C# source.");
+        var path = uri[7..^1];
+        if (GodotDiagnostics.SafeProjectRelativePath(path) != path || !path.EndsWith(".cs", StringComparison.Ordinal)
+            || path == GamesSavedHudPlayDeclaration.CompanionPath || path.Length > 200
+            || path.Any(character => char.IsControl(character) || character is '"' or '\\'))
+            throw new InvalidDataException("The root action script must be an exact project-contained C# source.");
+        return path;
     }
 }
