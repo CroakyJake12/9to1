@@ -463,6 +463,64 @@ public sealed partial class BrowseNativeOwnershipTests
         Assert.Contains(final.Tabs, tab => tab.Id == tabId);
     }
 
+    [Fact]
+    public async Task Fresh_original_Stacks_read_rebinds_expired_cold_tab_but_preserves_current_unsaved_owner()
+    {
+        const string profile = "private-stacks-fixture";
+        var origin = AppContentAddress.Parse("9to1://dev/stacks/store/folder/project/intent");
+        var file = AppContentAddress.Parse("9to1://dev/stacks-source/project/branch/revision/1/path");
+        var fileId = Guid.NewGuid();
+        var persistence = new TabSessionFixture(new([
+            new(fileId, "Build", file.Value, BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow) { ProfileId = profile }
+        ], fileId));
+        var factory = new StacksRestoreFixtureFactory(file);
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), appContentFactory: factory,
+            homeProfileId: profile, tabSessionPersistence: persistence);
+        Assert.Equal("Reopen this file from Stacks.", chrome.State.SelectedTab.Status);
+        Assert.Null(chrome.ObserveOriginalAppContent(fileId));
+        var source = (await chrome.OpenContentAsync(origin)).SelectedTabId;
+        Assert.NotEqual(fileId, source);
+
+        // A previously stored address, by itself, still cannot claim the owner.
+        await chrome.OpenContentAsync(file, sourceTabId: source);
+        Assert.Equal(1, factory.FileRequests);
+        Assert.Null(chrome.ObserveOriginalAppContent(fileId));
+        await chrome.SelectTabAsync(source);
+
+        bool fresh = true;
+        factory.AuthorizeNext = () => { if (!fresh) return false; fresh = false; return true; };
+        var intent = new BrowseNavigationIntent(source, file, OpenInNewTab: true) { HasPendingOriginalStacksRead = () => fresh };
+        var rebound = await chrome.OpenOriginalContentAsync(intent);
+        Assert.Equal(fileId, rebound.SelectedTabId);
+        Assert.Equal(2, factory.FileRequests);
+        var actual = Assert.IsType<AppFixtureSession>(chrome.ObserveOriginalAppContent(fileId));
+        Assert.False(fresh);
+        actual.Unsaved = true;
+
+        await chrome.SelectTabAsync(source);
+        fresh = true;
+        await chrome.OpenOriginalContentAsync(intent);
+        Assert.Same(actual, chrome.ObserveOriginalAppContent(fileId));
+        Assert.Equal(2, factory.FileRequests);
+        Assert.True(fresh);
+        Assert.Equal(0, actual.CloseCalls);
+        actual.Unsaved = false;
+    }
+
+    private sealed class StacksRestoreFixtureFactory(AppContentAddress file) : IBrowseAppContentFactory
+    {
+        public Func<bool>? AuthorizeNext;
+        public int FileRequests;
+        public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
+        {
+            if (!request.Address.Equals(file)) return new AppFixtureSession(request.Address, null);
+            FileRequests++;
+            if (AuthorizeNext?.Invoke() != true) throw new BrowseStacksRouteReopenRequired(isSourceFile: true);
+            AuthorizeNext = null;
+            return new AppFixtureSession(request.Address, null);
+        }
+    }
+
     private sealed class TabSessionFixture(BrowseTabSessionProjection? projection) : IBrowseTabSessionPersistence
     {
         private BrowseTabSessionProjection? _stored = projection;

@@ -56,7 +56,7 @@ public sealed partial class BrowseNativeWorkspace
             if (!IsReady) throw new ObjectDisposedException(nameof(BrowseNativeWorkspace));
             if (intent.Brief is not null && !IsNavigationBriefSourceCurrent(intent, briefSource))
             { _status = "The original Explore brief changed before opening the app. Return to Explore and choose again."; return; }
-            var result = await Operation(() => _chrome.OpenContentAsync(intent.Address, intent.OpenInNewTab, intent.SourceTabId));
+            var result = await Operation(() => _chrome.OpenOriginalContentAsync(intent));
             if (briefSource is not null) PublishNavigationBrief(intent, briefSource, result);
             if (IsOriginalPublicationCurrent) { ApplySnapshot(_chrome.State); _status = _snapshot.Status; }
         }

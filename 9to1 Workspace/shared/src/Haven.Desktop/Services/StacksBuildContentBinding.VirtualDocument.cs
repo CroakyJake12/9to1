@@ -59,12 +59,17 @@ internal sealed partial class StacksBuildContentBinding
             // bearer token. It cannot open anything without this live window admission.
             var address = AppContentAddress.Parse($"9to1://dev/stacks-source/{identity.ProjectId:D}/{identity.DomainId:D}/{identity.RevisionId:D}/{sequence}/{pathIdentity}");
             var lookup = address.Value;
-            if (_pendingBuildDocuments.Count >= 16 || !_pendingBuildDocuments.TryAdd(lookup, new(address, selected, document, authoring)))
+            var pending = new PendingDocument(address, selected, document, authoring);
+            if (_pendingBuildDocuments.Count >= 16 || !_pendingBuildDocuments.TryAdd(lookup, pending))
                 return "Finish the existing Build openings before trying again.";
             var queued = false;
             try
             {
-                var transition = _queueOriginal(new(originatingTab.TabId, address, OpenInNewTab: true), originalSettlement);
+                var transition = _queueOriginal(new(originatingTab.TabId, address, OpenInNewTab: true)
+                {
+                    HasPendingOriginalStacksRead = () => !document.OriginalRevocation.IsCancellationRequested &&
+                        _pendingBuildDocuments.TryGetValue(lookup, out var issued) && ReferenceEquals(issued, pending)
+                }, originalSettlement);
                 if (transition is null)
                     return "Finish opening the current tab, then try again.";
                 queued = true;
@@ -98,7 +103,7 @@ internal sealed partial class StacksBuildContentBinding
     }
 
     private sealed class BuildSourceSession(StacksBuildContentBinding owner, BrowseAppContentRequest request,
-        PendingDocument admission) : IBrowseNativeAppContentSession, IBrowseAppUnavailableStatus
+        PendingDocument admission) : IBrowseNativeAppContentSession, IBrowseAppUnavailableStatus, IBrowseOriginalStacksFilePublication
     {
         private readonly object _gate = new();
         private readonly CancellationToken _originalLifetime = admission.Document.OriginalRevocation;
@@ -126,6 +131,7 @@ internal sealed partial class StacksBuildContentBinding
         private bool IsCurrent => owner.Alive && !_originalLifetime.IsCancellationRequested && OriginalClose is null;
         public bool IsPublicationCurrent => IsCurrent && OriginalInitialization?.IsCompletedSuccessfully == true && Volatile.Read(ref _hasDrawableContent) == 1;
         public bool CanRetireOriginalView => OriginalClose?.IsCompletedSuccessfully == true;
+        public bool IsOriginalStacksReadRevoked => _originalLifetime.IsCancellationRequested;
         public Control OriginalNativeView
         {
             get
