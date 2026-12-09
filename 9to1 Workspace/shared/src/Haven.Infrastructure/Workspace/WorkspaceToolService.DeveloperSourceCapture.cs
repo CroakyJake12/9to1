@@ -61,6 +61,7 @@ public sealed partial class WorkspaceToolService
         private readonly HashSet<PhysicalSelection> _issued = [];
         private readonly HashSet<Capture> _captures = [];
         private readonly HashSet<CapturedCreatePin> _createPins = [];
+        private readonly HashSet<CapturedGamesHudPrelude> _hudPreludes = [];
         private bool _retiring;
         private Task? _close;
         private readonly IDeveloperProjectOriginalEditAdmissionSource? _edits;
@@ -458,50 +459,107 @@ public sealed partial class WorkspaceToolService
             catch { return false; }
         }
 
-        // Fixed Games HUD targets only. The existing direct-root CREATE writer and
-        // its generic exact target restrictions are not touched by this observation.
-        public Task ObserveOriginalGamesHudPreludeAbsenceAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
-            CancellationToken token)
+        // Two fixed leaves, no path/handle escape and no byte effect. Files keeps the SAME
+        // lease beneath its exact original review; capture retirement also closes it.
+        public Task<IDeveloperProjectOriginalGamesHudPrelude> HoldOriginalGamesHudPreludeAsync(
+            IDeveloperProjectOriginalExistingSourceCapture sameCapture, CancellationToken token)
         {
             if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical)
-                || !OperatingSystem.IsLinux() || actual.Physical.WindowsRoot is not null)
-                throw new UnauthorizedAccessException("A current, genuinely captured Linux Games project is required.");
-            if (!actual.OriginalFolderPaths.Contains("Hud", StringComparer.Ordinal))
-                throw new UnauthorizedAccessException("The exact existing Hud directory must be captured; no directory may be created.");
-            return Start(actual.Physical, async () =>
+                || !OperatingSystem.IsLinux() || actual.Physical.WindowsRoot is not null
+                || !actual.OriginalFolderPaths.Contains("Hud", StringComparer.Ordinal))
+                throw new UnauthorizedAccessException("A current original Linux capture of the exact Hud parent is required.");
+
+            return Start<IDeveloperProjectOriginalGamesHudPrelude>(actual.Physical, async () =>
             {
                 await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                Invoke(() =>
+                var lease = new CapturedGamesHudPrelude(this, actual);
+                lock (_gate)
                 {
-                    DemandCurrent(actual.Physical);
-                    var project = actual.OriginalExistingProjectRoot;
-                    using var heldRoot = actual.Physical.Root.OpenDirectory(project);
-                    if (!ReadLinuxIdentity(heldRoot).SameFile(actual.Physical.ProjectIdentity))
-                        throw new UnauthorizedAccessException("The original Games project root changed.");
-                    using var hud = OpenLinuxAt(heldRoot, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
-                    var hudIdentity = ReadLinuxIdentity(hud);
-                    if (!hudIdentity.IsDirectory)
-                        throw new UnauthorizedAccessException("The original native Hud parent is not a directory.");
-                    DemandLinuxDescriptorPath(hud, Path.Combine(project, "Hud"));
-                    DemandAbsent(heldRoot, "GameCuiHud.cs");
-                    DemandAbsent(hud, "9to1-game-hud-runtime.sha256");
-                    DemandLinuxDescriptorPath(hud, Path.Combine(project, "Hud"));
-                    if (!ReadLinuxIdentity(hud).SameFile(hudIdentity))
-                        throw new IOException("The observed Games Hud parent changed.");
-                    DemandCurrent(actual.Physical);
-                    return true;
-                });
-                await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
-                return true;
+                    if (_retiring || actual.Physical.Sealed || _hudPreludes.Count >= 128
+                        || _hudPreludes.Any(current => ReferenceEquals(current.Capture, actual)))
+                        throw new UnauthorizedAccessException("The original HUD review is sealed or already holds its parent.");
+                    _hudPreludes.Add(lease);
+                }
+                try
+                {
+                    Invoke(() => { lease.Open(); lease.DemandCurrentPrelude(); return true; });
+                    token.ThrowIfCancellationRequested();
+                    await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
+                    Invoke(() => { lease.DemandCurrentPrelude(); return true; });
+                    return lease;
+                }
+                catch
+                {
+                    await lease.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
             });
+        }
 
-            static void DemandAbsent(SafeFileHandle parent, string leaf)
+        private sealed class CapturedGamesHudPrelude(DeveloperCaptureSource owner, Capture capture)
+            : IDeveloperProjectOriginalGamesHudPrelude
+        {
+            private SafeFileHandle? _root;
+            private SafeFileHandle? _hud;
+            private LinuxIdentity _hudIdentity;
+            internal Capture Capture => capture;
+
+            internal void Open()
+            {
+                lock (owner._gate)
+                {
+                    owner.DemandCurrent(capture.Physical);
+                    _root = capture.Physical.Root.OpenDirectory(capture.OriginalExistingProjectRoot);
+                    if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity))
+                        throw new UnauthorizedAccessException("The original Games project root changed.");
+                    _hud = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                    _hudIdentity = ReadLinuxIdentity(_hud);
+                    if (!_hudIdentity.IsDirectory)
+                        throw new UnauthorizedAccessException("The original native Hud parent is not a directory.");
+                }
+            }
+
+            public void DemandCurrentPrelude()
+            {
+                lock (owner._gate)
+                {
+                    if (owner._retiring || !owner._hudPreludes.Contains(this) || _root is null || _hud is null
+                        || !owner.IsIssuedOriginalCapture(capture, capture.Physical, capture.Logical))
+                        throw new UnauthorizedAccessException("The original registered HUD observation retired.");
+                    var project = capture.OriginalExistingProjectRoot;
+                    owner.DemandCurrent(capture.Physical);
+                    DemandLinuxDescriptorPath(_root, project);
+                    DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
+                    using var currentParent = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                    if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity)
+                        || !ReadLinuxIdentity(_hud).SameFile(_hudIdentity)
+                        || !ReadLinuxIdentity(currentParent).SameFile(_hudIdentity))
+                        throw new UnauthorizedAccessException("The same held Games Hud parent is no longer selected.");
+                    DemandAbsent(_root, "GameCuiHud.cs");
+                    DemandAbsent(_hud, "9to1-game-hud-runtime.sha256");
+                    DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
+                    owner.DemandCurrent(capture.Physical);
+                }
+            }
+
+            private static void DemandAbsent(SafeFileHandle parent, string leaf)
             {
                 try { using var actual = OpenLinuxAt(parent, leaf, LinuxPath | LinuxCloseOnExec); }
                 catch (FileNotFoundException) { return; }
                 // Links, denied access, missing parents and mount changes never become absence.
                 throw new UnauthorizedAccessException("The reviewed Games HUD target already exists; no replacement is authorized.");
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                lock (owner._gate)
+                {
+                    owner._hudPreludes.Remove(this);
+                    try { _hud?.Dispose(); }
+                    finally { _root?.Dispose(); _hud = _root = null; }
+                    return ValueTask.CompletedTask;
+                }
             }
         }
 
@@ -1015,6 +1073,11 @@ public sealed partial class WorkspaceToolService
             lock (_gate) createPins = _createPins.Where(pin => ReferenceEquals(pin.Capture.Physical, actual)).ToArray();
             foreach (var pin in createPins)
                 try { await pin.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) { AddOriginalErrors(errors, null, error); }
+            CapturedGamesHudPrelude[] hudPreludes;
+            lock (_gate) hudPreludes = _hudPreludes.Where(lease => ReferenceEquals(lease.Capture.Physical, actual)).ToArray();
+            foreach (var lease in hudPreludes)
+                try { await lease.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception error) { AddOriginalErrors(errors, null, error); }
             Capture[] captures; lock (_gate) captures = _captures.Where(value => ReferenceEquals(value.Physical, actual)).ToArray();
             foreach (var capture in captures)

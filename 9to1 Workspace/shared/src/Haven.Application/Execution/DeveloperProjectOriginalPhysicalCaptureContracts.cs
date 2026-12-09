@@ -70,6 +70,13 @@ public abstract record DeveloperProjectExactFileReadTargetResult
 }
 public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, UnavailableFile, ChangedFile }
 
+/// <summary>Owned native readback only. The configured Files owner keeps the SAME
+/// original acquisition private; implementing this interface cannot mint a claim.</summary>
+public interface IDeveloperProjectOriginalGamesHudPrelude : IAsyncDisposable
+{
+    void DemandCurrentPrelude();
+}
+
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {
     /// <summary>Uses the SAME configured kernel's existing descriptor engine. A source lacking
@@ -78,11 +85,11 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         Func<IDeveloperOriginalRegisteredProjectSelectionSource> sameSelections,
         IDeveloperProjectOriginalWorkspaceMetadataStore sameConfiguredStore)
         => throw new NotSupportedException("The SAME kernel has no registered-project metadata custody.");
-    /// <summary>Read-only native absence observation of just the fixed Games HUD companion
-    /// and nested manifest. Does not widen generic CREATE, hold a commit pin or write bytes.</summary>
-    Task ObserveOriginalGamesHudPreludeAbsenceAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
-        CancellationToken cancellationToken)
-        => throw new NotSupportedException("The configured native source cannot observe reviewed Games HUD CREATE targets.");
+    /// <summary>Hold the SAME Linux parent descriptors for two fixed HUD leaves. Observes
+    /// absence only; there is no path selection, byte effect, edit pin or grant.</summary>
+    Task<IDeveloperProjectOriginalGamesHudPrelude> HoldOriginalGamesHudPreludeAsync(
+        IDeveloperProjectOriginalExistingSourceCapture sameCapture, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The configured native source cannot observe reviewed Games HUD targets.");
     Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
         string projectRelativePath, CancellationToken cancellationToken)
         => throw new NotSupportedException("The native source cannot verify absent-target CREATE.");

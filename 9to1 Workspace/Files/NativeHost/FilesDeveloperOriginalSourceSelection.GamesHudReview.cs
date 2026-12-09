@@ -25,14 +25,23 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
     {
         private readonly FilesDeveloperOriginalSourceSelection _owner;
         private sealed class Review(GamesHudWriteScopeResolver issuer, Selection selection,
-            IDeveloperProjectOriginalExistingSourceCapture capture, HomeGamesHudAttachmentIntent intent, ResourceScope scope)
-            : IOriginalCanonicalWriteContext
+            IDeveloperProjectOriginalExistingSourceCapture capture, HomeGamesHudAttachmentIntent intent, ResourceScope scope,
+            IDeveloperProjectOriginalGamesHudPrelude prelude)
+            : IOriginalCanonicalWriteContext, IAsyncDisposable
         {
             internal GamesHudWriteScopeResolver Issuer { get; } = issuer;
             internal Selection Source { get; } = selection;
             internal IDeveloperProjectOriginalExistingSourceCapture Capture { get; } = capture;
             internal HomeGamesHudAttachmentIntent Intent { get; } = intent;
+            internal IDeveloperProjectOriginalGamesHudPrelude Prelude { get; } = prelude;
+            private int _retired;
+            internal bool Retired => Volatile.Read(ref _retired) != 0;
             public ResourceScope OriginalScope { get; } = scope;
+            public ValueTask DisposeAsync()
+            {
+                Interlocked.Exchange(ref _retired, 1);
+                return Prelude.DisposeAsync();
+            }
         }
         internal GamesHudWriteScopeResolver(FilesDeveloperOriginalSourceSelection owner) => _owner = owner;
         public string ResourceKind => HomeGamesHudAttachmentIntent.RequiredResourceKind;
@@ -43,8 +52,27 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         {
             var original = _owner.Require(selection);
             DemandBoundFootprint(original, capture, intent);
-            await RevalidateAsync(original, capture, intent, sources, token).ConfigureAwait(false);
-            return new Review(this, original, capture, intent, intent.DescribeHomeScope());
+            IDeveloperProjectOriginalGamesHudPrelude? prelude = null;
+            try
+            {
+                await _owner.RevalidateBody(original, original.Workspace.Actor, sources, token).ConfigureAwait(false);
+                await _owner.RevalidateRegisteredCaptureAsync(original, capture, sources, token).ConfigureAwait(false);
+                var held = await sources.ObserveProduct(
+                    () => _owner._physical.HoldOriginalGamesHudPreludeAsync(capture, token),
+                    actual => prelude = actual).ConfigureAwait(false);
+                await RevalidateAsync(original, capture, intent, held, sources, token).ConfigureAwait(false);
+                return new Review(this, original, capture, intent, intent.DescribeHomeScope(), held);
+            }
+            catch (Exception error)
+            {
+                if (prelude is not null)
+                {
+                    var held = prelude;
+                    try { await sources.ObserveVoid(() => held.DisposeAsync().AsTask()).ConfigureAwait(false); }
+                    catch (Exception cleanup) { throw new AggregateException(error, cleanup); }
+                }
+                throw;
+            }
         });
 
         public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
@@ -54,7 +82,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
             string actionId, ResourceScope scope)
         {
-            if (context is not Review review || !ReferenceEquals(review.Issuer, this)
+            if (context is not Review review || review.Retired || !ReferenceEquals(review.Issuer, this)
                 || actionId != HomeGamesHudAttachmentIntent.HomeAction || scope != review.OriginalScope
                 || actor != review.Source.Workspace.Actor || review.Intent.ExpiresAtUtc <= DateTimeOffset.UtcNow
                 || !_owner.IsIssuedOriginal(review.Source) || !_owner.IsIssuedOriginal(review.Capture))
@@ -72,24 +100,31 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             {
                 await _owner.Start(async sources =>
                 {
-                    await RevalidateAsync(review.Source, review.Capture, review.Intent, sources, token).ConfigureAwait(false);
+                    await RevalidateAsync(review.Source, review.Capture, review.Intent, review.Prelude, sources, token).ConfigureAwait(false);
                     return true;
                 }).ConfigureAwait(false);
                 return Decision(IsIssuedOriginalWrite(context, actor, actionId, scope), actor, scope);
             }
-            catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidDataException or NotSupportedException)
+            catch (Exception error) when (IsExpectedRefusal(error))
             { return Decision(false, actor, scope); }
+
+            static bool IsExpectedRefusal(Exception cause) =>
+                cause is UnauthorizedAccessException or IOException or InvalidDataException or NotSupportedException
+                || cause is AggregateException collection && collection.InnerExceptions.Count != 0
+                    && collection.InnerExceptions.All(IsExpectedRefusal);
         }
 
         private async Task RevalidateAsync(Selection original, IDeveloperProjectOriginalExistingSourceCapture capture,
-            HomeGamesHudAttachmentIntent intent, FilesOriginalReadSourceScope sources, CancellationToken token)
+            HomeGamesHudAttachmentIntent intent, IDeveloperProjectOriginalGamesHudPrelude prelude,
+            FilesOriginalReadSourceScope sources, CancellationToken token)
         {
             DemandBoundFootprint(original, capture, intent);
             await _owner.RevalidateBody(original, original.Workspace.Actor, sources, token).ConfigureAwait(false);
             await _owner.RevalidateRegisteredCaptureAsync(original, capture, sources, token).ConfigureAwait(false);
-            await sources.ObserveVoid(() => _owner._physical.ObserveOriginalGamesHudPreludeAbsenceAsync(capture, token)).ConfigureAwait(false);
+            sources.Invoke(() => { prelude.DemandCurrentPrelude(); return true; });
             await _owner.RevalidateBody(original, original.Workspace.Actor, sources, token).ConfigureAwait(false);
             DemandBoundFootprint(original, capture, intent);
+            sources.Invoke(() => { prelude.DemandCurrentPrelude(); return true; });
         }
 
         private void DemandBoundFootprint(Selection original, IDeveloperProjectOriginalExistingSourceCapture capture,

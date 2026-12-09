@@ -937,6 +937,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False((await owner.EvaluateAsync(actor, HomeGamesHudAttachmentIntent.HomeAction,
             intent.DescribeHomeScope(), rig.Token)).Allowed);
         var original = await rig.Keep(owner.ObserveExactReviewAsync(source.Selection, source.Capture, intent, rig.Token));
+        await using var heldLifetime = Assert.IsAssignableFrom<IAsyncDisposable>(original);
         Assert.False(owner.IsIssuedOriginalWrite(new SelfReportedHudWrite(original.OriginalScope), actor,
             HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope));
         Assert.False(owner.IsIssuedOriginalWrite(original, actor,
@@ -952,6 +953,21 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
             HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
         Assert.Equal("synthetic existing target", await File.ReadAllTextAsync(manifest, rig.Token));
+        Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
+        File.Delete(manifest);
+        var heldParent = Path.Combine(project, "Hud");
+        var oldParent = Path.Combine(project, "original-hud");
+        Directory.Move(heldParent, oldParent);
+        Directory.CreateDirectory(heldParent);
+        await File.WriteAllTextAsync(Path.Combine(heldParent, "Starter.cui"), hud, rig.Token);
+        // An identically spelled new parent with matching input bytes and two absent
+        // targets does not make the original lease current again.
+        Assert.False((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
+            HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
+        await heldLifetime.DisposeAsync();
+        Assert.False(owner.IsIssuedOriginalWrite(original, actor,
+            HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope));
+        Assert.False(File.Exists(manifest));
         Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
         Assert.DoesNotContain(rig.Decisions, request => request.Scope.ActionName == HomeDeveloperProjectEditAdmissionSource.CreateAction);
     }, canonicalSavedProject: true);
