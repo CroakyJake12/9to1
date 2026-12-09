@@ -233,10 +233,12 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
 
     // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
     // does not broaden any installed Home action or use an injected successful decision.
-    private sealed class RootFolderReviewFixtureResolver(bool bindsDirectory = false) : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+    private sealed class RootFolderReviewFixtureResolver(bool bindsDirectory = false, bool stagesWorkspace = false)
+        : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
     {
         internal IOriginalCanonicalWriteResolver? Owner { get; set; }
-        public string ResourceKind => bindsDirectory ? HomeDeveloperRootBindingReviewSource.Kind : HomeDeveloperRootFolderReviewSource.Kind;
+        public string ResourceKind => stagesWorkspace ? HomeDeveloperRootWorkspaceReviewSource.Kind :
+            bindsDirectory ? HomeDeveloperRootBindingReviewSource.Kind : HomeDeveloperRootFolderReviewSource.Kind;
         public HomePermissionActionPolicy? TryGet(string appId, string actionId) => (Owner as IHomeActionPolicySource)?.TryGet(appId, actionId);
         public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
             ResourceScope scope, CancellationToken token) => Owner?.EvaluateAsync(actor, actionId, scope, token)
@@ -252,22 +254,25 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
-    [InlineData(false, false, null, 0)]
-    [InlineData(true, true, null, 0)]
-    [InlineData(true, false, false, 0)]
-    [InlineData(true, false, true, 0)]
-    [InlineData(true, false, null, 0)]
-    [InlineData(true, false, true, 4)]
-    [InlineData(true, false, true, 5)]
-    [InlineData(true, false, true, -4)]
+    [InlineData(false, false, null, 0, false)]
+    [InlineData(true, true, null, 0, false)]
+    [InlineData(true, false, false, 0, false)]
+    [InlineData(true, false, true, 0, false)]
+    [InlineData(true, false, true, 0, true)]
+    [InlineData(true, false, null, 0, false)]
+    [InlineData(true, false, true, 4, false)]
+    [InlineData(true, false, true, 5, false)]
+    [InlineData(true, false, true, -4, false)]
     public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(
-        bool approveFolderStep, bool stopAfterAdmission, bool? approveDirectoryBinding, int bindFaultRevision)
+        bool approveFolderStep, bool stopAfterAdmission, bool? approveDirectoryBinding, int bindFaultRevision, bool approveWorkspace)
     {
         var deferred = new RootFolderReviewFixtureResolver();
         var deferredBinding = new RootFolderReviewFixtureResolver(bindsDirectory: true);
+        var deferredWorkspace = new RootFolderReviewFixtureResolver(stagesWorkspace: true);
         var fault = bindFaultRevision == 0 ? null : new OriginalBindingPersistedFault(bindFaultRevision);
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
-            enableActualProjectSetup: true, rootFolderReview: deferred, rootBindingReview: deferredBinding, persistedObserver: fault);
+            enableActualProjectSetup: true, rootFolderReview: deferred, rootBindingReview: deferredBinding,
+            persistedObserver: fault, rootWorkspaceReview: deferredWorkspace);
         var token = rig.Token;
         var directory = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "unregistered-project")).FullName;
         for (var index = 0; index < 104; index++)
@@ -520,6 +525,29 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 Assert.Equal(bind.Observation.FolderRevision, staged.FolderRevision.Value);
             }
             else Assert.Equal(mappingBefore, await File.ReadAllBytesAsync(rig.SavedRegistryPath, token));
+            if (approveDirectoryBinding == true && bindFaultRevision == 0)
+            {
+                var workspaceReview = new HomeDeveloperRootWorkspaceReviewSource(preparator, rig.Home.StateStore, rig.Home.Profiles,
+                    rig.Home.Permissions, rig.Home.Broker, () => rig.SavedStore);
+                deferredWorkspace.Owner = workspaceReview;
+                var proposed = await workspaceReview.PrepareOriginalAsync(actualAttempt, rig.SavedStore, token);
+                Assert.Equal(ready.Intent.Steps[3].StepId.ToString("N"), proposed.OriginalScope.Id);
+                Assert.Equal(expectedCheckpoint.Observations[2].OriginalOutcomeDigest,
+                    proposed.Staged.StagedBindOutcome.OriginalOutcomeDigest);
+                Assert.False((await workspaceReview.EvaluateAsync(actor, HomeDeveloperRootWorkspaceReviewSource.Action,
+                    proposed.OriginalScope, token)).Allowed);
+                Assert.False((await workspaceReview.EvaluateOriginalWriteAsync(proposed, actor,
+                    HomeDeveloperRootBindingReviewSource.Action, proposed.OriginalScope, token)).Allowed);
+                var workspaceRequest = await workspaceReview.RequestOriginalReviewAsync(proposed, token);
+                Assert.Equal(HomePermissionRequestState.PendingApproval, workspaceRequest.State);
+                Assert.NotEqual(bindRequest.RequestId, workspaceRequest.RequestId);
+                Assert.True((await rig.Home.Permissions.DecideAsync(workspaceRequest.RequestId,
+                    approveWorkspace ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline, cancellationToken: token)).Succeeded);
+                Assert.Equal(approveWorkspace, await workspaceReview.SettleOriginalReviewWithoutWorkspaceEffectAsync(proposed, token));
+                Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
+                Assert.Equal(approveWorkspace ? HomePermissionRequestState.Cancelled : HomePermissionRequestState.Denied,
+                    (await rig.Home.Broker.GetAuthorizationAsync(workspaceRequest.RequestId, token)).State);
+            }
         }
         var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
         Assert.Equal(approveFolderStep && !stopAfterAdmission, item.IsSuccess);
@@ -2495,7 +2523,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             Func<string, CancellationToken, Task>? presentManualReview = null,
             RootFolderReviewFixtureResolver? rootFolderReview = null,
             RootFolderReviewFixtureResolver? rootBindingReview = null,
-            IHomePersistedWriteObserver? persistedObserver = null)
+            IHomePersistedWriteObserver? persistedObserver = null,
+            RootFolderReviewFixtureResolver? rootWorkspaceReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2541,6 +2570,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 {
                     resolvers.Add(rootBindingReview);
                     policies.Add(rootBindingReview);
+                }
+                if (rootWorkspaceReview is not null)
+                {
+                    resolvers.Add(rootWorkspaceReview);
+                    policies.Add(rootWorkspaceReview);
                 }
                 var homeStatePath = Path.Combine(homeRoot, "state.json");
                 var homeState = persistedObserver is null ? new FileHomeCoreStateStore(homeStatePath)
