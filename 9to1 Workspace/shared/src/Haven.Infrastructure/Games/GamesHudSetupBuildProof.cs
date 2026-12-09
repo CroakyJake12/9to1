@@ -175,10 +175,19 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
         var syntax = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var classes = syntax.DescendantNodes().OfType<ClassDeclarationSyntax>()
             .Where(type => type.Identifier.ValueText == className).Take(2).ToArray();
-        if (classes is not [var type]
-            || type.Members.OfType<MethodDeclarationSyntax>().Count(method => method.Identifier.ValueText == "TryGetHudCapability"
-                && method.DescendantNodes().OfType<LiteralExpressionSyntax>().Any(literal =>
-                    literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.ValueText == action)) != 1)
+        if (classes is not [var type])
+            throw new InvalidDataException("The saved C# script must declare the scene action’s one root class.");
+        var constants = type.Members.OfType<FieldDeclarationSyntax>()
+            .Where(field => field.Modifiers.Any(token => token.IsKind(SyntaxKind.ConstKeyword))
+                && field.Declaration.Type.ToString() == "string")
+            .SelectMany(field => field.Declaration.Variables)
+            .Where(variable => variable.Initializer?.Value is LiteralExpressionSyntax literal
+                && literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.ValueText == action)
+            .Select(variable => variable.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        if (type.Members.OfType<MethodDeclarationSyntax>().Count(method => method.Identifier.ValueText == "TryGetHudCapability"
+            && (method.DescendantNodes().OfType<LiteralExpressionSyntax>().Any(literal =>
+                    literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.ValueText == action)
+                || method.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => constants.Contains(id.Identifier.ValueText)))) != 1)
             throw new InvalidDataException("Enter a named action explicitly registered by TryGetHudCapability in the scene’s saved C# script.");
     }
 
