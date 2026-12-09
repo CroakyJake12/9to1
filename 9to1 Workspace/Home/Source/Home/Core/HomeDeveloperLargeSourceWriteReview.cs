@@ -71,6 +71,8 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
     {
         if (context is not Context actual || !IsIssuedOriginalWrite(actual, actor, actionId, scope))
             return Decision(actor, scope, false);
+        try { await DemandCurrentFileVersionAsync(actual.Exact, token).ConfigureAwait(false); }
+        catch (DeveloperOriginalLargeSourceChangedException) { return Decision(actor, scope, false); }
         await DemandCurrentAsync(actual, token).ConfigureAwait(false);
         return Decision(actor, scope, true);
     }
@@ -131,8 +133,13 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
             await Task.Delay(750, token).ConfigureAwait(false);
         }
 
-        var capability = await broker.BeginExecutionCapabilityAsync(request.RequestId, arguments, token).ConfigureAwait(false)
-            ?? throw new UnauthorizedAccessException("The exact section-write Home capability was not issued.");
+        await DemandCurrentBeforeBeginAsync().ConfigureAwait(false);
+        var capability = await broker.BeginExecutionCapabilityAsync(request.RequestId, arguments, token).ConfigureAwait(false);
+        if (capability is null)
+        {
+            await DemandCurrentBeforeBeginAsync().ConfigureAwait(false);
+            throw new UnauthorizedAccessException("The exact section-write Home capability was not issued.");
+        }
         HomeOriginalLargeSourceWriteEntry? entry = null;
         string? actualDigest = null;
         Exception? failure = null;
@@ -181,6 +188,19 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
         catch (Exception close) when (failure is not null) { throw new AggregateException(failure, close); }
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         return actualDigest;
+
+        async Task DemandCurrentBeforeBeginAsync()
+        {
+            try { await DemandCurrentFileVersionAsync(exact, token).ConfigureAwait(false); }
+            catch (DeveloperOriginalLargeSourceChangedException)
+            {
+                // Terminally retire only this exact still-approved and unclaimed intent
+                // before translating it to an ordinary no-write result.
+                await broker.WithdrawStaleLargeSourceReviewAsync(request.RequestId, actual, arguments,
+                    CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+        }
     }
 
     internal async Task DemandClaimAsync(HomeOriginalLargeSourceWriteEntry entry, HomeClaimedResourceAttestation claim,

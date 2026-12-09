@@ -336,8 +336,9 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             rig.Expect(error);
             Assert.Equal(prefix + external + suffix, await File.ReadAllTextAsync(target, token));
             Assert.Empty(Directory.EnumerateFiles(rig.ProjectRoot, ".haven-section-recovery-*"));
-            Assert.Equal(HomePermissionRequestState.Failed,
-                (await rig.Home.Broker.GetAuthorizationAsync(pending.RequestId, token)).State);
+            var refused = await rig.Home.Broker.GetAuthorizationAsync(pending.RequestId, token);
+            Assert.Equal(HomePermissionRequestState.Cancelled, refused.State);
+            Assert.Equal("DEV_LARGE_SECTION_STALE", refused.Code);
             return;
         }
         await rig.DecideNextAsync(run, HomeDeveloperLargeSourceWriteReview.Action,
