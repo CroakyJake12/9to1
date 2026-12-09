@@ -204,10 +204,32 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         DeveloperProjectDirectoryMetadataResult result) =>
         Assert.Equal(reason, Assert.IsType<DeveloperProjectDirectoryMetadataResult.Refused>(result).Reason);
 
+    // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
+    // does not broaden any installed Home action or use an injected successful decision.
+    private sealed class RootFolderReviewFixtureResolver : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+    {
+        internal HomeDeveloperRootFolderReviewSource? Owner { get; set; }
+        public string ResourceKind => HomeDeveloperRootFolderReviewSource.Kind;
+        public HomePermissionActionPolicy? TryGet(string appId, string actionId) => Owner?.TryGet(appId, actionId);
+        public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
+            ResourceScope scope, CancellationToken token) => Owner?.EvaluateAsync(actor, actionId, scope, token)
+                ?? ValueTask.FromResult(new ResourceAccessDecision(false, "UNAVAILABLE", actor.ActorId,
+                    scope.Revision, actor.OrganisationId));
+        public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
+            string actionId, ResourceScope scope) => Owner?.IsIssuedOriginalWrite(context, actor, actionId, scope) == true;
+        public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actor, string actionId, ResourceScope scope, CancellationToken token) =>
+            Owner?.EvaluateOriginalWriteAsync(context, actor, actionId, scope, token)
+                ?? ValueTask.FromResult(new ResourceAccessDecision(false, "UNAVAILABLE", actor.ActorId,
+                    scope.Revision, actor.OrganisationId));
+    }
+
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration()
     {
-        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
+        var deferred = new RootFolderReviewFixtureResolver();
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
+            enableActualProjectSetup: true, rootFolderReview: deferred);
         var token = rig.Token;
         var directory = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "unregistered-project")).FullName;
         for (var index = 0; index < 104; index++)
@@ -270,6 +292,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
 
         var scopedReview = new HomeDeveloperRootFolderReviewSource(journal,
             rig.Graph.GetRequiredService<HomeResourceOperationBroker>());
+        deferred.Owner = scopedReview;
         var context = await rig.Keep(scopedReview.PrepareOriginalAsync(ready, original, token));
         Assert.Equal(DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder, context.Step.Kind);
         Assert.Equal(ready.Intent.Steps[0].StepId.ToString("N"), context.OriginalScope.Id);
@@ -285,6 +308,17 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             HomeDeveloperRootOnlyRegistrationReview.Action, context.OriginalScope, token)).Allowed);
         Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor with { AuthenticationRevision = "other" },
             HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+
+        var requested = await rig.Keep(scopedReview.RequestOriginalHumanReviewAsync(context, token));
+        Assert.Equal(HomePermissionRequestState.PendingApproval, requested.State);
+        var reviewSnapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        var pendingRequest = Assert.Single(reviewSnapshot.PendingRequests,
+            request => request.RequestId == requested.RequestId);
+        Assert.Equal(HomeDeveloperRootFolderReviewSource.Action, pendingRequest.Scope.ActionName);
+        Assert.True(pendingRequest.Policy.RequiresPerActionApproval);
+        Assert.Equal(context.OriginalScope, Assert.Single(pendingRequest.Impact.ResourceBinding!.Scopes));
+        Assert.True((await rig.Home.Permissions.DecideAsync(requested.RequestId, HomeApprovalChoice.Decline,
+            cancellationToken: token)).Succeeded);
         Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
@@ -2188,7 +2222,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         internal static async Task<Rig> CreateWithManualReviewAsync(string? existingTarget = null,
             bool canonicalSavedProject = false, bool registerSavedProject = true, bool bindSavedStore = true,
             string? manualRunCommand = null, bool enableActualProjectSetup = false,
-            Func<string, CancellationToken, Task>? presentManualReview = null)
+            Func<string, CancellationToken, Task>? presentManualReview = null,
+            RootFolderReviewFixtureResolver? rootFolderReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2225,6 +2260,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 if (canonicalSavedProject && bindSavedStore) resolvers.Add(destinationResolver);
                 var policies = new List<IHomeActionPolicySource> { readPolicy, editPolicy, runPolicy };
                 if (setupPolicy is not null) policies.Add(setupPolicy);
+                if (rootFolderReview is not null)
+                {
+                    resolvers.Add(rootFolderReview);
+                    policies.Add(rootFolderReview);
+                }
                 rig._registration = CloudflareLocalDomainRegistration.CreateOriginal(
                     new FileHomeCoreStateStore(Path.Combine(homeRoot, "state.json")), new OperatingSystemPrincipalSource(), new Paths(rig._root),
                     originalResolvers: resolvers, originalPolicies: policies,
