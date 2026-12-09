@@ -129,6 +129,36 @@ public sealed partial class HomeDeveloperProjectSetupJournal
         return acknowledged;
     });
 
+    // Authentic first-step review preflight only. Holding or recovering the row
+    // cannot invoke any old journal step, create a Home claim, or run Files.
+    internal Task ValidateRecordedRootFolderReviewAsync(RootOnlyReviewPreparation preparation,
+        CloudflareOriginalTaskLedger enclosingOriginal, DeveloperProjectSetupStep step,
+        CancellationToken token) => Run(async original =>
+    {
+        DemandIssuedRootOnlyPreparation(preparation);
+        var intent = preparation.Intent;
+        if (intent.Mode != DeveloperProjectSetupMode.RegisterExistingRootOnly ||
+            !ReferenceEquals(intent.Steps[0], step) || step.Kind != DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder ||
+            step.FolderId != intent.ProjectFolderId)
+            throw new UnauthorizedAccessException("Only the same original first root-folder step can be reviewed.");
+        var binding = preparation.Binding;
+        var review = DemandRootOnlyReadinessOwner(binding);
+        await Await(original, () => review.ValidateOriginalAsync(enclosingOriginal, binding, token)).ConfigureAwait(false);
+        await RequireActorAsync(original, intent.OriginalActor, token).ConfigureAwait(false);
+        var read = await Await(original, () => store.ReadAsync(token)).ConfigureAwait(false);
+        if (!read.IsSuccess) throw new StorageFailure(read.Failure!);
+        var record = read.State!.Records.SingleOrDefault(value => value.RecordId == RecordId(intent.OriginalActor, intent.SetupId))
+            ?? throw new UnauthorizedAccessException("Record the original root-only attempt before requesting this step.");
+        var checkpoint = Decode(record);
+        if (checkpoint.Revision != 1 || checkpoint.Intent.Digest() != intent.Digest() ||
+            checkpoint.Observations.Any(value => value.State != DeveloperProjectSetupStepState.NotStarted))
+            throw new UnauthorizedAccessException("The exact root-only attempt is not in its original no-effect state.");
+        await Await(original, () => review.ValidateOriginalAsync(enclosingOriginal, binding, token)).ConfigureAwait(false);
+        await RequireActorAsync(original, intent.OriginalActor, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return true;
+    });
+
     private readonly HashSet<Guid> _rootOnlyDurableAttempts = [];
 
     private sealed class RootOnlyAttemptGuard(HomeDeveloperProjectSetupJournal owner, Original original,

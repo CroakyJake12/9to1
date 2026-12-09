@@ -267,6 +267,24 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             Assert.Equal(JsonSerializer.Serialize(checkpoint), JsonSerializer.Serialize(restored));
         }
         finally { await reopened.CloseAndDrainAsync(); }
+
+        var scopedReview = new HomeDeveloperRootFolderReviewSource(journal,
+            rig.Graph.GetRequiredService<HomeResourceOperationBroker>());
+        var context = await rig.Keep(scopedReview.PrepareOriginalAsync(ready, original, token));
+        Assert.Equal(DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder, context.Step.Kind);
+        Assert.Equal(ready.Intent.Steps[0].StepId.ToString("N"), context.OriginalScope.Id);
+        Assert.Equal(ready.Intent.Digest(), context.OriginalScope.Revision);
+        Assert.True((await scopedReview.EvaluateOriginalWriteAsync(context, actor,
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateAsync(actor, HomeDeveloperRootFolderReviewSource.Action,
+            context.OriginalScope, token)).Allowed);
+        var copied = new HomeDeveloperRootFolderReviewSource.Context(scopedReview, ready, original, context.Step);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(copied, actor,
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor,
+            HomeDeveloperRootOnlyRegistrationReview.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor with { AuthenticationRevision = "other" },
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
         Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
