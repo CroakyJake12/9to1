@@ -930,7 +930,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             Assert.Single(rig.Selections.GetOriginalReadScopes(source.Selection)).Revision, "Hud/Starter.cui", Hash(hud),
             "hud.primary", DigestOf('a'), DigestOf('b'), DigestOf('c'), DigestOf('d'), DigestOf('e'),
             DateTimeOffset.UtcNow.AddMinutes(2), GamesHudAttachmentRecoveryShape.ClosedFootprint(
-                "Game.csproj", "scenes/main.tscn", DigestOf('f'), DigestOf('0'), Hash(csproj), DigestOf('1'),
+                "Game.csproj", "scenes/main.tscn", GamesSavedHudPlayDeclaration.CompanionSha256,
+                GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, Hash(csproj), DigestOf('1'),
                 Hash(scene), DigestOf('2')).ToImmutableArray());
         var owner = rig.Selections.GetOriginalGamesHudWriteScopeResolver();
         Assert.Same(owner, rig.Selections.GetOriginalGamesHudWriteScopeResolver());
@@ -944,12 +945,22 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             HomeGamesHudAttachmentIntent.HomeAction, (intent with { ManagedAssemblySha256 = DigestOf('3') }).DescribeHomeScope()));
         Assert.True((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
             HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
+        // A test-only checkpoint shape establishes no authority. The actual
+        // Files owner still reads and checks the genuine Linux targets.
+        var checkpoint = new HomeGamesHudAttachmentCheckpoint(intent, actor, Guid.NewGuid().ToString("N"),
+            original.OriginalScope.Revision, 1, new(0, false));
+        Assert.Equal(GamesHudRecoveryProgress.MatchesRecordedPrefix,
+            await rig.Keep(owner.InspectExactOwnedProgressAsync(original, actor, checkpoint, rig.Token)));
+        Assert.Equal(GamesHudRecoveryProgress.Hold,
+            await rig.Keep(owner.InspectExactOwnedProgressAsync(new SelfReportedHudWrite(original.OriginalScope), actor, checkpoint, rig.Token)));
         var manifest = Path.Combine(project, "Hud", "9to1-game-hud-runtime.sha256");
         Assert.False(File.Exists(manifest));
         Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
         // External conflict in the disposable fixture after the exact observation.
         // The resolver must see it in the same native parent and cannot overwrite it.
         await File.WriteAllTextAsync(manifest, "synthetic existing target", rig.Token);
+        Assert.Equal(GamesHudRecoveryProgress.Hold,
+            await rig.Keep(owner.InspectExactOwnedProgressAsync(original, actor, checkpoint, rig.Token)));
         Assert.False((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
             HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
         Assert.Equal("synthetic existing target", await File.ReadAllTextAsync(manifest, rig.Token));
