@@ -193,7 +193,7 @@ public sealed class SpaceBuilderController
             preview = new(state.SpaceId, revision, state.Draft.Name, state.Draft.Description,
                 state.Draft.Instructions, state.Draft.CapabilityBindings.Count,
                 state.Draft.LayoutDocument?.Nodes.Count ?? 0, state.Draft.LayoutDocument?.Edges.Count ?? 0);
-            return state with { Preview = preview, StatusMessage = preview.Notice };
+            return state with { Preview = preview };
         });
         return preview;
     }

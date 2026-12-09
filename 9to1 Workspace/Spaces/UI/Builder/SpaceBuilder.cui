@@ -282,7 +282,7 @@
           <Button id="space-builder-reload" content="Reload" action="space-builder.reload" Interactive="{Binding builder.canReload}" accessible-name="Reload saved Space Builder configuration" />
         </Container>
         <Container Type="Vertical Stack" IsVisible="{Binding builder.preview.exists}" CellGap="4">
-          <Text text="Configuration preview · no live execution" font-size="16" font-weight="Bold" foreground="{Resource CuiTextBrush}" />
+          <Text text="Configuration preview" font-size="16" font-weight="Bold" foreground="{Resource CuiTextBrush}" />
           <Text text="{Binding builder.preview.name}" foreground="{Resource CuiTextBrush}" />
           <Text text="{Binding builder.preview.description}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Text text="{Binding builder.preview.instructions}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
