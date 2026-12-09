@@ -184,6 +184,9 @@ public sealed partial class ChatSessionToolLoopTests
         var attributed = conversations.Messages.Where(message => message.Role == MessageRole.Assistant)
             .Select(message => message.AgentName ?? "").OrderBy(name => name, StringComparer.Ordinal).ToArray();
         Assert.Equal(["Coder", "Video"], attributed);
+        // Replies that passed relevance classification are stamped relevant for projection.
+        Assert.All(conversations.Messages.Where(message => message.Role == MessageRole.Assistant),
+            message => Assert.Contains("\"relevant\":true", message.MetadataJson, StringComparison.Ordinal));
         Assert.DoesNotContain(conversations.Messages, message => message.AgentName == "Lead");
     }
 

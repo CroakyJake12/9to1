@@ -499,8 +499,10 @@ public sealed class CollaborativeConversation
 
     /// <summary>Eligible recipients for a trigger: directed participants, or everyone when the
     /// user addresses all. Participants who already responded to this exact message are skipped.
-    /// Relevance gating beyond direction is the executor's decline path — membership alone never
-    /// forces a reply.</summary>
+    /// Agent-authored broadcasts (@all) additionally pass through
+    /// <see cref="CollaborativeRelevanceClassifier"/>: only participants with an assignment,
+    /// mention, or topical match are dispatched. Membership alone never forces a reply —
+    /// the executor's decline path still applies to dispatched participants.</summary>
     public IReadOnlyList<string> EligibleRecipients(CollaborativeMessage trigger)
     {
         lock (_gate)
@@ -516,6 +518,15 @@ public sealed class CollaborativeConversation
                 if (trigger.AuthorParticipantId != UserAuthorId
                     && _participants.TryGetValue(trigger.AuthorParticipantId, out var author)
                     && !author.CanMessageAgents)
+                    continue;
+                // Relevance gating beyond directed delivery: an agent broadcasting to all
+                // agents only reaches participants whose assignment, mention, or topical
+                // domain matches the content — user broadcasts and directed messages are
+                // never gated. Skipped participants are simply not dispatched (no decline
+                // is recorded for work that was never relevant to them).
+                if (trigger.AuthorParticipantId != UserAuthorId && trigger.DirectedToAllAgents
+                    && !CollaborativeRelevanceClassifier.Classify(
+                        participant, trigger, AssignmentsFor(participant.ParticipantId)).Relevant)
                     continue;
                 eligible.Add(participant.ParticipantId);
             }

@@ -158,8 +158,11 @@ public sealed partial class ChatSessionService
 
     /// <summary>Runs one participant (text or tool loop). Caller owns serialisation: this
     /// service instance carries single-execution state, so concurrent participant runs must
-    /// be gated by the caller (the turn gate in <see cref="SendCollaborativeAsync"/>).</summary>
-    private async Task<string?> RunCollaborativeParticipantAsync(
+    /// be gated by the caller (the turn gate in <see cref="SendCollaborativeAsync"/>).
+    /// Relevance gating happens first: when the trigger message is in the participant's
+    /// eligible context and <see cref="CollaborativeRelevanceClassifier"/> classifies it
+    /// irrelevant for this participant, the run declines without any model call.</summary>
+    private async Task<(string? Text, bool Relevant)> RunCollaborativeParticipantAsync(
         Conversation conversation, CollaborativeConversation collaboration,
         ModelDescriptor model, EffortLevel effort, GenerationOptions? generationOptions,
         CollaborativeToolContext toolContext, CollaborativeRunRequest request,
@@ -167,6 +170,12 @@ public sealed partial class ChatSessionService
     {
         var participant = collaboration.Participants.Single(
             item => item.ParticipantId == request.ParticipantId);
+        var trigger = request.EligibleContext.LastOrDefault(m => m.MessageId == request.TriggerMessageId);
+        var relevance = trigger is null
+            ? new CollaborativeRelevanceAssessment(true, "trigger-not-in-context", 1)
+            : CollaborativeRelevanceClassifier.Classify(
+                participant, trigger, collaboration.AssignmentsFor(participant.ParticipantId));
+        if (!relevance.Relevant) return (null, false);
         var system = new StringBuilder(participant.Instructions);
         if (request.PrivateNotes.Count > 0)
             system.Append("\nYour private notes (only you can see these):\n")
@@ -193,9 +202,10 @@ public sealed partial class ChatSessionService
             await foreach (var chunk in ollama.StreamChatAsync(ollamaRequest, token).ConfigureAwait(false))
                 reply.Append(chunk);
             var text = reply.ToString().Trim();
-            return text.Length == 0 ? null : text;
+            return (text.Length == 0 ? null : text, relevance.Relevant);
         }
-        return await RunToolLoopAsync(messages, offered, system.ToString(), token).ConfigureAwait(false);
+        var toolText = await RunToolLoopAsync(messages, offered, system.ToString(), token).ConfigureAwait(false);
+        return (toolText, relevance.Relevant);
 
         async Task<string?> RunToolLoopAsync(
             IReadOnlyList<OllamaMessage> contextMessages,
@@ -357,12 +367,12 @@ public sealed partial class ChatSessionService
                     var activities = new List<ToolActivity>();
                     try
                     {
-                        var text = await RunCollaborativeParticipantAsync(
+                        var (text, relevant) = await RunCollaborativeParticipantAsync(
                             conversation, collaboration, model, effort, generationOptions,
                             toolContext, request, activities, token).ConfigureAwait(false);
                         lock (activitiesGate)
                             activitiesByParticipant[request.ParticipantId] = activities.ToArray();
-                        return text is { Length: > 0 } ? new CollaborativeReply(text) : null;
+                        return text is { Length: > 0 } ? new CollaborativeReply(text, Relevant: relevant) : null;
                     }
                     finally { sendGate.Release(); }
                 },
@@ -428,7 +438,7 @@ public sealed partial class ChatSessionService
             conversation, model, conversationToolGrant, workspaceRoot, capabilities,
             filePermission, commandPermission, browserPermission, cancellationToken).ConfigureAwait(false);
         var activities = new List<ToolActivity>();
-        var text = await RunCollaborativeParticipantAsync(
+        var (text, _) = await RunCollaborativeParticipantAsync(
             conversation, collaboration, model, effort, generationOptions,
             toolContext, request, activities, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(text))

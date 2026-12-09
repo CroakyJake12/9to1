@@ -173,7 +173,7 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: relevance classification heuristics remain future work. (Persistent
+  Remaining: none outstanding in this area. (Persistent
   store, production factory wiring, roster editing UI, in-turn tool
   execution, single-assignment supervision and multi-step procedure
   sequencing shipped — see follow-ups below; leader absence degrades to
@@ -550,3 +550,22 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   executor integration **3/3** (procedure through the real service: s1 workspace tool
   write completed with evidence, s2 text step completed, both replies persisted
   attributed). Page acceptance unchanged (same 3 pre-existing failures).
+
+## Follow-up verification (relevance classification heuristics)
+
+- `CollaborativeRelevanceClassifier` (pure, deterministic, CPU-only) assesses
+  participant/trigger relevance with ordered explainable rules — assignment,
+  directed, mention (id or display name), user broadcast, then topical token
+  overlap against role/name/instructions/responsibility (stopword-filtered);
+  anything else is irrelevant with score 0. Coordinator dispatch applies it to
+  agent-authored @all broadcasts only (user broadcasts, directed messages and
+  assignments are never gated): non-matching participants are not dispatched
+  at all, which also saves the model call. The chat bridge applies the same
+  classifier before any model/tool execution (irrelevant triggers decline
+  without a call) and stamps passing replies `Relevant` for the
+  Assistant–Assistant visibility projection (previously always false).
+- Tests: coordinator **14/14** (rule-by-rule classifier table incl. topical
+  overlap scoring and stopword-only misses; round-2 agent broadcast dispatches
+  only the topical match); full tool-loop **35/35** (broadcast replies now
+  persist `"relevant":true`); Spaces collaborative+procedure **12/12**
+  unchanged.

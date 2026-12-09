@@ -258,6 +258,67 @@ public sealed class CollaborativeConversationTests
     }
 
     [Fact]
+    public void Relevance_classifier_applies_assignment_direct_menion_broadcast_and_topical_rules()
+    {
+        var finance = CollaborativeParticipant.Create("fin-a", "Finance", "finance", "budget spreadsheets and figures", "mem-fin");
+        var cooking = CollaborativeParticipant.Create("cook-a", "Cook", "cooking", "recipes menus and cooking", "mem-cook");
+        CollaborativeMessage Msg(string author, string content,
+            CollaborativeMessageKind kind = CollaborativeMessageKind.AssistantToAssistant,
+            string[]? directed = null, bool all = false, string? task = null)
+            => new("m1", "c1", author, kind, content, directed ?? [], all, false, 1, TaskId: task);
+
+        var broadcast = Msg("dev-a", "can anyone check the budget spreadsheet figures?", all: true);
+        var financeMatch = CollaborativeRelevanceClassifier.Classify(finance, broadcast);
+        Assert.True(financeMatch.Relevant);
+        Assert.StartsWith("topical-overlap:", financeMatch.Reason, StringComparison.Ordinal);
+        Assert.True(financeMatch.Score > 0);
+        var cookMiss = CollaborativeRelevanceClassifier.Classify(cooking, broadcast);
+        Assert.False(cookMiss.Relevant);
+        Assert.Equal("no-topical-overlap", cookMiss.Reason);
+        Assert.Equal(0, cookMiss.Score);
+
+        Assert.Equal("user-broadcast",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("user", "status everyone?", CollaborativeMessageKind.User, all: true)).Reason);
+        Assert.Equal("directed",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "totally unrelated words", directed: ["cook-a"])).Reason);
+        Assert.Equal("mention",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "@Cook can you look?", all: true)).Reason);
+        Assert.Equal("assignment",
+            CollaborativeRelevanceClassifier.Classify(cooking,
+                Msg("user", "do the task", CollaborativeMessageKind.Assignment, directed: ["cook-a"], task: "t1")).Reason);
+        Assert.Equal("assignment",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "continue please", all: true, task: "t1"),
+                [new CollaborativeAssignmentRecord("t1", "cook-a", "user", "do the task", CollaborativeAssignmentState.Assigned, 1)]).Reason);
+        Assert.False(CollaborativeRelevanceClassifier.Classify(finance, Msg("dev-a", "what is this about?", all: true)).Relevant);
+    }
+
+    [Fact]
+    public async Task Agent_broadcast_dispatch_is_relevance_gated_beyond_direction()
+    {
+        var team = new CollaborativeConversation("team-rel",
+        [
+            CollaborativeParticipant.Create("dev-a", "Dev", "programming", "code reviews and debugging", "mem-dev"),
+            CollaborativeParticipant.Create("video-a", "Video", "video", "video editing renders", "mem-video"),
+            CollaborativeParticipant.Create("quiet-a", "Quiet", "planning", "planning roadmaps", "mem-quiet"),
+        ]);
+        var roundTwoSeen = new List<string>();
+        await team.RunTurnAsync("start", (request, _) =>
+        {
+            if (request.Round == 2) roundTwoSeen.Add(request.ParticipantId);
+            return Task.FromResult<CollaborativeReply?>(request.ParticipantId switch
+            {
+                "dev-a" => new CollaborativeReply("anyone able to render the video edit?", DirectedToAllAgents: true),
+                "video-a" => new CollaborativeReply("rendering now"),
+                _ => new CollaborativeReply("planning thoughts"),
+            });
+        }, directedParticipantIds: ["dev-a"], directedToAllAgents: false);
+
+        // Round 2 is the agent @all broadcast: only the topical match (video) is dispatched;
+        // the planning participant is gated out before any executor call.
+        Assert.Equal(["video-a"], roundTwoSeen);
+    }
+
+    [Fact]
     public async Task Tool_permissions_intersect_instead_of_widening()
     {
         var team = Team();
