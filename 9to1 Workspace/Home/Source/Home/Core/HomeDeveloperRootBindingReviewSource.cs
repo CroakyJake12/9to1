@@ -10,7 +10,7 @@ namespace HavenOS.Home.Core;
 /// the observation does not issue a permit, a binding or an ACK.</summary>
 public sealed record OriginalRootBindingReviewObservation(DeveloperProjectSetupIntent SameIntent, Guid FolderOperationId,
     Guid FolderRevision, DeveloperProjectOriginalStepOutcomeObservation FirstFolderOutcome,
-    DeveloperProjectSetupRootIdentity CurrentRootIdentity);
+    DeveloperProjectSetupRootIdentity CurrentRootIdentity, DeveloperProjectOriginalStepOutcomeObservation NativeRootObservation);
 
 public interface IOriginalRootBindingReviewOwner : IDeveloperProjectOriginalRootRegistrationSelectionSource
 {
@@ -21,10 +21,12 @@ public interface IOriginalRootBindingReviewOwner : IDeveloperProjectOriginalRoot
 
 /// <summary>Individual Home review for the exact future directory binding only; no driver can
 /// execute Files through this review. Normal Build startup does not install this resolver.</summary>
-internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+internal sealed partial class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
 {
     private readonly HomeDeveloperRootOnlyPreparatoryOwner preparator;
     private readonly HomeResourceOperationBroker broker;
+    private readonly FileHomeCoreStateStore _store;
+    private readonly HomeLocalProfileIdentity _profiles;
 
     internal HomeDeveloperRootBindingReviewSource(HomeDeveloperRootOnlyPreparatoryOwner preparator,
         FileHomeCoreStateStore store, HomeLocalProfileIdentity profiles, HomeResourceOperationBroker broker,
@@ -33,7 +35,7 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
         if (!preparator.Journal.IsBoundToRootOnlyHome(store, profiles) ||
             !permissions.IsBoundToStore(store) || !broker.IsBoundToPermissions(permissions))
             throw new UnauthorizedAccessException("The exact root-only Home journal, profile, policy and broker must share the configured store.");
-        (this.preparator, this.broker) = (preparator, broker);
+        (this.preparator, this.broker, _store, _profiles) = (preparator, broker, store, profiles);
     }
     internal const string Action = "dev.project.existing-root.bind-directory";
     internal const string Kind = "dev.project.existing-root.directory-binding";
@@ -91,6 +93,7 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
             intent.OriginalFilesStoreId, intent.OriginalFilesConfigurationDigest, intent.OriginalExistingProjectRoot,
             originalFolderOperation = observed.FolderOperationId, folderRevision = observed.FolderRevision,
             rootIdentity = observed.CurrentRootIdentity, firstFolderOutcome = observed.FirstFolderOutcome,
+            nativeRootObservation = observed.NativeRootObservation,
             originalPlan = intent.Digest()
         });
         var resource = new ResourceScope(Kind, step.StepId.ToString("N"),
@@ -122,7 +125,7 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
         return submitted;
     }
 
-    internal async Task<IAsyncDisposable?> ClaimApprovedReviewAsync(Context context, CancellationToken token)
+    internal async Task<ApprovedBinding?> ClaimApprovedReviewAsync(Context context, CancellationToken token)
     {
         var actor = context.Attempt.Preparation.Intent.OriginalActor;
         if (!IsIssuedOriginalWrite(context, actor, Action, context.OriginalScope) ||
@@ -147,7 +150,7 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
             if (claim.Disposition != HomeResourceClaimDisposition.Claimed || claim.Actor != actor ||
                 attested is null || attested.Actor != actor || attested.Policy != TryGet("dev", Action))
                 throw new UnauthorizedAccessException("No exact, individually approved binding claim was retained.");
-            return new ClaimedWithoutEffect(broker, capability);
+            return new ApprovedBinding(broker, attested, context);
         }
         catch (Exception cause)
         {
@@ -190,7 +193,9 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
         if (observed is null || !ReferenceEquals(observed.SameIntent, intent) || observed.FolderOperationId != intent.Steps[0].StepId ||
             observed.FolderRevision == Guid.Empty || observed.CurrentRootIdentity != intent.OriginalRootIdentity ||
             observed.FirstFolderOutcome.OriginalReceiptReference != durable.Observations[0].OriginalReceiptReference ||
-            observed.FirstFolderOutcome.OriginalOutcomeDigest != durable.Observations[0].OriginalOutcomeDigest)
+            observed.FirstFolderOutcome.OriginalOutcomeDigest != durable.Observations[0].OriginalOutcomeDigest ||
+            observed.NativeRootObservation.OriginalReceiptReference != binding.Observation.RootReadReference ||
+            observed.NativeRootObservation.OriginalOutcomeDigest != binding.Observation.RootReadDigest)
             throw new UnauthorizedAccessException("The real Files committed folder does not match the Home first-step ACK.");
         await binding.Issuer.ValidateOriginalAsync(attempt.Original, binding, token).ConfigureAwait(false);
         return observed;
@@ -206,18 +211,34 @@ internal sealed class HomeDeveloperRootBindingReviewSource : IOriginalCanonicalW
         new(HomePermissionRequestState.Cancelled, "DEV_ROOT_BINDING_NOT_STARTED",
             "The separately approved binding review ended without a Files binding operation.", []), CancellationToken.None);
 
-    private sealed class ClaimedWithoutEffect(HomeResourceOperationBroker broker, HomeResourceExecutionCapability capability)
-        : IAsyncDisposable
+    internal sealed class ApprovedBinding(HomeResourceOperationBroker broker,
+        HomeClaimedResourceAttestation attested, Context context) : IAsyncDisposable
     {
         private readonly object _gate = new();
+        private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task? _close;
+        private bool _started;
+        internal Context OriginalContext { get; } = context;
+        internal HomeClaimedResourceAttestation Attestation { get; } = attested;
+
+        internal void BeginEffect()
+        {
+            lock (_gate)
+            {
+                if (_started || _close is not null)
+                    throw new UnauthorizedAccessException("This approved binding was already started or closed.");
+                _started = true;
+            }
+        }
+        internal void FinishEffect() => _settled.TrySetResult();
+
         public ValueTask DisposeAsync()
         {
-            lock (_gate) return new(_close ??= CloseAsync());
+            lock (_gate) return _started ? new(_settled.Task) : new(_close ??= CloseAsync());
         }
         private async Task CloseAsync()
         {
-            var outcome = await CloseNoEffectAsync(broker, capability).ConfigureAwait(false);
+            var outcome = await CloseNoEffectAsync(broker, Attestation.Capability).ConfigureAwait(false);
             if (!outcome.Succeeded) throw new InvalidOperationException("Exact binding's no-effect completion refused: " + outcome.Code);
         }
     }

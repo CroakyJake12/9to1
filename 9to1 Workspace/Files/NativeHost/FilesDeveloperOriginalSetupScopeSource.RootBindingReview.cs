@@ -37,6 +37,7 @@ public sealed partial class FilesDeveloperOriginalSetupScopeSource : IOriginalRo
             .VerifyOriginalRootFolderEffectAsync(original, outer, effect, token)).ConfigureAwait(false);
         if (!ReferenceEquals(raw, effect.ProviderTask)) throw new UnauthorizedAccessException("The raw folder operation changed.");
         DemandOriginalRootFolderCommitCurrent(original, observed);
-        return new OriginalRootBindingReviewObservation(intent, result.Id.Value, revision.Value, actualOutcome, observed.NativeRootIdentity);
+        return new OriginalRootBindingReviewObservation(intent, result.Id.Value, revision.Value, actualOutcome, observed.NativeRootIdentity,
+            new(observed.RootReadReference, observed.RootReadDigest));
     });
 }
