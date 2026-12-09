@@ -300,6 +300,12 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         // Original metadata provenance observes THESE exact bytes before any write. This is
         // an internal finite validation callback, not a grant or a second physical writer.
         observeOriginalSerializedDocument?.Invoke(bytes.AsMemory());
+        await WriteAtomicWorkspaceBytesAsync(path, bytes, true, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WriteAtomicWorkspaceBytesAsync(string path, byte[] bytes, bool overwrite,
+        Func<CancellationToken, Task>? demandBeforePublication, CancellationToken cancellationToken)
+    {
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -310,7 +316,8 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
-            File.Move(temporaryPath, path, overwrite: true);
+            if (demandBeforePublication is not null) await demandBeforePublication(cancellationToken).ConfigureAwait(false);
+            File.Move(temporaryPath, path, overwrite);
         }
         finally
         {
