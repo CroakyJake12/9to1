@@ -153,6 +153,15 @@ public sealed class ManagedProviderDulcheAdapter : IDulcheOriginalProviderAdapte
         ITaskRunProviderContextAuthority? contextAuthority)
         => new(sameActualProvider, originalConfiguredTarget, coordinator, frames, tools, contexts, contextAuthority);
 
+    /// <summary>Same canonical managed adapter over the actual Basalt raw provider. Basalt's
+    /// OpenAI-compatible server is only a loopback transport; coordinator/frame/tool/context
+    /// ownership stays with this adapter exactly as for Strata.</summary>
+    internal static ManagedProviderDulcheAdapter CreateOriginalBasaltProvider(BasaltRawModelProvider sameActualProvider,
+        Uri originalConfiguredTarget, TaskExecutionCoordinator coordinator, ITaskRunOriginalFrameOwner frames,
+        IOriginalDulcheProviderToolSource? tools, IOriginalDulcheProviderContextSource? contexts,
+        ITaskRunProviderContextAuthority? contextAuthority)
+        => new(sameActualProvider, originalConfiguredTarget, coordinator, frames, tools, contexts, contextAuthority);
+
     /// <summary>Observes the SAME actual engine source's initialized model. Generic raw providers
     /// retain UnsupportedCapability; health or a model name never substitutes for engine initialization.</summary>
     public ValueTask<OperationResult<Unit>> LoadModelAsync(DulcheEndpoint endpoint, ModelIdentity model,
