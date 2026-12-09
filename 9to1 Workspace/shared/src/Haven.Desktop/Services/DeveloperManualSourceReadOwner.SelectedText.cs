@@ -8,6 +8,14 @@ namespace Haven.Desktop.Services;
 
 public sealed partial class DeveloperManualSourceReadOwner
 {
+    internal bool CanEditLargeSourceSections => largeTextWrites is not null && capture is IOriginalLargeSourceSectionPublisher;
+
+    internal Task<string?> SaveOriginalLargeSourceSectionAsync(OriginalSelectedText selected, SelectedTextPage exactPage,
+        string edited, Func<string, CancellationToken, Task> presentReview, CancellationToken token) =>
+        CanEditLargeSourceSections && largeTextWrites is { } owner
+            ? selected.SaveReviewedSectionAsync(exactPage, edited, owner, presentReview, token)
+            : throw new InvalidOperationException("This source section cannot be saved in the current editor.");
+
     internal sealed record SelectedTextPage(string Text, long FirstByte, long NextByte, long TotalBytes);
 
     /// <summary>The ordinary editor keeps using complete strings for its draft primitives.

@@ -172,11 +172,18 @@
               <Container Type="Wrap" CellGap="8">
                 <Button action="dev.large-source-previous" content="Previous section" Interactive="{Binding CanReadPreviousSourceSection}" />
                 <Button action="dev.large-source-next" content="Next section" Interactive="{Binding CanReadNextSourceSection}" />
-                <Button action="dev.large-source-close" content="Close read-only file" />
+                <Button action="dev.large-source-close" content="Close file" Interactive="{Binding CanCloseLargeSection}" />
+                <Button action="dev.large-source-edit" content="Edit section" IsVisible="{Binding LargeSectionEditAvailable}" />
+                <Button action="dev.large-source-save" content="Review and save section" IsVisible="{Binding LargeSourceEditing}" Interactive="{Binding CanSaveLargeSection}" />
+                <Button action="dev.large-source-discard" content="Discard section edits" IsVisible="{Binding LargeSourceEditing}" />
                 <Text text="{Binding LargeSourceRange}" foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               </Container>
+              <Text text="{Binding LargeSourceStatus}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
-            <Object Row="1" type="ReadOnlyText" text="{Binding LargeSourceText}" font-family="monospace" accessible-name="Read-only source section" />
+            <Object Row="1" type="ReadOnlyText" text="{Binding LargeSourceText}" font-family="monospace" IsVisible="{Binding LargeSourceReadOnly}" accessible-name="Read-only source section" />
+            <Input Row="1" id="dev-large-section-editor" Type="Text" Value="{Binding LargeSectionDraft}" Multiline="true" font-family="monospace"
+              IsVisible="{Binding LargeSourceEditing}" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+              TextWrapping="NoWrap" accessible-name="Selected source section editor" />
           </Container>
           <Container id="dev-editor-body" IsVisible="{Binding StandardSourceVisible}" Type="Grid" ColumnSizes="{Binding LayoutEditorBodyColumns}" RowSizes="{Binding LayoutEditorBodyRows}" CellGap="0" Row="1">
             <Input id="dev-code-editor" font-family="monospace" min-height="0" min-width="0" accessible-name="Complete source editor" Type="Text" Value="{Binding DraftText}" TextSelection="{Binding EditorTextSelection}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
