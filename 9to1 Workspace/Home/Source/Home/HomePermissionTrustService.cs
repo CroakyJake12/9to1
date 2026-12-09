@@ -850,6 +850,47 @@ public sealed partial class HomePermissionTrustService
         DateTimeOffset now) => state.Audit.Add(new HomePermissionAuditEvent(
             NewId(), null, caller.CallerId, null, null, null, null, null, kind, null, now, [], code, message));
 
+    // Join the real original outcome to the journal in the same durable Home snapshot.
+    // A terminal file checkpoint, app retry, or caller-reported outcome alone cannot permit Play.
+    internal static bool HasExactCompletedGamesHudAudit(HomeCoreStoredState snapshot, HomeGamesHudAttachmentCheckpoint checkpoint)
+    {
+        if (checkpoint is not { Cursor.Terminal: true, ArmedEffect: null } || checkpoint.Receipts.Length != 4)
+            return false;
+        var records = snapshot.Records.Where(item => item.RecordId == StateRecordId).Take(2).ToArray();
+        if (records is not [var record] || record.RecordType != StateRecordType || record.SchemaVersion != StateSchemaVersion
+            || record.Scope != HomeDataScope.DeviceLocal || record.Authority != HomeRecordAuthority.LocalCanonical)
+            return false;
+        PersistedState? state;
+        try { state = record.Payload.Deserialize<PersistedState>(); }
+        catch (JsonException) { return false; }
+        if (state?.Requests is null || state.Audit is null || state.BlockedCallerIds is null) return false;
+        var actor = checkpoint.OriginalActor;
+        var requestId = checkpoint.OriginalRequestId;
+        var scope = checkpoint.Intent.DescribeHomeScope();
+        HomeObjectReference[] objects = [new(scope.Kind, scope.Id)];
+        var found = state.Requests.Where(item => item.RequestId == requestId).Take(2).ToArray();
+        if (found is not [var request] || request.State != HomePermissionRequestState.Succeeded
+            || request.ResultCode != HomeGamesHudAttachmentIntent.CompletedOutcomeCode
+            || request.Caller is not { IsVerified: true } caller || caller.CallerId != actor.ActorId
+            || caller.Origin != actor.ProfileId || caller.IdentityVersion != actor.AuthenticationRevision
+            || state.BlockedCallerIds.Contains(caller.CallerId)
+            || request.Policy is not { RequiresPerActionApproval: true }
+            || request.AppliedGrantId is not null || request.AppliedTrustLevel != HomeTrustLevel.Session
+            || request.Scope is not { TargetAppId: "games", ActionName: HomeGamesHudAttachmentIntent.HomeAction,
+                IncludesAllObjects: false, Objects: { } reviewedObjects } || !reviewedObjects.SequenceEqual(objects)
+            || request.Impact is not { ResourceBinding: { SchemaVersion: 1, Scopes: { } scopes } binding }
+            || binding.OriginalActor != actor || !scopes.SequenceEqual([scope])
+            || request.Impact.ArgumentsDigest != scope.Revision || checkpoint.IntentSha256 != scope.Revision)
+            return false;
+        var completed = state.Audit.Where(item => item.RequestId == requestId
+            && item.Kind == HomePermissionAuditKind.ExecutionCompleted).Take(2).ToArray();
+        return completed is [var outcome] && outcome.CallerId == caller.CallerId && outcome.TargetAppId == "games"
+            && outcome.ActionName == HomeGamesHudAttachmentIntent.HomeAction && outcome.TrustLevel == HomeTrustLevel.Session
+            && outcome.RequestState == HomePermissionRequestState.Succeeded && outcome.ResultCode == request.ResultCode
+            && outcome.ResultMessage == request.ResultMessage && outcome.AffectedObjects is { } affected
+            && affected.SequenceEqual(objects);
+    }
+
     private async Task<PersistedState> LoadAsync(CancellationToken cancellationToken,
         HomeOwnershipOriginalSourceCallbacks? originalSource = null)
     {

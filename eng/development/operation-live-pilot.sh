@@ -39,6 +39,18 @@ if [[ "${1:-}" == verify-assets ]]; then
     [[ $# -eq 3 ]] || { printf >&2 'Usage: %s verify-assets PUBLISH_DIRECTORY FULL_COMMIT\n' "$0"; exit 2; }
     stage=$(realpath -e -- "$2")
     verify_home_cui_assets "$stage" "$3"
+    python3 -B - "$stage" <<'PRIVATE_HUD'
+import sys
+from pathlib import Path
+stage = Path(sys.argv[1])
+assembly = stage / "Haven.Infrastructure.dll"
+stamp = stage / "preview-source-commit.txt"
+# CLI user-string literals are UTF-16 in a stock image. These exact
+# NUL-terminated UTF-8 metadata names exist only for embedded test resources.
+fixture = b"Haven.Infrastructure.Games.HudPrivateFixture.spki\0"
+if stage.name.startswith("hud-generic-fixture-stage-") or (stamp.is_file() and stamp.read_bytes().startswith(b"PRIVATE-GENERIC-HUD-FIXTURE")) or (assembly.is_file() and fixture in assembly.read_bytes()):
+    sys.exit("The private Games HUD fixture authority cannot pass stock preview verification.")
+PRIVATE_HUD
     printf 'Verified three loose Home CUI assets for %.12s.\n' "$3"
     exit 0
 fi

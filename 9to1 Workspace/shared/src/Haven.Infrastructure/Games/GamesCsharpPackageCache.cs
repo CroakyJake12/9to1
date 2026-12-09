@@ -173,11 +173,17 @@ public sealed class GamesCsharpPackageCache
         if (string.IsNullOrWhiteSpace(dotnet) || !Path.IsPathFullyQualified(dotnet) || !File.Exists(dotnet))
             return CsharpPackageSeedResult.NotNeeded;
         var feed = engineExecutable is null ? null : GodotProcessRunner.ManagedPackageFeed(engineExecutable);
-        if (feed is null) return CsharpPackageSeedResult.NotNeeded;
-        var packages = RequiredPackages(feed);
-        if (packages.Count == 0) return CsharpPackageSeedResult.NotNeeded;
         var cache = CacheDirectory();
-        if (cache is null || IsSeeded(cache, packages)) return CsharpPackageSeedResult.NotNeeded;
+        return feed is null || cache is null ? CsharpPackageSeedResult.NotNeeded
+            : await SeedFromFeedAsync(dotnet, feed, cache, targetFramework, progress, token).ConfigureAwait(false);
+    }
+
+    internal async Task<CsharpPackageSeedResult> SeedFromFeedAsync(string dotnet, string feed, string cache,
+        string targetFramework, IProgress<string>? progress, CancellationToken token,
+        IReadOnlyList<CsharpPackage>? heldExactPackages = null)
+    {
+        var packages = heldExactPackages ?? RequiredPackages(feed);
+        if (packages.Count == 0 || IsSeeded(cache, packages)) return CsharpPackageSeedResult.NotNeeded;
         if (!GamesCsharpProjectScaffold.IsTargetFramework(targetFramework)) return CsharpPackageSeedResult.NotNeeded;
         token.ThrowIfCancellationRequested();
         var root = Path.Combine(Path.GetTempPath(), "9to1-csharp-seed-" + Guid.NewGuid().ToString("N"));
