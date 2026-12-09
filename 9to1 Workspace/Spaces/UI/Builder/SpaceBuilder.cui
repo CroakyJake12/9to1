@@ -271,7 +271,7 @@
           </If>
         </Container>
         <Container Type="Wrap" CellGap="8">
-          <Button id="space-builder-preview" content="Preview" action="space-builder.preview" Interactive="{Binding builder.canEdit}" accessible-name="Preview this saved Space draft without running it" />
+          <Button id="space-builder-preview" content="Preview" action="space-builder.preview" Interactive="{Binding builder.canEdit}" accessible-name="Preview the current Space configuration without running or activating it" />
           <Button id="space-builder-validate" content="Validate" action="space-builder.validate" Interactive="{Binding builder.canEdit}" accessible-name="Validate the current Space draft" />
           <If Condition="{Binding builder.canGoBack}">
             <Button id="space-builder-back" content="Back to Spaces" action="space-builder.back" Interactive="{Binding builder.canGoBack}" accessible-name="Back to Spaces" />
