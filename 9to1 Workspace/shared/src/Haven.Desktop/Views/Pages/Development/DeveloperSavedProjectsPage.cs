@@ -776,6 +776,10 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         Func<string, CancellationToken, Task<DeveloperProjectReference>> create, string root, CancellationToken token)
     {
         try { return new(await create(root, token).ConfigureAwait(false), null); }
+        catch (DeveloperManualInitialReadDeclinedException)
+        {
+            return new(null, "Read access wasn’t granted. Build didn’t open or register this project.");
+        }
         catch (DeveloperManualRootRegistrationDeclinedException)
         {
             return new(null, "The project wasn’t registered. Your source files weren’t changed.");

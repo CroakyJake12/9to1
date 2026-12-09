@@ -78,7 +78,9 @@ public sealed partial class App
                 {
                     var sqliteEvidence = CreateOriginalAssistantSqliteEvidence(identity, paths);
                     var miniEvidence = CreateOriginalAssistantMiniComputerCatalogEvidence(identity.Profiles);
-                    files = new(identity.StateStore, identity.Profiles);
+                    files = new(identity.StateStore, identity.Profiles, OperatingSystem.IsLinux()
+                        ? () => _windowsDeveloperJournal ?? throw new InvalidOperationException("The same original desktop Home registration journal is unavailable.")
+                        : null);
                     personalDen = RetainOriginalAssistantPersonalDen(paths, identity.Profiles);
                     // Metadata evidence does not initialise, import or bind a Notes store.
                     return new([files, personalDen, miniEvidence, notesEvidence, spacesEvidence, .. sqliteEvidence], new Dictionary<Type, object>

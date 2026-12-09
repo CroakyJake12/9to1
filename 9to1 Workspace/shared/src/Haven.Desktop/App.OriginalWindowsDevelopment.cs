@@ -32,6 +32,9 @@ public sealed partial class App
     private HomeDeveloperProjectReadAdmissionSource? _windowsDeveloperReads;
     private HomeDeveloperProjectEditAdmissionSource? _windowsDeveloperEdits;
     private HomeDeveloperProjectSetupJournal? _windowsDeveloperJournal;
+    // The shared same-process host retains its historic compatibility name on Linux.
+    private HomeDeveloperNativeRootRegistration? _desktopLinuxRootRegistration;
+    private HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[] _desktopLinuxRootChannels = [];
     private HomeDeveloperProjectSetupPermissionSource? _windowsDeveloperPermissions;
     private FilesDeveloperOriginalSourceSelection? _windowsDeveloperSelections;
     private IDeveloperProjectOriginalPhysicalCaptureSource? _windowsDeveloperPhysical;
@@ -64,6 +67,8 @@ public sealed partial class App
         _windowsManualRunResolver = new(() => _windowsManualRuns
             ?? throw new InvalidOperationException("The SAME Home manual Run owner is not captured."));
         _windowsManualRunPolicy = new();
+        if (OperatingSystem.IsLinux())
+            _desktopLinuxRootChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _desktopLinuxRootRegistration);
         if (!WindowsColdProjectRequested) return;
         _windowsColdProjectResolver = new(() => _windowsColdProjects
             ?? throw new InvalidOperationException("The SAME Windows cold project source is not captured."));
@@ -73,11 +78,11 @@ public sealed partial class App
         _windowsExecutionPolicy = new();
     }
     private ICanonicalResourceAccessResolver[] OriginalWindowsDeveloperResolvers() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!]
-        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!];
+        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxRootChannels]
+        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxRootChannels];
     private IHomeActionPolicySource[] OriginalWindowsDeveloperPolicies() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!]
-        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!];
+        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels]
+        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels];
 
     private void ConfigureOriginalWindowsDeveloperRegistrations(IServiceCollection services)
     {
@@ -117,6 +122,18 @@ public sealed partial class App
                 provider => provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
                 provider => provider.GetRequiredService<HomeDeveloperProjectSetupPermissionSource>(),
                 provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperNativeRootRegistration>(provider =>
+                {
+                    var workspace = provider.GetRequiredService<FileDeveloperWorkspaceStore>();
+                    var files = provider.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+                    var native = provider.GetRequiredService<IWorkspaceToolService>() as WorkspaceToolService
+                        ?? throw new InvalidOperationException("The same original native desktop Build workspace owner is unavailable.");
+                    return new(home, provider.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
+                        provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                        provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(), files, workspace,
+                        native.CreateOriginalRootWorkspaceStageOwner(() => workspace, () => files));
+                });
             // The genuine manual (no-AI) read owner composes the REAL configured Files selection, Home
             // read admission and kernel capture owners registered above; it fails closed when absent.
             services.AddSingleton<DeveloperManualSourceReadOwner>(provider => new(
@@ -189,6 +206,8 @@ public sealed partial class App
             Capture<IDeveloperProjectOriginalPhysicalCaptureSource>(actual => _windowsDeveloperPhysical = actual);
             Capture<FilesDeveloperOriginalSetupScopeSource>(actual => _windowsDeveloperScopes = actual);
             Capture<FilesDeveloperOriginalFolderSetupProducer>(actual => _windowsDeveloperSteps = actual);
+            if (OperatingSystem.IsLinux())
+                Capture<HomeDeveloperNativeRootRegistration>(actual => _desktopLinuxRootRegistration = actual);
             if (WindowsColdProjectRequested)
             {
                 var journal = Capture<SqliteTaskRunColdRecoveryJournal>(_ => { });

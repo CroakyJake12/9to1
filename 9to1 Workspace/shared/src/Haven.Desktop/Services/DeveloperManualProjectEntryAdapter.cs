@@ -192,12 +192,14 @@ public sealed class DeveloperManualProjectEntryAdapter(
         {
             if (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads)
             {
-                read = allowDeclinedRead
+                var ordinaryRootOpen = preflight is null && !isRetry && !allowDeclinedRead;
+                read = allowDeclinedRead || ordinaryRootOpen
                     ? await homeReads.TryAcquireOriginalSelectedProjectReadAsync(selection, token, presentReview).ConfigureAwait(false)
                     : await homeReads.AcquireOriginalAsync(selection, token, presentReview).ConfigureAwait(false);
                 if (read is null)
                 {
                     if (allowDeclinedRead) return null;
+                    if (ordinaryRootOpen) throw new DeveloperManualInitialReadDeclinedException();
                     throw new InvalidOperationException("The required original READ did not return an admission.");
                 }
             }
@@ -559,3 +561,5 @@ public sealed class DeveloperManualAttemptBlockedException : Exception
 }
 
 internal sealed class DeveloperManualRootRegistrationDeclinedException() : Exception("The new Build project was not registered.");
+
+internal sealed class DeveloperManualInitialReadDeclinedException() : Exception("Read access wasn’t granted.");

@@ -13,12 +13,25 @@ public sealed class HomeDeveloperNativeRootRegistration
         IDeveloperProjectOriginalReadSelectionSource selections, IDeveloperProjectOriginalReadAdmissionSource reads,
         IDeveloperProjectOriginalRootRegistrationSelectionSource files, IDeveloperProjectOriginalWorkspaceMetadataStore store,
         IOriginalRootWorkspaceStageOwner writer)
+        : this(home.StateStore, home.Profiles, home.Broker, home.Permissions, journal, selections, reads, files, store, writer) { }
+
+    public HomeDeveloperNativeRootRegistration(HomeNativeWindowsComposition home, HomeDeveloperProjectSetupJournal journal,
+        IDeveloperProjectOriginalReadSelectionSource selections, IDeveloperProjectOriginalReadAdmissionSource reads,
+        IDeveloperProjectOriginalRootRegistrationSelectionSource files, IDeveloperProjectOriginalWorkspaceMetadataStore store,
+        IOriginalRootWorkspaceStageOwner writer)
+        : this(home.StateStore, home.Profiles, home.Broker, home.Permissions, journal, selections, reads, files, store, writer) { }
+
+    private HomeDeveloperNativeRootRegistration(FileHomeCoreStateStore homeState, HomeLocalProfileIdentity profiles,
+        HomeResourceOperationBroker broker, HomePermissionTrustService permissions, HomeDeveloperProjectSetupJournal journal,
+        IDeveloperProjectOriginalReadSelectionSource selections, IDeveloperProjectOriginalReadAdmissionSource reads,
+        IDeveloperProjectOriginalRootRegistrationSelectionSource files, IDeveloperProjectOriginalWorkspaceMetadataStore store,
+        IOriginalRootWorkspaceStageOwner writer)
     {
         if (writer is not IOriginalDeveloperRootPublicationStages finalStages)
             throw new UnauthorizedAccessException("The configured native Build writer cannot hold both stages for publication.");
-        _preparation = new(journal, home.Profiles, selections, reads, files);
-        _stages = new(_preparation, home.StateStore, home.Profiles, home.Broker, home.Permissions, store, writer);
-        _publication = new(_stages, journal, home.Broker, () => finalStages);
+        _preparation = new(journal, profiles, selections, reads, files);
+        _stages = new(_preparation, homeState, profiles, broker, permissions, store, writer);
+        _publication = new(_stages, journal, broker, () => finalStages);
     }
 
     public async Task<DeveloperRootPublication?> RegisterAsync(IDeveloperProjectOriginalRootRegistrationSelection original,
