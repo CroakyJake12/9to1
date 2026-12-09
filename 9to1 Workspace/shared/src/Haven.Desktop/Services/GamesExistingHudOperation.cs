@@ -96,12 +96,45 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
             + "This saves the scene and installs the two HUD support files in this one project. "
             + "It also updates the project’s C# dependencies. It does not start the game.", null,
             "games-hud-" + operationId.ToString("N"), token);
-        if (request.State != HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState.PendingApproval
-            || string.IsNullOrWhiteSpace(request.RequestId)) throw new UnauthorizedAccessException("Home could not open the exact HUD setup review.");
-        await PresentAsync(request.RequestId, token);
-        await demandGamesCurrent(token);
-        var capability = await home.Broker.BeginExecutionCapabilityAsync(request.RequestId, args, token);
-        if (capability is null) return false;
+        if (string.IsNullOrWhiteSpace(request.RequestId))
+            throw new UnauthorizedAccessException("Home could not open the exact HUD setup review.");
+        HomeResourceExecutionCapability? capability = null;
+        Exception? beforeBeginFailure = null;
+        try
+        {
+            if (request.State != HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState.PendingApproval)
+                return false; // No pre-approved or trusted request substitutes for the new exact Accept.
+            if (!await WaitForExactHudApprovalAsync(approval, request.RequestId, actor, intent.ExpiresAtUtc,
+                async current =>
+                {
+                    await demandGamesCurrent(current);
+                    if (!approval.IsBoundToOriginalComposition(home))
+                        throw new UnauthorizedAccessException("The original approval window changed.");
+                }, token))
+                return false;
+            await demandGamesCurrent(token);
+            if (DateTimeOffset.UtcNow >= intent.ExpiresAtUtc || await home.Profiles.GetCurrentAsync(token) != actor)
+                return false;
+            capability = await home.Broker.BeginExecutionCapabilityAsync(request.RequestId, args, token);
+            if (capability is null) return false;
+        }
+        catch (Exception failure) { beforeBeginFailure = failure; throw; }
+        finally
+        {
+            // A closed/declined/expired/stale review must not leave an unused approval behind.
+            // Begin and withdrawal both consume this exact broker binding, never a different one.
+            if (capability is null)
+            {
+                using var withdrawal = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await home.Broker.WithdrawUnstartedGamesHudReviewAsync(request.RequestId, actor, original,
+                        intent, withdrawal.Token);
+                }
+                catch (Exception settlement) when (beforeBeginFailure is not null)
+                { throw new AggregateException("The HUD review and its original Home settlement failed.", beforeBeginFailure, settlement); }
+            }
+        }
         var claimed = await home.Broker.ClaimExecutionObservedAsync(capability, "games",
             HomeGamesHudAttachmentIntent.HomeAction, [scope], args, token);
         if (claimed.Disposition != HomeResourceClaimDisposition.Claimed) return false;
@@ -153,6 +186,30 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
                 throw new UnauthorizedAccessException("The original approval window changed.");
             await approval.OpenOriginalAsync(requestId, current, expectedActor: actor);
         }).GetTask().Unwrap();
+    }
+
+    internal static async Task<bool> WaitForExactHudApprovalAsync(HomeNativeApprovalWindowOwner approval,
+        string requestId, AuthenticatedResourceActor actor, DateTimeOffset expiresAt,
+        Func<CancellationToken, Task> demandCurrent, CancellationToken token)
+    {
+        var remaining = expiresAt - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero) return false;
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+        wait.CancelAfter(remaining);
+        var dispatch = Dispatcher.UIThread.InvokeAsync<Task<Task<HomeNativeApprovalDecisionObservation>>>(async () =>
+        {
+            await demandCurrent(wait.Token);
+            return approval.OpenAndObserveDecisionOriginalAsync(requestId, wait.Token);
+        }, DispatcherPriority.Normal, wait.Token).GetTask();
+        var opening = dispatch.Unwrap();
+        Task<HomeNativeApprovalDecisionObservation> original;
+        try { original = await opening.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (opening.IsCanceled && wait.IsCancellationRequested) { return false; }
+        HomeNativeApprovalDecisionObservation decision;
+        try { decision = await original.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (original.IsCanceled) { return false; }
+        return !wait.IsCancellationRequested && DateTimeOffset.UtcNow < expiresAt &&
+            decision.IsRecordedAcceptFor(requestId, actor);
     }
 
     private async Task<DeveloperResolvedProject> ResolveExistingProjectAsync(string root, CancellationToken token)

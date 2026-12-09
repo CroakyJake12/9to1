@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application;
+using Haven.Desktop.Services;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 using HomeObjectReference = HavenOS.Home.PermissionsTrustNotifications.HomeObjectReference;
@@ -21,6 +22,37 @@ namespace Haven.Desktop.Tests;
 /// Headless interaction is owning component evidence, not installed GNOME/native acceptance.</summary>
 public sealed class HomeNativeApprovalDecisionContinuationTests
 {
+    [AvaloniaFact]
+    public async Task Games_HUD_waits_for_real_exact_accept_and_never_executes_for_decline_or_close()
+    {
+        foreach (var action in new[] { "approval-accept", "approval-decline", "close" })
+        {
+            await using var rig = await Rig.CreateAsync();
+            var request = await rig.RequestAsync(forHud: true);
+            var waiting = GamesExistingHudOperation.WaitForExactHudApprovalAsync(rig.Owner, request.RequestId,
+                rig.Actor, DateTimeOffset.UtcNow.AddMinutes(1), _ => Task.CompletedTask, rig.Token);
+            await rig.Owner.OpenOriginalAsync(request.RequestId, rig.Token);
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(HomePermissionRequestState.PendingApproval,
+                (await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token)).State);
+            if (action == "close")
+                Assert.IsType<Window>(rig.Owner.OriginalWindow).Close();
+            else
+                rig.Click(action);
+
+            Assert.Equal(action == "approval-accept", await waiting.WaitAsync(rig.Token));
+            var terminal = await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token);
+            Assert.Equal(action switch
+            {
+                "approval-accept" => HomePermissionRequestState.Approved,
+                "approval-decline" => HomePermissionRequestState.Denied,
+                _ => HomePermissionRequestState.PendingApproval
+            }, terminal.State);
+            // The actual wait returns information; it never begins an execution.
+            Assert.Empty((await rig.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).Grants);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Opening_and_focusing_pending_Home_never_complete_a_decision_or_grant_execution()
     {
@@ -550,14 +582,16 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         internal HomeCoreRuntime Runtime { get; }
         internal HomeNativeApprovalWindowOwner Owner { get; }
         private AuthenticatedResourceActor _actor = null!;
+        internal AuthenticatedResourceActor Actor => _actor;
         private Rig()
         {
             _deadline.CancelAfter(TimeSpan.FromSeconds(30));
             Directory.CreateDirectory(_root);
             Store = new(new FileHomeCoreStateStore(Path.Combine(_root, "home.json")));
             Profiles = new(Store, Principals);
+            var hudPolicy = new HomeGamesHudAttachmentActionPolicySource();
             Permissions = new(Store, (app, action) => app == "write" && action == "write.file.save"
-                ? new(HomePermissionRisk.Elevated, true, false, true) : null);
+                ? new(HomePermissionRisk.Elevated, true, false, true) : hudPolicy.TryGet(app, action));
             Runtime = new([new HomeCoreStateService(Store), new HomePermissionsCoreService(Permissions, Profiles)]);
             Owner = new(Runtime, Profiles, Permissions);
         }
@@ -573,13 +607,15 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             }
             catch { await rig.DisposeAsync(); throw; }
         }
-        internal async Task<HomePermissionAuthorization> RequestAsync()
+        internal async Task<HomePermissionAuthorization> RequestAsync(bool forHud = false)
         {
-            var target = new HomeObjectReference("files.item", Guid.NewGuid().ToString("D"));
+            var target = new HomeObjectReference(forHud ? HomeGamesHudAttachmentIntent.RequiredResourceKind : "files.item",
+                Guid.NewGuid().ToString("D"));
             var request = await Permissions.AuthorizeAsync(new(null,
                 new(_actor.ActorId, "Original decision-control writer", _actor.ProfileId, _actor.AuthenticationRevision, true),
-                Guid.NewGuid().ToString("N"), new("write", "write.file.save", [target]),
-                new(["files.item"], 1, [target], false, "Save one exact original revision document")), Token);
+                Guid.NewGuid().ToString("N"), new(forHud ? "games" : "write",
+                    forHud ? HomeGamesHudAttachmentIntent.HomeAction : "write.file.save", [target]),
+                new([target.ObjectType], 1, [target], false, "Save one exact original revision document")), Token);
             Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
             return request;
         }

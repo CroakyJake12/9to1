@@ -192,6 +192,33 @@ public sealed class HomeGamesHudAttachmentJournalTests
         public override DateTimeOffset GetUtcNow() => ++Calls >= ExpireAt ? now.AddHours(1) : now;
     }
 
+    [Theory]
+    [InlineData("pending", HomePermissionRequestState.Cancelled)]
+    [InlineData("approved", HomePermissionRequestState.Cancelled)]
+    [InlineData("denied", HomePermissionRequestState.Denied)]
+    public async Task Withdraw_only_the_exact_unstarted_HUD_request_without_replay(string initial, HomePermissionRequestState expected)
+    {
+        await using var rig = await Rig.CreateAsync(publishFixture: true);
+        var scope = HomeGamesHudAttachmentJournal.Scope(rig.Intent);
+        var args = HomeGamesHudAttachmentJournal.Arguments(rig.Intent);
+        var request = await rig.Broker.AuthorizeOriginalWriteForActorAsync(rig.Actor, rig.Observation, "games",
+            HomeGamesHudAttachmentJournal.Action, [scope], args, "Review a disposable HUD request.",
+            null, Guid.NewGuid().ToString("N"), rig.Token);
+        Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
+        if (initial != "pending")
+            Assert.True((await rig.Permission.DecideAsync(request.RequestId,
+                initial == "approved" ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
+                cancellationToken: rig.Token)).Succeeded);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Broker.WithdrawUnstartedGamesHudReviewAsync(
+            request.RequestId, rig.Actor, rig.Observation, rig.Intent with { OperationId = Guid.NewGuid() }, rig.Token));
+        await rig.Broker.WithdrawUnstartedGamesHudReviewAsync(request.RequestId, rig.Actor, rig.Observation, rig.Intent, rig.Token);
+        Assert.Equal(expected, (await rig.Broker.GetAuthorizationAsync(request.RequestId, rig.Token)).State);
+        Assert.Null(await rig.Broker.BeginExecutionCapabilityAsync(request.RequestId, args, rig.Token));
+        Assert.Empty((await rig.Permission.GetSnapshotAsync(cancellationToken: rig.Token)).Grants);
+        Assert.Equal(HomePermissionRequestState.Executing,
+            (await rig.Broker.GetAuthorizationAsync(rig.Capability.RequestId, rig.Token)).State);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         internal readonly string Root = Path.Combine(Path.GetTempPath(), "home-games-hud-journal-" + Guid.NewGuid().ToString("N"));
@@ -205,6 +232,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         internal FileHomeCoreStateStore Store = null!;
         internal HomeLocalProfileIdentity Profiles = null!;
         internal HomeResourceOperationBroker Broker = null!;
+        internal HomePermissionTrustService Permission = null!;
         internal BoundedClock Clock = null!;
         internal readonly Observer Observer = new();
 
@@ -261,7 +289,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
             Assert.Equal(HomeResourceClaimDisposition.Claimed, (await broker.ClaimExecutionObservedAsync(rig.Capability, "games",
                 HomeGamesHudAttachmentJournal.Action, [scope], args, rig.Token)).Disposition);
             rig.Journal = new(state, profiles, broker, permission, rig.Clock);
-            rig.Store = state; rig.Profiles = profiles; rig.Broker = broker;
+            rig.Store = state; rig.Profiles = profiles; rig.Broker = broker; rig.Permission = permission;
             return rig;
         }
 

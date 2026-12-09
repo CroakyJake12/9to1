@@ -22,6 +22,11 @@ public sealed class HomeNativeApprovalDecisionObservation
     public bool DecisionRecorded { get; }
     public string Code { get; }
     public string Message { get; }
+
+    /// <summary>Only the exact actor’s settled, one-time Accept, not trust or an execution grant.</summary>
+    public bool IsRecordedAcceptFor(string requestId, AuthenticatedResourceActor actor) =>
+        RequestId == requestId && Actor == actor && DecisionRecorded &&
+        State == HomePermissionRequestState.Approved && Code == "HOME_PERMISSION_ACCEPTED";
 }
 
 /// <summary>HOME-process-only native review windows over the original owner components.
