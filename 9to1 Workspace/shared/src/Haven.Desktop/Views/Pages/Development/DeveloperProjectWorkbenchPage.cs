@@ -313,7 +313,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     /// so a tab owner can veto retirement instead of silently discarding it. A manual (no-AI)
     /// draft vetoes close until applied, reverted, or its exact latest complete protected
     /// recovery is acknowledged. An older acknowledged snapshot never clears a newer draft.</summary>
-    internal bool HasUnsavedWork { get { lock (_gate) return _pending || IsAutonomousMissionActive || HasUnadoptedRecoveryMerge() ||
+    internal bool HasUnsavedWork { get { lock (_gate) return _pending || HasLargeSectionDraft || IsAutonomousMissionActive || HasUnadoptedRecoveryMerge() ||
         (_sourceTabs.Any(IsTabDirty) || _editor is { IsDirty: true } ||
             (_manual && !StringComparer.Ordinal.Equals(_manualDraftText, _manualDraftBaseline))) &&
         !HasExactProtectedManualRecovery() && !HasExactProtectedTaskRecovery(); } }
@@ -525,6 +525,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "LargeSectionDraft") return TrySetLargeSectionDraft(value);
         if (TrySetAutonomousValue(path, value)) return true;
         if (path is "StageEditTaskId" or "StageEditStageId" or "StageEditCommand" or "StageEditTimeout") return SetBuildStageEditValue(path, value);
         if (path is "RunEditId" or "RunEditCommand" or "RunEditTimeout") return SetRunEditValue(path, value);
@@ -622,6 +623,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
             if (_pending) return false;
             if (IsLargeSourceCommand(command)) return IsLargeSourceActionAvailable(command);
+            if (HasLargeSectionDraft && command is ("dev.open-source" or "dev.select-source-tab" or "dev.open-build-problem" or
+                "dev.open-file-navigation-result" or "dev.open-search-match" or "dev.open-project-entry")) return false;
             if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return CanInspectManualGit();
             if (command == "dev.check-line-endings") return CanInspectLineEndings();
             if (command == "dev.use-lf-endings") return CanUseLineEndings(DeveloperTextLineEndingTarget.Lf);
@@ -1165,7 +1168,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         if (searchSelection is not null) DemandSearchSelection(searchSelection, project);
                         if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                         if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
-                        _largeText = null; _largeTextPage = null; _largeTextStatus = "";
+                        _largeText = null; _largeTextPage = null; _largeSectionDraft = null; _largeTextStatus = "";
                         if (tree is not null) PublishProjectSource(project, tree);
                         StoreSelectedTab();
                         var tab = _sourceTabs.SingleOrDefault(item => StringComparer.Ordinal.Equals(item.Path, path));

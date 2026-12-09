@@ -417,6 +417,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
             "files.stacks.branch-working-edit" when saveStacksBranch => "Save this file to its branch",
             "dev.project.source.edit" => "Save the reviewed source edit",
+            "dev.project.source.edit-section" => "Save this source section",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" or "dev.project.existing-root.activate" => "Register this project in Build",
             "dev.project.existing-root.stage-workspace" => "Prepare the Build project",

@@ -39,7 +39,8 @@ public sealed partial class DeveloperManualSourceReadOwner(
     NativeFilesWorkspaceService files,
     FilesDeveloperOriginalSourceSelection selections,
     IDeveloperProjectOriginalReadAdmissionSource reads,
-    IDeveloperProjectOriginalPhysicalCaptureSource capture)
+    IDeveloperProjectOriginalPhysicalCaptureSource capture,
+    HomeDeveloperLargeSourceWriteReview? largeTextWrites = null)
 {
     private const int MaximumSearchResults = 200;
 
