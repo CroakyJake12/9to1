@@ -25,8 +25,29 @@ python3 qualification_harness.py --phase all --evidence-dir <dir> \
   --server-bin <basalt-release>/bin/basalt \
   --pack <qualification>/Qwen4-35B-A3B-NVFP4.basalt \
   --cuda-lib-dir <extracted-cuda-13>/lib64 \
-  --max-context 8192 --max-running 1
+  --max-context 65536 --max-running 1
 ```
+
+**Owner floor (2026-12-09 follow-up):** `--max-context` is per worker and
+must be ≥ 65,536; the harness refuses smaller values instead of silently
+shrinking context for more workers (queue workers instead). Every slot
+reaches the full per-worker context; the donor-reported elastic KV
+ceiling (pooled tokens) is captured per load by the optimisation driver.
+
+## Optimisation driver (owner follow-up)
+
+`optimisation_driver.py` measures candidate configurations at the
+65536-per-worker floor against the source-built donor binary: decode
+screen (prefill/decode separated), corrected task fixtures, true-parallel
+concurrency, simultaneous near-floor admission, greedy repeat controls,
+and harness quality phases. Each configuration gets its own evidence
+subdirectory with the exact server config, `/props` + `/v1/status`
+summaries, donor log analysis (placed weights, KV ceiling, slots, expert
+hit/draft acceptance) and the computed per-worker guarantee. See
+`candidate-calibration-20261209.json` (validated candidate, **not**
+activated) and
+`docs/development/dulche-basalt-optimisation-handoff-20261209.md`.
+CPU-only checks: `python3 -m unittest discover -s . -v`.
 
 Then drive the comparative benchmark against the same owned server (restart
 through the harness with `--max-running 8` for concurrency levels):

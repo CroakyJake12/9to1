@@ -43,6 +43,7 @@ Usage (qualification host):
   python3 qualification_harness.py --phase smoke --evidence-dir DIR \
       --server-bin .../bin/basalt --pack .../Qwen4-35B-A3B-NVFP4.basalt \
       --cuda-lib-dir .../cuda-13.0.2/lib64 --model-alias Qwen4-35B-A3B
+  --max-context >= 65536   (owner per-worker floor; smaller values are refused)
 """
 
 from __future__ import annotations
@@ -68,6 +69,15 @@ PORT = 18762
 BASE_URL = f"http://127.0.0.1:{PORT}"
 ALLOWLIST_GPU_PROCS = ("gnome-remote-desktop-daemon",)
 MAX_RESTARTS = 4
+# Owner follow-up (2026-12-09): every worker configuration in this lane must
+# guarantee at least 65,536 tokens of context PER WORKER (prompt + output +
+# overhead). The harness refuses any smaller max-context instead of silently
+# shrinking context for more workers; configurations that cannot fit must
+# queue/refuse workers (donor slot admission), never reduce the floor.
+MIN_PER_WORKER_CONTEXT = 65536
+# Config keys the harness owns; extra optimisation keys may not override them.
+RESERVED_MODEL_KEYS = ("model", "alias", "gpu", "kv", "max-context", "max-running", "spec")
+RESERVED_ENGINE_KEYS = ("reproducible",)
 
 
 def now_iso() -> str:
@@ -180,8 +190,31 @@ class ServerOwner:
         self.restarts = 0
         self.start_count = 0
         self.log_path = evidence_dir / "server.log"
+        self._last_start: dict | None = None
 
-    def _config(self, spec_off: bool, max_context: int, max_running: int) -> Path:
+    def _config(self, spec_off: bool, max_context: int, max_running: int,
+                extra_model: dict | None = None, extra_engine: dict | None = None,
+                reproducible: bool = True, kv_pool: bool = True,
+                spec: int | None = None) -> Path:
+        if max_context < MIN_PER_WORKER_CONTEXT:
+            raise ValueError(
+                f"max-context {max_context} is below the owner floor of "
+                f"{MIN_PER_WORKER_CONTEXT} tokens per worker; refusing to configure "
+                "a smaller per-worker context (queue workers instead)")
+        if max_running < 1:
+            raise ValueError(f"max-running must be >= 1, got {max_running}")
+        extra_model = dict(extra_model or {})
+        clash = [k for k in extra_model if k in RESERVED_MODEL_KEYS]
+        if clash:
+            raise ValueError(f"extra_model may not override harness-owned keys: {clash}")
+        extra_engine = dict(extra_engine or {})
+        clash = [k for k in extra_engine if k in RESERVED_ENGINE_KEYS]
+        if clash:
+            raise ValueError(f"extra_engine may not override harness-owned keys: {clash}")
+        if spec_off and spec is not None:
+            raise ValueError("spec_off and spec are mutually exclusive")
+        if spec is not None and not (0 <= spec <= 64):
+            raise ValueError(f"spec window out of range 0..64: {spec}")
         cfg = {
             "version": 2,
             "models": [{
@@ -190,28 +223,48 @@ class ServerOwner:
                 "gpu": "0",
                 # Donor-recommended int8 KV for the 16GB card (docs/models/qwen4-35b-a3b.md);
                 # held constant across every phase so comparisons stay same-precision.
+                # Precision is never lowered for speed in this lane.
                 "kv": "int8",
                 "max-context": max_context,
                 "max-running": max_running,
-                **({"spec": 0} if spec_off else {}),
+                **({"spec": 0} if spec_off else ({} if spec is None else {"spec": spec})),
+                **({} if kv_pool else {"kv-pool": False}),
+                **extra_model,
             }],
             # Donor-documented deterministic mode (docs/configuration/diagnostics.md):
             # fixed-cost decisions make greedy replay bitwise-stable across
             # restarts. Without it, measured-time expert placement varies per
             # load and greedy text can diverge for placement reasons alone.
-            "engine": {"reproducible": True},
+            # Optimisation arms may disable it explicitly (recorded in the
+            # config); that trades repeatability for speed and is measured,
+            # never assumed.
+            "engine": {"reproducible": bool(reproducible), **extra_engine},
             "server": {"host": "127.0.0.1", "port": PORT},
         }
         path = self.evidence_dir / f"basalt_config{'_spec0' if spec_off else ''}.json"
         path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
         return path
 
-    def start(self, spec_off: bool = False, max_context: int = 8192,
-              max_running: int = 1, timeout_s: float = 900.0) -> dict:
+    def start(self, spec_off: bool = False, max_context: int = MIN_PER_WORKER_CONTEXT,
+              max_running: int = 1, timeout_s: float = 900.0,
+              extra_model: dict | None = None, extra_engine: dict | None = None,
+              reproducible: bool = True, kv_pool: bool = True,
+              spec: int | None = None) -> dict:
         if self.explicit_stop:
             raise RuntimeError("explicit user stop is authoritative; refusing restart")
+        if max_context < MIN_PER_WORKER_CONTEXT:
+            raise ValueError(
+                f"max-context {max_context} is below the owner floor of "
+                f"{MIN_PER_WORKER_CONTEXT} tokens per worker; refusing")
         pre = verify_gpu_and_port()  # re-verified before EVERY load
-        cfg = self._config(spec_off, max_context, max_running)
+        cfg = self._config(spec_off, max_context, max_running, extra_model,
+                           extra_engine, reproducible, kv_pool, spec)
+        self._last_start = {
+            "spec_off": spec_off, "max_context": max_context,
+            "max_running": max_running, "timeout_s": timeout_s,
+            "extra_model": extra_model, "extra_engine": extra_engine,
+            "reproducible": reproducible, "kv_pool": kv_pool, "spec": spec,
+        }
         env = dict(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = str(pre["gpu_index"])
         env["HOME"] = str(self.evidence_dir / "server-home")
@@ -256,10 +309,15 @@ class ServerOwner:
             raise RuntimeError("explicit stop authoritative; no restart")
         if self.restarts >= MAX_RESTARTS:
             raise RuntimeError(f"bounded restart exhausted ({MAX_RESTARTS})")
+        # Inherit the last admitted configuration (including the >=65536
+        # per-worker floor and optimisation extras) unless overridden, so a
+        # phase restart can never silently shrink context.
+        merged = dict(self._last_start or {})
+        merged.update(kw)
         self.stop(graceful=True, user_stop=False)
         self.restarts += 1
         time.sleep(min(30, 2 ** self.restarts))
-        return self.start(**kw)
+        return self.start(**merged)
 
     def stop(self, graceful: bool = True, user_stop: bool = True) -> dict:
         # Internal harness restarts pass user_stop=False so the bounded-restart
@@ -437,13 +495,29 @@ def phase_tools(alias):
 
 
 def phase_cancel(alias):
+    # The model may refuse/short-circuit a counting prompt and finish before
+    # the abort timer (observed 2026-12-09 optimisation run: finished in
+    # 2.5s, aborted=False, next request healthy). Retry with a 1s abort
+    # window, at most twice; every attempt is recorded so a completion
+    # before abort is visible, not hidden. Pass still requires an actual
+    # client abort mid-stream plus a healthy next request.
     msgs = [{"role": "user", "content":
-             "Count from 1 to 5000, one number per line, no commentary."}]
-    aborted = chat_stream(msgs, alias, temperature=0.0, max_tokens=4096,
-                          timeout=120, abort_after_s=3.0)
+             "List every integer from 1 to 5000 together with its square, "
+             "one per line, no commentary."}]
+    attempts = []
+    aborted = None
+    for _ in range(2):
+        aborted = chat_stream(msgs, alias, temperature=0.0, max_tokens=8192,
+                              timeout=120, abort_after_s=1.0)
+        attempts.append({"aborted": aborted["aborted"],
+                         "wall_seconds": aborted["wall_seconds"],
+                         "finish_reason": aborted["finish_reason"],
+                         "completion_tokens": aborted["completion_tokens"]})
+        if aborted["aborted"]:
+            break
     after = phase_smoke(alias)
-    return {"aborted_run": aborted, "next_request": after,
-            "pass": aborted["aborted"] and after["pass"]}
+    return {"aborted_run": aborted, "attempts": attempts, "next_request": after,
+            "pass": bool(aborted and aborted["aborted"]) and after["pass"]}
 
 
 def phase_lifecycle(owner, alias):
@@ -475,14 +549,35 @@ def main(argv=None) -> int:
     p.add_argument("--pack", type=Path, default=None)
     p.add_argument("--cuda-lib-dir", type=Path, default=None)
     p.add_argument("--model-alias", default="Qwen4-35B-A3B")
-    p.add_argument("--max-context", type=int, default=8192)
+    p.add_argument("--max-context", type=int, default=MIN_PER_WORKER_CONTEXT,
+                   help="per-worker context; must be >= 65536 (owner floor, enforced)")
     p.add_argument("--max-running", type=int, default=1)
+    p.add_argument("--extra-model-json", default=None,
+                   help="JSON object of extra donor model-entry keys (optimisation arms)")
+    p.add_argument("--extra-engine-json", default=None,
+                   help="JSON object of extra donor engine keys (optimisation arms)")
+    p.add_argument("--no-reproducible", action="store_true",
+                   help="start without donor reproducible mode (measured arm only)")
+    p.add_argument("--kv-pool-off", action="store_true",
+                   help="fixed per-slot KV at max-context (needs --max-running >= 2)")
     p.add_argument("--startup-timeout", type=float, default=900.0)
     p.add_argument("--start-spec-off", action="store_true",
                    help="start the initial load with spec=0 (drafting off)")
     p.add_argument("--benchmark-concurrency", default="1,2,4,8")
     p.add_argument("--benchmark-timeout", type=float, default=600.0)
     args = p.parse_args(argv)
+    if args.max_context < MIN_PER_WORKER_CONTEXT:
+        p.error(f"--max-context {args.max_context} is below the owner floor of "
+                f"{MIN_PER_WORKER_CONTEXT} tokens per worker; refusing (queue workers instead)")
+    try:
+        extra_model = json.loads(args.extra_model_json) if args.extra_model_json else None
+        extra_engine = json.loads(args.extra_engine_json) if args.extra_engine_json else None
+    except json.JSONDecodeError as exc:
+        p.error(f"--extra-*-json must be a JSON object: {exc}")
+    if extra_model is not None and not isinstance(extra_model, dict):
+        p.error("--extra-model-json must be a JSON object")
+    if extra_engine is not None and not isinstance(extra_engine, dict):
+        p.error("--extra-engine-json must be a JSON object")
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     receipt = {
         "schema": "basalt-qualification-harness/1",
@@ -504,7 +599,10 @@ def main(argv=None) -> int:
         try:
             start = owner.start(spec_off=args.start_spec_off, max_context=args.max_context,
                                 max_running=args.max_running,
-                                timeout_s=args.startup_timeout)
+                                timeout_s=args.startup_timeout,
+                                extra_model=extra_model, extra_engine=extra_engine,
+                                reproducible=not args.no_reproducible,
+                                kv_pool=not args.kv_pool_off)
             receipt["phases"]["start"] = {k: v for k, v in start.items()
                                           if k not in ("health",)}
             receipt["phases"]["health"] = start.get("health")

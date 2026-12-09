@@ -60,6 +60,17 @@ tool-call tasks, and a 32K-class long-context needle retrieval (numbered filler 
 embedded note; prompt size is a chars/4 estimate for sizing only — the receipt's
 prompt_tokens are the server-reported measurement).
 
+`fixtures-optimisation.jsonl` (2026-12-09 owner follow-up, originals preserved
+for comparability): corrected arithmetic fixture (the original expected "96";
+200 km / (13/6 h) = 92.31 km/h, and its 512-token cap truncated reasoning),
+measured long-context densities via `chars_per_token` (2.38 for this filler;
+the original classes actually tokenised to 13,497 / 54,757 / 110,065), and a
+~60k-token near-floor needle sized to sit inside a guaranteed 65,536-token
+per-worker window. Note the original driver submits every fixture at every
+concurrency level with a client thread cap — see
+`docs/development/dulche-basalt-optimisation-handoff-20261209.md` for the
+corrected true-parallel protocol in `../basalt-qualification/optimisation_driver.py`.
+
 ## CPU-only self-test
 
 ```sh

@@ -106,13 +106,21 @@ def expand_long_context(fixture: dict) -> dict:
 
     The filler is numbered, distinct lines (realistic log/agent context, and not a single
     repeated string the server prefix cache could collapse to nothing). Token counts here
-    are CHARS/4 estimates for sizing only; the receipt records the server-reported prompt
-    tokens, which are the measured truth.
+    are character estimates for sizing only; the receipt records the server-reported prompt
+    tokens, which are the measured truth. The default estimate is CHARS/4 (the original
+    fixtures' sizing, preserved for comparability: measured actual tokens on the pinned
+    pack ran ~1.65x the nominal class). A fixture may set ``chars_per_token`` to the
+    measured density of this filler (~2.38 chars/token on the pinned pack, from the
+    2026-12-09 qualification receipts) when its ``context_tokens_target`` is meant as
+    actual tokens rather than the nominal class.
     """
     target = fixture.get("context_tokens_target")
     if not target:
         return fixture
-    target_chars = int(target) * 4
+    chars_per_token = fixture.get("chars_per_token", 4)
+    if not isinstance(chars_per_token, (int, float)) or chars_per_token <= 0:
+        raise ValueError(f"fixture {fixture.get('id')!r}: chars_per_token must be positive")
+    target_chars = int(int(target) * chars_per_token)
     needle = fixture.get("needle", "")
     header = fixture.get("context_header", "Agent session log excerpt follows.\n")
     lines = [header]
