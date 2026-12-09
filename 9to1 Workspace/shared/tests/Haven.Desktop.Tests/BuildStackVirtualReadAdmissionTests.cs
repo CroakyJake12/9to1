@@ -346,28 +346,31 @@ public sealed class BuildStackVirtualReadAdmissionTests
                         catch (Exception failure) { ticket.Complete.TrySetException(failure); throw; }
                     }
 
-                    async Task<Button> ButtonAsync(string label, bool enabled = true)
+                    async Task<Button> ButtonAsync(string label, string? actionTag = null)
                     {
                         Button? result = null;
                         await WaitForAsync(() =>
                         {
                             shell.UpdateLayout();
-                            result = shell.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
-                                button.IsEffectivelyVisible && Equals(button.Content, label) && (!enabled || button.IsEnabled));
+                            var matches = shell.GetVisualDescendants().OfType<Button>().Where(button =>
+                                button.IsEffectivelyVisible && Equals(button.Content, label) && button.IsEnabled).ToArray();
+                            if (actionTag is not null && matches.Length > 1)
+                                matches = matches.Where(button => Equals(button.Tag, actionTag)).ToArray();
+                            result = matches.SingleOrDefault();
                             return result is not null;
                         }, current);
                         return Assert.IsType<Button>(result);
                     }
 
-                    async Task ClickLabelAsync(string label)
-                        => (await ButtonAsync(label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    async Task ClickLabelAsync(string label, string? actionTag = null)
+                        => (await ButtonAsync(label, actionTag)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                     try
                     {
                         Assert.True(await origin.OpenOriginalAsync(page, row, workspace.Actor, () => true, Task.CompletedTask, current));
                         var stacksTab = await MountQueuedAsync(filesRequest.TabId);
-                        await ClickLabelAsync(projectName);
-                        await ClickLabelAsync($"Branch · {branchName} ↑");
+                        await ClickLabelAsync(projectName, "OpenProject");
+                        await ClickLabelAsync($"Branch · {branchName} ↑", "SelectDomain");
                         Button? selectedFile = null;
                         await WaitForAsync(() =>
                         {
