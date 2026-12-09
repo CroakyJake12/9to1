@@ -84,13 +84,7 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperProjectOrigi
         if (staged.OriginalReceiptReference != "dev-original-root-binding:" + intent.Steps[2].StepId.ToString("N") ||
             staged.OriginalOutcomeDigest is not { Length: 64 } || !staged.OriginalOutcomeDigest.All(char.IsAsciiHexDigit))
             throw new UnauthorizedAccessException("Retain the exact original staged-bind checkpoint identity.");
-        var root = new DeveloperWorkspaceRoot(intent.RootId, intent.OriginalExistingProjectRoot!);
-        var workspace = DeveloperWorkspace.Create([root]) with
-        {
-            WorkspaceId = intent.WorkspaceId,
-            Projects = [new(intent.ProjectId, "existing", intent.ProjectName, [intent.RootId], "unknown", null,
-                "unconfigured", [], [], [], [], null)]
-        };
+        var workspace = CreateOriginalRootWorkspace(intent, DateTimeOffset.UtcNow);
         if (workspace.Validate() is { } message) throw new InvalidDataException(message);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new RootOnlyWorkspaceStageDocument(CurrentSchemaVersion,
             intent.SetupId, intent.Steps[3].StepId, intent, staged, workspace), JsonOptions);
