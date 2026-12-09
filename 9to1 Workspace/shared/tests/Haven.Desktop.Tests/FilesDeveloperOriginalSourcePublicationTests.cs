@@ -795,6 +795,63 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
     }
 
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real project capture fixture requires Linux.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Manual_Build_oversized_root_only_intake_never_claims_registration(bool enablePreparation)
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
+        var token = rig.Token;
+        var graph = rig.Graph;
+        var root = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName,
+            "manual-oversized-root")).FullName;
+        for (var i = 0; i <= DeveloperProjectSetupIntent.MaximumFiles; i++)
+            await File.WriteAllTextAsync(Path.Combine(root, $"source-{i:000}.cui"), "Original fixture bytes", token);
+        var workspace = (await graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var scopes = graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var journal = graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var owner = enablePreparation
+            ? new HomeDeveloperRootOnlyPreparatoryOwner(journal, rig.Home.Profiles, rig.Selections, rig.Reads, scopes)
+            : null;
+        var manual = new DeveloperManualProjectEntryAdapter(rig.Selections, rig.Reads, scopes, journal,
+            graph.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
+            graph.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(), rig.SavedStore, originalRootOnly: owner);
+        var folder = workspace.Configuration.AppFolders["write"].Value;
+        var original = rig.Keep(manual.RegisterExistingFolderAsync(workspace.Configuration.StoreId, folder, root, token));
+        await rig.DecideNextAsync(original, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        if (enablePreparation)
+        {
+            var blocked = await Assert.ThrowsAsync<DeveloperManualAttemptBlockedException>(async () => await original);
+            rig.Expect(blocked);
+            Assert.Equal("OriginalRootRegistrationDriverUnavailable", blocked.State);
+            var actor = (await rig.Home.Profiles.GetCurrentAsync(token))!;
+            var recorded = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(blocked.SetupId, actor, token));
+            Assert.Equal(DeveloperProjectSetupMode.RegisterExistingRootOnly, recorded.Intent.Mode);
+            Assert.Equal(1L, recorded.Revision);
+            Assert.Empty(recorded.Intent.Files);
+            Assert.All(recorded.Observations, row => Assert.Equal(DeveloperProjectSetupStepState.NotStarted, row.State));
+            Assert.False((await rig.SavedStore.GetAsync(recorded.Intent.WorkspaceId, token)).Succeeded);
+            var repeat = await Assert.ThrowsAsync<DeveloperManualAttemptBlockedException>(() =>
+                manual.RegisterExistingFolderAsync(workspace.Configuration.StoreId, folder, root, token));
+            Assert.Equal(blocked.SetupId, repeat.SetupId);
+        }
+        else
+        {
+            var limited = await Assert.ThrowsAsync<DeveloperManualOriginalManifestLimitException>(async () => await original);
+            rig.Expect(limited);
+            Assert.Equal(DeveloperOriginalLegacyManifestLimitObservation.FileCount, limited.Limit);
+        }
+        Assert.Null(manual.RetainedWorkspaceId);
+        var files = Directory.GetFiles(root);
+        Assert.Equal(DeveloperProjectSetupIntent.MaximumFiles + 1, files.Length);
+        Assert.All(files, path => Assert.Equal("Original fixture bytes", File.ReadAllText(path)));
+        var snapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        Assert.DoesNotContain(snapshot.RecentAuditEvents, item =>
+            item.ActionName == HomeDeveloperProjectSetupPermissionSource.SetupAction ||
+            item.ActionName == HomeDeveloperRootFolderReviewSource.Action);
+        Assert.Empty(snapshot.Grants);
+    }
+
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real project capture fixture requires Linux.")]
     public async Task Manual_Build_registration_presents_and_waits_for_both_original_Home_approvals()
     {

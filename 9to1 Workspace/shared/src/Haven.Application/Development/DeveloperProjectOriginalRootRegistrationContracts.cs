@@ -45,3 +45,14 @@ public interface IDeveloperOriginalRootRegistrationReadAuthority
         IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
         IDeveloperProjectOriginalExistingRootRead sameRoot, CancellationToken token);
 }
+
+/// <summary>Only a known native count bound selects root-only review. This is neither
+/// a source capture nor any setup permission; all other legacy refusal reasons remain distinct.</summary>
+public enum DeveloperOriginalLegacyManifestLimitObservation { NotEstablished, FileCount, FolderCount }
+
+public interface IDeveloperOriginalLegacyManifestLimitSource
+{
+    Task<DeveloperOriginalLegacyManifestLimitObservation> ObserveLegacyManifestCountLimitAsync(
+        IDeveloperProjectOriginalPhysicalSelection physical, IDeveloperProjectOriginalReadSelection logical,
+        IDeveloperProjectOriginalReadAdmission read, CancellationToken token);
+}
