@@ -14,18 +14,20 @@ public sealed record GamesHudExistingProjectEdit(string ProjectText, string Scen
     IReadOnlyList<GamesHudRecoveryFileEffect> Effects)
 {
     public static GamesHudExistingProjectEdit Prepare(GodotSceneDocument scene, GamesSavedHudPlayDeclaration attachment,
-        string projectFile, string originalProjectText, string reviewedRootScript, string companionSha, string runtimeManifestSha)
+        string projectFile, string originalProjectText, string reviewedRootScript, string companionSha, string runtimeManifestSha,
+        Guid setupOperationId)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(attachment);
-        if (projectFile.Contains('/') || GodotDiagnostics.SafeProjectRelativePath(projectFile) != projectFile
+        if (setupOperationId == Guid.Empty || attachment.SetupOperationId is not null && attachment.SetupOperationId != setupOperationId
+            || projectFile.Contains('/') || GodotDiagnostics.SafeProjectRelativePath(projectFile) != projectFile
             || !projectFile.EndsWith(".csproj", StringComparison.Ordinal)
             || companionSha != GamesSavedHudPlayDeclaration.CompanionSha256
             || runtimeManifestSha != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256
             || attachment.RuntimeManifestSha256 != runtimeManifestSha)
             throw new InvalidDataException("Use the original C# game project and the installed HUD runtime.");
         var proposedProject = UpdateProject(originalProjectText);
-        var proposedScene = scene.DraftReviewedHudAttachment(attachment, reviewedRootScript);
+        var proposedScene = scene.DraftReviewedHudAttachment(attachment with { SetupOperationId = setupOperationId }, reviewedRootScript);
         var effects = GamesHudAttachmentRecoveryShape.ClosedFootprint(projectFile, scene.SceneRelativePath,
             companionSha, runtimeManifestSha, Sha(originalProjectText), Sha(proposedProject),
             Sha(scene.SourceText), Sha(proposedScene));

@@ -25,6 +25,7 @@ public sealed class GamesHudExistingProjectEditTests
 
         """;
 
+    private static readonly Guid Operation = Guid.Parse("76d705c057ee450a89b1b2ca3de4b716");
     private static readonly GamesSavedHudPlayDeclaration Attachment = new("Hud/Menu.cui", new('a',64),
         "menu.resume", GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256);
 
@@ -44,7 +45,7 @@ public sealed class GamesHudExistingProjectEditTests
         Assert.Contains("Keep score", proposed.SceneText);
         Assert.DoesNotContain("StarterGame.cs", proposed.SceneText);
         var saved = GodotSceneDocument.Parse(scene.ProjectRoot, scene.SceneRelativePath, proposed.SceneText);
-        Assert.Equal(Attachment, saved.ReadCanonicalSavedHud());
+        Assert.Equal(Attachment with { SetupOperationId = Operation }, saved.ReadCanonicalSavedHud());
         Assert.Equal("Logic/InputLoop.cs", saved.ReadHudRootScript());
     }
 
@@ -72,5 +73,5 @@ public sealed class GamesHudExistingProjectEditTests
 
     private static GamesHudExistingProjectEdit Plan(GodotSceneDocument scene, string project, string script) =>
         GamesHudExistingProjectEdit.Prepare(scene, Attachment, "Arcade.csproj", project, script,
-            GamesSavedHudPlayDeclaration.CompanionSha256, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256);
+            GamesSavedHudPlayDeclaration.CompanionSha256, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, Operation);
 }

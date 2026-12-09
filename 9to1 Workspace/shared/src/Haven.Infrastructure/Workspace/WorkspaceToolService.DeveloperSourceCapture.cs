@@ -702,6 +702,14 @@ public sealed partial class WorkspaceToolService
                     if (bytes.Length is 0 or > GodotSceneDocument.MaximumSourceBytes || reviewedText.Contains('\0'))
                         throw new InvalidDataException("The reviewed HUD effect is not a bounded UTF-8 source.");
                     permit.DemandStaging(this, effect.Path, digest);
+                    if (permit.Index == 3)
+                    {
+                        var saved = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, effect.Path, reviewedText)
+                            .ReadCanonicalSavedHud();
+                        if (saved.SetupOperationId != permit.Intent.OperationId || saved.AssetPath != permit.Intent.HudAsset
+                            || saved.AssetSha256 != permit.Intent.HudSha256 || saved.CapabilityRegistration != permit.Intent.CompiledRegistration)
+                            throw new UnauthorizedAccessException("The final HUD scene activation does not identify this exact reviewed Home operation.");
+                    }
                     using var release = CaptureReviewedDistribution(permit.Intent);
 
                     var expected = new GamesHudRecoveryJournalCursor(permit.Index, false);

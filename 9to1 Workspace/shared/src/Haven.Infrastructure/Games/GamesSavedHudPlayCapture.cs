@@ -30,6 +30,8 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         var source = DecodeText(sceneBytes);
         if (source != saved.Text) throw new InvalidDataException("The selected scene text changed before Play.");
         _declaration = GodotSceneDocument.Parse(project, _scenePath, source).ReadCanonicalSavedHud();
+        if (_declaration.SetupOperationId is not null)
+            throw new InvalidDataException("This game HUD setup needs its original completed review before Play. No game was started.");
         _hudIdentity = DemandBytes(_declaration.AssetPath, _declaration.AssetSha256,
             GamesSavedHudPlayDeclaration.MaximumAssetBytes, requireUtf8: true);
         if (_declaration.CapabilityRegistration != "hud.dismiss" || _declaration.AssetPath != GamesPreparedStarterHudDraft.Asset)

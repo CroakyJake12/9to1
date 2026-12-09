@@ -2,7 +2,7 @@ namespace Haven.Application.Games;
 
 /// <summary>Saved declaration, not execution authority or a reflective action name.</summary>
 public sealed record GamesSavedHudPlayDeclaration(string AssetPath, string AssetSha256,
-    string CapabilityRegistration, string RuntimeManifestSha256)
+    string CapabilityRegistration, string RuntimeManifestSha256, Guid? SetupOperationId = null)
 {
     public const string CompanionPath = "GameCuiHud.cs";
     public const string CompanionSha256 = "bd7b3f615706cf3de5773bf989c444464cc8b89c2e73764df5730f150be7a2a7";
@@ -90,7 +90,16 @@ public sealed partial class GodotSceneDocument
             || !GamesSavedHudPlayDeclaration.IsAllowedRegistration(registration)
             || manifest != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
             throw new InvalidDataException("The saved CUI HUD needs its exact project asset, named gameplay registration and qualified runtime.");
-        return new(asset, digest, registration, manifest);
+        var setup = properties.Where(property => property.Name == "metadata/9to1_hud_setup_operation").ToArray();
+        Guid? operation = null;
+        if (setup.Length != 0)
+        {
+            if (setup is not [var marker] || !Guid.TryParseExact(Literal(marker.RawValue), "N", out var parsed)
+                || parsed == Guid.Empty || Literal(marker.RawValue) != parsed.ToString("N"))
+                throw new InvalidDataException("The saved HUD setup marker does not identify one exact operation.");
+            operation = parsed;
+        }
+        return new(asset, digest, registration, manifest, operation);
     }
 
     private static string Literal(string token) => token.Length >= 2 && token[0] == '"' && token[^1] == '"'

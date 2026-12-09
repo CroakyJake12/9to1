@@ -4,7 +4,7 @@ public sealed partial class GodotSceneDocument
 {
     public string DraftPreparedStarterHud(GamesSavedHudPlayDeclaration plan)
     {
-        if (plan.CapabilityRegistration != "hud.dismiss" || plan.AssetPath != "Hud/Starter.cui")
+        if (plan.CapabilityRegistration != "hud.dismiss" || plan.AssetPath != "Hud/Starter.cui" || plan.SetupOperationId is not null)
             throw new InvalidDataException("This attachment requires the prepared starter HUD and its saved action.");
         return DraftReviewedHudAttachment(plan, "StarterGame.cs");
     }
@@ -40,7 +40,13 @@ public sealed partial class GodotSceneDocument
             "layer = 5", $"script = ExtResource(\"{resourceId}\")",
             $"HudAsset = \"{plan.AssetPath}\"", $"HudAssetSha256 = \"{plan.AssetSha256}\"",
             $"CapabilityRegistration = \"{plan.CapabilityRegistration}\"",
-            $"RuntimeManifestSha256 = \"{plan.RuntimeManifestSha256}\"", "", "");
+            $"RuntimeManifestSha256 = \"{plan.RuntimeManifestSha256}\"");
+        if (plan.SetupOperationId is { } marker)
+        {
+            if (marker == Guid.Empty) throw new InvalidDataException("The reviewed HUD operation must have a durable identity.");
+            node += eol + $"metadata/9to1_hud_setup_operation = \"{marker:N}\"";
+        }
+        node += eol + eol;
         if (nodeInsertion == SourceText.Length && !SourceText.EndsWith('\n')) node = eol + node;
         var replacement = SourceText.Insert(nodeInsertion, node).Insert(resourceInsertion.Header.Start,
             $"[ext_resource type=\"Script\" path=\"res://GameCuiHud.cs\" id=\"{resourceId}\"]{eol}{eol}");
