@@ -9,6 +9,63 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
 {
     private GamesHudWriteScopeResolver? _hudWriteScopeResolver;
 
+    // Dedicated lifetime: unlike the public observation DTO, this owner-issued lease
+    // drains its genuine native Files sources after a Games review or Play check.
+    public sealed class OriginalGamesHudSelectionLease : IAsyncDisposable
+    {
+        private readonly Lazy<Task> _close;
+        internal OriginalGamesHudSelectionLease(IDeveloperProjectOriginalReadSelection selection, Func<Task> close)
+        {
+            OriginalSelection = selection;
+            _close = new(close);
+        }
+        public IDeveloperProjectOriginalReadSelection OriginalSelection { get; }
+        public ValueTask DisposeAsync() => new(_close.Value);
+    }
+
+    public async Task<OriginalGamesHudSelectionLease> OpenOriginalGamesHudSelectionAsync(Guid storeId,
+        HavenOS.Apps.Dev.DeveloperResolvedProject project, CancellationToken token)
+    {
+        var selected = Require(await SelectOriginalRegisteredProjectAsync(storeId, project, token).ConfigureAwait(false));
+        return new(selected, () => CloseOriginalGamesHudSelectionAsync(selected));
+    }
+
+    private async Task CloseOriginalGamesHudSelectionAsync(Selection selected)
+    {
+        DemandExternalOriginalCaptureJoin();
+        (IDeveloperProjectOriginalSourceCapture Capture, RegisteredWitness? Registered)[] held;
+        lock (_gate)
+        {
+            if (!_selections.Remove(selected))
+                throw new UnauthorizedAccessException("The original Games Files selection could not be drained.");
+            held = _captures.Where(entry => ReferenceEquals(entry.Value, selected))
+                .Select(entry => (entry.Key, _registeredCaptures.GetValueOrDefault(entry.Key))).ToArray();
+            foreach (var (capture, _) in held)
+            {
+                _registeredCaptures.Remove(capture);
+                _captures.Remove(capture);
+            }
+        }
+
+        // Desktop's native review and Home READ admissions are nested within this
+        // lease and have already closed. Always release retained witness and raw
+        // kernel sources, preserving both failures if either fails to close.
+        var errors = new List<Exception>();
+        foreach (var (capture, registered) in held)
+        {
+            if (registered is not null)
+                try { await CloseRegisteredDirectoryAsync(registered, null).ConfigureAwait(false); }
+                catch (Exception error) { errors.Add(error); }
+            try { await _physical.CloseOriginalCaptureAsync(capture).ConfigureAwait(false); }
+            catch (Exception error) { errors.Add(error); }
+        }
+        try { await selected.Root.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception error) { errors.Add(error); }
+
+        if (errors.Count != 0)
+            throw new AggregateException("Games could not release its original Files sources.", errors);
+    }
+
     /// <summary>Join a terminal Home observation to the SAME genuine configured
     /// Files registration and native directory. This reads no project bytes
     /// and issues no separate read, edit or engine permission.</summary>

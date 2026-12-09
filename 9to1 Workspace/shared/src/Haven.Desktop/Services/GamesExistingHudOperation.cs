@@ -38,7 +38,8 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         var configured = await files.GetConfigurationAsync(token)
             ?? throw new UnauthorizedAccessException("Open Files and register this game in Build before attaching a HUD.");
         var project = await ResolveExistingProjectAsync(root, token);
-        await using var selection = await selections.SelectOriginalRegisteredProjectAsync(configured.StoreId, project, token);
+        await using var selected = await selections.OpenOriginalGamesHudSelectionAsync(configured.StoreId, project, token);
+        var selection = selected.OriginalSelection;
         var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
         if (descriptor.OriginalActor != actor || !selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor))
             throw new UnauthorizedAccessException("Choose the same locally registered game and scene.");

@@ -119,8 +119,9 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
             throw new UnauthorizedAccessException("This is not the registered game folder from the completed HUD setup.");
         var files = _services.GetService<FilesDeveloperOriginalSourceSelection>()
             ?? throw new UnauthorizedAccessException("The original Files owner is unavailable.");
-        await using var selection = await files.SelectOriginalRegisteredProjectAsync(intent.FilesStoreId, project, token)
+        await using var selected = await files.OpenOriginalGamesHudSelectionAsync(intent.FilesStoreId, project, token)
             .ConfigureAwait(false);
+        var selection = selected.OriginalSelection;
         await files.DemandOriginalCompletedGamesHudProjectAsync(selection, actor, completed, root, token).ConfigureAwait(false);
         var latest = await _home.Broker.ReadCompletedGamesHudForPlayAsync(_home.StateStore, _home.Profiles,
             actor, operation, token).ConfigureAwait(false);
