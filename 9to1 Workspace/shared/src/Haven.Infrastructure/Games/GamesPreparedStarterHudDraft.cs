@@ -29,6 +29,7 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
         """;
 
     private readonly SafeFileHandle _root;
+    private readonly GamesPrivateHudInstallFeed _feed;
     private readonly Dictionary<string, (LinuxOriginalDownloadIdentity Identity, string Digest, int Limit)> _pins = new(StringComparer.Ordinal);
     private int _applied;
     public string ProjectRoot { get; }
@@ -44,13 +45,13 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
         Capture(PreparedProject, GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024);
         Capture("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024);
         Capture(GamesSavedHudPlayDeclaration.CompanionPath, GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
-        Capture(GamesPrivateCleanHudRuntime.PackageRelativePath, GamesPrivateCleanHudRuntime.PackageSha, 48 * 1024 * 1024);
         Capture(GamesPrivateCleanHudRuntime.SavedRuntimeManifest, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, 8 * 1024);
         var scene = Decode(Capture(scenePath, sceneSha, GodotSceneDocument.MaximumSourceBytes + 3));
         var hud = Decode(Capture(Asset, expected: null, GamesSavedHudPlayDeclaration.MaximumAssetBytes));
         AssetLabel = ReadOnlyQualifiedLabel(hud);
         Draft = GodotSceneDocument.Parse(project, scenePath, scene).DraftPreparedStarterHud(
             new(Asset, _pins[Asset].Digest, "hud.dismiss", GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256));
+        _feed = GamesPrivateHudInstallFeed.Capture();
     }
 
     public static Task<GamesPreparedStarterHudDraft> ReviewAsync(GodotProjectSnapshot project, GodotSourceSnapshot scene,
@@ -72,8 +73,8 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
         {
             root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(normalized, mutable: false);
             var result = new GamesPreparedStarterHudDraft(root, normalized, scene.RelativePath, scene.Sha256);
-            token.ThrowIfCancellationRequested();
             root = null;
+            if (token.IsCancellationRequested) { result.Dispose(); token.ThrowIfCancellationRequested(); }
             return result;
         }
         catch (System.ComponentModel.Win32Exception error)
@@ -93,6 +94,7 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
     /// <summary>Can verify a consumed review for the ordinary exact scene Save. Never grants another draft effect.</summary>
     public Task DemandStillCurrentAsync(CancellationToken token) => Task.Run(() =>
     {
+        _feed.DemandCurrent();
         foreach (var pin in _pins)
         {
             token.ThrowIfCancellationRequested();
@@ -162,5 +164,5 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
             throw new InvalidDataException("The saved HUD uses features beyond the prepared starter. Only its button label can change here.");
         return label;
     }
-    public void Dispose() => _root.Dispose();
+    public void Dispose() { try { _feed.Dispose(); } finally { _root.Dispose(); } }
 }

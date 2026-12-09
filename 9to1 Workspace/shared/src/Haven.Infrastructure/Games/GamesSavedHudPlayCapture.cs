@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,6 +14,7 @@ namespace Haven.Infrastructure.Games;
 public sealed class GamesSavedHudPlayCapture : IDisposable
 {
     private readonly SafeFileHandle _root;
+    private readonly GamesPrivateHudInstallFeed _feed;
     private readonly string _project;
     private readonly string _scenePath;
     private readonly string _sceneSha;
@@ -37,11 +39,11 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
             ("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024),
             ("GamesHudStarter.csproj", GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024),
             ("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024),
-            (GamesPrivateCleanHudRuntime.PackageRelativePath, GamesPrivateCleanHudRuntime.PackageSha, 48 * 1024 * 1024),
             (GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024)
         }) _cleanInputs.Add(path, (DemandBytes(path, digest, limit), digest, limit));
         _companionIdentity = DemandBytes(GamesSavedHudPlayDeclaration.CompanionPath,
             GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
+        _feed = GamesPrivateHudInstallFeed.Capture();
     }
 
     public static Task<GamesSavedHudPlayCapture?> CaptureAsync(string projectRoot, GodotSourceSnapshot saved,
@@ -61,14 +63,22 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
             {
                 root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(project, mutable: false);
                 var capture = new GamesSavedHudPlayCapture(root, project, saved);
-                token.ThrowIfCancellationRequested();
                 root = null;
+                if (token.IsCancellationRequested) { capture.Dispose(); token.ThrowIfCancellationRequested(); }
                 return capture;
             }
             catch (System.ComponentModel.Win32Exception error)
             { throw new IOException("Games could not read the saved scene and CUI HUD inside this project. Review its attached files before Play.", error); }
             finally { root?.Dispose(); }
         }, token);
+    }
+
+    internal void ConfigureOwnedBuild(ProcessStartInfo start, string projectRoot, string relativeProjectFile)
+    {
+        if (Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)) != _project
+            || relativeProjectFile != "GamesHudStarter.csproj")
+            throw new InvalidDataException("The prepared Games HUD build does not match this project.");
+        _feed.ApplyToBuild(start);
     }
 
     public Task RecheckAfterBuildAsync(string currentProject, string currentScene, CancellationToken token) => Task.Run(() =>
@@ -85,7 +95,8 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
                     GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024)))
                 throw new InvalidDataException("The saved scene or HUD changed before Play. Review it and try again.");
 
-            foreach (var (path, pin) in _cleanInputs)
+            _feed.DemandCurrent();
+        foreach (var (path, pin) in _cleanInputs)
             if (!pin.Identity.SameReadVersion(DemandBytes(path, pin.Digest, pin.Limit)))
                 throw new InvalidDataException("The prepared HUD runtime package or source changed before Play.");
         DemandBytes(GamesSavedHudPlayDeclaration.RuntimeManifestPath, _declaration.RuntimeManifestSha256, 8 * 1024, out var manifest);
@@ -144,5 +155,5 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         return text;
     }
 
-    public void Dispose() => _root.Dispose();
+    public void Dispose() { try { _feed.Dispose(); } finally { _root.Dispose(); } }
 }

@@ -5,7 +5,6 @@ import json
 import sys
 import zipfile
 from pathlib import Path
-from xml.etree.ElementTree import Element, SubElement, tostring
 
 from scan_games_hud_closure import BASE_DENY, Scanner, checked_json, provenance, read_local, require, sha
 from stage_games_cui_hud import nupkg
@@ -100,21 +99,19 @@ def prepare(closure_run, archived_package, old_starter, engine_store, output):
     <None Include=""")
     files["GamesHudStarter.csproj"] = settings.encode()
     files["Hud/9to1-game-hud-runtime.sha256"] = runtime_manifest
-    files[".9to1-hud-feed/" + package_name] = package
     output.mkdir(mode=0o700)
-    engine_feed = output / "offline-engine"
-    engine_feed.mkdir(mode=0o700)
+    app_feed = output / "app-owned-feed"
+    app_feed.mkdir(mode=0o700)
+    (app_feed / package_name).write_bytes(package)
     for name, pin in ENGINE_FEED.items():
         matches = list(engine_store.rglob(name))
         require(len(matches) == 1, "exact managed Godot provider archive not uniquely present")
-        (engine_feed / name).write_bytes(exact(matches[0], pin))
-    config = Element("configuration")
-    sources = SubElement(config, "packageSources")
-    SubElement(sources, "clear")
-    # The project copy's relative feed always points to its own exact package.
-    SubElement(sources, "add", key="private-clean-hud", value=".9to1-hud-feed")
-    SubElement(sources, "add", key="pinned-godot-sdk", value=str(engine_feed))
-    files["NuGet.Config"] = tostring(config)
+        (app_feed / name).write_bytes(exact(matches[0], pin))
+    config = b"<configuration><packageSources><clear /></packageSources></configuration>"
+    (app_feed / "NuGet.Config").write_bytes(config)
+    for item in app_feed.iterdir():
+        item.chmod(0o444)
+    app_feed.chmod(0o555)
     project = output / "fixture"
     project.mkdir(mode=0o700)
     for name, raw in files.items():
@@ -123,7 +120,8 @@ def prepare(closure_run, archived_package, old_starter, engine_store, output):
         with dest.open("xb") as handle:
             handle.write(raw)
     report = {"scope":"unsigned private test fixture only", "receipt":PROOF,
-              "files": {name: sha(data) for name, data in sorted(files.items()) if name != "NuGet.Config"}}
+              "files": {name: sha(data) for name, data in sorted(files.items())},
+              "app_owned_feed": {member.name: sha(read_local(member)) for member in sorted(app_feed.iterdir())}}
     (output / "private-fixture-digests.json").write_text(json.dumps(report, indent=2, sort_keys=True)+"\n")
     return report
 

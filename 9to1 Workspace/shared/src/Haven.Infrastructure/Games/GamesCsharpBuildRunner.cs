@@ -201,9 +201,10 @@ public sealed class GamesCsharpBuildRunner
     /// the caller's token, which ends the exact process tree; a stale callback can
     /// never present another build's output.</summary>
     public async Task<GodotCsharpBuildResult> BuildAsync(string dotnet, string projectRoot, string projectFile,
-        string? engineExecutable = null, IProgress<string>? progress = null, CancellationToken token = default)
+        string? engineExecutable = null, IProgress<string>? progress = null, CancellationToken token = default,
+        GamesSavedHudPlayCapture? ownedHud = null)
     {
-        var startInfo = Prepare(dotnet, projectRoot, projectFile, engineExecutable);
+        var startInfo = Prepare(dotnet, projectRoot, projectFile, ownedHud is null ? engineExecutable : null);
         token.ThrowIfCancellationRequested();
         await Builds.WaitAsync(token).ConfigureAwait(false);
         try
@@ -215,6 +216,7 @@ public sealed class GamesCsharpBuildRunner
             // restores into, without editing the project's sources.
             var preparation = await _packages.SeedAsync(dotnet, engineExecutable,
                 FindTargetFramework(dotnet) ?? "", progress, token).ConfigureAwait(false);
+            ownedHud?.ConfigureOwnedBuild(startInfo, projectRoot, projectFile);
             using var process = new Process { StartInfo = startInfo };
             if (!process.Start()) throw new IOException("The .NET SDK did not start the project build.");
             var output = new StringBuilder();

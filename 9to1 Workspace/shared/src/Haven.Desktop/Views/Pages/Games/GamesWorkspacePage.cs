@@ -586,7 +586,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             _enginePreview = true; Present();
                             // C# gameplay loads from a built assembly, so a first
                             // Play builds the project before the engine starts.
-                            await PrepareCsharpGameplayAsync(runCancellation.Token);
+                            await PrepareCsharpGameplayAsync(runCancellation.Token, savedHud);
                             var deadline = DateTime.UtcNow.AddSeconds(8);
                             while (!_embeddedHost.IsReady && DateTime.UtcNow < deadline)
                                 await Task.Delay(25, runCancellation.Token);
