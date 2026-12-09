@@ -98,8 +98,64 @@ public sealed record CollaborativeTurnOutcome(
 
 /// <summary>Supervisor-visible lifecycle of one assignment (s4.C.a.ii.6.e/f procedure-graph
 /// supervision): assigned by the user or designated leader, begun by the supervisor before
-/// dispatch, completed only with the assignee's own task reply as evidence, or declined.</summary>
-public enum CollaborativeAssignmentState { Assigned = 0, Running = 1, Completed = 2, Declined = 3 }
+/// dispatch, completed only with the assignee's own task reply as evidence, declined by the
+/// assignee, or blocked because a procedure dependency did not complete.</summary>
+public enum CollaborativeAssignmentState { Assigned = 0, Running = 1, Completed = 2, Declined = 3, Blocked = 4 }
+
+/// <summary>One step of a procedure graph: an assignment (task + assignee participant) plus the
+/// steps that must complete before it may run. Step ids are graph-local; task ids reference the
+/// coordinator assignments created with <see cref="CollaborativeConversation.AssignTask"/>.</summary>
+public sealed record CollaborativeProcedureStep(
+    string StepId,
+    string TaskId,
+    string ParticipantId,
+    string Description,
+    IReadOnlyList<string>? DependsOnStepIds = null);
+
+/// <summary>An ordered multi-step procedure over collaborative assignments. Validation is
+/// structural only (distinct steps, known dependencies, acyclic); roster/assignment existence
+/// is checked by the executing supervisor before any step runs.</summary>
+public sealed record CollaborativeProcedureGraph(IReadOnlyList<CollaborativeProcedureStep> Steps)
+{
+    /// <summary>Returns steps in dependency order (stable for independent steps) or throws
+    /// <see cref="ArgumentException"/> for an empty graph, duplicate step ids, unknown or
+    /// cyclic dependencies.</summary>
+    public IReadOnlyList<CollaborativeProcedureStep> TopologicalOrder()
+    {
+        if (Steps is null || Steps.Count == 0)
+            throw new ArgumentException("A procedure graph needs at least one step.", nameof(Steps));
+        var byId = new Dictionary<string, CollaborativeProcedureStep>(StringComparer.Ordinal);
+        foreach (var step in Steps)
+        {
+            if (string.IsNullOrWhiteSpace(step.StepId) || string.IsNullOrWhiteSpace(step.TaskId)
+                || string.IsNullOrWhiteSpace(step.ParticipantId))
+                throw new ArgumentException("Every procedure step needs a step id, task id and participant id.", nameof(Steps));
+            if (!byId.TryAdd(step.StepId, step))
+                throw new ArgumentException($"Duplicate procedure step id '{step.StepId}'.", nameof(Steps));
+        }
+        var ordered = new List<CollaborativeProcedureStep>();
+        var remaining = Steps.ToList();
+        var completed = new HashSet<string>(StringComparer.Ordinal);
+        while (remaining.Count > 0)
+        {
+            var next = remaining.FirstOrDefault(step =>
+                (step.DependsOnStepIds ?? []).All(dep => completed.Contains(dep)));
+            if (next is null)
+            {
+                var unknown = remaining
+                    .SelectMany(step => step.DependsOnStepIds ?? [])
+                    .FirstOrDefault(dep => !byId.ContainsKey(dep));
+                throw new ArgumentException(unknown is not null
+                    ? $"Procedure step depends on unknown step '{unknown}'."
+                    : "Procedure graph dependencies are cyclic.", nameof(Steps));
+            }
+            ordered.Add(next);
+            completed.Add(next.StepId);
+            remaining.Remove(next);
+        }
+        return ordered;
+    }
+}
 
 /// <summary>Immutable assignment record. Completion always carries the evidence message id of
 /// the assignee's own reply — an executor or supervisor cannot forge completion without it.</summary>
@@ -375,6 +431,23 @@ public sealed class CollaborativeConversation
             var declined = record with { State = CollaborativeAssignmentState.Declined, DeclineReason = reason.Trim() };
             _assignments[(participantId, taskId)] = declined;
             return declined;
+        }
+    }
+
+    /// <summary>Marks an assignment blocked because a procedure dependency did not complete.
+    /// Only an Assigned (never begun) assignment can be blocked; Completed is terminal.</summary>
+    public CollaborativeAssignmentRecord BlockAssignmentExecution(string taskId, string participantId, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("A block reason is required.", nameof(reason));
+        lock (_gate)
+        {
+            var record = RequireAssignmentLocked(taskId, participantId);
+            if (record.State != CollaborativeAssignmentState.Assigned)
+                throw new InvalidOperationException(
+                    $"Task '{taskId}' for participant '{participantId}' is {record.State}; only an Assigned assignment can be blocked.");
+            var blocked = record with { State = CollaborativeAssignmentState.Blocked, DeclineReason = reason.Trim() };
+            _assignments[(participantId, taskId)] = blocked;
+            return blocked;
         }
     }
 

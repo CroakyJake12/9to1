@@ -205,6 +205,59 @@ public sealed class CollaborativeConversationTests
     }
 
     [Fact]
+    public void Procedure_graph_orders_dependencies_and_rejects_invalid_graphs()
+    {
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("d", "t-d", "quiet-a", "D", ["b", "c"]),
+            new("b", "t-b", "dev-a", "B", ["a"]),
+            new("c", "t-c", "video-a", "C", ["a"]),
+            new("a", "t-a", "dev-a", "A"),
+        ]);
+        var ordered = graph.TopologicalOrder();
+        Assert.Equal("a", ordered[0].StepId);
+        Assert.Equal("d", ordered[^1].StepId);
+        Assert.True(ordered.Select(s => s.StepId).ToList().IndexOf("b") < ordered.Select(s => s.StepId).ToList().IndexOf("d"));
+
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph([]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A"), new("a", "t-2", "dev-a", "A again"),
+        ]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A", ["missing"]),
+        ]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A", ["b"]), new("b", "t-2", "dev-a", "B", ["a"]),
+        ]).TopologicalOrder());
+    }
+
+    [Fact]
+    public void Blocked_assignment_cannot_be_completed_and_completed_cannot_be_blocked()
+    {
+        var team = Team();
+        var assignment = team.AssignTask("t-block", "dev-a", CollaborativeConversation.UserAuthorId);
+        var blocked = team.BlockAssignmentExecution("t-block", "dev-a", "Dependency step did not complete.");
+        Assert.Equal(CollaborativeAssignmentState.Blocked, blocked.State);
+        Assert.Equal(CollaborativeAssignmentState.Blocked,
+            Assert.Single(team.AssignmentsFor("dev-a")).State);
+        // Blocked is not Running: completion still requires a begun execution with evidence.
+        var reply = team.AppendAssignmentReply("dev-a", "done anyway", assignment.MessageId, "t-block");
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-block", "dev-a", reply.MessageId));
+
+        var team2 = Team();
+        var a2 = team2.AssignTask("t-done", "dev-a", CollaborativeConversation.UserAuthorId);
+        team2.BeginAssignmentExecution("t-done", "dev-a");
+        var r2 = team2.AppendAssignmentReply("dev-a", "done", a2.MessageId, "t-done");
+        team2.CompleteAssignmentExecution("t-done", "dev-a", r2.MessageId);
+        Assert.Throws<InvalidOperationException>(() =>
+            team2.BlockAssignmentExecution("t-done", "dev-a", "too late"));
+    }
+
+    [Fact]
     public async Task Tool_permissions_intersect_instead_of_widening()
     {
         var team = Team();

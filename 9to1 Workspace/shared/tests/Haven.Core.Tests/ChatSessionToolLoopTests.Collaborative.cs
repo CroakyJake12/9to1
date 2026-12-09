@@ -255,6 +255,102 @@ public sealed partial class ChatSessionToolLoopTests
             CollaborativeToolModel(), EffortLevel.Medium, workspaceRoot: _root));
     }
 
+    [Fact]
+    public async Task Supervisor_sequences_procedure_steps_with_evidence_per_step()
+    {
+        var (service, conversations, _, conversation, collaboration) = CollaborativeToolFixture(
+            coderTools: ["write_file"], videoTools: []);
+        collaboration.AssignTask("task-1", "coder-participant", CollaborativeConversation.UserAuthorId, "Create the file");
+        collaboration.AssignTask("task-2", "video-participant", CollaborativeConversation.UserAuthorId, "Summarize it");
+        collaboration.AssignTask("task-3", "coder-participant", CollaborativeConversation.UserAuthorId, "Verify it");
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("s3", "task-3", "coder-participant", "Verify it", ["s2"]),
+            new("s1", "task-1", "coder-participant", "Create the file"),
+            new("s2", "task-2", "video-participant", "Summarize it", ["s1"]),
+        ]);
+
+        var outcome = await service.ExecuteProcedureAsync(conversation, collaboration, graph,
+            CollaborativeToolModel(), EffortLevel.Medium,
+            conversationToolGrant: new HashSet<string> { "write_file" },
+            workspaceRoot: _root);
+
+        Assert.True(outcome.Completed);
+        Assert.Null(outcome.StoppedAtStepId);
+        Assert.Equal(["s1", "s2", "s3"], outcome.Steps.Select(step => step.StepId).ToArray());
+        Assert.All(outcome.Steps, step =>
+        {
+            Assert.Equal(CollaborativeAssignmentState.Completed, step.State);
+            Assert.NotNull(step.ReplyMessageId);
+        });
+        Assert.Equal("created-by-coder", File.ReadAllText(Path.Combine(_root, "collab-coder.txt")));
+        Assert.All(collaboration.Participants.SelectMany(p => collaboration.AssignmentsFor(p.ParticipantId)),
+            record => Assert.Equal(CollaborativeAssignmentState.Completed, record.State));
+        var persisted = conversations.Messages.Where(message => message.Role == MessageRole.Assistant).ToArray();
+        Assert.Equal(3, persisted.Length);
+        Assert.Contains(persisted, message => message.AgentName == "Coder" && message.MetadataJson!.Contains("task-1", StringComparison.Ordinal));
+        Assert.Contains(persisted, message => message.AgentName == "Video" && message.MetadataJson!.Contains("task-2", StringComparison.Ordinal));
+        Assert.Contains(persisted, message => message.AgentName == "Coder" && message.MetadataJson!.Contains("task-3", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Supervisor_stops_at_declined_step_and_blocks_downstream()
+    {
+        var (service, conversations, _, conversation, collaboration) = CollaborativeFixture();
+        collaboration.AssignTask("task-a", "coder-participant", CollaborativeConversation.UserAuthorId, "Code it");
+        collaboration.AssignTask("task-b", "lead-participant", CollaborativeConversation.UserAuthorId, "Plan it");
+        collaboration.AssignTask("task-c", "video-participant", CollaborativeConversation.UserAuthorId, "Film it");
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("s1", "task-a", "coder-participant", "Code it"),
+            new("s2", "task-b", "lead-participant", "Plan it", ["s1"]),
+            new("s3", "task-c", "video-participant", "Film it", ["s2"]),
+        ]);
+        var model = new ModelDescriptor("collab-model", 1, "test", "test", "test",
+            new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UtcNow);
+
+        var outcome = await service.ExecuteProcedureAsync(conversation, collaboration, graph, model, EffortLevel.Medium);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal("s2", outcome.StoppedAtStepId);
+        Assert.Equal(
+            [CollaborativeAssignmentState.Completed, CollaborativeAssignmentState.Declined, CollaborativeAssignmentState.Blocked],
+            outcome.Steps.Select(step => step.State).ToArray());
+        Assert.Equal(CollaborativeAssignmentState.Completed,
+            Assert.Single(collaboration.AssignmentsFor("coder-participant")).State);
+        Assert.Equal(CollaborativeAssignmentState.Declined,
+            Assert.Single(collaboration.AssignmentsFor("lead-participant")).State);
+        Assert.Equal(CollaborativeAssignmentState.Blocked,
+            Assert.Single(collaboration.AssignmentsFor("video-participant")).State);
+        var persisted = Assert.Single(conversations.Messages, message => message.Role == MessageRole.Assistant);
+        Assert.Equal("Coder", persisted.AgentName); // declined/blocked steps persist no reply
+    }
+
+    [Fact]
+    public async Task Supervisor_preflight_refuses_graph_with_missing_assignment_without_executing()
+    {
+        var (service, conversations, ollama, conversation, collaboration) = CollaborativeToolFixture(
+            coderTools: ["write_file"], videoTools: []);
+        collaboration.AssignTask("task-1", "coder-participant", CollaborativeConversation.UserAuthorId, "Create the file");
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("s1", "task-1", "coder-participant", "Create the file"),
+            new("s2", "task-missing", "video-participant", "Summarize it", ["s1"]),
+        ]);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ExecuteProcedureAsync(
+            conversation, collaboration, graph, CollaborativeToolModel(), EffortLevel.Medium,
+            conversationToolGrant: new HashSet<string> { "write_file" },
+            workspaceRoot: _root));
+
+        Assert.Empty(ollama.ToolRequests);
+        Assert.Empty(ollama.TextRequests);
+        Assert.Empty(conversations.Messages);
+        Assert.False(File.Exists(Path.Combine(_root, "collab-coder.txt")));
+        Assert.Equal(CollaborativeAssignmentState.Assigned,
+            Assert.Single(collaboration.AssignmentsFor("coder-participant")).State);
+    }
+
     private sealed record RecordedChatRequest(string SystemPrompt, IReadOnlyList<string> Messages);
 
     /// <summary>Records every model request and answers by participant marker in the system

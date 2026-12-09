@@ -16,6 +16,24 @@ public sealed record CollaborativeAssignmentOutcome(
     IReadOnlyList<ToolActivity> Activities,
     string? Reason = null);
 
+/// <summary>Terminal outcome of one procedure-graph step, in execution order.</summary>
+public sealed record CollaborativeProcedureStepOutcome(
+    string StepId,
+    string TaskId,
+    string ParticipantId,
+    CollaborativeAssignmentState State,
+    string? ReplyMessageId,
+    IReadOnlyList<ToolActivity> Activities,
+    string? Reason = null);
+
+/// <summary>Terminal outcome of a sequenced procedure: every step completed, or the first
+/// step that did not complete (<see cref="StoppedAtStepId"/>) with downstream steps blocked.</summary>
+public sealed record CollaborativeProcedureOutcome(
+    bool Completed,
+    IReadOnlyList<CollaborativeProcedureStepOutcome> Steps,
+    string? StoppedAtStepId = null,
+    string? Reason = null);
+
 /// <summary>Canonical Chat/Spaces integration for <see cref="CollaborativeConversation"/>
 /// (Multi-Agent Chat and persistent Assistant Teams). The coordinator owns routing, scope and
 /// visibility; this service owns execution through the SAME ollama client and conversation
@@ -45,7 +63,10 @@ public sealed record CollaborativeAssignmentOutcome(
 /// (text/tool loop above) → assignee reply appended and persisted → complete only with that
 /// reply id as evidence, or decline recorded when the participant produces no reply. One call
 /// is one bounded attempt; re-executing a completed assignment is refused, and a Running
-/// assignment may be retried explicitly after a failed attempt.</summary>
+/// assignment may be retried explicitly after a failed attempt.
+/// <see cref="ExecuteProcedureAsync"/> sequences a whole <see cref="CollaborativeProcedureGraph"/>
+/// in dependency order over those single-assignment executions, blocking downstream steps
+/// when a step does not complete.</summary>
 public sealed partial class ChatSessionService
 {
     private sealed class CollaborativeToolContext : IDisposable
@@ -423,5 +444,91 @@ public sealed partial class ChatSessionService
         var completed = collaboration.CompleteAssignmentExecution(taskId, participantId, reply.MessageId);
         return new CollaborativeAssignmentOutcome(
             taskId, participantId, completed.State, reply.MessageId, activities.ToArray());
+    }
+
+    /// <summary>Sequences a procedure graph over collaborative assignments (s4.C.a.ii.6.e/f):
+    /// validates the graph, preflights that every step's assignment exists on the roster
+    /// (nothing executes on an invalid graph), then executes steps in dependency order —
+    /// one bounded supervisor attempt per step via <see cref="ExecuteAssignmentAsync"/>, each
+    /// completing only on its assignee's attributed reply evidence. The first step that does
+    /// not complete stops the sequence: every not-yet-executed step is blocked in the
+    /// coordinator with the stopping step as its reason. Caller supplies the same tool
+    /// context a single assignment execution would use.</summary>
+    public async Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(
+        Conversation conversation,
+        CollaborativeConversation collaboration,
+        CollaborativeProcedureGraph graph,
+        ModelDescriptor model,
+        EffortLevel effort,
+        IReadOnlySet<string>? conversationToolGrant = null,
+        GenerationOptions? generationOptions = null,
+        string? workspaceRoot = null,
+        IReadOnlyCollection<ActiveCapability>? capabilities = null,
+        PermissionMode filePermission = PermissionMode.FullAccess,
+        PermissionMode commandPermission = PermissionMode.FullAccess,
+        PermissionMode browserPermission = PermissionMode.FullAccess,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(model);
+        if (!string.Equals(collaboration.ConversationId, conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Collaborative conversation '{collaboration.ConversationId}' does not name canonical conversation '{conversation.Id:D}'; refusing to execute a procedure across conversations.");
+        var ordered = graph.TopologicalOrder();
+        // Preflight under the coordinator lock via its own reads: every step must name a
+        // roster participant with an existing assignment for the step's task.
+        foreach (var step in ordered)
+        {
+            var assigned = collaboration.AssignmentsFor(step.ParticipantId)
+                .Any(record => record.TaskId == step.TaskId);
+            if (!assigned)
+                throw new ArgumentException(
+                    $"Procedure step '{step.StepId}' names task '{step.TaskId}' for participant '{step.ParticipantId}', who has no such assignment; refusing to start the graph.",
+                    nameof(graph));
+        }
+
+        var outcomes = new List<CollaborativeProcedureStepOutcome>();
+        var completedSteps = new HashSet<string>(StringComparer.Ordinal);
+        string? stoppedAt = null;
+        string? stopReason = null;
+        foreach (var step in ordered)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (stoppedAt is not null)
+            {
+                var reason = $"Blocked: procedure stopped at step '{stoppedAt}' ({stopReason}).";
+                var current = collaboration.AssignmentsFor(step.ParticipantId)
+                    .Single(record => record.TaskId == step.TaskId);
+                var state = current.State == CollaborativeAssignmentState.Assigned
+                    ? collaboration.BlockAssignmentExecution(step.TaskId, step.ParticipantId, reason).State
+                    : current.State;
+                outcomes.Add(new CollaborativeProcedureStepOutcome(
+                    step.StepId, step.TaskId, step.ParticipantId, state, null, [], reason));
+                continue;
+            }
+            var outcome = await ExecuteAssignmentAsync(
+                conversation, collaboration, step.TaskId, step.ParticipantId, model, effort,
+                conversationToolGrant, generationOptions, workspaceRoot, capabilities,
+                filePermission, commandPermission, browserPermission, cancellationToken).ConfigureAwait(false);
+            outcomes.Add(new CollaborativeProcedureStepOutcome(
+                step.StepId, step.TaskId, step.ParticipantId, outcome.State,
+                outcome.ReplyMessageId, outcome.Activities, outcome.Reason));
+            if (outcome.State == CollaborativeAssignmentState.Completed)
+            {
+                completedSteps.Add(step.StepId);
+            }
+            else
+            {
+                stoppedAt = step.StepId;
+                stopReason = outcome.Reason ?? $"Step '{step.StepId}' ended {outcome.State}.";
+            }
+        }
+        return new CollaborativeProcedureOutcome(
+            Completed: stoppedAt is null,
+            Steps: outcomes,
+            StoppedAtStepId: stoppedAt,
+            Reason: stoppedAt is null ? null : $"Stopped at step '{stoppedAt}': {stopReason}");
     }
 }

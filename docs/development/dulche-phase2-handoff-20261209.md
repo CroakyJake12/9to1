@@ -173,12 +173,12 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: relevance classification heuristics, multi-step procedure-graph
-  sequencing (supervisor executes one assignment per call today), and a
-  Spaces/UI caller for `ExecuteAssignmentAsync` remain future integration
-  work. (Persistent store, production factory wiring, roster editing UI,
-  in-turn tool execution and single-assignment supervision shipped — see
-  follow-ups below; leader absence degrades to automatic coordination.)
+  Remaining: relevance classification heuristics and a Spaces/UI caller for
+  whole-procedure execution remain future integration work. (Persistent
+  store, production factory wiring, roster editing UI, in-turn tool
+  execution, single-assignment supervision and multi-step procedure
+  sequencing shipped — see follow-ups below; leader absence degrades to
+  automatic coordination.)
   Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
@@ -204,11 +204,10 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Sequence multi-step procedure graphs over assignments and surface
-   assignment execution in Spaces/UI. (Model Hub per-session application
-   state, the persistent Teams store and its roster editing UI, in-turn
-   tool execution and single-assignment supervision shipped — see
-   follow-ups below.)
+4. Surface whole-procedure execution in Spaces/UI. (Model Hub per-session
+   application state, the persistent Teams store and its roster editing UI,
+   in-turn tool execution, single-assignment supervision and multi-step
+   procedure sequencing shipped — see follow-ups below.)
 
 
 ## Follow-up verification (wiring pass)
@@ -506,3 +505,28 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   confirmed), drain timeout refuses with previous allocation retained and
   marker cleared, invalid timeout 400; retry/restore/legacy switch paths
   updated to drain semantics. Adjacent suites **47/47**.
+
+## Follow-up verification (multi-step procedure-graph sequencing)
+
+- Graph types (`CollaborativeConversation.cs`): `CollaborativeProcedureGraph`
+  / `CollaborativeProcedureStep` with structural validation (non-empty,
+  distinct step ids, known dependencies, acyclic — stable topological order);
+  assignment state gained `Blocked` with `BlockAssignmentExecution`
+  (Assigned-only; Completed is terminal and cannot be blocked or completed
+  from Blocked without a begun execution).
+- Sequencer (`ChatSessionService.ExecuteProcedureAsync`): preflights that
+  every step's assignment exists before anything executes, then runs steps
+  in dependency order through the existing single-assignment supervisor —
+  each step completes only on its assignee's attributed reply evidence
+  (tool activities included where applicable). The first non-completed step
+  stops the sequence and every not-yet-executed step is recorded Blocked
+  with the stopping step as its reason. Outcome reports per-step states,
+  reply ids, activities, stopped-at step and reason.
+- Tests: coordinator **12/12** (diamond topo order, duplicate/unknown/
+  cyclic/empty graph refusal, blocked lifecycle); service sequencing
+  **3 new** (s1 tool write → s2 text → s3 verify all Completed with
+  per-step evidence and persisted attributed replies; declined middle step
+  blocks downstream with only the completed step persisted; missing
+  assignment preflight executes nothing). Combined
+  collaborative+supervisor **11/11**; full tool-loop suite **35/35**.
+  Remaining: a Spaces/UI caller for whole-procedure execution.
