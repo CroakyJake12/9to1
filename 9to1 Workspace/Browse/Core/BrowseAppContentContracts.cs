@@ -65,6 +65,10 @@ public sealed record BrowseNavigationIntent(Guid SourceTabId, AppContentAddress 
 {
     /// <summary>Transient, plain-text context only; never a command or artifact authority.</summary>
     public BrowseNavigationBrief? Brief { get; init; }
+    /// <summary>Transient witness from the real Stacks handoff that an exact new read
+    /// is still waiting for its destination. It permits retrying an expired view, not
+    /// opening any file; the original destination factory still claims and checks it.</summary>
+    public Func<bool>? HasPendingOriginalStacksRead { get; init; }
 }
 
 public sealed record BrowseNavigationBrief(Guid ConversationId, string Text);
@@ -108,10 +112,23 @@ public interface IBrowseAppContentSession
     Task CloseAndDrainAsync();
 }
 
+/// <summary>A Stacks route lost its original admission; neither a saved tab nor its address grants a new one.</summary>
+public sealed class BrowseStacksRouteReopenRequired(bool isSourceFile) : UnauthorizedAccessException(
+    isSourceFile ? "Reopen this file from Stacks." : "Reopen this Stacks project from Files.")
+{
+    public bool IsSourceFile { get; } = isSourceFile;
+}
+
 /// <summary>Optional plain-language empty state from the actual registered app owner.</summary>
 public interface IBrowseAppUnavailableStatus
 {
     string? UnavailableStatus { get; }
+}
+
+/// <summary>Exact live Stacks file owner, never an address- or status-based inference.</summary>
+public interface IBrowseOriginalStacksFilePublication
+{
+    bool IsOriginalStacksReadRevoked { get; }
 }
 
 /// <summary>Optional reversible preparation. Capability is not authorization. Legacy

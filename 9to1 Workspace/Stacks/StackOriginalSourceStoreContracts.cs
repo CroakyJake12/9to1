@@ -22,4 +22,10 @@ public interface IStackOriginalSourceProjectStore : IStackProjectStore
 public interface IStackBorrowedOriginalSourceProjectStore : IStackOriginalSourceProjectStore
 {
     Task<StackOriginalSourceLoad> LoadBorrowedOriginalAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Compare two borrowed observations on the same no-create/no-recovery fence.</summary>
+    Task ValidateBorrowedOriginalRevisionPairAsync(IStackOriginalSourceRevision current, IStackOriginalSourceRevision observed,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new StackFailureException(StackFailureCode.CapabilityUnavailable,
+            "This store cannot compare paired borrowed source receipts.", "original-source"));
 }

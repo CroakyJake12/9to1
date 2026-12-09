@@ -1,12 +1,21 @@
 <Cui id="dev.stacks-source" version="1">
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-    <Container Type="Grid" RowSizes="Auto 1fr" Padding="16" CellGap="12" AccessibleName="Read-only Stacks file in Build">
+    <Container Type="Grid" RowSizes="Auto 1fr" Padding="16" CellGap="12" AccessibleName="{Binding SourceViewName}">
       <Container Type="Vertical Stack" CellGap="4">
         <Text text="{Binding Path}" font-size="22" font-weight="800" text-wrapping="Wrap" />
         <Text text="{Binding Context}" font-weight="650" text-wrapping="Wrap" />
-        <Text text="Read-only snapshot from Stacks. Changes are not saved here." text-wrapping="Wrap" />
+        <Text text="Read-only snapshot from Stacks." text-wrapping="Wrap" Active="{Binding BranchReading}" />
+        <Button Action="dev.stacks.begin-branch-edit" Content="Edit branch file" Active="{Binding OfferBranchEdit}" />
+        <Text text="{Binding BranchSaveStatus}" text-wrapping="Wrap" />
+        <Container Type="Horizontal Stack" CellGap="8" Active="{Binding BranchEditing}">
+          <Button Action="dev.stacks.save-branch-edit" Content="Save branch edit" Interactive="{Binding BranchCanSave}" />
+          <Button Action="dev.stacks.discard-branch-edit" Content="Discard draft" Interactive="{Binding BranchEditable}" />
+        </Container>
       </Container>
-      <Object Row="1" type="ReadOnlyText" id="dev-stacks-source" text="{Binding Source}" font-family="monospace" accessible-name="Read-only source" />
+      <Input Row="1" id="dev-stacks-branch-editor" font-family="monospace" accessible-name="Branch source editor"
+             Type="Text" Value="{Binding BranchDraft}" Multiline="true" Interactive="{Binding BranchEditable}"
+             Active="{Binding BranchEditing}" TextWrapping="NoWrap" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+      <Object Row="1" type="ReadOnlyText" id="dev-stacks-source" Active="{Binding BranchReading}" text="{Binding Source}" font-family="monospace" accessible-name="Read-only source" />
     </Container>
   </Page>
 </Cui>

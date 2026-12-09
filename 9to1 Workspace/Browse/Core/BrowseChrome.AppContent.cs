@@ -198,6 +198,7 @@ public sealed partial class BrowseChrome
 
     private static void ApplyAppContent(TabRuntime tab, AppContentAddress address, AppContentOwner? owner)
     {
+        tab.ExpiredRestoredStacksFile = false;
         tab.AppOwner = owner; tab.Address = owner?.Session.Address ?? address;
         tab.NativePage = Haven.Browser.BrowserNativePage.None;
         tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : address.Authority);

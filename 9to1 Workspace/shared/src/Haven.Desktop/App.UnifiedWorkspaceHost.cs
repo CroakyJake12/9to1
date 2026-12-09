@@ -400,7 +400,17 @@ public sealed partial class App
                 actual => { _ = Track(actual); },
                 (BuildStackVirtualReadAdmission)(_home.Services.GetService(typeof(BuildStackVirtualReadAdmission))
                     ?? throw new InvalidOperationException("The original Home Stacks review is unavailable.")),
-                PresentOriginalStackReadReviewAsync);
+                PresentOriginalStackReadReviewAsync,
+                _home.Services.GetService(typeof(HomeResourceOperationBroker)) as HomeResourceOperationBroker,
+                PresentOriginalStackBranchSaveAsync);
+            Task PresentOriginalStackBranchSaveAsync(string requestId, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested(); DemandCurrent();
+                var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                if (!approvals.IsBoundToOriginalComposition(_home))
+                    throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+            }
             Task PresentOriginalStackReadReviewAsync(string requestId, Task originalSettlement, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested(); DemandCurrent();
