@@ -665,6 +665,29 @@ public sealed partial class WorkspaceToolService
                 }
             }
 
+            public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token)
+                => owner.Start(capture.Physical, () =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    DemandCurrentPrelude();
+                    using var verified = CaptureReviewedDistribution(intent);
+                    verified.DemandCurrent();
+                    return Task.FromResult(true);
+                });
+
+            private static GamesPrivateHudInstallFeed CaptureReviewedDistribution(HomeGamesHudAttachmentIntent intent)
+            {
+                var release = GamesPrivateHudInstallFeed.CaptureInstalled(); // private unsigned canary is ineligible
+                var signed = release.ReleaseEvidence!;
+                if (signed.PackageSha == intent.PackageSha256 && signed.SignerSha == intent.PackageSignerPublicKeySha256
+                    && signed.SignatureSha == intent.PackageSignatureSha256
+                    && intent.Effects[0].AfterSha256 == GamesSavedHudPlayDeclaration.CompanionSha256
+                    && intent.Effects[1].AfterSha256 == GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
+                    return release;
+                release.Dispose();
+                throw new UnauthorizedAccessException("The installed HUD runtime does not match the individually approved project setup.");
+            }
+
             public Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit,
                 string reviewedText, CancellationToken token)
             {
@@ -679,13 +702,7 @@ public sealed partial class WorkspaceToolService
                     if (bytes.Length is 0 or > GodotSceneDocument.MaximumSourceBytes || reviewedText.Contains('\0'))
                         throw new InvalidDataException("The reviewed HUD effect is not a bounded UTF-8 source.");
                     permit.DemandStaging(this, effect.Path, digest);
-                    using var release = GamesPrivateHudInstallFeed.CaptureInstalled(); // unsigned private feed is never admitted for real project setup
-                    var signed = release.ReleaseEvidence!;
-                    if (signed.PackageSha != permit.Intent.PackageSha256 || signed.SignerSha != permit.Intent.PackageSignerPublicKeySha256
-                        || signed.SignatureSha != permit.Intent.PackageSignatureSha256
-                        || permit.Intent.Effects[0].AfterSha256 != GamesSavedHudPlayDeclaration.CompanionSha256
-                        || permit.Intent.Effects[1].AfterSha256 != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
-                        throw new UnauthorizedAccessException("The installed HUD runtime does not match the individually approved project setup.");
+                    using var release = CaptureReviewedDistribution(permit.Intent);
 
                     var expected = new GamesHudRecoveryJournalCursor(permit.Index, false);
                     string project, parentPath, leaf; LinuxIdentity? beforeIdentity = null;

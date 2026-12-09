@@ -17,6 +17,7 @@ public interface IHomeOriginalGamesHudReview : IOriginalCanonicalWriteContext
 
 public interface IHomeGamesHudNativeEffectOwner
 {
+    Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token);
     GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> footprint,
         GamesHudRecoveryJournalCursor cursor);
     Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit, string reviewedText,
@@ -83,6 +84,14 @@ public sealed class HomeGamesHudEffectPermit
             && result.NativeIdentity.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 }
 
+public sealed class HomeGamesHudAttachmentActionPolicySource : IHomeActionPolicySource
+{
+    public HavenOS.Home.PermissionsTrustNotifications.HomePermissionActionPolicy? TryGet(string appId, string actionId)
+        => appId == "games" && actionId == HomeGamesHudAttachmentIntent.HomeAction
+            ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false,
+                RequiresPerActionApproval: true) : null;
+}
+
 public sealed partial class HomeResourceOperationBroker
 {
     /// <summary>Submit only an already individually claimed exact original
@@ -94,4 +103,9 @@ public sealed partial class HomeResourceOperationBroker
         IOriginalCanonicalWriteContext context, HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts,
         CancellationToken token) => new HomeGamesHudAttachmentJournal(store, profiles, this, permissions, TimeProvider.System)
             .PublishOriginalOnceAsync(actor, capability, context, intent, exactTexts, token);
+
+    public Task<HomeGamesHudAttachmentCheckpoint?> ReadReviewedGamesHudAsync(FileHomeCoreStateStore store,
+        HomeLocalProfileIdentity profiles, AuthenticatedResourceActor actor, Guid operationId, CancellationToken token)
+        => new HomeGamesHudAttachmentJournal(store, profiles, this, permissions, TimeProvider.System)
+            .ReadAsync(operationId, actor, token);
 }

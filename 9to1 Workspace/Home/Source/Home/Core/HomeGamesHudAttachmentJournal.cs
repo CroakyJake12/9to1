@@ -117,11 +117,18 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
                     != intent.Effects[index].AfterSha256)
                 throw new InvalidDataException("The supplied HUD replacement bytes differ from the individual review.");
         }
+        var preflight = broker.CaptureClaimedAttestation(capability);
+        if (preflight is null || preflight.Actor != actor || !ReferenceEquals(preflight.OriginalWriteContext, review)
+            || !await broker.RevalidateClaimedOriginalWriteObservationAsync(preflight, review, token).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The exact original Home review is not current.");
+        var native = review.NativeEffectOwner
+            ?? throw new UnauthorizedAccessException("The held native HUD effect owner is unavailable.");
+        await native.ValidateOriginalHudRuntimeAsync(intent, token).ConfigureAwait(false);
+        // A missing signed installed dependency is a clean refusal before any
+        // journal, file, staging or activation effect.
         var actual = await BindOriginalOnceAsync(actor, capability, context, intent, token).ConfigureAwait(false);
         var attested = broker.CaptureClaimedAttestation(capability)
             ?? throw new UnauthorizedAccessException("The original Home claim changed after HUD journal binding.");
-        var native = review.NativeEffectOwner
-            ?? throw new UnauthorizedAccessException("The held native HUD effect owner is unavailable.");
         for (var index = 0; index < payload.Length; index++)
         {
             var originalCursor = new GamesHudRecoveryJournalCursor(index, false);
