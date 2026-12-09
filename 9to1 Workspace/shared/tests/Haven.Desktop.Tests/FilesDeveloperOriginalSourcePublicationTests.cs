@@ -225,9 +225,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(bool approveFolderStep)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(
+        bool approveFolderStep, bool stopAfterAdmission)
     {
         var deferred = new RootFolderReviewFixtureResolver();
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
@@ -324,7 +326,44 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             cancellationToken: token)).Succeeded);
         var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
         var expectedCheckpoint = checkpoint;
-        if (approveFolderStep)
+        if (stopAfterAdmission)
+        {
+            Assert.NotNull(approved);
+            // Stop at the actual guarded durable transition, before invoking any
+            // Drive mutation. There is no copied journal write or synthetic ACK.
+            expectedCheckpoint = await journal.AdvanceOriginalRootFolderAsync(ready, rig.Home.Broker,
+                approved.Attestation, null, token);
+            Assert.Equal(2L, expectedCheckpoint.Revision);
+            Assert.Equal(DeveloperProjectSetupStepState.Admitted, expectedCheckpoint.Observations[0].State);
+            await approved.DisposeAsync();
+
+            var freshJournal = new HomeDeveloperProjectSetupJournal(rig.Home.StateStore, rig.Home.Profiles, rig.Selections);
+            try
+            {
+                var currentWorkspace = rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>();
+                await using var freshFiles = new FilesDeveloperOriginalSetupScopeSource(currentWorkspace, rig.Selections, () => freshJournal);
+                var freshDestination = await freshFiles.CaptureOriginalDestinationAsync(workspace.Configuration.StoreId,
+                    workspace.Configuration.AppFolders["write"], token);
+                var freshSelection = await rig.Selections.SelectOriginalExistingProjectAsync(workspace.Configuration.StoreId, directory, token);
+                var freshPending = rig.Keep(rig.Reads.AcquireOriginalAsync(freshSelection, token));
+                await rig.DecideNextAsync(freshPending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+                await using var freshRead = await freshPending;
+                await using var freshRoot = await rig.Selections.CaptureOriginalExistingRootReadAsync(freshSelection, freshRead, token);
+                var freshRegistration = await freshFiles.PrepareOriginalRootRegistrationSelectionAsync(
+                    freshDestination, freshSelection, freshRead, freshRoot, "Fresh recovery selection", token);
+                var freshReview = new HomeDeveloperRootOnlyRegistrationReview(rig.Home.Profiles, rig.Selections, rig.Reads, () => freshFiles);
+                freshJournal.BindRootOnlyReviewReadinessOwner(freshReview);
+                var freshOriginal = new CloudflareOriginalTaskLedger();
+                var freshBinding = await freshReview.BindOriginalAsync(freshOriginal, freshRegistration, token);
+                Assert.NotEqual(ready.Intent.SetupId, freshBinding.Observation.Intent.SetupId);
+                Assert.Equal(ready.Intent.OriginalRootIdentity, freshBinding.Observation.NativeRootIdentity);
+                var inspector = new HomeDeveloperRootFolderReviewSource(freshJournal, rig.Home.Broker);
+                Assert.Equal(HomeRootFolderRecoveryObservation.NotObserved, await inspector.InspectOriginalAdmittedRootFolderAsync(
+                    ready.Intent.SetupId, freshBinding, freshOriginal, token));
+            }
+            finally { await freshJournal.CloseAndDrainAsync(); }
+        }
+        else if (approveFolderStep)
         {
             Assert.NotNull(approved);
             await using (approved)
@@ -342,8 +381,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
         else Assert.Null(approved);
         var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
-        Assert.Equal(approveFolderStep, item.IsSuccess);
-        if (approveFolderStep)
+        Assert.Equal(approveFolderStep && !stopAfterAdmission, item.IsSuccess);
+        if (approveFolderStep && !stopAfterAdmission)
         {
             Assert.Equal(ready.Intent.ProjectName, item.Value!.Name);
             Assert.Equal(new HostedItemId(ready.Intent.OriginalDestinationFolderId), item.Value.ParentId);
