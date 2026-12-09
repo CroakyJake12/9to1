@@ -32,6 +32,9 @@ public interface IDeveloperOriginalRegisteredProjectSnapshotDescriptor : IDevelo
     string? ExactSelectedRepositoryJson { get; }
     DeveloperRootPublication? OriginalRootPublication => null;
     string? ExactSelectedStagedRootRowJson => null;
+    // Selects a bounded post-enrollment metadata document, not a new Files root or READ grant.
+    // The held original hidden publication is still mandatory independently of this selection.
+    bool ReadsFirstPublishedGitSuccessor => false;
 }
 
 public interface IDeveloperOriginalRegisteredProjectSelectionSource : IDeveloperProjectOriginalReadSelectionSource

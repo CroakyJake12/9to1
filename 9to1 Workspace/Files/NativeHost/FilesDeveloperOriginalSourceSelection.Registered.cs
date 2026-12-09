@@ -31,7 +31,13 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         public string OriginalSelectedRegistrationJson { get; } = RegisteredSerialize(registration.Binding);
         public DeveloperRootPublication? OriginalRootPublication => registration.RootPublication;
         public string? ExactSelectedStagedRootRowJson => registration.ExactStagedRootRowJson;
-        public string? ExpectedWorkspaceDocumentSha256 => OriginalRootPublication?.WorkspaceStageSha256;
+        public bool ReadsFirstPublishedGitSuccessor => OriginalRootPublication is not null &&
+            WorkspaceRevision == 2 && ProjectRevision == 2 && project.Repository is { ProviderId: "git" } repo &&
+            repo.RootId == RootId && repo.BindingId == "native-git-root:" + RootId.ToString("N") &&
+            repo.CanonicalRepositoryId is { Length: 75 } id && id.StartsWith("native-git:", StringComparison.Ordinal) &&
+            id["native-git:".Length..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+        public string? ExpectedWorkspaceDocumentSha256 =>
+            ReadsFirstPublishedGitSuccessor ? null : OriginalRootPublication?.WorkspaceStageSha256;
         public string? ExpectedRegisteredRootFingerprint => null;
         public string ExactSelectedProjectJson { get; } = RegisteredSerialize(project.Project);
         public string ExactSelectedRootJson { get; } = RegisteredSerialize(project.Root);
@@ -58,9 +64,12 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         if (project.Root.Location != registration.Binding.DirectoryPath)
             throw new UnauthorizedAccessException("The exact saved root does not name the SAME registered project root.");
         lock (_gate) if (_selections.Count >= 128) throw new InvalidOperationException("Original project selections are full; no physical root was opened.");
+        var descriptor = new RegisteredDescriptor(store, project, workspace, registration);
+        if (descriptor.OriginalRootPublication is not null && !descriptor.ReadsFirstPublishedGitSuccessor &&
+            (descriptor.WorkspaceRevision != 1 || descriptor.ProjectRevision != 1 || descriptor.RepositoryBindingId is not null))
+            throw new UnauthorizedAccessException("The saved project is not the original registration or its supported Git enrollment.");
         var root = await sources.Observe(() => _physical.OpenOriginalSelectionAsync(workspace.Configuration.RootDirectory,
             registration.Binding.DirectoryPath, token)).ConfigureAwait(false);
-        var descriptor = new RegisteredDescriptor(store, project, workspace, registration);
         var selection = new Selection(this, workspace, root, descriptor);
         lock (_gate) _selections.Add(selection);
         selection.Check = await sources.Observe(() => workspaces.CaptureOriginalReadCheckAsync(workspace,
