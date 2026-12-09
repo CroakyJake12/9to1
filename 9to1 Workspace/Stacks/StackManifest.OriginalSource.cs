@@ -96,6 +96,23 @@ public sealed partial class JsonFileStackProjectStore
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task ValidateBorrowedOriginalRevisionPairAsync(IStackOriginalSourceRevision current,
+        IStackOriginalSourceRevision observed, CancellationToken cancellationToken = default)
+    {
+        if (current is not OriginalRevision fresh || observed is not OriginalRevision exact ||
+            !ReferenceEquals(fresh.Owner, this) || !ReferenceEquals(exact.Owner, this) ||
+            fresh.ProjectId != exact.ProjectId || fresh.Borrowed is not { } fence || exact.Borrowed != fence)
+            throw OriginalConflict("The observations did not come from the same borrowed source.");
+        _ = await WithinBorrowedFenceAsync(fence, async _ =>
+        {
+            DemandSettledJournals();
+            var actual = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
+            if (fresh.Consumed || exact.Consumed || !actual.Matches(fresh.Raw) || !actual.Matches(exact.Raw))
+                throw OriginalConflict("The observed project changed. Reopen the selected file before reviewing a draft.");
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default)
     {
