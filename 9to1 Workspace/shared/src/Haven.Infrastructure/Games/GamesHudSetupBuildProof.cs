@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 using Haven.Application.Games;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -209,7 +210,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
             if (contract is not [var required]) return false;
             return mr.TypeDefinitions.Select(mr.GetTypeDefinition).Count(type =>
                 mr.GetString(type.Name) == className
-                && type.GetInterfaceImplementations().Select(mr.GetInterfaceImplementation).Any(item => item.Interface == required)
+                && type.GetInterfaceImplementations().Select(mr.GetInterfaceImplementation).Any(item => item.Interface == (EntityHandle)required)
                 && type.GetMethods().Select(mr.GetMethodDefinition).Any(method =>
                     mr.GetString(method.Name).EndsWith("TryGetHudCapability", StringComparison.Ordinal) && method.RelativeVirtualAddress != 0)) == 1;
         }

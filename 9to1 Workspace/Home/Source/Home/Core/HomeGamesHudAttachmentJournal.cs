@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Haven.Application;
 using Haven.Application.Games;
+using HavenOS.Home.PermissionsTrustNotifications;
 
 namespace HavenOS.Home.Core;
 
