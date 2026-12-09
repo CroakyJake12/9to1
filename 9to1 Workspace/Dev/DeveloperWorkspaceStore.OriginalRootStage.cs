@@ -28,27 +28,7 @@ public sealed partial class FileDeveloperWorkspaceStore
         ArgumentNullException.ThrowIfNull(exactOriginalShape);
         ArgumentNullException.ThrowIfNull(verifyOriginalStageCurrent);
         var intent = exactOriginalShape.Intent;
-        if (intent.Validate() is not null || intent.Mode != DeveloperProjectSetupMode.RegisterExistingRootOnly ||
-            exactOriginalShape.Revision != 5 || exactOriginalShape.Observations.Length != 4 ||
-            !exactOriginalShape.Observations.Select(row => row.StepId).SequenceEqual(intent.Steps.Select(step => step.StepId)) ||
-            exactOriginalShape.Observations.Take(3).Any(row => row.State != DeveloperProjectSetupStepState.Acknowledged) ||
-            exactOriginalShape.Observations[3].State != DeveloperProjectSetupStepState.NotStarted)
-            throw new UnauthorizedAccessException("An exact original root-only setup shape after staged binding is required.");
-        var staged = exactOriginalShape.Observations[2];
-        if (staged.OriginalReceiptReference != "dev-original-root-binding:" + intent.Steps[2].StepId.ToString("N") ||
-            staged.OriginalOutcomeDigest is not { Length: 64 } || !staged.OriginalOutcomeDigest.All(char.IsAsciiHexDigit))
-            throw new UnauthorizedAccessException("Retain the exact original staged-bind checkpoint identity.");
-        var root = new DeveloperWorkspaceRoot(intent.RootId, intent.OriginalExistingProjectRoot!);
-        var workspace = DeveloperWorkspace.Create([root]) with
-        {
-            WorkspaceId = intent.WorkspaceId,
-            Projects = [new(intent.ProjectId, "existing", intent.ProjectName, [intent.RootId], "unknown", null,
-                "unconfigured", [], [], [], [], null)]
-        };
-        if (workspace.Validate() is { } message) throw new InvalidDataException(message);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new RootOnlyWorkspaceStageDocument(CurrentSchemaVersion,
-            intent.SetupId, intent.Steps[3].StepId, intent, staged, workspace), JsonOptions);
-        if (bytes.Length is 0 or > 1024 * 1024) throw new InvalidDataException("The original staged workspace exceeds its exact metadata bound.");
+        var bytes = CreateOriginalRootWorkspaceStageDocument(exactOriginalShape);
         await DemandCurrent(token).ConfigureAwait(false);
         var acquired = await AcquireWriteLockAsync(intent.WorkspaceId, token).ConfigureAwait(false);
         if (acquired.Lock is not { } held) throw new IOException(acquired.Error?.Message ?? "The exact workspace metadata lock is unavailable.");
@@ -78,6 +58,36 @@ public sealed partial class FileDeveloperWorkspaceStore
             if (!await verifyOriginalStageCurrent(ct).ConfigureAwait(false))
                 throw new UnauthorizedAccessException("The original staged workspace owner is not current.");
         }
+    }
+
+    // Canonical serialization shared by the controlled store operation and the
+    // future protected native owner. Creating these bytes provides no authority.
+    internal byte[] CreateOriginalRootWorkspaceStageDocument(DeveloperProjectSetupCheckpoint exactOriginalShape)
+    {
+        ArgumentNullException.ThrowIfNull(exactOriginalShape);
+        var intent = exactOriginalShape.Intent;
+        if (intent.Validate() is not null || intent.Mode != DeveloperProjectSetupMode.RegisterExistingRootOnly ||
+            exactOriginalShape.Revision != 5 || exactOriginalShape.Observations.Length != 4 ||
+            !exactOriginalShape.Observations.Select(row => row.StepId).SequenceEqual(intent.Steps.Select(step => step.StepId)) ||
+            exactOriginalShape.Observations.Take(3).Any(row => row.State != DeveloperProjectSetupStepState.Acknowledged) ||
+            exactOriginalShape.Observations[3].State != DeveloperProjectSetupStepState.NotStarted)
+            throw new UnauthorizedAccessException("An exact original root-only setup shape after staged binding is required.");
+        var staged = exactOriginalShape.Observations[2];
+        if (staged.OriginalReceiptReference != "dev-original-root-binding:" + intent.Steps[2].StepId.ToString("N") ||
+            staged.OriginalOutcomeDigest is not { Length: 64 } || !staged.OriginalOutcomeDigest.All(char.IsAsciiHexDigit))
+            throw new UnauthorizedAccessException("Retain the exact original staged-bind checkpoint identity.");
+        var root = new DeveloperWorkspaceRoot(intent.RootId, intent.OriginalExistingProjectRoot!);
+        var workspace = DeveloperWorkspace.Create([root]) with
+        {
+            WorkspaceId = intent.WorkspaceId,
+            Projects = [new(intent.ProjectId, "existing", intent.ProjectName, [intent.RootId], "unknown", null,
+                "unconfigured", [], [], [], [], null)]
+        };
+        if (workspace.Validate() is { } message) throw new InvalidDataException(message);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new RootOnlyWorkspaceStageDocument(CurrentSchemaVersion,
+            intent.SetupId, intent.Steps[3].StepId, intent, staged, workspace), JsonOptions);
+        if (bytes.Length is 0 or > 1024 * 1024) throw new InvalidDataException("The original staged workspace exceeds its exact metadata bound.");
+        return bytes;
     }
 
     internal async Task VerifyOriginalRootWorkspaceStageAsync(OriginalRootWorkspaceStage same, CancellationToken token)
