@@ -38,9 +38,15 @@
          from a game project or a local package feed. -->
     <EmbeddedResource Condition="'$(GamesHudDistributionPublicKey)' != ''"
         Include="$(GamesHudDistributionPublicKey)" LogicalName="Haven.Infrastructure.Games.HudReleaseOwner.spki" />
+    <EmbeddedResource Condition="'$(GamesHudPrivateFixturePublicKey)' != ''"
+        Include="$(GamesHudPrivateFixturePublicKey)" LogicalName="Haven.Infrastructure.Games.HudPrivateFixture.spki" />
     <!-- Trusted authoring renderer; staged privately without starting an owner's project. -->
     <EmbeddedResource Include="Games/EngineBridge/project.godot" LogicalName="Haven.Infrastructure.Games.EngineBridge.project.godot" />
     <EmbeddedResource Include="Games/EngineBridge/Bridge.tscn" LogicalName="Haven.Infrastructure.Games.EngineBridge.Bridge.tscn" />
     <EmbeddedResource Include="Games/EngineBridge/Bridge.gd" LogicalName="Haven.Infrastructure.Games.EngineBridge.Bridge.gd" />
   </ItemGroup>
+  <Target Name="RefuseMixedGamesHudAuthority" BeforeTargets="PrepareForBuild"
+          Condition="'$(GamesHudDistributionPublicKey)' != '' and '$(GamesHudPrivateFixturePublicKey)' != ''">
+    <Error Text="A private Games HUD test authority cannot be used in a distribution build." />
+  </Target>
 </Project>

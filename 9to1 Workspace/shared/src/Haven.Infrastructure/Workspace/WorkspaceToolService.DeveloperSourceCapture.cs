@@ -695,6 +695,7 @@ public sealed partial class WorkspaceToolService
                             || proposed.ProjectText != exactTexts[2] || proposed.SceneText != exactTexts[3])
                             throw new UnauthorizedAccessException("The Home review is not the exact owned HUD project and scene transformation.");
                     }
+                    GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(capture.OriginalExistingProjectRoot);
                     using var verified = CaptureReviewedDistribution(intent);
                     verified.DemandCurrent();
                     return Task.FromResult(true);
@@ -735,6 +736,7 @@ public sealed partial class WorkspaceToolService
                             || saved.AssetSha256 != permit.Intent.HudSha256 || saved.CapabilityRegistration != permit.Intent.CompiledRegistration)
                             throw new UnauthorizedAccessException("The final HUD scene activation does not identify this exact reviewed Home operation.");
                     }
+                    GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(capture.OriginalExistingProjectRoot);
                     using var release = CaptureReviewedDistribution(permit.Intent);
 
                     var expected = new GamesHudRecoveryJournalCursor(permit.Index, false);

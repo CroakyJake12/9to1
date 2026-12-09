@@ -41,6 +41,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         Pin(GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024);
         if (_declaration.SetupOperationId is { } operation)
         {
+            GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(project);
             var intent = completed?.Checkpoint.Intent
                 ?? throw new InvalidDataException("This game HUD setup needs its original completed review before Play. No game was started.");
             if (intent.OperationId != operation || intent.Effects[3].Path != _scenePath || intent.Effects[3].AfterSha256 != _sceneSha

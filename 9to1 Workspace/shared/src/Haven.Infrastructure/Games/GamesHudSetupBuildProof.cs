@@ -21,7 +21,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
     public static bool HasInstalledReleaseTrust => GamesPrivateHudInstallFeed.HasReleaseTrust;
 
     public static async Task<GamesHudSetupBuildProof> CompileAsync(string projectFile, string revisedProject,
-        string engineProjectText, string rootScript, string action, IReadOnlyDictionary<string, string> approvedCsharpSources,
+        string originalProjectRoot, string engineProjectText, string rootScript, string action, IReadOnlyDictionary<string, string> approvedCsharpSources,
         CancellationToken cancellationToken)
     {
         if (projectFile.Contains('/') || GodotDiagnostics.SafeProjectRelativePath(projectFile) != projectFile
@@ -29,6 +29,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
             || !approvedCsharpSources.TryGetValue(rootScript, out var rootText)
             || !ValidAction(action))
             throw new InvalidDataException("Choose a saved C# scene action from this game project.");
+        GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(originalProjectRoot);
         DemandFiniteReviewCompilerProject(revisedProject);
         var className = Path.GetFileNameWithoutExtension(rootScript);
         DemandExplicitAction(rootText, className, action);

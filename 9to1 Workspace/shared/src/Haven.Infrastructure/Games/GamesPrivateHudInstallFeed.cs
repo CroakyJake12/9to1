@@ -17,6 +17,7 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
     private const string ReleaseManifest = "runtime-members.sha256";
     private const string ReleaseSignature = "owner-signature.bin";
     private const string ReleaseTrustResource = "Haven.Infrastructure.Games.HudReleaseOwner.spki";
+    private const string FixtureTrustResource = "Haven.Infrastructure.Games.HudPrivateFixture.spki";
     private static readonly IReadOnlyDictionary<string, string> Sidecars = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["godot.net.sdk.4.7.2.nupkg"] = "805c4be14cffb6907498269501c2c27341553d79267beaeb4c9595d6bf216866",
@@ -34,7 +35,28 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
 
     internal static bool HasReleaseTrust =>
         OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64
-        && typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceInfo(ReleaseTrustResource) is not null;
+        && (HasResource(ReleaseTrustResource) || IsPrivateGenericFixture);
+
+    private static bool HasResource(string name) => typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceInfo(name) is not null;
+    internal static bool IsPrivateGenericFixture => !HasResource(ReleaseTrustResource) && HasResource(FixtureTrustResource)
+        && Environment.GetEnvironmentVariable("HAVEN_GAMES_PRIVATE_GENERIC_HUD_FIXTURE") == "1"
+        && Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))
+            .StartsWith("hud-generic-fixture-stage-", StringComparison.Ordinal)
+        && Environment.GetEnvironmentVariable("HOME") is { } actualHome && IsFixtureRoot(actualHome);
+
+    private static bool IsFixtureRoot(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (!full.StartsWith("/tmp/9to1-games-hud-generic.", StringComparison.Ordinal)) return false;
+        var leaf = full[5..].Split('/')[0];
+        return leaf.Length > "9to1-games-hud-generic.".Length;
+    }
+
+    internal static void DemandAllowedProjectRoot(string path)
+    {
+        if (HasResource(FixtureTrustResource) && (!IsPrivateGenericFixture || !IsFixtureRoot(path)))
+            throw new UnauthorizedAccessException("The private HUD fixture can only use its disposable test directory.");
+    }
 
     internal static string PreparedProjectSha(bool usePrivateCanary) => usePrivateCanary
         ? GamesPrivateCleanHudRuntime.ProjectSha
@@ -103,7 +125,8 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
 
     private static byte[] ReadReleaseTrust()
     {
-        using var trust = typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceStream(ReleaseTrustResource);
+        var configured = IsPrivateGenericFixture ? FixtureTrustResource : ReleaseTrustResource;
+        using var trust = typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceStream(configured);
         if (trust is null || trust.Length is < 64 or > 1024)
             throw new InvalidDataException("This build does not contain the Games HUD distribution trust.");
         var key = new byte[checked((int)trust.Length)];

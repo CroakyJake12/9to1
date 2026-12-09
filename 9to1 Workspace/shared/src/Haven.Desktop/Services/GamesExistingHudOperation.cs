@@ -73,7 +73,7 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         var planned = GamesHudExistingProjectEdit.Prepare(document, draftDeclaration, csproj, originalCsharp, rootScript,
             GamesSavedHudPlayDeclaration.CompanionSha256, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, operationId);
         await demandGamesCurrent(token);
-        var built = await GamesHudSetupBuildProof.CompileAsync(csproj, planned.ProjectText, engineProject, rootScript,
+        var built = await GamesHudSetupBuildProof.CompileAsync(csproj, planned.ProjectText, root, engineProject, rootScript,
             action, allScripts, token);
         await demandGamesCurrent(token);
         await nativeCapture.RevalidateOriginalCaptureAsync(captured, token);
