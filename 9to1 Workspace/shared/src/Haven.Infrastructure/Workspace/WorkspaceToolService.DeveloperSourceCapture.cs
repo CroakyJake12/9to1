@@ -530,6 +530,22 @@ public sealed partial class WorkspaceToolService
                 }
             }
 
+            private sealed class ReviewPreconditionChanged(string message) : UnauthorizedAccessException(message)
+            {
+            }
+
+            public bool IsOriginalPreludeCurrentForReview()
+            {
+                try { DemandCurrentPrelude(); return true; }
+                catch (ReviewPreconditionChanged) { return false; }
+            }
+
+            private static void DemandHeldHudDescriptorPath(SafeFileHandle original, string expected)
+            {
+                if (!LinuxDescriptorPathMatches(original, expected))
+                    throw new ReviewPreconditionChanged("The actual original Linux descriptor resolves to another or removed path.");
+            }
+
             public void DemandCurrentPrelude()
             {
                 lock (owner._gate)
@@ -537,7 +553,7 @@ public sealed partial class WorkspaceToolService
                     var project = DemandHeldParents();
                     DemandAbsent(_root!, "GameCuiHud.cs");
                     DemandAbsent(_hud!, "9to1-game-hud-runtime.sha256");
-                    DemandLinuxDescriptorPath(_hud!, Path.Combine(project, "Hud"));
+                    DemandHeldHudDescriptorPath(_hud!, Path.Combine(project, "Hud"));
                     owner.DemandCurrent(capture.Physical);
                 }
             }
@@ -549,8 +565,8 @@ public sealed partial class WorkspaceToolService
                     throw new UnauthorizedAccessException("The original registered HUD observation retired.");
                 var project = capture.OriginalExistingProjectRoot;
                 owner.DemandCurrent(capture.Physical);
-                DemandLinuxDescriptorPath(_root, project);
-                DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
+                DemandHeldHudDescriptorPath(_root, project);
+                DemandHeldHudDescriptorPath(_hud, Path.Combine(project, "Hud"));
                 using var currentParent = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
                 if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity)
                     || !ReadLinuxIdentity(_hud).SameFile(_hudIdentity)
@@ -908,7 +924,7 @@ public sealed partial class WorkspaceToolService
                 try { using var actual = OpenLinuxAt(parent, leaf, LinuxPath | LinuxCloseOnExec); }
                 catch (FileNotFoundException) { return; }
                 // Links, denied access, missing parents and mount changes never become absence.
-                throw new UnauthorizedAccessException("The reviewed Games HUD target already exists; no replacement is authorized.");
+                throw new ReviewPreconditionChanged("The reviewed Games HUD target already exists; no replacement is authorized.");
             }
 
             public ValueTask DisposeAsync()

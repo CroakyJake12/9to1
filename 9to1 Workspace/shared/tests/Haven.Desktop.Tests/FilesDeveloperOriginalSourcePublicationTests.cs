@@ -1845,33 +1845,64 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(GamesHudRecoveryProgress.Hold,
             await rig.Keep(owner.InspectExactOwnedProgressAsync(new SelfReportedHudWrite(original.OriginalScope), actor, checkpoint, rig.Token)));
         var manifest = Path.Combine(project, "Hud", "9to1-game-hud-runtime.sha256");
+        var companion = Path.Combine(project, "GameCuiHud.cs");
         Assert.False(File.Exists(manifest));
-        Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
+        Assert.False(File.Exists(companion));
+
+        async Task RefusesWithoutHomeEffectAsync(IOriginalCanonicalWriteContext context)
+        {
+            var refusal = await rig.Keep(owner.EvaluateOriginalWriteAsync(context, actor,
+                HomeGamesHudAttachmentIntent.HomeAction, context.OriginalScope, rig.Token).AsTask());
+            Assert.False(refusal.Allowed);
+            Assert.Equal("ORIGINAL_HUD_REVIEW_REFUSED", refusal.Code);
+            Assert.False(owner.IsIssuedOriginalWrite(context, actor,
+                HomeGamesHudAttachmentIntent.HomeAction, context.OriginalScope));
+            Assert.False(File.Exists(companion));
+            var home = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: rig.Token);
+            Assert.Empty(home.Grants);
+            Assert.DoesNotContain(home.RecentAuditEvents, audit =>
+                audit.ActionName == HomeGamesHudAttachmentIntent.HomeAction);
+            Assert.DoesNotContain(rig.Decisions, request =>
+                request.Scope.ActionName == HomeGamesHudAttachmentIntent.HomeAction ||
+                request.Scope.ActionName == HomeDeveloperProjectEditAdmissionSource.CreateAction);
+        }
+
         // External conflict in the disposable fixture after the exact observation.
-        // The resolver must see it in the same native parent and cannot overwrite it.
+        // The same parent may not overwrite the genuinely present file.
         await File.WriteAllTextAsync(manifest, "synthetic existing target", rig.Token);
         Assert.Equal(GamesHudRecoveryProgress.Hold,
             await rig.Keep(owner.InspectExactOwnedProgressAsync(original, actor, checkpoint, rig.Token)));
-        Assert.False((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
-            HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
+        await RefusesWithoutHomeEffectAsync(original);
         Assert.Equal("synthetic existing target", await File.ReadAllTextAsync(manifest, rig.Token));
-        Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
         File.Delete(manifest);
+        // Returning the target to its previous shape never revives the old review.
+        await RefusesWithoutHomeEffectAsync(original);
+
+        // A distinct fresh review exercises replacement of the held parent itself,
+        // not a short-circuit on the previously invalidated lease.
+        var freshSource = await rig.OpenRegisteredReadAsync();
+        var freshIntent = intent with { OperationId = Guid.NewGuid(),
+            PhysicalRootBindingSha256 = Assert.Single(rig.Selections.GetOriginalReadScopes(freshSource.Selection)).Revision };
+        var fresh = await rig.Keep(owner.ObserveExactReviewAsync(freshSource.Selection, freshSource.Capture, freshIntent, rig.Token));
+        await using var freshLifetime = Assert.IsAssignableFrom<IAsyncDisposable>(fresh);
+        Assert.True((await rig.Keep(owner.EvaluateOriginalWriteAsync(fresh, actor,
+            HomeGamesHudAttachmentIntent.HomeAction, fresh.OriginalScope, rig.Token).AsTask())).Allowed);
         var heldParent = Path.Combine(project, "Hud");
         var oldParent = Path.Combine(project, "original-hud");
         Directory.Move(heldParent, oldParent);
         Directory.CreateDirectory(heldParent);
         await File.WriteAllTextAsync(Path.Combine(heldParent, "Starter.cui"), hud, rig.Token);
-        // An identically spelled new parent with matching input bytes and two absent
-        // targets does not make the original lease current again.
-        Assert.False((await rig.Keep(owner.EvaluateOriginalWriteAsync(original, actor,
-            HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope, rig.Token).AsTask())).Allowed);
-        await heldLifetime.DisposeAsync();
-        Assert.False(owner.IsIssuedOriginalWrite(original, actor,
-            HomeGamesHudAttachmentIntent.HomeAction, original.OriginalScope));
+        // An identically spelled replacement parent and matching bytes are not
+        // authority to publish through the retained Linux descriptor.
+        await RefusesWithoutHomeEffectAsync(fresh);
         Assert.False(File.Exists(manifest));
-        Assert.False(File.Exists(Path.Combine(project, "GameCuiHud.cs")));
-        Assert.DoesNotContain(rig.Decisions, request => request.Scope.ActionName == HomeDeveloperProjectEditAdmissionSource.CreateAction);
+        Assert.False(File.Exists(Path.Combine(oldParent, "9to1-game-hud-runtime.sha256")));
+        Assert.Equal(hud, await File.ReadAllTextAsync(Path.Combine(oldParent, "Starter.cui"), rig.Token));
+        Assert.Equal(hud, await File.ReadAllTextAsync(Path.Combine(heldParent, "Starter.cui"), rig.Token));
+        Assert.Equal(scene, await File.ReadAllTextAsync(Path.Combine(project, "scenes", "main.tscn"), rig.Token));
+        Assert.Equal(csproj, await File.ReadAllTextAsync(Path.Combine(project, "Game.csproj"), rig.Token));
+        // Run independently drains both leases and all genuine Files custody.
+        // Unknown acquisition/cleanup faults still fail the entire fixture.
     }, canonicalSavedProject: true);
 
     private sealed record SelfReportedHudWrite(ResourceScope OriginalScope) : IOriginalCanonicalWriteContext;

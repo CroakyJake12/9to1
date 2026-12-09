@@ -115,7 +115,10 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             internal HomeGamesHudAttachmentIntent Intent { get; } = intent;
             internal IDeveloperProjectOriginalGamesHudPrelude Prelude { get; } = prelude;
             private int _retired;
+            private int _stale;
             internal bool Retired => Volatile.Read(ref _retired) != 0;
+            internal bool Stale => Volatile.Read(ref _stale) != 0;
+            internal void InvalidateBeforeClaim() => Interlocked.Exchange(ref _stale, 1);
             public ResourceScope OriginalScope { get; } = scope;
             public IHomeGamesHudNativeEffectOwner NativeEffectOwner => Prelude as IHomeGamesHudNativeEffectOwner
                 ?? throw new NotSupportedException("The original Files source has no native HUD publication owner.");
@@ -202,7 +205,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
             string actionId, ResourceScope scope)
         {
-            if (context is not Review review || review.Retired || !ReferenceEquals(review.Issuer, this)
+            if (context is not Review review || review.Retired || review.Stale || !ReferenceEquals(review.Issuer, this)
                 || actionId != HomeGamesHudAttachmentIntent.HomeAction || scope != review.OriginalScope
                 || actor != review.Source.Workspace.Actor || review.Intent.ExpiresAtUtc <= DateTimeOffset.UtcNow
                 || !_owner.IsIssuedOriginal(review.Source) || !_owner.IsIssuedOriginal(review.Capture))
@@ -218,12 +221,17 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
                 return Decision(false, actor, scope);
             try
             {
-                await _owner.Start(async sources =>
+                var current = await _owner.Start(async sources =>
                 {
-                    await RevalidateAsync(review.Source, review.Capture, review.Intent, review.Prelude, sources, token).ConfigureAwait(false);
-                    return true;
+                    // A definite no-effect conflict is a normal review refusal, not a
+                    // faulted custody driver. Keep unknown failures joined and fail-closed.
+                    if (await VerifyPreludeAsync(review.Source, review.Capture, review.Intent, review.Prelude,
+                            sources, token, refuseChanged: true).ConfigureAwait(false))
+                        return true;
+                    review.InvalidateBeforeClaim();
+                    return false;
                 }).ConfigureAwait(false);
-                return Decision(IsIssuedOriginalWrite(context, actor, actionId, scope), actor, scope);
+                return Decision(current && IsIssuedOriginalWrite(context, actor, actionId, scope), actor, scope);
             }
             catch (Exception error) when (IsExpectedRefusal(error))
             { return Decision(false, actor, scope); }
@@ -238,13 +246,29 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             HomeGamesHudAttachmentIntent intent, IDeveloperProjectOriginalGamesHudPrelude prelude,
             FilesOriginalReadSourceScope sources, CancellationToken token)
         {
+            _ = await VerifyPreludeAsync(original, capture, intent, prelude, sources, token, refuseChanged: false)
+                .ConfigureAwait(false);
+        }
+
+        private async Task<bool> VerifyPreludeAsync(Selection original, IDeveloperProjectOriginalExistingSourceCapture capture,
+            HomeGamesHudAttachmentIntent intent, IDeveloperProjectOriginalGamesHudPrelude prelude,
+            FilesOriginalReadSourceScope sources, CancellationToken token, bool refuseChanged)
+        {
             DemandBoundFootprint(original, capture, intent);
             await _owner.RevalidateBody(original, original.Workspace.Actor, sources, token).ConfigureAwait(false);
             await _owner.RevalidateRegisteredCaptureAsync(original, capture, sources, token).ConfigureAwait(false);
-            sources.Invoke(() => { prelude.DemandCurrentPrelude(); return true; });
+
+            bool ObservePrelude() => sources.Invoke(() =>
+            {
+                if (refuseChanged) return prelude.IsOriginalPreludeCurrentForReview();
+                prelude.DemandCurrentPrelude();
+                return true;
+            });
+
+            if (!ObservePrelude()) return false;
             await _owner.RevalidateBody(original, original.Workspace.Actor, sources, token).ConfigureAwait(false);
             DemandBoundFootprint(original, capture, intent);
-            sources.Invoke(() => { prelude.DemandCurrentPrelude(); return true; });
+            return ObservePrelude();
         }
 
         private void DemandBoundFootprint(Selection original, IDeveloperProjectOriginalExistingSourceCapture capture,

@@ -77,6 +77,13 @@ public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, Unavaila
 public interface IDeveloperProjectOriginalGamesHudPrelude : IAsyncDisposable
 {
     void DemandCurrentPrelude();
+    /// <summary>Review-only observation. False means a definite changed native
+    /// precondition; an indeterminate observation throws. This grants nothing.</summary>
+    bool IsOriginalPreludeCurrentForReview()
+    {
+        DemandCurrentPrelude();
+        return true;
+    }
     /// <summary>Compare only the original four native targets against the
     /// retained ordered effect record. No contents, write or phase token
     /// leaves this lease. A matching unrecorded effect remains diagnostic.</summary>

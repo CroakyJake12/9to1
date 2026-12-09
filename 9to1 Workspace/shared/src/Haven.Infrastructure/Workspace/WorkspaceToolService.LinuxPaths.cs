@@ -237,12 +237,17 @@ public sealed partial class WorkspaceToolService
     }
     private static void DemandLinuxDescriptorPath(SafeFileHandle original, string expected)
     {
+        if (!LinuxDescriptorPathMatches(original, expected))
+            throw new UnauthorizedAccessException("The actual original Linux descriptor resolves to another or removed path.");
+    }
+
+    private static bool LinuxDescriptorPathMatches(SafeFileHandle original, string expected)
+    {
         var buffer = new byte[32769]; var length = LinuxReadLink($"/proc/self/fd/{LinuxDescriptor(original)}", buffer, (ulong)buffer.Length);
         if (length < 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "The actual Linux descriptor path is unavailable.");
         if (length >= buffer.Length) throw new InvalidDataException("The original Linux path exceeds its bounded observation.");
         var actual = Encoding.UTF8.GetString(buffer, 0, checked((int)length));
-        if (!StringComparer.Ordinal.Equals(actual, Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected))))
-            throw new UnauthorizedAccessException("The actual original Linux descriptor resolves to another or removed path.");
+        return StringComparer.Ordinal.Equals(actual, Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected)));
     }
     private static void RequireLinuxExports()
     {
