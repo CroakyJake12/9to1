@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Haven.Application.Games;
 using Xunit;
 
@@ -41,6 +42,16 @@ public sealed class GamesHudExistingProjectEditTests
         Assert.NotEqual(proposed.Effects[3].BeforeSha256, proposed.Effects[3].AfterSha256);
         Assert.Contains("Keep this existing game editor comment.", proposed.ProjectText);
         Assert.Contains("Version=\"[0.1.0-preview.2]\"", proposed.ProjectText);
+        var items = XDocument.Parse(proposed.ProjectText).Root!.Elements("ItemGroup").Last().Elements("None").ToArray();
+        var removal = items[0];
+        var manifest = items[1];
+        Assert.Equal(2, items.Length);
+        Assert.Equal("Hud/9to1-game-hud-runtime.sha256", (string?)Assert.Single(removal.Attributes()));
+        Assert.Equal("Remove", Assert.Single(removal.Attributes()).Name.LocalName);
+        Assert.Equal("Hud/9to1-game-hud-runtime.sha256", (string?)manifest.Attribute("Include"));
+        Assert.Equal("PreserveNewest", (string?)manifest.Attribute("CopyToOutputDirectory"));
+        Assert.Equal("9to1-game-hud-runtime.sha256", (string?)manifest.Attribute("TargetPath"));
+        Assert.Equal(3, manifest.Attributes().Count());
         Assert.Contains("Logic/InputLoop.cs", proposed.SceneText);
         Assert.Contains("Keep score", proposed.SceneText);
         Assert.DoesNotContain("StarterGame.cs", proposed.SceneText);

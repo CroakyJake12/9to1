@@ -77,6 +77,16 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
             var output = Path.Combine(stage, ".godot", "mono", "temp", "bin", "Debug");
             if (!Directory.Exists(output))
                 throw new IOException("The reviewed C# game did not produce a managed game assembly.");
+            // The exact build that validates the typed action must also
+            // produce the digest input required by ordinary Games Play.
+            var outputManifest = Path.Combine(output, Path.GetFileName(runtimeManifest));
+            using (var copied = File.OpenRead(outputManifest))
+            {
+                if (copied.Length != new UTF8Encoding(false, true).GetByteCount(manifest)
+                    || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(copied)),
+                        recorded[runtimeManifest], StringComparison.Ordinal))
+                    throw new InvalidDataException("The reviewed C# build did not copy the exact HUD runtime manifest.");
+            }
             var candidates = Directory.EnumerateFiles(output, "*.dll", SearchOption.TopDirectoryOnly).Take(129).ToArray();
             if (candidates.Length > 128) throw new InvalidDataException("The reviewed C# game output is ambiguous.");
             var matches = candidates.Where(path => HasOwnedRootAction(path, className)).Take(2).ToArray();
@@ -113,7 +123,7 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
     // It is not sufficient for the project to lack <Target/>. MSBuild
     // property injection can select a compiler, extension or custom target.
     // The pre-review compiler accepts only these ordinary C# scaffold settings
-    // and the two exact generated package/manifest declarations.
+    // and the exact generated package/manifest declarations.
     private static void DemandFiniteReviewCompilerProject(string projectText)
     {
         using var reader = XmlReader.Create(new StringReader(projectText), new XmlReaderSettings
@@ -149,23 +159,28 @@ public sealed record GamesHudSetupBuildProof(string AssemblySha256, string Recei
                         throw new InvalidDataException("The saved C# game uses settings outside the isolated HUD review.");
                     continue;
                 }
-                var accepted = key switch
+                var itemKey = key == "None" && element.Attribute("Remove") is not null
+                    ? "None.Remove" : key;
+                var accepted = itemKey switch
                 {
+                    "None.Remove" => element.Attributes().Count() == 1
+                        && !items.Contains("None")
+                        && (string?)element.Attribute("Remove") == "Hud/9to1-game-hud-runtime.sha256",
                     "PackageReference" => element.Attributes().Count() == 2
                         && (string?)element.Attribute("Include") == "NineToOne.Games.CuiHud.Runtime"
                         && (string?)element.Attribute("Version") == "[0.1.0-preview.2]",
-                    "None" => element.Attributes().Count() == 3
-                        && (string?)element.Attribute("Update") == "Hud/9to1-game-hud-runtime.sha256"
+                    "None" => items.Contains("None.Remove") && element.Attributes().Count() == 3
+                        && (string?)element.Attribute("Include") == "Hud/9to1-game-hud-runtime.sha256"
                         && (string?)element.Attribute("CopyToOutputDirectory") == "PreserveNewest"
                         && (string?)element.Attribute("TargetPath") == "9to1-game-hud-runtime.sha256",
                     _ => false
                 };
-                if (element.Value.Length != 0 || !accepted || !items.Add(key))
+                if (element.Value.Length != 0 || !accepted || !items.Add(itemKey))
                     throw new InvalidDataException("The C# game requests a dependency or build item outside the installed HUD.");
             }
         }
-        if (!properties.Contains("TargetFramework") || !properties.Contains("CopyLocalLockFileAssemblies") || items.Count != 2)
-            throw new InvalidDataException("The reviewed C# project does not contain the two exact HUD build inputs.");
+        if (!properties.Contains("TargetFramework") || !properties.Contains("CopyLocalLockFileAssemblies") || items.Count != 3)
+            throw new InvalidDataException("The reviewed C# project does not contain the exact HUD build declarations.");
     }
 
     private static bool ValidAction(string action) => action is { Length: > 0 and <= 64 }

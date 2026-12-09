@@ -68,7 +68,8 @@ public sealed record GamesHudExistingProjectEdit(string ProjectText, string Scen
             "", "  <PropertyGroup>", "    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             "  </PropertyGroup>", "  <ItemGroup>",
             "    <PackageReference Include=\"NineToOne.Games.CuiHud.Runtime\" Version=\"[0.1.0-preview.2]\" />",
-            "    <None Update=\"Hud/9to1-game-hud-runtime.sha256\" CopyToOutputDirectory=\"PreserveNewest\" TargetPath=\"9to1-game-hud-runtime.sha256\" />",
+            "    <None Remove=\"Hud/9to1-game-hud-runtime.sha256\" />",
+            "    <None Include=\"Hud/9to1-game-hud-runtime.sha256\" CopyToOutputDirectory=\"PreserveNewest\" TargetPath=\"9to1-game-hud-runtime.sha256\" />",
             "  </ItemGroup>", "");
         var updated = text.Insert(end, addition);
         using var newReader = XmlReader.Create(new StringReader(updated), new XmlReaderSettings
