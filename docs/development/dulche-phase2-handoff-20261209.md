@@ -170,10 +170,11 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: no production roster factory/store feeds `ChatSpacePage` yet
-  (Teams roster editing, leader absence), relevance classification heuristics,
-  tool execution inside collaborative turns, and procedure-graph supervisor
-  wiring (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was
+  Remaining: Teams roster *editing UI* (the persistent store and production
+  factory wiring shipped — see follow-up below; leader absence degrades to
+  automatic coordination), relevance classification heuristics, tool execution
+  inside collaborative turns, and procedure-graph supervisor wiring
+  (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
   the CUI fields persist requested values through the existing profile save;
@@ -196,9 +197,10 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Feed the ChatSpacePage roster factory from a persistent Teams store and
-   wire the procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative
-   turns. (Model Hub per-session application state shipped — see below.)
+4. Add Teams roster editing UI on top of the persistent store, and wire the
+   procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative turns.
+   (Model Hub per-session application state and the persistent Teams store
+   shipped — see follow-ups below.)
 
 
 ## Follow-up verification (wiring pass)
@@ -329,3 +331,36 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   serves the GPU observation `observe_gpu` installs, so the controller
   monitor's poll cannot overwrite it mid-test (pre-existing race, exposed by
   re-deriving plans after a load).
+
+## Follow-up verification (persistent Assistant Teams roster store)
+
+- Domain + contract (`Haven.Application/Chat/AssistantTeam.cs`): `AssistantTeam`
+  (stable `namespace:definition` participant references, optional conversation
+  binding, coordination mode + designated leader, Assistant–Assistant
+  visibility, maximum rounds, store-assigned revision/timestamps) with
+  validated `Create`/`Validate`; `IAssistantTeamStore` with list/get/
+  find-by-conversation/save/delete and a single-binding-per-conversation rule.
+- Store (`Haven.Infrastructure/Persistence/FileSystem/AssistantTeamStore.cs`,
+  registered in `AddHavenInfrastructure`): atomic temp-file writes under
+  `IAppPaths.DataDirectory/assistant-teams.json`, re-reads under a gate on
+  every operation, revision increments with creation instant preserved, and
+  corrupt JSON quarantined (`…corrupt.<ts>.json`) with an explicit error
+  instead of a silent empty roster.
+- Production wiring: `ChatSpaceCollaborativeRoster.Build(…, team)` resolves
+  eligible team members in team order (designated leader ineligible →
+  automatic; no eligible member → null, never widened) and
+  `Factory(bridge, teamStore)` resolves the bound team at send time;
+  `MainView.Spaces.OpenChatSpacePageAsync` now resolves `IAssistantTeamStore`
+  from composition and passes the store-backed factory, falling back to the
+  catalogue-wide factory when no store/binding exists. The existing
+  catalogue-only `Build`/`Factory(bridge)` are unchanged.
+- Tests (`AssistantTeamStoreTests`, `Haven.Desktop.Tests`): **5 new passed** —
+  save→reopen identical team (revision, binding, leader, visibility, rounds),
+  second binding to same conversation refused + invalid teams refused +
+  delete persists, corrupt file quarantined/reported, store-backed factory
+  uses bound team and degrades missing leader to automatic (unbound
+  conversation falls back to catalogue), and `AddHavenInfrastructure`
+  resolves the store over `IAppPaths` with disk persistence. Combined with
+  existing roster tests: **9/9**; page Send-to-team regression **1/1**;
+  `Haven.Core.Tests` collaborative/chat-loop **26/26**. Roster *editing UI*
+  remains future work (store API is the editing boundary today).
