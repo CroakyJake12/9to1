@@ -194,7 +194,12 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
         if (!IsInstalledRelease) throw new InvalidOperationException("Installed HUD feed required.");
         DemandCurrent();
         var cache = Path.Combine(scratch, "packages");
-        var result = await seeder.SeedFromFeedAsync(dotnet, _absolutePath, cache, "net10.0", progress, token).ConfigureAwait(false);
+        // The held exact archives use lower-case NuGet filenames on a
+        // case-sensitive install. Do not rediscover this proven package set
+        // via the legacy Godot directory scanner's display-case filenames.
+        var exact = GamesCsharpPackageCache.KnownPackageIds.Select(id => new CsharpPackage(id, "4.7.2")).ToArray();
+        var result = await seeder.SeedFromFeedAsync(dotnet, _absolutePath, cache, "net10.0", progress, token, exact)
+            .ConfigureAwait(false);
         if (!result.Ready)
             throw new InvalidDataException("The installed Games HUD could not prepare its C# dependencies. " + result.Output);
         DemandCurrent();

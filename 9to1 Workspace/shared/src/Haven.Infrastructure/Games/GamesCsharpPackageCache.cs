@@ -179,9 +179,10 @@ public sealed class GamesCsharpPackageCache
     }
 
     internal async Task<CsharpPackageSeedResult> SeedFromFeedAsync(string dotnet, string feed, string cache,
-        string targetFramework, IProgress<string>? progress, CancellationToken token)
+        string targetFramework, IProgress<string>? progress, CancellationToken token,
+        IReadOnlyList<CsharpPackage>? heldExactPackages = null)
     {
-        var packages = RequiredPackages(feed);
+        var packages = heldExactPackages ?? RequiredPackages(feed);
         if (packages.Count == 0 || IsSeeded(cache, packages)) return CsharpPackageSeedResult.NotNeeded;
         if (!GamesCsharpProjectScaffold.IsTargetFramework(targetFramework)) return CsharpPackageSeedResult.NotNeeded;
         token.ThrowIfCancellationRequested();
