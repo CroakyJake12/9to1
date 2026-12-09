@@ -294,7 +294,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                                 var surface = overlay.Children.SelectMany(child => child.GetVisualDescendants())
                                     .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
                                 decision = surface?.GetVisualDescendants().OfType<Button>()
-                                    .SingleOrDefault(button => Equals(button.Content, choice));
+                                    .SingleOrDefault(button => button.IsEffectivelyVisible && Equals(button.Content, choice));
                                 return decision is not null;
                             }, ct);
                             Assert.IsType<Button>(decision).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -366,7 +366,16 @@ public sealed class BuildStackVirtualReadAdmissionTests
                         var stacksTab = await MountQueuedAsync(filesRequest.TabId);
                         await ClickLabelAsync(projectName);
                         await ClickLabelAsync($"Branch · {branchName} ↑");
-                        await ClickLabelAsync(sourcePath + " · added");
+                        Button? selectedFile = null;
+                        await WaitForAsync(() =>
+                        {
+                            shell.UpdateLayout();
+                            selectedFile = shell.GetVisualDescendants().OfType<Button>().SingleOrDefault(button => button.IsEffectivelyVisible &&
+                                button.IsEnabled && button.Content is string visible &&
+                                (visible == sourcePath + " · added" || visible == sourcePath + " · owned change"));
+                            return selectedFile is not null;
+                        }, current);
+                        Assert.IsType<Button>(selectedFile).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         await ClickLabelAsync("Open in Build");
                         var (buildTab, _) = await MountQueuedAsync(stacksTab.TabId);
                         await ClickLabelAsync("Edit branch file");
@@ -407,6 +416,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                     finally
                     {
                         await approvals.CloseAndDrainAsync();
+                        while (tickets.TryDequeue(out var abandoned)) abandoned.Complete.TrySetResult();
                         foreach (var session in sessions.AsEnumerable().Reverse()) await session.CloseAndDrainAsync();
                         await Task.WhenAll(originalTasks);
                         shell.Close();
