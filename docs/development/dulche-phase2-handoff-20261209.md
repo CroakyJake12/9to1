@@ -1,0 +1,162 @@
+# Dulche Phase 2 — Operation Fluid Inference / Collaborative Intelligence (2026-12-09)
+
+Status: substantial integrated candidate on branch
+`private/dulche-basalt-flexible-inference-20261209` (baseline `b487ac147` preserved).
+No GPU/CUDA activity, model download/load, live-service change, driver/broker change,
+sudo, push or merge was performed. This does **not** claim the full Dulche
+specification complete; precise gaps are listed below.
+
+References checked: root `AGENTS.md`, V7 draft excerpts supplied with the
+assignment (s4.C.b.i.1–12, s13.A–E, s4.C.a.ii.6.d–f, s4.B.a.ii.3.2.a), Atlas v4 /
+runtime-architecture and spaces excerpts, SPUI-155–163 (Assistants/Teams).
+**Atlas V7.7.2 named in the directive was not found in this tree** (latest
+registers present: Atlas v5.2 / v4). No new visual specification was invented;
+all UI work uses the existing CUI Dulche profile surface.
+
+## Implemented
+
+1. **Basalt preferred automatic Thunder-segment backend**
+   - `InferenceEngineDispatcher`: uncalibrated automatic ordering is now
+     Basalt → llama.cpp → Strata. Basalt appears only when its verified support
+     row passes compatibility (v2 Basalt pack, `BASALT_MODELS` registration,
+     centralized topology, Blackwell sm_120/sm_121, enabled pinned profile), so
+     ordering alone can never select an unqualified build. Explicit manual
+     selection, Engines.PreferredEngines, measured calibration ordering
+     (`InferenceCalibrationCache.TryOrder`), Strata/Lightning/Volta paths are
+     unchanged. Basalt remains an internal Thunder backend label, not a public
+     engine replacement.
+   - `BasaltCandidateProfile` gains optional `ConcurrencyPolicy` and
+     `RequestsPerEndpointCap`; the factory passes them to the planner and
+     refuses (typed `OutOfMemory` engine error, zero slots) when admission is
+     not granted instead of launching a server that claims unsupported slots.
+   - `InferenceSpeedOptimiser` (s13.C.10): pure measured-profile selection —
+     same model/artifact/hardware/context/quantisation only, speculative only
+     with exact verification, quality-checked + error-free + finite worst
+     accepted-token rate required, slot cap honoured, baseline always retained
+     as rollback (`RollbackConfiguration`).
+
+2. **Dynamic workers (backend-independent)**
+   - Canonical `AgentConcurrencyPolicy`/`AgentConcurrencyPlanner`
+     (`InferenceEngines/AgentConcurrencyPolicy.cs`): Single/Fixed/Dynamic,
+     owner maximum, optional minimum workers, hard guaranteed
+     `MinimumWorkerContextTokens` floor (never shrunk/rounded), separate
+     requests-per-endpoint cap. Budget derives from actually admitted device
+     memory minus resident weights/headroom/512MiB reserve and a
+     producer-measured KV bytes/token; devices are never summed unless a
+     backend names a pooled set it demonstrably supports. If even one worker
+     at the floor cannot fit (or Fixed/minimum counts cannot be met), the plan
+     refuses with zero slots and an actionable reason — queue/reject, no silent
+     shrink. Requested vs confirmed values are separate fields
+     (`Requested` vs `ConfirmedSlots`/`GuaranteedContextTokensPerWorker`,
+     `LimitingFactor`).
+   - `BasaltConcurrencyPolicy` refactored onto the shared planner for explicit
+     policies; legacy no-policy path keeps the conservative single slot only
+     when no measured KV budget exists, and the measured-insufficient case now
+     returns a zero-slot refused plan (the old `Math.Max(1, slotsByKv)` defect
+     is fixed and regression-tested). Cross-device VRAM aggregation removed
+     (best single admitted Blackwell device, centralized topology).
+   - `BasaltAdmissionController`: live `Snapshot()` (active vs queued agents
+     distinct from slots), and `ResizeAsync` drain semantics — grants pause,
+     active leases finish naturally, queued work is preserved across the swap,
+     cancellation restores the current plan. Interactive reserve/FIFO fairness
+     unchanged. Shared model residency with private per-agent state is the
+     existing Basalt worker/session design (phase 1); slot changes do not
+     destroy conversations.
+   - Python mirror `eng/dulche/service/agent_concurrency.py` with identical
+     semantics and profile-settings keys; `controller.edit_profile` validates
+     those keys on save (400 with actionable message), so persistence through
+     the existing profile service is enforced on both stacks.
+   - CUI (existing Dulche Performance → Current profile surface only):
+     agent-concurrency mode/maximum/minimum-workers/minimum-context/
+     context-per-worker/requests-per-endpoint fields in `Dulche.cui`, panel
+     mounts, profile-draft persistence (requested draft kept separate from the
+     saved baseline status line), enablement gating, and save-time validation
+     writing the canonical settings keys. Empty fields preserve the legacy
+     single-worker profile.
+
+3. **Collaborative intelligence**
+   - `CollaborativeConversation` in `Dulche.Runtime.Agents`: one shared durable
+     conversation with stable participant identities (independent of model
+     slot/session), distinct instructions/memory scope/role/tool permissions,
+     immutable coordinator-stamped authorship, directed delivery (user→agent,
+     agent→agent only when the sender is authorised to message agents),
+     parallel event-driven dispatch through a caller executor, relevance
+     decline (no fabricated replies), bounded rounds + repeated-content
+     no-progress stop, per-participant cancellation that preserves siblings,
+     tool-permission intersection (never widening), private notes that never
+     enter another participant's context, automatic vs designated-leader
+     coordination with leader-only assignment enforcement, assignment records
+     referencing canonical task IDs, and snapshot/restore preserving roster,
+     messages, assignments and private scopes.
+   - `Show Assistant-Assistant Chat` projection with exactly All/Relevant/None:
+     presentation only; user-directed attributed messages, assignments,
+     approvals/safety events remain visible per mode and the full audit log is
+     retained in `Messages` in every mode.
+   - Scope boundary (honest): this coordinator is the canonical Dulche-side
+     routing/policy layer over the existing `Agents`/TaskRun contracts. It is
+     not yet wired into `ChatSessionService` or a Spaces/Assistants CUI screen,
+     and persistent Teams storage/UI (roster editing, leader absence) remains
+     future work — see gaps. No competing state owner was introduced.
+
+## Verification (CPU-only, this worktree, guarded serial SDK)
+
+Exact pattern: `flock ~/.local/state/9to1-sdk.lock python3 -B
+eng/development/guarded_lowmem_build.py --floor-mib 1100 --log <log> -- ~/.dotnet/dotnet test …`
+
+- Filtered `Dulche.Runtime.Tests` (Basalt | InferenceEngine | InferenceCalibration
+  | Collaborative | SpeedOptimisation): **91 passed, 0 failed**.
+- Full `Dulche.Runtime.Tests`: **233 passed, 4 failed** — the same four
+  pre-existing environment-gated Thunder acceptance failures (`DULCHE_THUNDER_ACCEPTANCE_*`
+  unset, failing before product code), unchanged from baseline.
+- `Haven.Desktop` build (net10.0): **succeeded** after initialising the
+  previously uninitialised `framework/CUI/vendor/Avalonia/external/XamlX` +
+  `Avalonia.DBus` submodules (environment gap, not a code change).
+- `Haven.Desktop.Tests` filtered `HomeDulche`: **70 passed, 0 failed** (46s) —
+  panel construction, drafts and profile flows still work with the new fields.
+- Python: `test_agent_concurrency` **6/6 pass**; `controller.py` +
+  `agent_concurrency.py` compile and import cleanly.
+
+Covered behaviour includes: Basalt preferred when compatible/verified and
+never when incompatible; manual Basalt without substitution; impossible-floor
+refusal (no shrink, no device summing); requests-per-endpoint limiting factor;
+admission drain/resize preserving queued work; same-model multi-participant
+attribution with declines; directed-only delivery; private-note isolation;
+no-progress stop; All/Relevant/None visibility with audit retention; leader
+assignment authority; snapshot/restore identity stability; scoped cancellation
+with tool intersection; Optimise Speeds selection/rejection/rollback.
+
+## Gaps / NOT VERIFIED (do not claim complete)
+
+- **Live GPU qualification**: no Basalt build/pack was executed; sm_120 build,
+  pack load, tool probe on a real model, thermals/memory, and Strata-vs-Basalt
+  comparable benchmarks (1/2/4/8 concurrency, 8K/32K/64K) remain the deferred
+  approved-checkpoint plan from the phase-1 handoff.
+- **Production Basalt pack/server producers**: composition still fail-closed
+  requires genuine `IOriginalBasaltModelSource`/`IOriginalBasaltWorkerSource`
+  owners, which do not exist in the host yet; until composed, Basalt cannot be
+  selected in the live managed service (intended).
+- **Python service admission**: the Python planner validates persisted profile
+  settings and is available to schedulers, but live swarm/engine admission in
+  `eng/dulche/service` does not yet consume it for slot decisions; Basalt has
+  no engine spec in the Python service.
+- **Collaborative UI/persistence**: no Spaces/Assistants screen consumes
+  `CollaborativeConversation` yet; Teams roster editing, leader absence,
+  relevance classification heuristics, and procedure-graph supervisor wiring
+  (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was not
+  available to design against.
+- **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
+  the CUI fields persist requested values through the existing profile save;
+  per-session application state, preview/drain UX and confirmed-allocation
+  readback in Model Hub remain to be built on this policy layer.
+
+## Next steps (approved checkpoint)
+
+1. Build pinned Basalt donor (v0.7.2, `c696074a`) for sm_120; verify `/props`
+   version, one-message smoke, tool probe, cancellation.
+2. Produce genuine Basalt pack/server artifact owners (mirroring Strata's
+   verified-installation pattern) and compose them; only then does automatic
+   Basalt preference activate in the live managed runtime.
+3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
+   measured calibration profiles only, with rollback.
+4. Wire `CollaborativeConversation` into ChatSessionService/Spaces and the
+   Python swarm admission path; add Model Hub application-state flow.
