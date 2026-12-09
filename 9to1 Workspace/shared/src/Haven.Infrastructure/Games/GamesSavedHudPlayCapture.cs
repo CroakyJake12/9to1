@@ -52,6 +52,13 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
                 throw new UnauthorizedAccessException("The current saved scene, HUD, or root C# source differs from the original completed setup.");
             _csharpProject = intent.Effects[2].Path;
             Pin(_csharpProject, intent.Effects[2].AfterSha256, 66560);
+            var published = completed!.Checkpoint.Receipts;
+            if (published.Length != 4
+                || published[0].NativeIdentity != GamesHudNativeIdentityProof.Fingerprint(_companionIdentity)
+                || published[1].NativeIdentity != GamesHudNativeIdentityProof.Fingerprint(_cleanInputs[GamesPrivateCleanHudRuntime.SavedRuntimeManifest].Identity)
+                || published[2].NativeIdentity != GamesHudNativeIdentityProof.Fingerprint(_cleanInputs[_csharpProject].Identity)
+                || published[3].NativeIdentity != GamesHudNativeIdentityProof.Fingerprint(_sceneIdentity))
+                throw new UnauthorizedAccessException("An installed HUD file was replaced or changed since the exact completed setup.");
             Pin(intent.RootActionScript!, intent.RootActionScriptSha256, 64 * 1024);
             const string originalEngineProject = "project.godot";
             var engine = DemandBytes(originalEngineProject, digest: null, 64 * 1024, out var engineConfig);

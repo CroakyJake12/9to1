@@ -832,8 +832,9 @@ public sealed partial class WorkspaceToolService
                         DemandCapturedHudInputs(permit.Intent);
                     }
 
-                    static string Fingerprint(LinuxIdentity identity)
-                        => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(identity)));
+                    static string Fingerprint(LinuxIdentity identity) => GamesHudNativeIdentityProof.Fingerprint(identity.Inode,
+                        identity.DeviceMajor, identity.DeviceMinor, identity.MountId, identity.Mode, identity.Links,
+                        identity.Size, identity.ModifiedSeconds, identity.ModifiedNanos, identity.ChangedSeconds, identity.ChangedNanos);
 
                     static Exception NativeFailure(string step) =>
                         new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), step);
