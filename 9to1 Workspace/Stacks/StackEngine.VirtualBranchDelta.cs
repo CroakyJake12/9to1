@@ -23,8 +23,24 @@ public sealed partial class StackEngine
         StackVirtualTextDraft draft, StackActor actor, CancellationToken cancellationToken = default)
         => CompareBranchDeltaAsync(draft, actor, requireOpenedOriginal: true, cancellationToken);
 
+    /// <summary>Uses an independently opened Stacks authoring owner and the exact reviewed
+    /// working-row delta. The owning host must revalidate its separately admitted FILES WRITE,
+    /// Home action and active selection through the callback. This never turns a borrowed
+    /// observation into an opened writer, and never changes Main or cascades to another domain.</summary>
+    public Task<StackVirtualBranchDeltaReview> PublishReviewedOwnedBranchWorkingEditAsync(StackVirtualTextDraft draft,
+        StackVirtualBranchDeltaReview approved, StackActor actor,
+        Func<StackVirtualBranchDeltaReview, CancellationToken, ValueTask<bool>> originalWriteCurrent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(approved);
+        ArgumentNullException.ThrowIfNull(originalWriteCurrent);
+        return CompareBranchDeltaAsync(draft, actor, requireOpenedOriginal: true, cancellationToken, approved, originalWriteCurrent);
+    }
+
     private async Task<StackVirtualBranchDeltaReview> CompareBranchDeltaAsync(StackVirtualTextDraft draft,
-        StackActor actor, bool requireOpenedOriginal, CancellationToken cancellationToken)
+        StackActor actor, bool requireOpenedOriginal, CancellationToken cancellationToken,
+        StackVirtualBranchDeltaReview? approved = null,
+        Func<StackVirtualBranchDeltaReview, CancellationToken, ValueTask<bool>>? originalWriteCurrent = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         await RevalidateBorrowedVirtualTextDraftAsync(draft, actor, cancellationToken).ConfigureAwait(false);
@@ -76,7 +92,36 @@ public sealed partial class StackEngine
             Demand(actor, StackCapability.ViewSource, draft.Path);
             Demand(actor, StackCapability.Contribute, draft.Path);
             cancellationToken.ThrowIfCancellationRequested();
-            return footprint;
+            if (approved is null) return footprint;
+            if (approved != footprint || openedOriginal is null || originalWriteCurrent is null)
+                throw Failure(StackFailureCode.RevisionConflict,
+                    "The exact approved branch working edit no longer matches this project.", draft.Path);
+
+            async ValueTask DemandOwnedWriteAsync(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Demand(actor, StackCapability.ViewSource, draft.Path);
+                Demand(actor, StackCapability.Contribute, draft.Path);
+                if (!await originalWriteCurrent(footprint, token).ConfigureAwait(false))
+                    throw new UnauthorizedAccessException("The original authority for this branch edit changed.");
+                token.ThrowIfCancellationRequested();
+            }
+
+            // Refusals before admitting the actual save do not retire a healthy authoring session.
+            await DemandOwnedWriteAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                _originalSourceRevision = await original.SaveReviewedBranchWorkingEditAsync(
+                    detached, openedOriginal, footprint, DemandOwnedWriteAsync, cancellationToken).ConfigureAwait(false);
+                _manifest = detached;
+                return footprint;
+            }
+            catch
+            {
+                // At this point the native journal could have been started. Never guess or retry.
+                _originalSourceNeedsReopen = true; _manifest = null; _originalSourceRevision = null;
+                throw;
+            }
         }
         finally { _gate.Release(); }
     }

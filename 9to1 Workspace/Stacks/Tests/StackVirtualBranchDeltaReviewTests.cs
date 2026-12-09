@@ -24,6 +24,71 @@ public sealed class StackVirtualBranchDeltaReviewTests
     private const string OtherPath = "Other.cs";
 
     [LinuxDraftFact]
+    public async Task Actual_authoring_owner_publishes_one_reviewed_working_row_and_rejects_other_authority()
+    {
+        var root = Environment.GetEnvironmentVariable("STACKS_BORROWED_TEST_ROOT") ?? Path.GetTempPath();
+        var directory = Path.Combine(root, "9to1-branch-write-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new JsonFileStackProjectStore(directory);
+            var writer = new StackEngine(store);
+            var main = await writer.CreateProjectAsync(new("Owned branch save", StackStorageMode.Files, directory), Owner);
+            await writer.ApplyChangeAsync(main.Id, Text(ExactPath, "main"), Owner);
+            await writer.CreateCommitAsync(main.Id, "Keep Main", Owner);
+            var branch = await writer.CreateBranchAsync(main.ProjectId, "Working", Owner);
+            var other = await writer.CreateBranchAsync(main.ProjectId, "Do not touch", Owner);
+            await writer.ApplyChangeAsync(branch.Id, Text(ExactPath, "owned baseline"), Owner);
+            await writer.CreateCommitAsync(branch.Id, "Own this file", Owner);
+            await writer.ApplyChangeAsync(other.Id, Text(ExactPath, "other branch"), Owner);
+            var source = await writer.ObserveBorrowedPersistedSourceAsync(main.ProjectId, branch.Id, Owner);
+            var file = Assert.IsType<StackResource>(source.CopyEffectiveFile(ExactPath));
+            var draft = await writer.CompareBorrowedVirtualTextDraftAsync(source, ExactPath,
+                Hash(file.Content), Bytes("owned edit"), Owner);
+            var approved = await writer.CheckOpenedOriginalBranchWriteBaselineAsync(draft, Owner);
+            var before = Snapshot(directory);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => writer.PublishReviewedOwnedBranchWorkingEditAsync(
+                draft, approved, Owner, (_, _) => ValueTask.FromResult(false)));
+            Assert.Equal(before, Snapshot(directory));
+
+            var checks = 0;
+            ValueTask<bool> Check(StackVirtualBranchDeltaReview current, CancellationToken _)
+            {
+                Assert.Equal(approved, current);
+                checks++;
+                return ValueTask.FromResult(true);
+            }
+            await Assert.ThrowsAsync<StackFailureException>(() => writer.PublishReviewedOwnedBranchWorkingEditAsync(
+                draft, approved with { BranchId = other.Id }, Owner, Check));
+            Assert.Equal(0, checks);
+            Assert.Equal(before, Snapshot(directory));
+
+            Assert.Equal(approved, await writer.PublishReviewedOwnedBranchWorkingEditAsync(draft, approved, Owner, Check));
+            Assert.Equal(3, checks); // Admission, actual journal start, actual source publication.
+            var manifest = Path.Combine(directory, JsonFileStackProjectStore.ManifestRelativePath);
+            var roots = Path.Combine(directory, JsonFileStackProjectStore.RootsRelativePath);
+            Assert.Equal(approved.ProjectedManifestSha256, Hash(await File.ReadAllBytesAsync(manifest)));
+            Assert.Equal(approved.PreservedRootsSha256, Hash(await File.ReadAllBytesAsync(roots)));
+            Assert.False(File.Exists(Path.Combine(directory, ExactPath)));
+            var reopened = new StackEngine(new JsonFileStackProjectStore(directory));
+            await reopened.OpenProjectAsync();
+            Assert.Equal("owned edit", await ReadAsync(branch.Id));
+            Assert.Equal("main", await ReadAsync(main.Id));
+            Assert.Equal("other branch", await ReadAsync(other.Id));
+            var after = Snapshot(directory);
+            await Assert.ThrowsAsync<StackFailureException>(() => writer.PublishReviewedOwnedBranchWorkingEditAsync(
+                draft, approved, Owner, Check));
+            Assert.Equal(after, Snapshot(directory));
+
+            async Task<string> ReadAsync(Guid domain)
+            {
+                var current = await reopened.ObserveBorrowedPersistedSourceAsync(main.ProjectId, domain, Owner);
+                return Encoding.UTF8.GetString(Assert.IsType<StackResource>(current.CopyEffectiveFile(ExactPath)).Content);
+            }
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+    }
+
+    [LinuxDraftFact]
     public async Task Actual_branch_projection_proves_one_working_row_without_cascading_or_changing_physical_source()
     {
         var root = Environment.GetEnvironmentVariable("STACKS_BORROWED_TEST_ROOT") ?? Path.GetTempPath();
