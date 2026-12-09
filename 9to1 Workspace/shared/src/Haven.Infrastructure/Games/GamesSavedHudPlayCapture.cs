@@ -5,6 +5,7 @@ using System.Text;
 using Haven.Application.Games;
 using Haven.Infrastructure.Native.Linux;
 using Microsoft.Win32.SafeHandles;
+using HavenOS.Home.Core;
 
 namespace Haven.Infrastructure.Games;
 
@@ -18,38 +19,71 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
     private readonly string _project;
     private readonly string _scenePath;
     private readonly string _sceneSha;
+    private readonly string _csharpProject;
     private readonly GamesSavedHudPlayDeclaration _declaration;
     private readonly LinuxOriginalDownloadIdentity _sceneIdentity, _hudIdentity, _companionIdentity;
     private readonly Dictionary<string, (LinuxOriginalDownloadIdentity Identity, string Digest, int Limit)> _cleanInputs = new(StringComparer.Ordinal);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    private GamesSavedHudPlayCapture(SafeFileHandle root, string project, GodotSourceSnapshot saved, bool usePrivateCanary)
+    private GamesSavedHudPlayCapture(SafeFileHandle root, string project, GodotSourceSnapshot saved, bool usePrivateCanary,
+        HomeCompletedGamesHudReview? completed)
     {
         _root = root; _project = project; _scenePath = saved.RelativePath; _sceneSha = saved.Sha256;
         _sceneIdentity = DemandBytes(_scenePath, _sceneSha, GodotSceneDocument.MaximumSourceBytes + 3, out var sceneBytes);
         var source = DecodeText(sceneBytes);
         if (source != saved.Text) throw new InvalidDataException("The selected scene text changed before Play.");
-        _declaration = GodotSceneDocument.Parse(project, _scenePath, source).ReadCanonicalSavedHud();
-        if (_declaration.SetupOperationId is not null)
-            throw new InvalidDataException("This game HUD setup needs its original completed review before Play. No game was started.");
+        var document = GodotSceneDocument.Parse(project, _scenePath, source);
+        _declaration = document.ReadCanonicalSavedHud();
         _hudIdentity = DemandBytes(_declaration.AssetPath, _declaration.AssetSha256,
             GamesSavedHudPlayDeclaration.MaximumAssetBytes, requireUtf8: true);
-        if (_declaration.CapabilityRegistration != "hud.dismiss" || _declaration.AssetPath != GamesPreparedStarterHudDraft.Asset)
-            throw new InvalidDataException("The saved HUD does not match this prepared capability.");
-        foreach (var (path, digest, limit) in new (string, string, int)[]
-        {
-            ("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024),
-            ("GamesHudStarter.csproj", GamesPrivateHudInstallFeed.PreparedProjectSha(usePrivateCanary), 64 * 1024),
-            ("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024),
-            (GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024)
-        }) _cleanInputs.Add(path, (DemandBytes(path, digest, limit), digest, limit));
         _companionIdentity = DemandBytes(GamesSavedHudPlayDeclaration.CompanionPath,
             GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
-        _feed = GamesPrivateHudInstallFeed.CaptureForReviewedStarter(usePrivateCanary);
+        Pin(GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024);
+        if (_declaration.SetupOperationId is { } operation)
+        {
+            var intent = completed?.Checkpoint.Intent
+                ?? throw new InvalidDataException("This game HUD setup needs its original completed review before Play. No game was started.");
+            if (intent.OperationId != operation || intent.Effects[3].Path != _scenePath || intent.Effects[3].AfterSha256 != _sceneSha
+                || intent.HudAsset != _declaration.AssetPath || intent.HudSha256 != _declaration.AssetSha256
+                || intent.CompiledRegistration != _declaration.CapabilityRegistration
+                || intent.Effects[0].AfterSha256 != GamesSavedHudPlayDeclaration.CompanionSha256
+                || intent.Effects[1].AfterSha256 != _declaration.RuntimeManifestSha256
+                || document.ReadHudRootScript() != intent.RootActionScript || intent.RootActionScriptSha256 is null)
+                throw new UnauthorizedAccessException("The current saved scene, HUD, or root C# source differs from the original completed setup.");
+            _csharpProject = intent.Effects[2].Path;
+            Pin(_csharpProject, intent.Effects[2].AfterSha256, 66560);
+            Pin(intent.RootActionScript!, intent.RootActionScriptSha256, 64 * 1024);
+            const string originalEngineProject = "project.godot";
+            var engine = DemandBytes(originalEngineProject, digest: null, 64 * 1024, out var engineConfig);
+            DecodeText(engineConfig);
+            _cleanInputs.Add(originalEngineProject, (engine, Convert.ToHexStringLower(SHA256.HashData(engineConfig)), 64 * 1024));
+            var feed = GamesPrivateHudInstallFeed.CaptureInstalled(); // no private fallback for an existing project
+            var release = feed.ReleaseEvidence!;
+            if (release.PackageSha != intent.PackageSha256 || release.SignerSha != intent.PackageSignerPublicKeySha256
+                || release.SignatureSha != intent.PackageSignatureSha256)
+            {
+                feed.Dispose();
+                throw new UnauthorizedAccessException("The installed HUD runtime differs from the original completed setup.");
+            }
+            _feed = feed;
+        }
+        else
+        {
+            if (completed is not null || _declaration.CapabilityRegistration != "hud.dismiss" || _declaration.AssetPath != GamesPreparedStarterHudDraft.Asset)
+                throw new InvalidDataException("The saved HUD does not match this prepared capability.");
+            _csharpProject = "GamesHudStarter.csproj";
+            Pin("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024);
+            Pin(_csharpProject, GamesPrivateHudInstallFeed.PreparedProjectSha(usePrivateCanary), 64 * 1024);
+            Pin("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024);
+            _feed = GamesPrivateHudInstallFeed.CaptureForReviewedStarter(usePrivateCanary);
+        }
+
+        void Pin(string member, string digest, int limit) => _cleanInputs.Add(member,
+            (DemandBytes(member, digest, limit), digest, limit));
     }
 
     public static Task<GamesSavedHudPlayCapture?> CaptureAsync(string projectRoot, GodotSourceSnapshot saved,
-        CancellationToken token)
+        CancellationToken token, HomeCompletedGamesHudReview? completed = null)
     {
         if (!GamesSavedHudPlayDeclaration.HasCanonicalOptIn(saved.Text))
             return Task.FromResult<GamesSavedHudPlayCapture?>(null);
@@ -64,7 +98,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
             try
             {
                 root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(project, mutable: false);
-                var capture = new GamesSavedHudPlayCapture(root, project, saved, GamesPrivateCleanHudRuntime.Enabled);
+                var capture = new GamesSavedHudPlayCapture(root, project, saved, GamesPrivateCleanHudRuntime.Enabled, completed);
                 root = null;
                 if (token.IsCancellationRequested) { capture.Dispose(); token.ThrowIfCancellationRequested(); }
                 return capture;
@@ -85,7 +119,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
     internal void ConfigureOwnedBuild(ProcessStartInfo start, string projectRoot, string relativeProjectFile)
     {
         if (Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)) != _project
-            || relativeProjectFile != "GamesHudStarter.csproj")
+            || relativeProjectFile != _csharpProject)
             throw new InvalidDataException("The prepared Games HUD build does not match this project.");
         _feed.ApplyToBuild(start);
     }
@@ -134,7 +168,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         return identity;
     }
 
-    private LinuxOriginalDownloadIdentity DemandBytes(string relative, string digest, int maximum, out byte[] bytes)
+    private LinuxOriginalDownloadIdentity DemandBytes(string relative, string? digest, int maximum, out byte[] bytes)
     {
         LinuxOriginalDownloadPaths.DemandPath(_root, _project, directory: true);
         using var held = LinuxOriginalDownloadPaths.OpenAt(_root, relative, 0x80000UL | 0x800UL);
@@ -145,7 +179,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         bytes = new byte[checked((int)before.Size)];
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1 || !before.SameReadVersion(LinuxOriginalDownloadPaths.ReadIdentity(held))
-            || Convert.ToHexStringLower(SHA256.HashData(bytes)) != digest)
+            || digest is not null && Convert.ToHexStringLower(SHA256.HashData(bytes)) != digest)
             throw new InvalidDataException("The saved CUI HUD file changed or did not match its qualified version: " + relative);
         LinuxOriginalDownloadPaths.DemandPath(held, Path.Combine(_project, relative), directory: false);
         LinuxOriginalDownloadPaths.DemandPath(_root, _project, directory: true);
