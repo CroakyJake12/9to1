@@ -265,3 +265,27 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   `composer-mount` container no longer authors a meaningless `CellGap`
   that was applied to the mounted composer view. This unblocks Chat Space
   scene load (previously CUIR053 for every page test).
+
+## Follow-up verification (GPU checkpoint readiness package)
+
+- `eng/dulche/basalt-benchmark/check_provenance.py` against this tree: **exit 0**
+  — gitlink/submodule at pinned `c696074a` / tag `v0.7.2`, donor tree clean,
+  MIT + THIRD_PARTY_LICENSES present, donor `models.json` and the C#
+  `BasaltDonorCatalog`/`BasaltDonorPin` mirror agree on all 12 models.
+- Benchmark receipt validation: `validate_receipt`/`validate_comparable` in
+  `basalt_benchmark.py`; `--compare` now refuses invalid or incomparable
+  receipts (exit 2, no ranking) instead of printing a side-by-side.
+  `test_provenance` + `test_basalt_benchmark`: **17 passed**.
+- Fake-producer composition gates (`BasaltCompositionTests`, Dulche.Runtime.Tests):
+  **4 passed** — partial Basalt composition (either source alone, sources
+  without profile, profile alone) is a configuration error; disabled or
+  wrongly-pinned profiles never register; complete fake composition retains
+  the exact owners. (`Haven.Infrastructure.Tests` currently does not compile
+  in this worktree due to a pre-existing `StudyTopicRepositoryTests`
+  `TestContext` break, unrelated to this change — tests live in
+  Dulche.Runtime.Tests which references the same assemblies.)
+- Runbook: `eng/dulche/basalt-benchmark/QUALIFICATION.md` — pinned build
+  commands from the donor docs, per-pack licence gate, attestation records,
+  checkpoint benchmark/promotion rules. **No donor build, pack download or
+  sm_120 execution was performed; GPU qualification remains DEFERRED to an
+  approved checkpoint.**

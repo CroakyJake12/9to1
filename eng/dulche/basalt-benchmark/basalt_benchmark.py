@@ -389,9 +389,102 @@ def summarise_level(level: int, results: list[dict], wall_seconds: float,
     }
 
 
+# --------------------------------------------------------------------------- receipt validation
+
+def validate_receipt(receipt: dict) -> list[str]:
+    """Structural validation of one benchmark receipt. Returns actionable errors; an empty
+    list means the receipt is well-formed enough to compare or promote from. This validates
+    shape and internal consistency only — it never proves the numbers were measured on real
+    hardware (that provenance is the checkpoint runbook's attestation records)."""
+    errors: list[str] = []
+    if not isinstance(receipt, dict):
+        return ["receipt is not a JSON object"]
+    if receipt.get("schema_version") != SCHEMA_VERSION:
+        errors.append(f"schema_version must be {SCHEMA_VERSION}, got {receipt.get('schema_version')!r}")
+    if receipt.get("engine_label") not in ("strata", "basalt", "llama.cpp", "custom"):
+        errors.append(f"engine_label must be strata/basalt/llama.cpp/custom, got {receipt.get('engine_label')!r}")
+    if not isinstance(receipt.get("model"), str) or not receipt["model"]:
+        errors.append("model must be a non-empty string naming the served alias")
+    sampling = receipt.get("sampling")
+    if not isinstance(sampling, dict) or sampling.get("stream") is not True or sampling.get("include_usage") is not True:
+        errors.append("sampling must declare stream=true and include_usage=true (accepted-token accounting)")
+    levels = receipt.get("levels")
+    if not isinstance(levels, list) or not levels:
+        errors.append("levels must be a non-empty list")
+        return errors
+    seen_levels = set()
+    for index, row in enumerate(levels):
+        where = f"levels[{index}]"
+        if not isinstance(row, dict):
+            errors.append(f"{where} is not an object")
+            continue
+        concurrency = row.get("concurrency")
+        if type(concurrency) is not int or concurrency < 1:
+            errors.append(f"{where}.concurrency must be a positive integer")
+        elif concurrency in seen_levels:
+            errors.append(f"{where}.concurrency {concurrency} duplicated")
+        else:
+            seen_levels.add(concurrency)
+        requests = row.get("requests")
+        count = row.get("request_count")
+        if type(count) is not int or count < 1:
+            errors.append(f"{where}.request_count must be a positive integer")
+            continue
+        if not isinstance(requests, list) or len(requests) != count:
+            errors.append(f"{where}.requests must contain exactly request_count ({count}) entries")
+        failures = row.get("error_count")
+        if type(failures) is not int or failures < 0 or failures > count:
+            errors.append(f"{where}.error_count must be between 0 and request_count")
+            failures = count
+        passed = row.get("checker_pass_count")
+        if type(passed) is not int or passed < 0 or passed > count - failures:
+            errors.append(f"{where}.checker_pass_count must be between 0 and successful requests")
+        wall = row.get("wall_seconds")
+        if not isinstance(wall, (int, float)) or not math.isfinite(wall) or wall <= 0:
+            errors.append(f"{where}.wall_seconds must be a positive finite number")
+        aggregate = row.get("aggregate_tokens_per_second")
+        if failures < count and (not isinstance(aggregate, (int, float)) or not math.isfinite(aggregate) or aggregate <= 0):
+            errors.append(f"{where}.aggregate_tokens_per_second must be positive when any request succeeded")
+        if isinstance(requests, list):
+            for req_index, req in enumerate(requests):
+                if not isinstance(req, dict) or not req.get("fixture_id"):
+                    errors.append(f"{where}.requests[{req_index}] lacks fixture_id")
+                elif "error" not in req and not isinstance(req.get("checker_pass"), bool):
+                    errors.append(f"{where}.requests[{req_index}] lacks checker_pass")
+                tokens = req.get("completion_tokens") if isinstance(req, dict) else None
+                if tokens is not None and (type(tokens) is not int or tokens < 0):
+                    errors.append(f"{where}.requests[{req_index}].completion_tokens must be a nonnegative integer")
+    return errors
+
+
+def validate_comparable(left: dict, right: dict) -> None:
+    """Raise ValueError unless two receipts may be ranked against each other: both valid,
+    same model alias, same sampling, and identical fixture sets at every shared concurrency
+    level. Incomparable receipts are never ranked (s13: no incomparable measurements as an
+    equivalent ranking)."""
+    problems = [f"A: {e}" for e in validate_receipt(left)] + [f"B: {e}" for e in validate_receipt(right)]
+    if problems:
+        raise ValueError("invalid receipt(s): " + "; ".join(problems))
+    if left.get("model") != right.get("model"):
+        raise ValueError(f"models differ ({left.get('model')!r} vs {right.get('model')!r}); receipts are not comparable")
+    if left.get("sampling") != right.get("sampling"):
+        raise ValueError("sampling differs; receipts are not comparable")
+    def fixtures_by_level(receipt):
+        return {row["concurrency"]: sorted(r.get("fixture_id") for r in row.get("requests", []))
+                for row in receipt.get("levels", [])}
+    a, b = fixtures_by_level(left), fixtures_by_level(right)
+    shared = set(a) & set(b)
+    if not shared:
+        raise ValueError("no shared concurrency levels; receipts are not comparable")
+    for level in sorted(shared):
+        if a[level] != b[level]:
+            raise ValueError(f"fixture sets differ at concurrency {level}; receipts are not comparable")
+
+
 # --------------------------------------------------------------------------- compare
 
 def compare_receipts(left: dict, right: dict) -> str:
+    validate_comparable(left, right)
     def by_level(receipt: dict) -> dict[int, dict]:
         return {row["concurrency"]: row for row in receipt.get("levels", [])}
 
@@ -407,10 +500,12 @@ def compare_receipts(left: dict, right: dict) -> str:
         ra, rb = a[level], b[level]
         ta, tb = ra.get("aggregate_tokens_per_second"), rb.get("aggregate_tokens_per_second")
         ratio = round(tb / ta, 4) if ta and tb else None
+        def cell(value):
+            return "-" if value is None else str(value)
         lines.append(
-            f"{level:>5} {str(ta):>12} {str(tb):>12} {str(ratio):>10} "
-            f"{ra.get('checker_pass_count'):>7} {rb.get('checker_pass_count'):>7} "
-            f"{ra.get('p95_latency_seconds'):>8} {rb.get('p95_latency_seconds'):>8}")
+            f"{level:>5} {cell(ta):>12} {cell(tb):>12} {cell(ratio):>10} "
+            f"{cell(ra.get('checker_pass_count')):>7} {cell(rb.get('checker_pass_count')):>7} "
+            f"{cell(ra.get('p95_latency_seconds')):>8} {cell(rb.get('p95_latency_seconds')):>8}")
     return "\n".join(lines)
 
 
@@ -452,7 +547,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.compare:
         left = json.loads(args.compare[0].read_text(encoding="utf-8"))
         right = json.loads(args.compare[1].read_text(encoding="utf-8"))
-        print(compare_receipts(left, right))
+        try:
+            print(compare_receipts(left, right))
+        except ValueError as exc:
+            print(f"refusing to compare: {exc}", file=sys.stderr)
+            return 2
         return 0
 
     _guard_base_url(args.base_url, args.allow_remote)

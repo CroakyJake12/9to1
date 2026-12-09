@@ -72,9 +72,11 @@ From the donor README / docs at the pinned commit:
   and compute admission remain the canonical Dulche owners.
 - Inactive by default: `BasaltCandidateProfile.Inactive` registers nothing; the
   factory and support builder refuse any profile that is not explicitly enabled
-  for the pinned commit above. Automatic selection orders Basalt last until a
-  measured calibration profile (same model/artifact/hardware/runtime/context,
-  recorded from real accepted-token generations) ranks it first.
+  for the pinned commit above. Where a verified Basalt build is composed, the
+  dispatcher now prefers Basalt automatically among compatible engines
+  (phase-2 directive); a measured calibration profile (same
+  model/artifact/hardware/runtime/context, recorded from real accepted-token
+  generations) can still rank every compatible engine by actual cost.
 - No silent quality change: model, pack quantization, temperature and reasoning
   effort are forwarded unchanged; unmappable settings refuse explicitly.
   Speculative draft proposals are never counted as delivered tokens.
