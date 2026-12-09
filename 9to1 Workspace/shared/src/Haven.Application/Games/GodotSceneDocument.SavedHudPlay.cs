@@ -10,25 +10,37 @@ public sealed record GamesSavedHudPlayDeclaration(string AssetPath, string Asset
     public const string RuntimeManifestPath = ".godot/mono/temp/bin/Debug/9to1-game-hud-runtime.sha256";
     public const int MaximumAssetBytes = 4096;
 
-    public static bool HasCanonicalOptIn(string savedText)
-    {
-        if (!savedText.Contains("NineToOneCuiHud", StringComparison.Ordinal) &&
-            !savedText.Contains("res://" + CompanionPath, StringComparison.Ordinal)) return false;
-        using var lines = new StringReader(savedText);
-        while (lines.ReadLine() is { } line)
-        {
-            var text = line.AsSpan().TrimStart();
-            if (text.StartsWith("[node ", StringComparison.Ordinal) &&
-                text.Contains("name=\"NineToOneCuiHud\"", StringComparison.Ordinal)
-                || text.StartsWith("[ext_resource ", StringComparison.Ordinal) &&
-                text.Contains("path=\"res://GameCuiHud.cs\"", StringComparison.Ordinal)) return true;
-        }
-        return false;
-    }
+    public static bool HasCanonicalOptIn(string savedText) => GodotSceneDocument.HasSavedHudHeader(savedText);
 }
 
 public sealed partial class GodotSceneDocument
 {
+    internal static bool HasSavedHudHeader(string savedText)
+    {
+        const string path = "res://" + GamesSavedHudPlayDeclaration.CompanionPath;
+        if (!savedText.Contains("NineToOneCuiHud", StringComparison.Ordinal) &&
+            !savedText.Contains(path, StringComparison.Ordinal)) return false;
+        using var lines = new StringReader(savedText);
+        while (lines.ReadLine() is { } line)
+        {
+            var text = line.TrimStart();
+            if (!text.StartsWith('[')) continue;
+            var nodeMarker = text.StartsWith("[node", StringComparison.Ordinal)
+                && text.Contains("\"NineToOneCuiHud\"", StringComparison.Ordinal);
+            var scriptMarker = text.StartsWith("[ext_resource", StringComparison.Ordinal)
+                && text.Contains("\"" + path + "\"", StringComparison.Ordinal);
+            if (!nodeMarker && !scriptMarker) continue;
+            // Parse real header attributes (including legal whitespace) rather
+            // than matching a handwritten second scene grammar. A malformed
+            // header bearing the exact marker cannot turn this admission off.
+            if (!TryHeader(text, out var kind, out var attributes)) return true;
+            if (kind == "node" && attributes.GetValueOrDefault("name") == "\"NineToOneCuiHud\""
+                || kind == "ext_resource" && attributes.GetValueOrDefault("path") == "\"" + path + "\"")
+                return true;
+        }
+        return false;
+    }
+
     public GamesSavedHudPlayDeclaration ReadCanonicalSavedHud()
     {
         const string companion = "res://" + GamesSavedHudPlayDeclaration.CompanionPath;

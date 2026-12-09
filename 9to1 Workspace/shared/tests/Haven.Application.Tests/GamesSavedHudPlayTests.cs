@@ -44,6 +44,14 @@ public sealed class GamesSavedHudPlayTests
     }
 
     [Fact]
+    public void HeaderWhitespaceAndMalformedExactMarkersCannotSkipPreflight()
+    {
+        Assert.True(GamesSavedHudPlayDeclaration.HasCanonicalOptIn(Saved().Replace("name=\"NineToOneCuiHud\"", "name = \"NineToOneCuiHud\"")));
+        Assert.True(GamesSavedHudPlayDeclaration.HasCanonicalOptIn(
+            Plain + "[node name=\"NineToOneCuiHud\" undocumented"));
+    }
+
+    [Fact]
     public void DoesNotAcceptUnqualifiedAssetRegistrationOrManifest()
     {
         foreach (var source in new[]
