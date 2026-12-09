@@ -411,6 +411,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
+            "dev.project.selected-file.read" => "Open this source file",
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",

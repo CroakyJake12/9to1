@@ -675,8 +675,17 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                             return;
                         }
                     }
-                    var created = InvokeOriginalSource(() => _createManualProject!(root, scope.Token));
-                    var reference = await original.AwaitAsync(created).ConfigureAwait(false);
+                    var created = InvokeOriginalSource(() => ObserveManualOpenIntakeAsync(_createManualProject!, root, scope.Token));
+                    var decision = await original.AwaitAsync(created).ConfigureAwait(false);
+                    if (decision.Reference is not { } reference)
+                    {
+                        await PublishAsync(original, () =>
+                        {
+                            _manualBusy = false;
+                            _manualStatus = decision.Refusal!;
+                        }).ConfigureAwait(false);
+                        return;
+                    }
                     var opened = InvokeOriginalSource(() => _openExistingManual!(reference));
                     await original.AwaitAsync(opened).ConfigureAwait(false);
                     return;
@@ -761,6 +770,25 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
 
     // Projects the retained original leaf messages without replacing the retained exception or
     // its scope; the caller still retains and surfaces the actual fault exactly once.
+    internal sealed record ManualOpenIntakeDecision(DeveloperProjectReference? Reference, string? Refusal);
+
+    internal static async Task<ManualOpenIntakeDecision> ObserveManualOpenIntakeAsync(
+        Func<string, CancellationToken, Task<DeveloperProjectReference>> create, string root, CancellationToken token)
+    {
+        try { return new(await create(root, token).ConfigureAwait(false), null); }
+        catch (DeveloperManualOriginalManifestLimitException noSetup)
+        {
+            // Only this exact pre-effect observation is a settled intake refusal.
+            // No setup ID or mutation has started. Any actual approval, cleanup,
+            // source, or partial-effect failure must retain its original fault.
+            var limit = noSetup.Limit is DeveloperOriginalLegacyManifestLimitObservation.FileBytes
+                or DeveloperOriginalLegacyManifestLimitObservation.TotalBytes;
+            return new(null, limit
+                ? "Build can’t register this folder yet because it contains large files. Nothing was registered or changed."
+                : "Build can’t register this folder yet because it contains too many files or folders. Nothing was registered or changed.");
+        }
+    }
+
     private static string OriginalProjectOpenFailureMessage(Exception error)
     {
         var messages = new List<string>();
