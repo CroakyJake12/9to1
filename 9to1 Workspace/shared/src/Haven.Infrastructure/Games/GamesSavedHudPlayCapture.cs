@@ -23,7 +23,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
     private readonly Dictionary<string, (LinuxOriginalDownloadIdentity Identity, string Digest, int Limit)> _cleanInputs = new(StringComparer.Ordinal);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    private GamesSavedHudPlayCapture(SafeFileHandle root, string project, GodotSourceSnapshot saved)
+    private GamesSavedHudPlayCapture(SafeFileHandle root, string project, GodotSourceSnapshot saved, bool usePrivateCanary)
     {
         _root = root; _project = project; _scenePath = saved.RelativePath; _sceneSha = saved.Sha256;
         _sceneIdentity = DemandBytes(_scenePath, _sceneSha, GodotSceneDocument.MaximumSourceBytes + 3, out var sceneBytes);
@@ -33,17 +33,17 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         _hudIdentity = DemandBytes(_declaration.AssetPath, _declaration.AssetSha256,
             GamesSavedHudPlayDeclaration.MaximumAssetBytes, requireUtf8: true);
         if (_declaration.CapabilityRegistration != "hud.dismiss" || _declaration.AssetPath != GamesPreparedStarterHudDraft.Asset)
-            throw new InvalidDataException("The saved HUD does not match this private prepared capability.");
+            throw new InvalidDataException("The saved HUD does not match this prepared capability.");
         foreach (var (path, digest, limit) in new (string, string, int)[]
         {
             ("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024),
-            ("GamesHudStarter.csproj", GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024),
+            ("GamesHudStarter.csproj", GamesPrivateHudInstallFeed.PreparedProjectSha(usePrivateCanary), 64 * 1024),
             ("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024),
             (GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024)
         }) _cleanInputs.Add(path, (DemandBytes(path, digest, limit), digest, limit));
         _companionIdentity = DemandBytes(GamesSavedHudPlayDeclaration.CompanionPath,
             GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
-        _feed = GamesPrivateHudInstallFeed.Capture();
+        _feed = GamesPrivateHudInstallFeed.CaptureForReviewedStarter(usePrivateCanary);
     }
 
     public static Task<GamesSavedHudPlayCapture?> CaptureAsync(string projectRoot, GodotSourceSnapshot saved,
@@ -54,7 +54,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
 
         return Task.Run<GamesSavedHudPlayCapture?>(() =>
         {
-            if (!GamesPrivateCleanHudRuntime.Enabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            if (!GamesPreparedStarterHudDraft.IsPreparedReviewEnabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                 throw new InvalidDataException("This saved CUI HUD needs the qualified Linux x64 Games runtime.");
             token.ThrowIfCancellationRequested();
             var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
@@ -62,7 +62,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
             try
             {
                 root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(project, mutable: false);
-                var capture = new GamesSavedHudPlayCapture(root, project, saved);
+                var capture = new GamesSavedHudPlayCapture(root, project, saved, GamesPrivateCleanHudRuntime.Enabled);
                 root = null;
                 if (token.IsCancellationRequested) { capture.Dispose(); token.ThrowIfCancellationRequested(); }
                 return capture;

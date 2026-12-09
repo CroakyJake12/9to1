@@ -9,12 +9,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Haven.Infrastructure.Games;
 
-/// <summary>Private prepared-project exception: attach only the proven starter label and
+/// <summary>Qualified prepared-project attachment: attach only the proven starter label and
 /// typed dismiss capability. No setup, project registration, package writes, generic
 /// capability discovery, project edits or disk saves happen here.</summary>
 public sealed class GamesPreparedStarterHudDraft : IDisposable
 {
-    public static bool IsPrivatePreparedReviewEnabled => GamesPrivateCleanHudRuntime.Enabled;
+    public static bool IsPreparedReviewEnabled => GamesPrivateCleanHudRuntime.Enabled || GamesPrivateHudInstallFeed.HasReleaseTrust;
     public const string Asset = "Hud/Starter.cui";
     private const string PreparedProject = "GamesHudStarter.csproj";
     private const string ExpectedMarkup = """
@@ -38,11 +38,11 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
     public string SourceDigest { get; }
     public string Draft { get; }
 
-    private GamesPreparedStarterHudDraft(SafeFileHandle root, string project, string scenePath, string sceneSha)
+    private GamesPreparedStarterHudDraft(SafeFileHandle root, string project, string scenePath, string sceneSha, bool usePrivateCanary)
     {
         _root = root; ProjectRoot = project; ScenePath = scenePath; SourceDigest = sceneSha;
         Capture("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024);
-        Capture(PreparedProject, GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024);
+        Capture(PreparedProject, GamesPrivateHudInstallFeed.PreparedProjectSha(usePrivateCanary), 64 * 1024);
         Capture("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024);
         Capture(GamesSavedHudPlayDeclaration.CompanionPath, GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
         Capture(GamesPrivateCleanHudRuntime.SavedRuntimeManifest, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, 8 * 1024);
@@ -51,13 +51,13 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
         AssetLabel = ReadOnlyQualifiedLabel(hud);
         Draft = GodotSceneDocument.Parse(project, scenePath, scene).DraftPreparedStarterHud(
             new(Asset, _pins[Asset].Digest, "hud.dismiss", GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256));
-        _feed = GamesPrivateHudInstallFeed.Capture();
+        _feed = GamesPrivateHudInstallFeed.CaptureForReviewedStarter(usePrivateCanary);
     }
 
     public static Task<GamesPreparedStarterHudDraft> ReviewAsync(GodotProjectSnapshot project, GodotSourceSnapshot scene,
         string selectedPath, CancellationToken token) => Task.Run(() =>
     {
-        if (!GamesPrivateCleanHudRuntime.Enabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64
+        if (!IsPreparedReviewEnabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || project.Truncated || selectedPath != Asset
             || GodotDiagnostics.SafeProjectRelativePath(scene.RelativePath) != scene.RelativePath
             || project.Files.Count(f => f.RelativePath == scene.RelativePath && f.Kind == GodotFileKind.Scene) != 1
@@ -72,7 +72,7 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
         try
         {
             root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(normalized, mutable: false);
-            var result = new GamesPreparedStarterHudDraft(root, normalized, scene.RelativePath, scene.Sha256);
+            var result = new GamesPreparedStarterHudDraft(root, normalized, scene.RelativePath, scene.Sha256, GamesPrivateCleanHudRuntime.Enabled);
             root = null;
             if (token.IsCancellationRequested) { result.Dispose(); token.ThrowIfCancellationRequested(); }
             return result;

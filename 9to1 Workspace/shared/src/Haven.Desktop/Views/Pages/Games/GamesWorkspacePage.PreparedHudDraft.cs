@@ -9,7 +9,7 @@ internal sealed partial class GamesWorkspacePage
     private PreparedHudReview? _pendingHudReview;
     private PreparedHudReview? _appliedHudReview;
 
-    private bool CanReviewPreparedHud(string? path) => GamesPreparedStarterHudDraft.IsPrivatePreparedReviewEnabled && path == GamesPreparedStarterHudDraft.Asset
+    private bool CanReviewPreparedHud(string? path) => GamesPreparedStarterHudDraft.IsPreparedReviewEnabled && path == GamesPreparedStarterHudDraft.Asset
         && IsSceneSource && !IsPreview && _sceneDocument is { IsEditable: true }
         && _project is { Truncated: false } && !HasDirtySource && !_runner.IsRunning
         && !_disposed && !_retiring && _pendingHudReview is null;

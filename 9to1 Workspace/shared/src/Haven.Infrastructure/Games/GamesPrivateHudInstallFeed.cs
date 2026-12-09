@@ -31,6 +31,17 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
     internal GamesInstalledHudReleaseEvidence? ReleaseEvidence { get; }
     private readonly Dictionary<string, LinuxOriginalDownloadIdentity> _versions = new(StringComparer.Ordinal);
 
+    internal static bool HasReleaseTrust =>
+        OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+        && typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceInfo(ReleaseTrustResource) is not null;
+
+    internal static string PreparedProjectSha(bool usePrivateCanary) => usePrivateCanary
+        ? GamesPrivateCleanHudRuntime.ProjectSha
+        : "671b888892b930aadb7a8cf85a90ec431f129a3fbc5d9d3f19b808bdc971fe7a";
+
+    internal static GamesPrivateHudInstallFeed CaptureForReviewedStarter(bool usePrivateCanary)
+        => usePrivateCanary ? Capture() : CaptureInstalled();
+
     internal static GamesPrivateHudInstallFeed Capture()
     {
         try { return new(installed: false); }
