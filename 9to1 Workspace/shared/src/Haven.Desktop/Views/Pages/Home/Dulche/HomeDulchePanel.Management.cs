@@ -207,12 +207,62 @@ internal sealed partial class HomeDulchePanel
                     ?? throw new InvalidOperationException("Profile settings must be a JSON object.");
                 if (!string.IsNullOrWhiteSpace(intent.Text("profile-device")))
                     props["gpu"] = intent.Text("profile-device")!.Trim();
+                ApplyAgentConcurrencySettings(props, intent);
                 if (!string.IsNullOrWhiteSpace(intent.Text("profile-context")))
                 {
                     if (!int.TryParse(intent.Text("profile-context"), out var context) || context < 1)
                         throw new InvalidOperationException("Enter a positive context length.");
                     props.Remove("context_length");
                     props["context"] = context;
+                }
+                // Agent concurrency (s4.C.b.i.12): empty fields leave the legacy single-worker
+                // profile untouched; any filled field requires a complete valid policy. The
+                // minimum context is a guaranteed floor and is never shrunk to fit more workers.
+                var agentMode = intent.Text("profile-agent-mode")?.Trim().ToLowerInvariant() ?? "";
+                var agentMaximumText = intent.Text("profile-agent-maximum")?.Trim() ?? "";
+                var agentMinimumWorkersText = intent.Text("profile-agent-minimum-workers")?.Trim() ?? "";
+                var agentMinimumContextText = intent.Text("profile-agent-minimum-context")?.Trim() ?? "";
+                var agentContextText = intent.Text("profile-agent-context")?.Trim() ?? "";
+                var requestsPerEndpointText = intent.Text("profile-requests-per-endpoint")?.Trim() ?? "";
+                var anyAgentField = agentMode.Length > 0 || agentMaximumText.Length > 0 || agentMinimumWorkersText.Length > 0
+                    || agentMinimumContextText.Length > 0 || agentContextText.Length > 0 || requestsPerEndpointText.Length > 0;
+                if (anyAgentField)
+                {
+                    if (agentMode is not ("single" or "fixed" or "dynamic"))
+                        throw new InvalidOperationException("Agent concurrency mode must be single, fixed or dynamic.");
+                    if (!int.TryParse(agentMaximumText, out var agentMaximum) || agentMaximum is < 1 or > 4096)
+                        throw new InvalidOperationException("Enter a maximum worker count between 1 and 4096.");
+                    if (agentMode == "single" && agentMaximum != 1)
+                        throw new InvalidOperationException("Single mode admits exactly one worker; use fixed or dynamic for more.");
+                    if (!int.TryParse(agentMinimumContextText, out var agentMinimumContext) || agentMinimumContext < 1)
+                        throw new InvalidOperationException("Enter a positive minimum context per worker (the guaranteed floor).");
+                    int? agentMinimumWorkers = null;
+                    if (agentMinimumWorkersText.Length > 0)
+                    {
+                        if (!int.TryParse(agentMinimumWorkersText, out var parsedMinimum) || parsedMinimum < 1 || parsedMinimum > agentMaximum)
+                            throw new InvalidOperationException("Minimum workers must be between 1 and the maximum worker count.");
+                        agentMinimumWorkers = parsedMinimum;
+                    }
+                    int? agentContext = null;
+                    if (agentContextText.Length > 0)
+                    {
+                        if (!int.TryParse(agentContextText, out var parsedContext) || parsedContext < agentMinimumContext)
+                            throw new InvalidOperationException("Context per worker cannot be below the guaranteed minimum context floor.");
+                        agentContext = parsedContext;
+                    }
+                    int? requestsPerEndpoint = null;
+                    if (requestsPerEndpointText.Length > 0)
+                    {
+                        if (!int.TryParse(requestsPerEndpointText, out var parsedRequests) || parsedRequests is < 1 or > 4096)
+                            throw new InvalidOperationException("Requests per endpoint must be between 1 and 4096.");
+                        requestsPerEndpoint = parsedRequests;
+                    }
+                    props["agent_concurrency_mode"] = agentMode;
+                    props["agent_maximum_workers"] = agentMaximum;
+                    if (agentMinimumWorkers is { } minimumWorkers) props["agent_minimum_workers"] = minimumWorkers; else props.Remove("agent_minimum_workers");
+                    props["agent_minimum_context_tokens"] = agentMinimumContext;
+                    if (agentContext is { } contextPerWorker) props["agent_context_tokens"] = contextPerWorker; else props.Remove("agent_context_tokens");
+                    if (requestsPerEndpoint is { } requests) props["requests_per_endpoint"] = requests; else props.Remove("requests_per_endpoint");
                 }
                 await _client.PostAsync($"{modelPath()}/profiles", new
                 {
@@ -464,4 +514,50 @@ internal sealed partial class HomeDulchePanel
         _loadedProfiles = model.Id;
         RenderModelPresentation();
     }
+    /// <summary>Validates the requested agent-concurrency fields and writes the canonical profile
+    /// settings keys (agent_concurrency_mode, agent_maximum_workers, agent_minimum_workers,
+    /// agent_minimum_context_tokens, agent_context_tokens, requests_per_endpoint). All fields empty
+    /// removes any concurrency keys (legacy single worker). Partial input is refused with an
+    /// actionable message instead of silently dropping values; nothing is saved on error because
+    /// the caller throws before posting.</summary>
+    private static void ApplyAgentConcurrencySettings(JsonObject props, CommandIntent intent)
+    {
+        var mode = intent.Text("profile-agent-mode")?.Trim().ToLowerInvariant() ?? "";
+        var maximum = intent.Text("profile-agent-maximum")?.Trim() ?? "";
+        var minimumWorkers = intent.Text("profile-agent-minimum-workers")?.Trim() ?? "";
+        var minimumContext = intent.Text("profile-agent-minimum-context")?.Trim() ?? "";
+        var context = intent.Text("profile-agent-context")?.Trim() ?? "";
+        var requests = intent.Text("profile-requests-per-endpoint")?.Trim() ?? "";
+        foreach (var key in new[] { "agent_concurrency_mode", "agent_maximum_workers", "agent_minimum_workers", "agent_minimum_context_tokens", "agent_context_tokens", "requests_per_endpoint" })
+            props.Remove(key);
+        if (mode.Length == 0 && maximum.Length == 0 && minimumWorkers.Length == 0
+            && minimumContext.Length == 0 && context.Length == 0 && requests.Length == 0)
+            return;
+        if (mode is not ("single" or "fixed" or "dynamic"))
+            throw new InvalidOperationException("Agent concurrency mode must be single, fixed or dynamic (leave all agent concurrency fields empty for the legacy single-worker profile).");
+        int ParsePositive(string value, string label)
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
+                throw new InvalidOperationException($"Enter a positive whole number for {label}.");
+            return parsed;
+        }
+        var maxWorkers = ParsePositive(maximum, "maximum workers");
+        var floor = ParsePositive(minimumContext, "minimum context per worker");
+        if (mode == "single" && maxWorkers != 1)
+            throw new InvalidOperationException("Single agent concurrency admits exactly one worker; choose fixed or dynamic for more.");
+        int? minWorkers = minimumWorkers.Length == 0 ? null : ParsePositive(minimumWorkers, "minimum workers");
+        if (minWorkers is { } minimum && minimum > maxWorkers)
+            throw new InvalidOperationException("Minimum workers cannot exceed maximum workers.");
+        int? perWorker = context.Length == 0 ? null : ParsePositive(context, "context tokens per worker");
+        if (perWorker is { } requested && requested < floor)
+            throw new InvalidOperationException("Context tokens per worker cannot be below the guaranteed minimum context floor.");
+        int? perEndpoint = requests.Length == 0 ? null : ParsePositive(requests, "requests per endpoint");
+        props["agent_concurrency_mode"] = mode;
+        props["agent_maximum_workers"] = maxWorkers;
+        if (minWorkers is { } mw) props["agent_minimum_workers"] = mw;
+        props["agent_minimum_context_tokens"] = floor;
+        if (perWorker is { } pw) props["agent_context_tokens"] = pw;
+        if (perEndpoint is { } pe) props["requests_per_endpoint"] = pe;
+    }
+
 }
