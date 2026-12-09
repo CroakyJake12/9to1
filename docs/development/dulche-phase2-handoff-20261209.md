@@ -107,11 +107,14 @@ all UI work uses the existing CUI Dulche profile surface.
      isolation through the real service. The Spaces surface now consumes this
      API (controller -> backend admission -> executor -> service, page
      "Send to team" dispatch, roster factory seam — see Implemented item 3
-     follow-ups). Still future work: a persistent Teams roster store feeding
-     that factory in production composition (roster editing, leader absence),
-     tool-loop execution inside collaborative turns (text turns only today),
-     and procedure-graph supervisor wiring. No competing state owner was
-     introduced.
+     follow-ups). Follow-ups since shipped: persistent Teams roster store +
+     editing UI, and tool execution inside collaborative turns (canonical
+     availability plan intersected per participant, same runtimes/safety/
+     approvals/checkpoints as ordinary chat — see follow-up below). Still
+     future work: procedure-graph supervisor wiring onto assignments, and
+     Spaces composition passing workspace/capability tool context (today it
+     forwards the conversation grant only, so offered tools stay empty and
+     turns remain text there). No competing state owner was introduced.
 
 ## Verification (CPU-only, this worktree, guarded serial SDK)
 
@@ -170,11 +173,11 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: relevance classification heuristics, tool execution inside
-  collaborative turns, and procedure-graph supervisor wiring
-  (s4.C.a.ii.6.e/f) remain future integration work. (Persistent store,
-  production factory wiring and roster editing UI shipped — see follow-ups
-  below; leader absence degrades to automatic coordination.) Atlas V7.7.2 was
+  Remaining: relevance classification heuristics and procedure-graph
+  supervisor wiring (s4.C.a.ii.6.e/f) remain future integration work.
+  (Persistent store, production factory wiring, roster editing UI and
+  in-turn tool execution shipped — see follow-ups below; leader absence
+  degrades to automatic coordination.) Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
   the CUI fields persist requested values through the existing profile save;
@@ -387,3 +390,36 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   `ChatSpacePageAcceptance` unchanged: same 3 pre-existing failures
   (composer automation id / styled `Name` on reactivation), Send-to-team
   page test still passes with the unbound mount slot present.
+
+## Follow-up verification (tool execution inside collaborative turns)
+
+- `ChatSessionService.SendCollaborativeAsync` now accepts optional tool
+  context (workspace root, selected capabilities, file/command/browser
+  permissions). When supplied, offered definitions come from the canonical
+  `ToolAvailabilityPlan` (same planner/permissions as ordinary chat,
+  restricted to the model) intersected per participant with
+  `EffectiveToolPermissions` (participant ∩ conversation grant); a
+  participant offered nothing keeps the plain text turn, so existing
+  grant-only callers are unchanged. Calls execute through the same
+  canonical runtimes (workspace/computer/browser/automation/MCP/calendar/
+  plugin) behind `safety.EnsureMayActAsync("chat.collaborative-tool.…")`,
+  conversation approval policy where composed, and workspace checkpoints
+  before file mutations; calls outside the offered set are refused before
+  dispatch. Per-participant calls are bounded by the generation action
+  limit (default 24, clamped 1–100) on top of the coordinator's round
+  bound. Executed activities persist as `toolActivities` in the attributed
+  reply metadata alongside participant attribution. Honest boundary:
+  collaborative tools run as ordinary conversation tools — no canonical
+  agentic-task custody is fabricated for a turn, and the Spaces executor
+  does not yet pass workspace/capability context (grant only), so Spaces
+  turns stay text until that composition supplies it. Procedure-graph
+  supervisor wiring onto assignments remains future work.
+- Tests (`ChatSessionToolLoopTests.Collaborative`, real service + fake
+  ollama + real workspace runtime): **5/5** — existing text turns unchanged
+  (2), plus permitted participant executes `write_file` for real
+  (file written under the workspace root, offered set recorded, activity
+  `Wrote a file` succeeded in attributed metadata; unpermitted participant
+  gets text only), participant without permission gets no offered tools
+  and no execution/file, and an always-calling model stops at the action
+  limit of 2 with both activities attributed. Full tool-loop suite
+  **29/29**; Desktop Send-to-team regression **1/1**.
