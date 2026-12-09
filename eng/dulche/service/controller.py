@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 
+from agent_concurrency import validate_profile_settings as validate_agent_concurrency_settings
 from engine_profiles import EngineBusy
 from jobs import Scheduler
 from pressure import HostSampler
@@ -445,6 +446,9 @@ class Controller:
                 if not isinstance(body.get("settings", {}), dict):
                     raise Fault(400, "Settings must be an object")
                 overrides.update(body.get("settings", {}))
+                concurrency_error = validate_agent_concurrency_settings(overrides)
+                if concurrency_error:
+                    raise Fault(400, concurrency_error)
                 self._register(mid)
                 self.engines.validate_settings(mid, overrides)
                 source = identity()
