@@ -187,6 +187,74 @@ public sealed partial class ChatSessionToolLoopTests
         Assert.DoesNotContain(conversations.Messages, message => message.AgentName == "Lead");
     }
 
+    [Fact]
+    public async Task Supervisor_executes_assignment_with_tools_and_completes_on_attributed_reply()
+    {
+        var (service, conversations, _, conversation, collaboration) = CollaborativeToolFixture(
+            coderTools: ["write_file"], videoTools: []);
+        collaboration.AssignTask("task-1", "coder-participant", CollaborativeConversation.UserAuthorId, "Create the file");
+
+        var outcome = await service.ExecuteAssignmentAsync(conversation, collaboration, "task-1", "coder-participant",
+            CollaborativeToolModel(), EffortLevel.Medium,
+            conversationToolGrant: new HashSet<string> { "write_file" },
+            workspaceRoot: _root);
+
+        Assert.Equal(CollaborativeAssignmentState.Completed, outcome.State);
+        Assert.NotNull(outcome.ReplyMessageId);
+        var activity = Assert.Single(outcome.Activities);
+        Assert.True(activity.Succeeded);
+        Assert.Equal("created-by-coder", File.ReadAllText(Path.Combine(_root, "collab-coder.txt")));
+
+        var record = Assert.Single(collaboration.AssignmentsFor("coder-participant"));
+        Assert.Equal(CollaborativeAssignmentState.Completed, record.State);
+        Assert.Equal(outcome.ReplyMessageId, record.EvidenceMessageId);
+        Assert.Contains(collaboration.Messages, message =>
+            message.MessageId == outcome.ReplyMessageId && message.Kind == CollaborativeMessageKind.TaskResult
+            && message.AuthorParticipantId == "coder-participant" && message.TaskId == "task-1");
+
+        var persisted = Assert.Single(conversations.Messages, message => message.AgentName == "Coder");
+        Assert.Equal("Coder used the file tool.", persisted.Content);
+        Assert.Contains("task-1", persisted.MetadataJson, StringComparison.Ordinal);
+        Assert.Contains("toolActivities", persisted.MetadataJson, StringComparison.Ordinal);
+
+        // Completed is terminal for the supervisor: re-execution is refused, not replayed.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteAssignmentAsync(
+            conversation, collaboration, "task-1", "coder-participant",
+            CollaborativeToolModel(), EffortLevel.Medium,
+            conversationToolGrant: new HashSet<string> { "write_file" },
+            workspaceRoot: _root));
+    }
+
+    [Fact]
+    public async Task Supervisor_records_decline_without_persisting_a_reply()
+    {
+        var (service, conversations, _, conversation, collaboration) = CollaborativeFixture();
+        collaboration.AssignTask("task-decline", "lead-participant", CollaborativeConversation.UserAuthorId, "Plan it");
+        var model = new ModelDescriptor("collab-model", 1, "test", "test", "test",
+            new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UtcNow);
+
+        var outcome = await service.ExecuteAssignmentAsync(conversation, collaboration, "task-decline", "lead-participant",
+            model, EffortLevel.Medium);
+
+        Assert.Equal(CollaborativeAssignmentState.Declined, outcome.State);
+        Assert.Null(outcome.ReplyMessageId);
+        Assert.Contains("declined", outcome.Reason, StringComparison.OrdinalIgnoreCase);
+        var record = Assert.Single(collaboration.AssignmentsFor("lead-participant"));
+        Assert.Equal(CollaborativeAssignmentState.Declined, record.State);
+        Assert.Empty(conversations.Messages);
+    }
+
+    [Fact]
+    public async Task Supervisor_refuses_unknown_assignment()
+    {
+        var (service, _, _, conversation, collaboration) = CollaborativeToolFixture(
+            coderTools: ["write_file"], videoTools: []);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ExecuteAssignmentAsync(
+            conversation, collaboration, "no-such-task", "coder-participant",
+            CollaborativeToolModel(), EffortLevel.Medium, workspaceRoot: _root));
+    }
+
     private sealed record RecordedChatRequest(string SystemPrompt, IReadOnlyList<string> Messages);
 
     /// <summary>Records every model request and answers by participant marker in the system

@@ -173,11 +173,13 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: relevance classification heuristics and procedure-graph
-  supervisor wiring (s4.C.a.ii.6.e/f) remain future integration work.
-  (Persistent store, production factory wiring, roster editing UI and
-  in-turn tool execution shipped — see follow-ups below; leader absence
-  degrades to automatic coordination.) Atlas V7.7.2 was
+  Remaining: relevance classification heuristics, multi-step procedure-graph
+  sequencing (supervisor executes one assignment per call today), and a
+  Spaces/UI caller for `ExecuteAssignmentAsync` remain future integration
+  work. (Persistent store, production factory wiring, roster editing UI,
+  in-turn tool execution and single-assignment supervision shipped — see
+  follow-ups below; leader absence degrades to automatic coordination.)
+  Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
   the CUI fields persist requested values through the existing profile save;
@@ -200,9 +202,11 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Wire the procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative
-   turns. (Model Hub per-session application state, the persistent Teams
-   store and its roster editing UI shipped — see follow-ups below.)
+4. Sequence multi-step procedure graphs over assignments and surface
+   assignment execution in Spaces/UI. (Model Hub per-session application
+   state, the persistent Teams store and its roster editing UI, in-turn
+   tool execution and single-assignment supervision shipped — see
+   follow-ups below.)
 
 
 ## Follow-up verification (wiring pass)
@@ -423,3 +427,36 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   and no execution/file, and an always-calling model stops at the action
   limit of 2 with both activities attributed. Full tool-loop suite
   **29/29**; Desktop Send-to-team regression **1/1**.
+
+## Follow-up verification (procedure supervisor over collaborative assignments)
+
+- Coordinator (`CollaborativeConversation`): assignments now carry supervisor
+  records (`CollaborativeAssignmentRecord`: Assigned → Running → Completed /
+  Declined). `BeginAssignmentExecution` is idempotent from Running and
+  refuses Completed; `CompleteAssignmentExecution` requires Running plus the
+  assignee's own task reply message as evidence (completion cannot be forged
+  by supervisor or another participant); `DeclineAssignmentExecution` records
+  the reason and may be retried by beginning again. `AppendAssignmentReply`
+  stamps the reply as a `TaskResult` directed back to the assigner;
+  `AssignmentRequest` builds the run request from the latest assignment
+  message with the usual eligibility/intersection rules. Snapshot/restore
+  preserves assignment state, deriving Completed from an existing TaskResult
+  evidence message. (A message-id/sequence collision found by the new tests
+  in the AssignTask restructure was fixed: `NextId()` must be evaluated
+  before `++_sequence`.)
+- Service (`ChatSessionService.ExecuteAssignmentAsync`): safety-gates,
+  begins the assignment, executes it through the same extracted participant
+  executor as collaborative turns (eligible context incl. the assignment,
+  private notes confined, per-participant tool intersection, bounded tool
+  loop), appends + persists the reply attributed with task/tool metadata,
+  then completes only with that reply id as evidence; an empty reply records
+  a decline and persists nothing. The turn path was refactored onto the same
+  executor/tool-context/persist helpers with no behaviour change.
+- Tests: coordinator lifecycle **10/10** (`Dulche.Runtime.Tests`, incl.
+  evidence-bound completion, forged-completion refusal, decline/retry,
+  snapshot restore); service supervisor **3 new** in
+  `ChatSessionToolLoopTests` (tool execution completes with attributed
+  evidence + re-execution refused; decline persists nothing; unknown
+  assignment refused). Combined collaborative+supervisor **8/8**; full
+  tool-loop suite **32/32**. Remaining: multi-step graph sequencing over
+  assignments and a Spaces/UI caller for `ExecuteAssignmentAsync`.

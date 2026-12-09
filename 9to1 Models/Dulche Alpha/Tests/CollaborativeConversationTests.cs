@@ -142,6 +142,69 @@ public sealed class CollaborativeConversationTests
     }
 
     [Fact]
+    public void Assignment_lifecycle_requires_begun_execution_and_own_reply_evidence()
+    {
+        var team = Team();
+        var assignment = team.AssignTask("t-exec", "dev-a", CollaborativeConversation.UserAuthorId, "Write the page");
+        var record = Assert.Single(team.AssignmentsFor("dev-a"));
+        Assert.Equal(CollaborativeAssignmentState.Assigned, record.State);
+        Assert.Equal("user", record.AuthorParticipantId);
+
+        // Completion cannot be forged before execution begins or without the assignee's reply.
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "dev-a", assignment.MessageId));
+        var running = team.BeginAssignmentExecution("t-exec", "dev-a");
+        Assert.Equal(CollaborativeAssignmentState.Running, running.State);
+        Assert.Equal(running, team.BeginAssignmentExecution("t-exec", "dev-a")); // idempotent resume
+
+        var reply = team.AppendAssignmentReply("dev-a", "Page written.", assignment.MessageId, "t-exec");
+        Assert.Equal(CollaborativeMessageKind.TaskResult, reply.Kind);
+        Assert.Equal("t-exec", reply.TaskId);
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "dev-a", assignment.MessageId)); // not own reply
+        Assert.Throws<ArgumentException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "video-a", reply.MessageId)); // not assignee's assignment
+
+        var completed = team.CompleteAssignmentExecution("t-exec", "dev-a", reply.MessageId);
+        Assert.Equal(CollaborativeAssignmentState.Completed, completed.State);
+        Assert.Equal(reply.MessageId, completed.EvidenceMessageId);
+
+        // Completed is terminal: no re-execution, no decline afterwards.
+        Assert.Throws<InvalidOperationException>(() => team.BeginAssignmentExecution("t-exec", "dev-a"));
+        Assert.Throws<InvalidOperationException>(() => team.DeclineAssignmentExecution("t-exec", "dev-a", "late"));
+
+        // Unknown task/participant fails loudly instead of fabricating a record.
+        Assert.Throws<ArgumentException>(() => team.BeginAssignmentExecution("missing", "dev-a"));
+        Assert.Throws<ArgumentException>(() => team.BeginAssignmentExecution("t-exec", "missing"));
+
+        // Snapshot/restore keeps the assignment and its evidence-based completion.
+        var restored = CollaborativeConversation.Restore(team.Snapshot());
+        var restoredRecord = Assert.Single(restored.AssignmentsFor("dev-a"));
+        Assert.Equal(CollaborativeAssignmentState.Completed, restoredRecord.State);
+        Assert.Equal(reply.MessageId, restoredRecord.EvidenceMessageId);
+    }
+
+    [Fact]
+    public void Assignment_decline_can_be_retried_by_beginning_again()
+    {
+        var team = Team();
+        team.AssignTask("t-decline", "quiet-a", CollaborativeConversation.UserAuthorId);
+        team.BeginAssignmentExecution("t-decline", "quiet-a");
+        var declined = team.DeclineAssignmentExecution("t-decline", "quiet-a", "No capacity this turn.");
+        Assert.Equal(CollaborativeAssignmentState.Declined, declined.State);
+        Assert.Equal("No capacity this turn.", declined.DeclineReason);
+        var retried = team.BeginAssignmentExecution("t-decline", "quiet-a");
+        Assert.Equal(CollaborativeAssignmentState.Running, retried.State);
+        Assert.Null(retried.DeclineReason);
+
+        // AssignmentRequest carries the assignment trigger, task id and intersected tools.
+        var request = team.AssignmentRequest("t-decline", "quiet-a", new HashSet<string> { "run-code" });
+        Assert.Equal("t-decline", request.TaskId);
+        Assert.Empty(request.EffectiveToolPermissions); // quiet-a has no tool permissions to widen
+        Assert.Contains(request.EligibleContext, m => m.Kind == CollaborativeMessageKind.Assignment && m.TaskId == "t-decline");
+    }
+
+    [Fact]
     public async Task Tool_permissions_intersect_instead_of_widening()
     {
         var team = Team();
