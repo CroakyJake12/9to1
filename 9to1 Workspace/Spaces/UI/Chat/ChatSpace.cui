@@ -23,6 +23,7 @@
           <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" accessible-name="Choose conversation branch" />
           <Text id="branch-choice-current" text="{Binding Conversation.CurrentBranchId}" accessible-name="Current branch" />
           <Button id="send-to-team" action="chat.send-collaborative" content="Send to team" accessible-name="Send this message to the team" MinHeight="34" Padding="8 4" CornerRadius="12" FontSize="12" />
+          <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" accessible-name="Execute the next assigned team task" MinHeight="34" Padding="8 4" CornerRadius="12" FontSize="12" />
 
 
         </Container>

@@ -428,6 +428,28 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   limit of 2 with both activities attributed. Full tool-loop suite
   **29/29**; Desktop Send-to-team regression **1/1**.
 
+- Spaces composition now forwards tool context: the collaborative request
+  carries the conversation tool grant (union of roster permissions; the
+  coordinator still intersects per participant), workspace root (null on
+  this surface today, as ordinary sends) and thread action mode; the
+  Desktop executor resolves capabilities exactly as ordinary sends and
+  passes grant/workspace/capabilities/preference permissions into both
+  `SendCollaborativeAsync` and `ExecuteAssignmentAsync`. The Chat Space
+  toolbar gained "Run next assignment" (`chat.execute-assignment` ->
+  controller `ExecuteNextAssignmentAsync`: oldest waiting assignment, same
+  gates/queue as a collaborative send, status + refresh from canonical
+  state); backend/executor assignment methods follow the same two-phase
+  admission as collaborative sends and refuse explicitly by default.
+- Tests: Spaces controller **8/8** (oldest-assignment forwarding with grant
+  union + completion refresh; no waiting assignment → null without backend
+  call); backend acceptance assignment admission (fresh records/model,
+  `chat.collaborative-assignment` ×2, grant forwarded); Desktop executor
+  integration **2/2** (real service + workspace runtime through
+  `HavenChatSpaceTurnExecutor`: assignment and collaborative send both
+  execute `write_file` with attributed metadata). Page acceptance unchanged
+  (same 3 pre-existing failures; Send-to-team still passes).
+
+
 ## Follow-up verification (procedure supervisor over collaborative assignments)
 
 - Coordinator (`CollaborativeConversation`): assignments now carry supervisor

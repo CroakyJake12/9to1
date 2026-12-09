@@ -69,13 +69,69 @@ public sealed class ChatSpaceCollaborativeTests
         Assert.Equal("team prompt", controller.State.Composer.Draft); // draft preserved on refusal
     }
 
+    [Fact]
+    public async Task ExecuteNextAssignment_forwards_oldest_assignment_with_grant_and_refreshes_completion()
+    {
+        var backend = new CollaborativeBackend();
+        var id = backend.Seed(Guid.NewGuid(), "Team chat").Id;
+        var controller = new ChatSpaceController(backend);
+        await controller.InitializeAsync(id);
+        var collaboration = new CollaborativeConversation(id.ToString("D"),
+        [
+            CollaborativeParticipant.Create("video-participant", "Video", "worker", "Video instructions", "memory-video", ["create-video"], modelId: "shared-model"),
+            CollaborativeParticipant.Create("coder-participant", "Coder", "worker", "Coder instructions", "memory-coder", ["write_file"], modelId: "shared-model"),
+        ]);
+        collaboration.AssignTask("task-9", "coder-participant", CollaborativeConversation.UserAuthorId, "Create the file");
+        collaboration.AssignTask("task-10", "video-participant", CollaborativeConversation.UserAuthorId, "Cut the video");
+
+        var outcome = await controller.ExecuteNextAssignmentAsync(collaboration);
+
+        Assert.NotNull(outcome);
+        Assert.Equal(CollaborativeAssignmentState.Completed, outcome!.State);
+        var sent = Assert.Single(backend.AssignmentsSent);
+        Assert.Equal("task-9", sent.TaskId); // oldest Assigned record first
+        Assert.Equal("coder-participant", sent.ParticipantId);
+        Assert.Equal("Create the file", sent.Request.Prompt);
+        Assert.Equal("model-a", sent.Request.Model.Name);
+        Assert.NotNull(sent.Request.ToolGrant);
+        Assert.Contains("write_file", sent.Request.ToolGrant!);
+        Assert.Contains("create-video", sent.Request.ToolGrant!); // conversation union; per-participant intersection still applies downstream
+        Assert.Same(collaboration, sent.Collaboration);
+        Assert.False(controller.State.Composer.IsSending);
+        Assert.Equal("Assignment completed", controller.State.Status.Message);
+        var attributed = Assert.Single(controller.State.Conversation!.Messages,
+            message => message.Role == MessageRole.Assistant);
+        Assert.Equal("Coder", attributed.SpeakerLabel);
+    }
+
+    [Fact]
+    public async Task ExecuteNextAssignment_without_waiting_assignment_returns_null_without_backend_call()
+    {
+        var backend = new CollaborativeBackend();
+        var id = backend.Seed(Guid.NewGuid(), "Team chat").Id;
+        var controller = new ChatSpaceController(backend);
+        await controller.InitializeAsync(id);
+        var collaboration = new CollaborativeConversation(id.ToString("D"),
+            [Participant("coder-participant", "Coder")]);
+
+        var outcome = await controller.ExecuteNextAssignmentAsync(collaboration);
+
+        Assert.Null(outcome);
+        Assert.Empty(backend.AssignmentsSent);
+        Assert.Contains("No assigned team tasks are waiting", controller.State.Status.Message, StringComparison.Ordinal);
+    }
+
     private sealed record SentCollaborative(ChatSpaceCollaborativeTurnRequest Request, CollaborativeConversation Collaboration);
+
+    private sealed record SentAssignment(ChatSpaceCollaborativeTurnRequest Request, CollaborativeConversation Collaboration,
+        string TaskId, string ParticipantId);
 
     private sealed class CollaborativeBackend : IChatSpaceBackend
     {
         private readonly Dictionary<Guid, ChatSpaceConversationData> _conversations = [];
 
         internal List<SentCollaborative> CollaborativeSent { get; } = [];
+        internal List<SentAssignment> AssignmentsSent { get; } = [];
         internal ChatSpaceModelInventory Inventory { get; set; } = new([Model("model-a"), Model("model-b")], "model-a");
 
         private static Conversation Record(Guid id, string title) =>
@@ -135,6 +191,21 @@ public sealed class ChatSpaceCollaborativeTests
             var outcome = new CollaborativeTurnOutcome(
                 collaboration.Messages.ToArray(), ["coder-participant"], [], [], false, 1);
             return Task.FromResult(outcome);
+        }
+
+        public Task<CollaborativeAssignmentOutcome> ExecuteAssignmentAsync(ChatSpaceCollaborativeTurnRequest request,
+            CollaborativeConversation collaboration, string taskId, string participantId,
+            IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+        {
+            AssignmentsSent.Add(new(request, collaboration, taskId, participantId));
+            var now = DateTimeOffset.UtcNow;
+            var stray = collaboration.Participants.Single(item => item.ParticipantId == participantId);
+            var reply = new ChatMessage(Guid.NewGuid(), request.Conversation.Id, MessageRole.Assistant,
+                "assignment-done", stray.DisplayName, request.Model.Name, "{}", now);
+            var existing = _conversations[request.Conversation.Id];
+            _conversations[request.Conversation.Id] = existing with { Messages = [.. existing.Messages, reply] };
+            return Task.FromResult(new CollaborativeAssignmentOutcome(
+                taskId, participantId, CollaborativeAssignmentState.Completed, reply.Id.ToString("D"), []));
         }
 
         public Task<ConversationSafetySnapshot> GetSafetySnapshotAsync(Guid conversationId, CancellationToken cancellationToken) =>
