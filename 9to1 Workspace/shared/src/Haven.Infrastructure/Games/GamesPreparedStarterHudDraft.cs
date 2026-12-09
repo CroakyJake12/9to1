@@ -141,11 +141,19 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
     {
         // Conformance check for the exact already qualified starter, not a second
         // renderer or a general-purpose CUI/action validator. Only button text varies.
-        using var data = new StringReader(text);
-        using var reader = XmlReader.Create(data, new XmlReaderSettings
-        { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = GamesSavedHudPlayDeclaration.MaximumAssetBytes });
-        var actual = XDocument.Load(reader);
-        var expected = XDocument.Parse(ExpectedMarkup);
+        static XElement ParseRoot(string value)
+        {
+            using var data = new StringReader(value);
+            using var reader = XmlReader.Create(data, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true,
+                MaxCharactersInDocument = GamesSavedHudPlayDeclaration.MaximumAssetBytes
+            });
+            return XDocument.Load(reader).Root
+                ?? throw new InvalidDataException("The saved starter HUD needs a CUI root.");
+        }
+        var actual = ParseRoot(text);
+        var expected = ParseRoot(ExpectedMarkup);
         var buttons = actual.Descendants("Button").ToArray();
         var label = buttons.Length == 1 ? (string?)buttons[0].Attribute("Text") : null;
         if (label is not { Length: > 0 and <= 28 } || string.IsNullOrWhiteSpace(label)
