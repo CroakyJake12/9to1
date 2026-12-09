@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Haven.Application;
 using Xunit;
 
@@ -60,6 +62,35 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             var bytes = await File.ReadAllBytesAsync(path, token);
             Assert.Equal(stage.DocumentSha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
             Assert.Equal(intent.SetupId, stage.SetupId);
+            Assert.Throws<UnauthorizedAccessException>(() => store.EncodeOriginalRootWorkspaceForActivation(shape, bytes));
+            var done = new DeveloperProjectSetupCheckpoint(intent, 7, shape.Observations.SetItem(3,
+                new(intent.Steps[3].StepId, DeveloperProjectSetupStepState.Acknowledged,
+                    "dev-original-root-workspace:" + intent.Steps[3].StepId.ToString("N"), stage.DocumentSha256, null)));
+            var active = store.EncodeOriginalRootWorkspaceForActivation(done, bytes);
+            using var parsed = JsonDocument.Parse(active);
+            var ordinary = parsed.RootElement;
+            Assert.Equal(1, ordinary.GetProperty("schemaVersion").GetInt32());
+            Assert.False(ordinary.TryGetProperty("intent", out _));
+            Assert.False(ordinary.TryGetProperty("stagedBinding", out _));
+            var actualWorkspace = ordinary.GetProperty("workspace");
+            Assert.Equal(intent.WorkspaceId, actualWorkspace.GetProperty("workspaceId").GetGuid());
+            var actualRoot = Assert.Single(actualWorkspace.GetProperty("roots").EnumerateArray());
+            Assert.Equal(intent.RootId, actualRoot.GetProperty("rootId").GetGuid());
+            Assert.Equal(root, actualRoot.GetProperty("location").GetString());
+            var actualProject = Assert.Single(actualWorkspace.GetProperty("projects").EnumerateArray());
+            Assert.Equal(intent.ProjectId, actualProject.GetProperty("projectId").GetGuid());
+            Assert.Throws<UnauthorizedAccessException>(() => store.EncodeOriginalRootWorkspaceForActivation(done, bytes[..^1]));
+
+            // A substituted staged project does not become canonical even when a
+            // fixture pairs the forged bytes with a matching bare checksum.
+            var alternate = JsonNode.Parse(bytes)!;
+            alternate["workspace"]!["projects"]![0]!["name"] = "Substituted";
+            var alternateBytes = JsonSerializer.SerializeToUtf8Bytes(alternate);
+            var alternateReceipt = done.Observations[3] with
+            { OriginalOutcomeDigest = Convert.ToHexString(SHA256.HashData(alternateBytes)).ToLowerInvariant() };
+            var alternateDone = done with { Observations = done.Observations.SetItem(3, alternateReceipt) };
+            Assert.Throws<InvalidDataException>(() => store.EncodeOriginalRootWorkspaceForActivation(alternateDone, alternateBytes));
+
             Assert.False((await store.GetAsync(intent.WorkspaceId, token)).Succeeded);
             Assert.Empty((await store.ListAsync(token)).Value!);
             var unaffiliated = new FileDeveloperWorkspaceStore(directory);
