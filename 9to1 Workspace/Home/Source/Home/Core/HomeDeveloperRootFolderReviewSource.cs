@@ -112,6 +112,7 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource(HomeDeveloperP
         private readonly object _gate = new();
         private Task? _close;
         private bool _effectStarted;
+        private readonly TaskCompletionSource _effectSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Context OriginalContext { get; } = context;
         internal HomeClaimedResourceAttestation Attestation { get; } = attestation;
         internal void BeginEffect()
@@ -124,13 +125,15 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource(HomeDeveloperP
             }
         }
 
-        // This source cannot attest a successful effect. Its only current close
-        // records that no Files step started; it must never handle an uncertain write.
+        internal void FinishEffect() => _effectSettled.TrySetResult();
+
+        // The original effect driver alone records a terminal result after start.
+        // Dispose joins its settlement and may never record a no-effect outcome then.
         public ValueTask DisposeAsync()
         {
             lock (_gate)
             {
-                if (_effectStarted) return ValueTask.CompletedTask; // this driver alone records the terminal outcome
+                if (_effectStarted) return new(_effectSettled.Task);
                 return new(_close ??= CloseWithoutEffectsAsync());
             }
         }

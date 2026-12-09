@@ -55,6 +55,7 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource
             .ConfigureAwait(false);
         approved.BeginEffect();
         Task<object>? actualEffect = null;
+        var terminalAttempted = false;
         try
         {
             // The exact durable Admitted state precedes any possible Files effect.
@@ -92,6 +93,9 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource
         }
         catch (Exception cause)
         {
+            // Once the exact terminal write was attempted, preserve it for its
+            // owner's existing recovery path rather than send a conflicting outcome.
+            if (terminalAttempted) throw;
             try
             {
                 await Complete(actualEffect is null ? HomePermissionRequestState.Failed : HomePermissionRequestState.PartiallyCompleted,
@@ -100,10 +104,12 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource
             catch (Exception close) { throw new AggregateException("Original root-folder operation or terminal audit requires inspection.", cause, close); }
             throw;
         }
+        finally { approved.FinishEffect(); }
 
         Task<T> Observe<T>(Func<Task<T>> source) => context.Original.Track(context.Original.Invoke(source));
         async Task Complete(HomePermissionRequestState state, string code, string message)
         {
+            terminalAttempted = true;
             var done = await Observe(() => Broker.CompleteExecutionAsync(attested.Capability,
                 new(state, code, message, []), CancellationToken.None)).ConfigureAwait(false);
             if (!done.Succeeded) throw new InvalidOperationException("Original folder terminal audit refused: " + done.Code);
