@@ -292,8 +292,14 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
             return;
         }
-        await using var directory = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
+        var directory = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
             selection, descriptor, read, rig.Token));
+        if (outcome == "replaced-between-pages")
+        {
+            await AssertRegisteredDirectoryReplacementRetainedAsync(rig, directory);
+            return;
+        }
+        await using var closingDirectory = directory;
         var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
         Assert.Equal(100, first.Entries.Count);
         var cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
@@ -302,18 +308,6 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             var last = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
             Assert.Equal(4, last.Entries.Count);
             Assert.Null(last.Next);
-        }
-        else if (outcome == "replaced-between-pages")
-        {
-            var displaced = rig.ProjectRoot + "-displaced";
-            Directory.Move(rig.ProjectRoot, displaced);
-            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
-            try
-            {
-                await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token));
-                Assert.Empty(replacement.EnumerateFileSystemInfos());
-            }
-            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
         }
         else if (outcome == "changed")
         {
@@ -329,6 +323,47 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             await read.DisposeAsync();
             await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token));
         }
+    }
+
+    private static async Task AssertRegisteredDirectoryReplacementRetainedAsync(Rig rig,
+        IFilesOriginalRegisteredDirectoryRead directory)
+    {
+        UnauthorizedAccessException? refusal = null;
+        IDeveloperProjectDirectoryMetadataCursor? cursor = null;
+        try
+        {
+            var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
+            Assert.Equal(100, first.Entries.Count);
+            cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
+            var displaced = rig.ProjectRoot + "-displaced";
+            Directory.Move(rig.ProjectRoot, displaced);
+            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+            try
+            {
+                var pageError = await Assert.ThrowsAnyAsync<Exception>(() =>
+                    rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
+                refusal = Assert.IsType<UnauthorizedAccessException>(Assert.Single(OriginalFaults(pageError)));
+                Assert.Equal("The actual original Linux descriptor resolves to another or removed path.", refusal.Message);
+                rig.Expect(refusal); // Rig may only ignore this very exception in its independent owner joins.
+                Assert.Empty(replacement.EnumerateFileSystemInfos());
+            }
+            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
+        }
+        finally
+        {
+            var close = rig.Keep(directory.DisposeAsync().AsTask());
+            if (refusal is null) await close;
+            else
+            {
+                var closeError = await Assert.ThrowsAnyAsync<Exception>(() => close);
+                Assert.Same(refusal, Assert.Single(OriginalFaults(closeError)));
+                Assert.Same(close, directory.DisposeAsync().AsTask());
+                Assert.Throws<ObjectDisposedException>(() => { _ = directory.ReadPageAsync("nested", cursor, rig.Token); });
+            }
+        }
+
+        static IEnumerable<Exception> OriginalFaults(Exception error) =>
+            error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : new[] { error };
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
