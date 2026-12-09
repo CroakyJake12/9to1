@@ -1,0 +1,183 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Haven.Application;
+using Haven.Application.Games;
+
+namespace HavenOS.Home.Core;
+
+/// <summary>Exact reviewed metadata. Signed package and compiled capability identities
+/// are bound to the claim; they do not attest that their physical owner verified them.</summary>
+public sealed record HomeGamesHudAttachmentIntent(Guid OperationId, Guid FilesStoreId, Guid ProjectId,
+    string RegisteredProjectRevision, string PhysicalRootBindingSha256, string HudAsset, string HudSha256,
+    string CompiledRegistration, string ManagedAssemblySha256, string ManagedBuildReceiptSha256,
+    string PackageSha256, string PackageSignerPublicKeySha256, string PackageSignatureSha256,
+    DateTimeOffset ExpiresAtUtc, ImmutableArray<GamesHudRecoveryFileEffect> Effects);
+
+public sealed record HomeGamesHudAttachmentCheckpoint(HomeGamesHudAttachmentIntent Intent,
+    AuthenticatedResourceActor OriginalActor, string OriginalRequestId, string IntentSha256,
+    long Revision, GamesHudRecoveryJournalCursor Cursor);
+
+/// <summary>
+/// Home-owned durable bind/read only. There is no Files publication, CUI
+/// entry point, progress insertion, automatic replay, or revival of a prior claim.
+/// </summary>
+internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store, HomeLocalProfileIdentity profiles,
+    HomeResourceOperationBroker broker, HomePermissionTrustService permissions, TimeProvider clock)
+{
+    internal const string Action = "games.hud.attach";
+    internal const string RecordType = "home.games-hud-attachment";
+    private readonly object _gate = new();
+    private readonly HashSet<Guid> _reserved = [];
+    private static readonly JsonSerializerOptions StrictJson = new()
+    { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+
+    internal static JsonElement Arguments(HomeGamesHudAttachmentIntent intent) => JsonSerializer.SerializeToElement(intent);
+
+    internal static ResourceScope Scope(HomeGamesHudAttachmentIntent intent) =>
+        new("games.hud-attachment", intent.OperationId.ToString("D"), Hash(Arguments(intent)), ResourceAccess.Write);
+
+    internal async Task<HomeGamesHudAttachmentCheckpoint> BindOriginalOnceAsync(
+        AuthenticatedResourceActor actor, HomeResourceExecutionCapability capability,
+        HomeGamesHudAttachmentIntent intent, CancellationToken token)
+    {
+        DemandSameHost();
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(capability);
+        ValidateIntent(intent);
+        var now = clock.GetUtcNow();
+        if (intent.ExpiresAtUtc <= now || intent.ExpiresAtUtc - now > TimeSpan.FromMinutes(15))
+            throw new UnauthorizedAccessException("The exact HUD attachment review expired or has no bounded lifetime.");
+        await DemandActorAsync(actor, token).ConfigureAwait(false);
+        var original = broker.CaptureClaimedAttestation(capability);
+        var scope = Scope(intent);
+        if (original is null || original.Actor != actor
+            || original.Submission.Scope.TargetAppId != "games" || original.Submission.Scope.ActionName != Action
+            || original.Submission.Impact.ArgumentsDigest != scope.Revision
+            || original.Submission.Impact.ResourceBinding is not { SchemaVersion: 1 } binding
+            || binding.OriginalActor != actor || !binding.Scopes.SequenceEqual([scope]))
+            throw new UnauthorizedAccessException("The original individual Home approval must name this exact HUD attachment.");
+
+        // Reserve before starting the actual write. A lost acknowledgement cannot
+        // issue another operation ID, resend the write, or revive this exact claim.
+        lock (_gate)
+        {
+            if (_reserved.Count >= 128 || !_reserved.Add(intent.OperationId))
+                throw new InvalidOperationException("Inspect the original HUD journal; do not repeat its binding.");
+        }
+
+        var recordId = RecordId(actor.ProfileId, intent.OperationId);
+        var checkpoint = new HomeGamesHudAttachmentCheckpoint(intent, actor, capability.RequestId,
+            scope.Revision, 1, new(0, false));
+        var record = new HomeCoreStateRecord(recordId, RecordType, 1, HomeDataScope.DeviceLocal,
+            HomeRecordAuthority.LocalCanonical, 1, JsonSerializer.SerializeToElement(checkpoint));
+        var result = await store.WriteGuardedAsync(record, 0, actor,
+            new OriginalGuard(this, actor, original, recordId, intent.ExpiresAtUtc), token).ConfigureAwait(false);
+        if (!result.IsSuccess) throw new IOException("The reviewed HUD journal was not acknowledged. Inspect the existing operation; do not retry publication.");
+        var acknowledged = Decode(result.State!.Records.Single(row => row.RecordId == recordId));
+        if (!JsonSerializer.SerializeToUtf8Bytes(checkpoint).AsSpan()
+            .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(acknowledged)))
+            throw new InvalidDataException("The acknowledged HUD journal differs from the original review.");
+        await DemandActorAsync(actor, token).ConfigureAwait(false);
+        return acknowledged;
+    }
+
+    /// <summary>Same local profile can inspect after restart; returns metadata only.
+    /// The original authentication session is evidence, not a recovery authorization.</summary>
+    internal async Task<HomeGamesHudAttachmentCheckpoint?> ReadAsync(Guid operationId,
+        AuthenticatedResourceActor actor, CancellationToken token)
+    {
+        DemandSameHost();
+        ArgumentNullException.ThrowIfNull(actor);
+        if (operationId == Guid.Empty) throw new ArgumentException("The original HUD operation ID is required.");
+        await DemandActorAsync(actor, token).ConfigureAwait(false);
+        var result = await store.ReadAsync(token).ConfigureAwait(false);
+        if (!result.IsSuccess) throw new IOException("The Home journal cannot be read. Keep the original operation for recovery.");
+        var record = result.State!.Records.SingleOrDefault(row => row.RecordId == RecordId(actor.ProfileId, operationId));
+        if (record is null) return null;
+        var saved = Decode(record);
+        if (saved.Intent.OperationId != operationId || saved.OriginalActor.ProfileId != actor.ProfileId
+            || saved.OriginalActor.ActorId != actor.ActorId)
+            throw new UnauthorizedAccessException("The retained HUD journal belongs to another project operation or profile.");
+        await DemandActorAsync(actor, token).ConfigureAwait(false);
+        return saved;
+    }
+
+    private sealed class OriginalGuard(HomeGamesHudAttachmentJournal owner, AuthenticatedResourceActor actor,
+        HomeClaimedResourceAttestation original, string id, DateTimeOffset expiry) : IHomeStateCommitActorGuard
+    {
+        public async ValueTask<bool> CheckAsync(HomeCoreStoredState state, AuthenticatedResourceActor expected,
+            HomeStateCommitPhase phase, CancellationToken token)
+        {
+            if (actor != expected || owner.CurrentTime() >= expiry || state.Records.Any(row => row.RecordId == id))
+                return false;
+            // Use only the supplied genuine locked Home state. Never recursively
+            // read Home or claim another capability while FileHome holds its mutex.
+            return await owner.CheckActorInStateAsync(state, actor, phase, token).ConfigureAwait(false)
+                && owner.CurrentTime() < expiry && owner.CheckOriginalInState(original, actor, state);
+        }
+    }
+
+    private DateTimeOffset CurrentTime() => clock.GetUtcNow();
+    private ValueTask<bool> CheckActorInStateAsync(HomeCoreStoredState state, AuthenticatedResourceActor actor,
+        HomeStateCommitPhase phase, CancellationToken token) => profiles.CheckAsync(state, actor, phase, token);
+    private bool CheckOriginalInState(HomeClaimedResourceAttestation original, AuthenticatedResourceActor actor,
+        HomeCoreStoredState state) => broker.IsClaimedAttestationCurrentInState(original, actor, state);
+
+    private void DemandSameHost()
+    {
+        if (!profiles.IsBoundToStore(store) || !permissions.IsBoundToStore(store) || !broker.IsBoundToPermissions(permissions))
+            throw new UnauthorizedAccessException("The original Home journal and approval composition is unavailable.");
+    }
+    private async Task DemandActorAsync(AuthenticatedResourceActor actor, CancellationToken token)
+    {
+        if (await profiles.GetCurrentAsync(token).ConfigureAwait(false) != actor
+            || !Guid.TryParseExact(actor.ProfileId, "D", out var profile) || profile == Guid.Empty)
+            throw new UnauthorizedAccessException("The current local profile cannot inspect the original HUD operation.");
+    }
+
+    private static void ValidateIntent(HomeGamesHudAttachmentIntent intent)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        if (intent.OperationId == Guid.Empty || intent.FilesStoreId == Guid.Empty || intent.ProjectId == Guid.Empty
+            || intent.RegisteredProjectRevision is not { Length: > 0 and <= 128 } || intent.RegisteredProjectRevision.Any(char.IsControl)
+            || intent.CompiledRegistration is not { Length: > 0 and <= 64 }
+            || !intent.CompiledRegistration.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
+            || intent.ExpiresAtUtc == default || !AssetPath(intent.HudAsset)
+            || !new[] { intent.PhysicalRootBindingSha256, intent.HudSha256, intent.ManagedAssemblySha256,
+                intent.ManagedBuildReceiptSha256, intent.PackageSha256, intent.PackageSignerPublicKeySha256,
+                intent.PackageSignatureSha256 }.All(IsSha) || intent.Effects.IsDefault || intent.Effects.Length != 4)
+            throw new InvalidDataException("The HUD attachment must identify the original registered project, exact CUI, compiled capability and signed package.");
+        var before = intent.Effects.Select(effect => effect is null ? null!
+            : new GamesHudRecoveryObservedFile(effect.Path, effect.BeforeSha256 is null
+                ? GamesHudRecoveryObservedKind.Absent : GamesHudRecoveryObservedKind.Regular, effect.BeforeSha256)).ToArray();
+        if (GamesHudAttachmentRecoveryShape.Inspect(intent.Effects, new(0, false), before)
+                != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+            throw new InvalidDataException("The attachment review needs the exact original four-file footprint, scene last.");
+    }
+
+    private static HomeGamesHudAttachmentCheckpoint Decode(HomeCoreStateRecord record)
+    {
+        if (record.RecordType != RecordType || record.SchemaVersion != 1 || record.Scope != HomeDataScope.DeviceLocal
+            || record.Authority != HomeRecordAuthority.LocalCanonical || record.Revision != 1)
+            throw new InvalidDataException("Unknown or damaged HUD journal record. Preserve it for recovery.");
+        var checkpoint = record.Payload.Deserialize<HomeGamesHudAttachmentCheckpoint>(StrictJson);
+        if (checkpoint is null || checkpoint.OriginalActor is null || checkpoint.Cursor != new GamesHudRecoveryJournalCursor(0, false)
+            || checkpoint.Revision != record.Revision || checkpoint.OriginalRequestId is not { Length: 32 }
+            || !Guid.TryParseExact(checkpoint.OriginalRequestId, "N", out _) || checkpoint.Intent is null)
+            throw new InvalidDataException("The HUD journal does not have a valid original bind.");
+        ValidateIntent(checkpoint.Intent);
+        if (checkpoint.IntentSha256 != Hash(Arguments(checkpoint.Intent))
+            || record.RecordId != RecordId(checkpoint.OriginalActor.ProfileId, checkpoint.Intent.OperationId))
+            throw new InvalidDataException("The HUD journal changed. Preserve it and consult the original review.");
+        return checkpoint;
+    }
+
+    private static string RecordId(string profile, Guid operation) => RecordType + ":" + profile + ":" + operation.ToString("N");
+    private static string Hash(JsonElement arguments) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(arguments.GetRawText())));
+    private static bool IsSha(string? value) => value is { Length: 64 } && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+    private static bool AssetPath(string? path) => path?.Split('/') is ["Hud", var leaf] && leaf.Length is > 4 and <= 56
+        && leaf.EndsWith(".cui", StringComparison.Ordinal) && leaf[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+}
