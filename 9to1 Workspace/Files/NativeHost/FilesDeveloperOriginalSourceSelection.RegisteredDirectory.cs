@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Haven.Application;
+using HavenOS.Apps.Dev;
 
 namespace HavenOS.Files.NativeHost;
 
@@ -37,6 +38,36 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperEx
             return await sources.Observe(() => exact.RevalidateOriginalExactFileReadTargetAsync(binding.Root,
                 binding.Selection, binding.MetadataRead, binding.Target, token)).ConfigureAwait(false);
         });
+
+    /// <summary>Confirms a saved registration for routing. Disposes its short-lived
+    /// native path probe rather than retaining an unused original selection for the window.</summary>
+    public async Task<bool> ProbeOriginalRegisteredDirectoryAsync(Guid storeId, DeveloperResolvedProject project,
+        bool demandMetadataReadIdentity, CancellationToken token)
+    {
+        var selected = Require(await SelectOriginalRegisteredProjectAsync(storeId, project, token).ConfigureAwait(false));
+        try
+        {
+            var descriptor = GetOriginalRegisteredDescriptor(selected);
+            return demandMetadataReadIdentity
+                ? HasOriginalRegisteredReadTrustIdentity(selected, descriptor)
+                : IsIssuedOriginalRegisteredDescriptor(selected, descriptor);
+        }
+        finally
+        {
+            await selected.Root.DisposeAsync().ConfigureAwait(false);
+            ReleaseSettledRegisteredSelection(selected);
+        }
+    }
+
+    private void ReleaseSettledRegisteredSelection(Selection selected)
+    {
+        lock (_gate)
+        {
+            if (_captures.Values.Contains(selected))
+                throw new InvalidOperationException("The selected root still owns an original source capture.");
+            _selections.Remove(selected);
+        }
+    }
 
     public Task<IFilesOriginalRegisteredDirectoryRead> CaptureOriginalRegisteredDirectoryReadAsync(
         IDeveloperProjectOriginalReadSelection actualSelection,
@@ -173,6 +204,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperEx
                 try { await pending.ConfigureAwait(false); }
                 catch { /* The page caller and original Files ledger retain the exact page failure. */ }
             await CloseRegisteredDirectoryAsync(saved, root).ConfigureAwait(false);
+            owner.ReleaseSettledRegisteredSelection(selection);
         }
     }
 }

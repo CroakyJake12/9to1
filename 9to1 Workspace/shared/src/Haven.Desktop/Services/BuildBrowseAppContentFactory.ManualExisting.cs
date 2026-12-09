@@ -38,11 +38,8 @@ internal sealed partial class BuildBrowseAppContentFactory
             !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.Root.Location)), expected, comparison))
             throw new InvalidOperationException("The saved project changed. Open it again from the project list.");
         var selections = _services.GetRequiredService<FilesDeveloperOriginalSourceSelection>();
-        var selection = await selections.SelectOriginalRegisteredProjectAsync(storeId, project, token).ConfigureAwait(false);
-        var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
-        if (!selections.IsIssuedOriginalRegisteredDescriptor(selection, descriptor))
+        if (!await selections.ProbeOriginalRegisteredDirectoryAsync(storeId, project, false, token).ConfigureAwait(false))
             throw new UnauthorizedAccessException("Build could not verify the original Files project. It was not registered again.");
-        await selections.RevalidateOriginalAsync(selection, descriptor.OriginalActor, token).ConfigureAwait(false);
         return project.Reference; // No content lease; the actual workbench opens its own Home READ.
     }
 }

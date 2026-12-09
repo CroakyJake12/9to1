@@ -52,8 +52,9 @@ public sealed partial class DeveloperManualSourceReadOwner
     internal async Task<bool> SupportsOriginalDirectoryExplorerAsync(DeveloperResolvedProject project, CancellationToken token)
     {
         if (!OperatingSystem.IsLinux() || reads is not HomeDeveloperProjectReadAdmissionSource) return false;
-        var selection = await SelectRegisteredAsync(project, token).ConfigureAwait(false);
-        return selections.HasOriginalRegisteredReadTrustIdentity(selection, selections.GetOriginalRegisteredDescriptor(selection));
+        var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
+        return await selections.ProbeOriginalRegisteredDirectoryAsync(configuration.StoreId, project, true, token).ConfigureAwait(false);
     }
 
     internal async Task<OriginalDirectoryExplorer?> OpenOriginalDirectoryExplorerAsync(DeveloperResolvedProject project,
