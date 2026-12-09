@@ -11,6 +11,8 @@ public sealed partial class WorkspaceToolService
             string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
         {
             public RootRead Root => root;
+            private string OriginalFullPath => full;
+            private LinuxIdentity OriginalReadVersion => version;
             public string RelativePath => relativePath;
             public long ObservedSizeBytes => (long)version.Size;
             public Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken) =>

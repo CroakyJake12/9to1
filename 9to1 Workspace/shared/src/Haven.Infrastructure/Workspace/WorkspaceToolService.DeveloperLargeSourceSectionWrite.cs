@@ -36,6 +36,8 @@ public sealed partial class WorkspaceToolService
                 DeveloperLargeSourceSectionReview review, HomeOriginalLargeSourceWriteEntry write, CancellationToken token)
             {
                 const string temporaryPrefix = ".haven-section-recovery-";
+                var full = OriginalFullPath;
+                var version = OriginalReadVersion;
                 using var activeRoot = new OriginalLinuxPathLease(Root.Physical.OriginalProjectRoot);
                 var parentPath = Path.GetDirectoryName(full)!;
                 using var parent = activeRoot.OpenDirectory(parentPath, flushable: true);
