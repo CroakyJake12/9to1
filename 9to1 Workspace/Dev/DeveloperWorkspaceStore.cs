@@ -33,10 +33,11 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
     private readonly string _workspaceDirectory;
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
 
-    public FileDeveloperWorkspaceStore(string applicationDataRoot)
+    public FileDeveloperWorkspaceStore(string applicationDataRoot, IDeveloperRootPublicationReader? originalRootPublications = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(applicationDataRoot);
         _workspaceDirectory = Path.Combine(Path.GetFullPath(applicationDataRoot), "workspaces");
+        _rootPublications = originalRootPublications;
     }
 
     public async Task<DeveloperOperationResult<DeveloperWorkspace>> CreateAsync(
@@ -84,6 +85,8 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         try
         {
             var path = GetWorkspacePath(workspaceId);
+            if (!File.Exists(path) && await ReadPublishedOriginalRootAsync(workspaceId, cancellationToken).ConfigureAwait(false) is { } accepted)
+                return DeveloperOperationResult<DeveloperWorkspace>.Success(accepted);
             if (!File.Exists(path))
                 return DeveloperOperationResult<DeveloperWorkspace>.Failure(
                     DeveloperOperationErrorCode.WorkspaceNotFound,
@@ -125,25 +128,37 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         {
             if (!Directory.Exists(_workspaceDirectory)) return DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>.Success(Array.Empty<DeveloperWorkspace>());
             paths = Directory.GetFiles(_workspaceDirectory, "*.json", SearchOption.TopDirectoryOnly);
+            if (_rootPublications is not null)
+                paths = [.. paths, .. Directory.GetFiles(_workspaceDirectory, ".*.root-pending", SearchOption.TopDirectoryOnly)];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return StorageFailureList(exception);
         }
         var workspaces = new List<DeveloperWorkspace>();
+        var seen = new HashSet<Guid>();
         foreach (var path in paths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Guid id;
-            try { id = Guid.Parse(Path.GetFileNameWithoutExtension(path)); }
+            var filename = Path.GetFileName(path);
+            var rootStage = filename.EndsWith(".root-pending", StringComparison.Ordinal);
+            try { id = Guid.Parse(rootStage ? Path.GetFileNameWithoutExtension(filename)[1..] : Path.GetFileNameWithoutExtension(filename)); }
             catch (Exception) { continue; } // Save a non-workspace file; never treat it as a grant.
             try
             {
+                if (seen.Contains(id)) continue;
+                if (rootStage)
+                {
+                    var item = await GetAsync(id, cancellationToken).ConfigureAwait(false);
+                    if (item.Succeeded && item.Value is not null && seen.Add(id)) workspaces.Add(item.Value);
+                    continue;
+                }
                 await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                     16 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 using var document = await JsonDocument.ParseAsync(input, cancellationToken: cancellationToken).ConfigureAwait(false);
                 var decoded = DecodeOriginalDocument(document.RootElement, id);
-                if (decoded.Succeeded && decoded.Value is not null) workspaces.Add(decoded.Value);
+                if (decoded.Succeeded && decoded.Value is not null && seen.Add(id)) workspaces.Add(decoded.Value);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception) { continue; }
