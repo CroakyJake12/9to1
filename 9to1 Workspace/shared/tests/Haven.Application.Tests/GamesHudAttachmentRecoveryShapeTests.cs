@@ -5,7 +5,7 @@ namespace Haven.Application.Tests;
 
 public sealed class GamesHudAttachmentRecoveryShapeTests
 {
-    private static readonly GamesHudRecoveryFileEffect[] Expected = GamesHudAttachmentRecoveryShape.ClosedFootprint(
+    private static readonly IReadOnlyList<GamesHudRecoveryFileEffect> Expected = GamesHudAttachmentRecoveryShape.ClosedFootprint(
         "Game.csproj", "scenes/main.tscn", Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e'), Sha('f'));
 
     [Theory]
