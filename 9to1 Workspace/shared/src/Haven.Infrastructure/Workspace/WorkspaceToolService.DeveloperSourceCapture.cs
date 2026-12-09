@@ -771,6 +771,11 @@ public sealed partial class WorkspaceToolService
                             DemandLinuxDescriptorPath(parent, parentPath);
                             if (LinuxLinkAt(LinuxDescriptor(detached), "", LinuxDescriptor(parent), staging, 0x1000) != 0)
                                 throw NativeFailure("Link exact anonymous HUD stage without replacing an existing recovery file");
+                            var linkedRelative = Path.GetRelativePath(project, Path.Combine(parentPath, staging));
+                            var linked = Read(parent, staging, linkedRelative, project, bytes.Length, absentAllowed: false);
+                            if (linked.Identity is not { } currentStage || !currentStage.SameFile(stageIdentity)
+                                || linked.Observation.Sha256 != digest)
+                                throw new IOException("The linked HUD stage changed; preserve it and refuse the visible swap.");
                             // Create refuses an occupied target. Replacement exchanges
                             // the old inode into the private operation-named residue,
                             // so even a same-UID external race cannot discard its bytes.
@@ -811,11 +816,45 @@ public sealed partial class WorkspaceToolService
                         if (layout.Identity is not { } current || !originalAsset.Identity.SameReadVersion(current)
                             || layout.Observation.Sha256 != permit.Intent.HudSha256)
                             throw new UnauthorizedAccessException("The original saved HUD layout changed during setup.");
+                        var scene = permit.Intent.Effects[3];
+                        var heldScene = capture.Held.Single(file => file.RelativePath == scene.Path);
+                        var originText = ReadOriginalBoundedText(heldScene, scene.BeforeSha256!,
+                            GodotSceneDocument.MaximumSourceBytes + 3);
+                        var rootScript = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, originText)
+                            .ReadHudRootScript();
+                        var heldScript = capture.Held.SingleOrDefault(file => file.RelativePath == rootScript);
+                        var scriptDigest = capture.OriginalFiles.SingleOrDefault(file => file.RelativePath == rootScript)?.ContentSha256;
+                        if (heldScript is null || scriptDigest is null)
+                            throw new UnauthorizedAccessException("The actual same-root C# action source must be retained from the original review.");
+                        var currentScript = Read(_root!, rootScript, rootScript,
+                            capture.OriginalExistingProjectRoot, 65536, absentAllowed: false);
+                        if (currentScript.Identity is not { } scriptIdentity || !heldScript.Identity.SameReadVersion(scriptIdentity)
+                            || currentScript.Observation.Sha256 != scriptDigest)
+                            throw new UnauthorizedAccessException("The reviewed root C# action script changed during HUD setup.");
                     }
 
                     static Exception NativeFailure(string step) =>
                         new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), step);
                 });
+            }
+
+            private static string ReadOriginalBoundedText(HeldFile source, string digest, int limit)
+            {
+                var size = source.Identity.Size;
+                if (size == 0 || size > (ulong)limit)
+                    throw new InvalidDataException("The original HUD source is not bounded.");
+                var bytes = new byte[checked((int)size)];
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var count = RandomAccess.Read(source.OriginalHandle, bytes.AsSpan(offset), offset);
+                    if (count <= 0) throw new EndOfStreamException("The original HUD source changed while held.");
+                    offset += count;
+                }
+                if (!source.Identity.SameReadVersion(ReadLinuxIdentity(source.OriginalHandle))
+                    || Convert.ToHexStringLower(SHA256.HashData(bytes)) != digest)
+                    throw new IOException("The original HUD source changed while held.");
+                return DecodeBoundedText(bytes);
             }
 
             private static void DemandAbsent(SafeFileHandle parent, string leaf)
