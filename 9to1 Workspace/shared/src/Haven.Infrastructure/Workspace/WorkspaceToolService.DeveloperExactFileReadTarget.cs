@@ -7,7 +7,7 @@ public sealed partial class WorkspaceToolService
 {
     private sealed partial class DeveloperCaptureSource : IDeveloperProjectOriginalExactFileReadTargetAuthority, IDeveloperExactFileChunkSource
     {
-        private sealed class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
+        private sealed partial class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
             string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
         {
             public RootRead Root => root;

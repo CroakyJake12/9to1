@@ -38,7 +38,7 @@ public sealed class HomeOriginalLargeSourceWriteEntry
 public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore store, HomeLocalProfileIdentity profiles,
     HomeResourceOperationBroker broker, HomeDeveloperProjectReadAdmissionSource reads,
     Func<IDeveloperProjectOriginalReadSelectionSource> configuredSelections,
-    Func<IDeveloperLargeSourceSectionReviewSource> configuredNative)
+    Func<IOriginalLargeSourceSectionPublisher> configuredNative)
     : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
 {
     public const string Action = "dev.project.source.edit-section";
@@ -71,8 +71,7 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
     }
 
     public async Task<string?> ReviewAndApplyAsync(DeveloperExactFileReadBinding exact, IDeveloperProjectOriginalReadAdmission content,
-        DeveloperLargeSourceSectionReview review, Func<string, CancellationToken, Task> present,
-        Func<HomeOriginalLargeSourceWriteEntry, CancellationToken, Task<string>> nativePublisher, CancellationToken token)
+        DeveloperLargeSourceSectionReview review, Func<string, CancellationToken, Task> present, CancellationToken token)
     {
         if (!profiles.IsBoundToStore(store))
             throw new UnauthorizedAccessException("The configured Home profile and WRITE owner differ.");
@@ -134,7 +133,7 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
                 _held.Add(entry, actual);
                 try
                 {
-                    var observed = await nativePublisher(entry, token).ConfigureAwait(false);
+                    var observed = await configuredNative().ApplyOriginalLargeSourceSectionAsync(exact, content, review, entry, token).ConfigureAwait(false);
                     if (!entry.CommitEntered || observed != review.ReplacementSha256)
                         throw new IOException("The exact original native section write was not verified.");
                     actualDigest = observed;
@@ -199,4 +198,12 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
     }
     private static ResourceAccessDecision Decision(AuthenticatedResourceActor actor, ResourceScope scope, bool allowed) =>
         new(allowed, "HOME_ORIGINAL_LARGE_SOURCE_WRITE", actor.ActorId, scope.Revision, actor.OrganisationId);
+}
+
+
+public interface IOriginalLargeSourceSectionPublisher : IDeveloperLargeSourceSectionReviewSource
+{
+    Task<string> ApplyOriginalLargeSourceSectionAsync(DeveloperExactFileReadBinding exact,
+        IDeveloperProjectOriginalReadAdmission content, DeveloperLargeSourceSectionReview review,
+        HomeOriginalLargeSourceWriteEntry settledWrite, CancellationToken token);
 }
