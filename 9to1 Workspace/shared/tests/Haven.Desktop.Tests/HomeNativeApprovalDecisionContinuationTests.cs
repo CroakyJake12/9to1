@@ -50,12 +50,17 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
 
         // The same shared window must still show normal options on a different action.
         var ordinary = await rig.RequestAsync();
-        await rig.Owner.OpenOriginalAsync(ordinary.RequestId, rig.Token);
-        window.UpdateLayout();
+        var ordinaryDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(ordinary.RequestId, rig.Token);
+        Assert.Same(window, await rig.AwaitVisibleOriginalPromptAsync(ordinary.RequestId));
         Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
             item => item.Name == "approval-trust" && item.IsEffectivelyVisible);
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == "approval-hud-title" && item.IsEffectivelyVisible);
+        rig.Click("approval-decline");
+        var declined = await ordinaryDecision.WaitAsync(rig.Token);
+        Assert.Equal(ordinary.RequestId, declined.RequestId);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Permissions.GetAuthorizationAsync(ordinary.RequestId, rig.Token)).State);
         await rig.CloseAsync();
     }
 
@@ -687,7 +692,10 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             while (mount is null)
             {
                 Token.ThrowIfCancellationRequested();
-                if (frameField.GetValue(surface) is { } frame)
+                if (frameField.GetValue(surface) is { } frame &&
+                    frame.GetType().GetProperty("Request", flags)!.GetValue(frame)
+                        is HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequest request &&
+                    request.RequestId == requestId)
                     mount = Assert.IsAssignableFrom<Task>(frame.GetType().GetField("Original", flags)!.GetValue(frame));
                 else
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { },
