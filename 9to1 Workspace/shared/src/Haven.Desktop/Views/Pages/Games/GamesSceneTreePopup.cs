@@ -57,7 +57,8 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private PixelPoint _dragOrigin;
     private double _dragStartX, _dragStartY;
     private double _width = 240;
-    private bool _requested, _open, _dismissing, _disposed;
+    private readonly List<Visual> _visibilityLineage = [];
+    private bool _requested, _open, _dismissing, _disposed, _visibilityUpdatePending, _anchorDeparted;
 
     /// <summary>The authored hierarchy host this presentation moves. It is the same instance
     /// the docked layout shows, so selection, search and rows are shared, not duplicated.</summary>
@@ -109,7 +110,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.AddHandler(InputElement.PointerReleasedEvent, _headerPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.PointerCaptureLost += OnHeaderCaptureLost;
         _anchor.SizeChanged += OnAnchorSizeChanged;
-        _anchor.IsEffectivelyVisibleChanged += OnAnchorVisibilityChanged;
+        if (_anchor.IsAttachedToVisualTree()) ObserveVisibilityLineage();
         _anchor.AttachedToVisualTree += OnAnchorAttached;
         _anchor.DetachedFromVisualTree += OnAnchorDetached;
         _header.Cursor = new Cursor(StandardCursorType.SizeAll);
@@ -148,20 +149,54 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private bool AnchorCanShow => _anchor.IsEffectivelyVisible && _anchor.IsAttachedToVisualTree()
         && TopLevel.GetTopLevel(_anchor) is not null;
 
-    private void OnAnchorVisibilityChanged(object? sender, EventArgs e)
+    private void ObserveVisibilityLineage()
     {
-        if (!AnchorCanShow) DismissCore(restoreFocus: false);
-        else ResumeAnchor();
+        ClearVisibilityLineage();
+        foreach (var visual in _anchor.GetVisualAncestors().Prepend(_anchor))
+        {
+            _visibilityLineage.Add(visual);
+            visual.PropertyChanged += OnAncestorVisibilityChanged;
+        }
     }
 
-    private void OnAnchorAttached(object? sender, VisualTreeAttachmentEventArgs e) => ResumeAnchor();
-    private void OnAnchorDetached(object? sender, VisualTreeAttachmentEventArgs e) => DismissCore(restoreFocus: false);
-
-    private void ResumeAnchor()
+    private void ClearVisibilityLineage()
     {
-        // The shell may keep an inactive editor alive or detach its content.
-        // Restore only a still-requested tree and never steal tab-switch focus.
-        if (_requested && !_open && !_disposed && AnchorCanShow) Open(focus: false);
+        foreach (var visual in _visibilityLineage) visual.PropertyChanged -= OnAncestorVisibilityChanged;
+        _visibilityLineage.Clear();
+    }
+
+    private void OnAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty) ScheduleVisibilityReconciliation();
+    }
+
+    private void OnAnchorAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        ObserveVisibilityLineage();
+        ScheduleVisibilityReconciliation();
+    }
+
+    private void OnAnchorDetached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        ClearVisibilityLineage();
+        _anchorDeparted = true;
+        ScheduleVisibilityReconciliation();
+    }
+
+    private void ScheduleVisibilityReconciliation()
+    {
+        if (_visibilityUpdatePending || _disposed) return;
+        _visibilityUpdatePending = true;
+        // Let Avalonia finish its visibility or detach cascade before
+        // reparenting the authored panel; do it before the next render.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _visibilityUpdatePending = false;
+            if (_disposed) return;
+            if (_anchorDeparted || !AnchorCanShow) DismissCore(restoreFocus: false);
+            _anchorDeparted = false;
+            if (_requested && !_open && AnchorCanShow) Open(focus: false);
+        }, DispatcherPriority.Send);
     }
 
     /// <summary>Open the real surface once the anchor is in a window. Presenting before the
@@ -508,7 +543,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.RemoveHandler(InputElement.PointerReleasedEvent, _headerPointerReleased);
         _header.PointerCaptureLost -= OnHeaderCaptureLost;
         _anchor.SizeChanged -= OnAnchorSizeChanged;
-        _anchor.IsEffectivelyVisibleChanged -= OnAnchorVisibilityChanged;
+        ClearVisibilityLineage();
         _anchor.AttachedToVisualTree -= OnAnchorAttached;
         _anchor.DetachedFromVisualTree -= OnAnchorDetached;
         _popup.Child = null;

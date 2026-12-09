@@ -424,7 +424,7 @@ internal sealed partial class GamesWorkspacePage
     private async Task<string?> PromptSceneNameAsync(string title, string label, string command, string current, CancellationToken token)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return null;
-        var input = new HavenTextInput { Text = current, MaxLength = 256, Watermark = label };
+        var input = new HavenTextInput { Text = current, MaxLength = 256, PlaceholderText = label };
         var apply = new HavenButton { Content = command, IsDefault = true };
         apply.Classes.Add("accent");
         var cancel = new HavenButton { Content = "Cancel", IsCancel = true };
