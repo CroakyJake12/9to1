@@ -394,7 +394,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (request.Caller.Origin is { } origin ? " — origin: " + origin : "") +
             (request.Caller.IdentityVersion is { } version ? " — identity version: " + version : ""));
         SetOriginalModel("Target", request is null ? "" : "Target app: " + request.Scope.TargetAppId);
-        SetOriginalModel("Action", request is null ? "" : "Action: " + request.Scope.ActionName);
+        var connectGit = request?.Scope is { TargetAppId: "dev", ActionName: HomeDeveloperGitEnrollmentReview.ActionId };
+        SetOriginalModel("Action", request is null ? "" : connectGit ? "Connect Git to this Build project?"
+            : "Action: " + request.Scope.ActionName);
         SetOriginalModel("Scope", request is null ? "" : "Scope: " + (request.Scope.IncludesAllObjects
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
@@ -407,6 +409,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
+            : connectGit ? "Connect Git to this Build project?"
             : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         SetOriginalModel("InlineOrdinary", !registeredRead);
@@ -418,6 +421,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "files.stacks.branch-working-edit" when saveStacksBranch => "Save this file to its branch",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.edit-section" => "Save this source section",
+            HomeDeveloperGitEnrollmentReview.ActionId when connectGit => "Connect this project to Git",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" or "dev.project.existing-root.activate" => "Register this project in Build",
             "dev.project.existing-root.stage-workspace" => "Prepare the Build project",
