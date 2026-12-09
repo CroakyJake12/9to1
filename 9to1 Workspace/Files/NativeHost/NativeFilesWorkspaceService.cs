@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Haven.Application;
-using Haven.Application;
 using HavenOS.Files;
 using HavenOS.Home.Core;
 
