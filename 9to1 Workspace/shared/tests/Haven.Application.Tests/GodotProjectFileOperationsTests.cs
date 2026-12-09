@@ -44,6 +44,30 @@ public sealed class GodotProjectFileOperationsTests
     }
 
     [Fact]
+    public async Task Scene_copy_retains_BOM_and_original_and_clears_only_the_scene_UID()
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        const string source = "[gd_scene format=3 uid=\"uid://original\"]\r\n"
+            + "[ext_resource type=\"Script\" uid=\"uid://external\" path=\"res://player.cs\" id=\"1\"]\r\n"
+            + "[node name=\"World\" type=\"Node2D\"]\r\nscript = ExtResource(\"1\")\r\n";
+        var originalPath = Path.Combine(rig.Project, "Original.tscn");
+        File.WriteAllText(originalPath, source, new UTF8Encoding(true));
+        var original = await rig.Workspace.ReadAsync(rig.Project, "Original.tscn", token);
+        var copy = await rig.Workspace.CopySceneAsync(rig.Project, original, "Copy.tscn", token);
+        Assert.True(copy.Utf8Bom);
+        Assert.Equal(source.Replace(" uid=\"uid://original\"", ""), copy.Text);
+        Assert.Equal(original, await rig.Workspace.ReadAsync(rig.Project, "Original.tscn", token));
+        Assert.Equal(copy, await rig.Workspace.ReadAsync(rig.Project, "Copy.tscn", token));
+        await Assert.ThrowsAsync<IOException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "Copy.tscn", token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "../Escape.tscn", token));
+        File.WriteAllText(originalPath, source + "; changed\n");
+        await Assert.ThrowsAsync<IOException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "Stale.tscn", token));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "Stale.tscn")));
+        rig.AssertNoTemporaryFiles();
+    }
+
+    [Fact]
     public async Task Import_copies_exact_asset_bytes_and_never_replaces_a_collision_or_original()
     {
         using var rig = new Rig();

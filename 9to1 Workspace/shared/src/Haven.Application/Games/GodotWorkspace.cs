@@ -38,6 +38,13 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
+/// <summary>Copies one saved text scene alongside the original, without overwriting or moving it.</summary>
+public interface IGodotProjectSceneCopy
+{
+    Task<GodotSourceSnapshot> CopySceneAsync(string root, GodotSourceSnapshot expected,
+        string destinationRelativePath, CancellationToken token = default);
+}
+
 /// <summary>The result of an approved project-file relocation. The old path no longer
 /// exists and the bytes were not rewritten; saved references must already be settled.</summary>
 public sealed record GodotProjectFileRelocation(string OldRelativePath, string NewRelativePath);

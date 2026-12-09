@@ -7,7 +7,7 @@ namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectSceneCopy, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -144,6 +144,33 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             try { if (temporary is not null) File.Delete(temporary); }
             finally { Writes.Release(); }
         }
+    }
+
+    public async Task<GodotSourceSnapshot> CopySceneAsync(string root, GodotSourceSnapshot expected,
+        string destinationRelativePath, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (GodotDiagnostics.SafeProjectRelativePath(expected.RelativePath) != expected.RelativePath
+            || GodotDiagnostics.SafeProjectRelativePath(destinationRelativePath) != destinationRelativePath
+            || !expected.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+            || !destinationRelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetDirectoryName(expected.RelativePath), Path.GetDirectoryName(destinationRelativePath),
+                StringComparison.Ordinal)
+            || string.Equals(expected.RelativePath, destinationRelativePath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Choose a different .tscn name in the original scene's folder.");
+        var original = await ReadAsync(root, expected.RelativePath, token).ConfigureAwait(false);
+        if (original != expected) throw new IOException("The original scene changed. Reopen the saved scene before trying again.");
+        var document = GodotSceneDocument.Parse(root, original.RelativePath, original.Text);
+        var copy = Utf8.GetBytes(document.TextForSceneCopy());
+        if (original.Utf8Bom) copy = [0xef, 0xbb, 0xbf, .. copy];
+        var snapshot = Decode(destinationRelativePath, copy);
+        await using var input = new MemoryStream(copy, writable: false);
+        await PublishNewFileAsync(root, destinationRelativePath, input, copy.LongLength, token, async readToken =>
+        {
+            if (await ReadAsync(root, original.RelativePath, readToken).ConfigureAwait(false) != original)
+                throw new IOException("The original scene changed while its copy was being prepared. Nothing was published.");
+        }).ConfigureAwait(false);
+        return snapshot;
     }
 
     public async Task<GodotSourceSnapshot> CreateSourceAsync(string root, string relativePath, string text, CancellationToken token = default)
@@ -738,7 +765,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     // Additions are published only after a complete exact-length copy and final path revalidation.
     // File.Move without overwrite preserves a destination created by another application meanwhile.
     private static async Task<long> PublishNewFileAsync(string root, string relativePath, Stream input,
-        long expectedLength, CancellationToken token)
+        long expectedLength, CancellationToken token, Func<CancellationToken, Task>? validateInput = null)
     {
         await Writes.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
@@ -777,6 +804,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
                 await output.FlushAsync(token).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
+            if (validateInput is not null) await validateInput(token).ConfigureAwait(false);
             ResolveNewPath(root, relativePath);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: false);

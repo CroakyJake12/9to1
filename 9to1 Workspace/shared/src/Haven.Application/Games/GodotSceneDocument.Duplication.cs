@@ -111,6 +111,36 @@ public sealed partial class GodotSceneDocument
         return null;
     }
 
+    /// <summary>Only the enclosing scene gets a new identity. Imported or
+    /// external resources keep their original IDs and all other bytes.</summary>
+    public string TextForSceneCopy()
+    {
+        if (!IsEditable || _sections.FirstOrDefault() is not { Kind: "gd_scene" } scene
+            || scene.Attributes.GetValueOrDefault("format") != "3")
+            throw new InvalidDataException("Only a supported saved Godot 4 text scene can be duplicated.");
+        if (!scene.Attributes.ContainsKey("uid")) return SourceText;
+        var raw = SourceText[scene.Header.Start..scene.Header.ContentEnd];
+        var header = raw.TrimStart();
+        var leading = raw.Length - header.Length;
+        if (!TryHeaderValueSpans(header, out var values) || !values.TryGetValue("uid", out var uid)
+            || !TryQuoted(scene.Attributes["uid"], out var id) || !id.StartsWith("uid://", StringComparison.Ordinal))
+            throw new InvalidDataException("The original scene identity could not be removed from its copy.");
+        var cut = uid.Start;
+        while (cut > 0 && char.IsWhiteSpace(header[cut - 1])) cut--;
+        if (cut == 0 || header[--cut] != '=') throw new InvalidDataException("Invalid scene identity.");
+        while (cut > 0 && char.IsWhiteSpace(header[cut - 1])) cut--;
+        if (cut < 4 || header[(cut - 3)..cut] != "uid" || !char.IsWhiteSpace(header[cut - 4]))
+            throw new InvalidDataException("Invalid scene identity.");
+        cut -= 4;
+        while (cut > 0 && char.IsWhiteSpace(header[cut - 1])) cut--;
+        var result = Replace(SourceText, [(new(scene.Header.Start + leading + cut, uid.End - cut), "")]);
+        var parsed = Parse(ProjectRoot, SceneRelativePath, result);
+        if (!parsed.IsEditable || parsed._sections[0].Attributes.ContainsKey("uid")
+            || !parsed.Nodes.Select(node => node.Identity).SequenceEqual(Nodes.Select(node => node.Identity)))
+            throw new InvalidDataException("The new scene could not be validated.");
+        return result;
+    }
+
     private static bool TouchesNode(string value, string nodePath)
     {
         var separator = value.IndexOf("::", StringComparison.Ordinal);
