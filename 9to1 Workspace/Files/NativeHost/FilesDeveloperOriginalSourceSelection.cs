@@ -231,7 +231,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             return capture;
         });
 
-    private bool IsIssuedOriginalForEdit(IDeveloperProjectOriginalSourceCapture capture)
+    private bool IsIssuedOriginalForEdit(IDeveloperProjectOriginalExistingSourceCapture capture)
     {
         if (IsIssuedOriginal(capture)) return true;
         lock (_gate) return !_retiring && _selectedEditCaptures.Contains(capture) &&
