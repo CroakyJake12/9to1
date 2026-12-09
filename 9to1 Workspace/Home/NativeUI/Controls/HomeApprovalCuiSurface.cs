@@ -461,6 +461,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         if (!_originalMountObserversAttached || _disposed || _originalMountAcquisitionError is not null) return;
         try
         {
+            // Closing or dismissing the original inline request seals its admission
+            // before the still-attached overlay finishes sending native Loaded/SizeChanged.
+            // A late observation has no audit work to start or failure to retain.
+            if (!OriginalPromptMountAdmissionOpen()) return;
             var root = _host.Content as Control;
             var window = TopLevel.GetTopLevel(this) as WindowBase;
             if (!ReferenceEquals(root, _originalObservedPromptRoot))
@@ -514,7 +518,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 {
                     frame.Original = publishedTask;
                     _originalPromptDisplay = frame;
-                });
+                }, omitRetiredPromptMount: true);
         }
         catch (Exception error)
         {
@@ -523,6 +527,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             lock (_originalSync) _originalMountAcquisitionError ??= error;
         }
     }
+
+    private bool OriginalPromptMountAdmissionOpen() => !_disposed && !_lifetime.IsCancellationRequested &&
+        (OriginalOwnerAdmissionCurrent?.Invoke() ?? true);
 
     private bool IsOriginalPromptVisiblyMounted(OriginalPromptDisplay frame)
     {
@@ -1013,12 +1020,20 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     // The returned task is in the bounded ledger before acquiring its actual callback task.
     private Task<T> RunOriginal<T>(Func<CancellationToken, Task> acquire, Func<Task, T> result,
-        CancellationToken cancellationToken, Action<Task<T>>? originalPublished = null, Func<Task<T>?>? alreadyPublished = null)
+        CancellationToken cancellationToken, Action<Task<T>>? originalPublished = null, Func<Task<T>?>? alreadyPublished = null,
+        bool omitRetiredPromptMount = false)
     {
         OriginalOperation<T> operation;
         lock (_originalSync)
         {
-            RequireOriginalCurrent(cancellationToken);
+            if (omitRetiredPromptMount)
+            {
+                // Only the dispatcher-driven native prompt-display observer may decline
+                // admission with no effect, before a task/budget/audit is acquired.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!OriginalPromptMountAdmissionOpen()) return Task.FromResult(default(T)!);
+            }
+            else RequireOriginalCurrent(cancellationToken);
             if (alreadyPublished?.Invoke() is { } retained) return retained;
             _originalOperations.RemoveAll(item => item.Original.IsCompletedSuccessfully && item.Body?.IsCompletedSuccessfully == true);
             if (_originalOperations.Count >= 128)
