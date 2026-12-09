@@ -1,0 +1,28 @@
+{
+  "build_guard_sha256": "c93ecbc9b168bb45cc836af7e1ed6d6f51d25dd3406af2b041b46934399d211c",
+  "canonical_runtime_revision": "3e3c9b6bf433eddc4b11a1af69e3672e7eab2306",
+  "companion_revision": "c68e2456e65bcd5e9060713bcc3aaa9aeee1d7e7",
+  "companion_sha256": "bd7b3f615706cf3de5773bf989c444464cc8b89c2e73764df5730f150be7a2a7",
+  "godot_executable_sha256": "fc1bd592b5e771c65d52968f99835b4f2b7fe7b7cbc141e202cb63e01c95ec4d",
+  "godot_sdk": "4.7.2",
+  "godot_sdk_owned_members": {
+    "GodotSharp.dll": "2afe2686aacfefac36da6601b59aeb05e560f06e4970cd5036100acd2ca4249d",
+    "GodotSharpEditor.dll": "195c81c1ccb7c05559fc79b4acbb9025154a74ad99ecb9bb3747b5fbfc2ed1d1"
+  },
+  "input_closure_sha256": "c8d27a12b96f477d0709a925ed7bafb2a50f1e1f84a8db9ba65568af48a9f2f9",
+  "input_member_count": 35,
+  "notice_sha256": {
+    "9to1-LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "Avalonia-MIT.md": "213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b",
+    "HarfBuzzSharp-LICENSE.txt": "89101e35a8c66fd4d6dffc1763259161d35cb564c169714ec227a768c89f2938",
+    "MicroCom.Runtime.nuspec": "a167c870d58621682728e3e9972289420aa17cac01bd3b9b931e6969ccd83ff6",
+    "SkiaSharp-LICENSE.txt": "89101e35a8c66fd4d6dffc1763259161d35cb564c169714ec227a768c89f2938",
+    "Tmds.DBus.Protocol.nuspec": "92e750f2659b91c68d66a76b1cf703d9e1066fbf1079218bada9a9d5610b07a5"
+  },
+  "package_id": "NineToOne.Games.CuiHud.Runtime",
+  "package_version": "0.1.0-preview.1",
+  "runtime_identifier": "linux-x64",
+  "schema": 1,
+  "scope": "Internal Linux x64 managed Games Play stage only. No project install, export, or external distribution eligibility.",
+  "target_framework": "net10.0"
+}
