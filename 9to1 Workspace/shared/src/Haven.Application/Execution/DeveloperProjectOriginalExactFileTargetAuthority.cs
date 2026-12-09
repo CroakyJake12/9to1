@@ -45,6 +45,9 @@ public interface IDeveloperExactFileChunkSource
         IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int length, CancellationToken token);
 }
 
+/// <summary>The same retained selected file demonstrably changed before a section write began.</summary>
+public sealed class DeveloperOriginalLargeSourceChangedException() : IOException("The reviewed source changed before writing began.");
+
 public sealed record DeveloperLargeSourceSectionEdit(long Offset, string OriginalSection, string ReplacementSection);
 
 /// <summary>A review of one precise range in the same retained original file.

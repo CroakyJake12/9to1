@@ -332,11 +332,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             const string external = "externally changed";
             await File.WriteAllTextAsync(target, prefix + external + suffix, token);
             await rig.DecideNextAsync(run, HomeDeveloperLargeSourceWriteReview.Action, HomeApprovalChoice.Accept);
-            var error = await Assert.ThrowsAnyAsync<Exception>(async () => await run);
+            var error = await Assert.ThrowsAsync<DeveloperOriginalLargeSourceChangedException>(async () => await run);
             rig.Expect(error);
             Assert.Equal(prefix + external + suffix, await File.ReadAllTextAsync(target, token));
             Assert.Empty(Directory.EnumerateFiles(rig.ProjectRoot, ".haven-section-recovery-*"));
-            Assert.NotEqual(HomePermissionRequestState.Succeeded,
+            Assert.Equal(HomePermissionRequestState.Failed,
                 (await rig.Home.Broker.GetAuthorizationAsync(pending.RequestId, token)).State);
             return;
         }

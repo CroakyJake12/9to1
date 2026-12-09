@@ -10,11 +10,20 @@ public sealed partial class DeveloperManualSourceReadOwner
 {
     internal bool CanEditLargeSourceSections => largeTextWrites is not null && capture is IOriginalLargeSourceSectionPublisher;
 
-    internal Task<string?> SaveOriginalLargeSourceSectionAsync(OriginalSelectedText selected, SelectedTextPage exactPage,
-        string edited, Func<string, CancellationToken, Task> presentReview, CancellationToken token) =>
-        CanEditLargeSourceSections && largeTextWrites is { } owner
-            ? selected.SaveReviewedSectionAsync(exactPage, edited, owner, presentReview, token)
-            : throw new InvalidOperationException("This source section cannot be saved in the current editor.");
+    internal async Task<LargeSectionSaveResult> SaveOriginalLargeSourceSectionAsync(OriginalSelectedText selected, SelectedTextPage exactPage,
+        string edited, Func<string, CancellationToken, Task> presentReview, CancellationToken token)
+    {
+        if (!CanEditLargeSourceSections || largeTextWrites is not { } owner)
+            throw new InvalidOperationException("This source section cannot be saved in the current editor.");
+        try
+        {
+            return await selected.SaveReviewedSectionAsync(exactPage, edited, owner, presentReview, token)
+                .ConfigureAwait(false) is null ? LargeSectionSaveResult.Declined : LargeSectionSaveResult.Saved;
+        }
+        catch (DeveloperOriginalLargeSourceChangedException) { return LargeSectionSaveResult.Stale; }
+    }
+
+    internal enum LargeSectionSaveResult { Saved, Declined, Stale }
 
     internal sealed record SelectedTextPage(string Text, long FirstByte, long NextByte, long TotalBytes);
 
@@ -99,6 +108,7 @@ public sealed partial class DeveloperManualSourceReadOwner
             if (string.Equals(exactPage.Text, normalized, StringComparison.Ordinal))
                 throw new InvalidOperationException("Make a change to this section before saving.");
             var edit = new DeveloperLargeSourceSectionEdit(exactPage.FirstByte, exactPage.Text, normalized);
+            await writes.DemandCurrentFileVersionAsync(binding, token).ConfigureAwait(false);
             var review = await source.PrepareLargeSectionReviewAsync(binding, content, edit, token).ConfigureAwait(false);
             return await writes.ReviewAndApplyAsync(binding, content, review, presentReview, token).ConfigureAwait(false);
         }

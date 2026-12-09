@@ -75,6 +75,15 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
         return Decision(actor, scope, true);
     }
 
+    public async Task DemandCurrentFileVersionAsync(DeveloperExactFileReadBinding exact, CancellationToken token)
+    {
+        if (configuredSelections() is not IDeveloperExactFileContentSelectionSource selection ||
+            !selection.IsIssuedOriginalExactFileBinding(exact))
+            throw new UnauthorizedAccessException("The same retained original file selection is required.");
+        if (!await selection.RevalidateOriginalExactFileBindingAsync(exact, token).ConfigureAwait(false))
+            throw new DeveloperOriginalLargeSourceChangedException();
+    }
+
     public async Task<string?> ReviewAndApplyAsync(DeveloperExactFileReadBinding exact, IDeveloperProjectOriginalReadAdmission content,
         DeveloperLargeSourceSectionReview review, Func<string, CancellationToken, Task> present, CancellationToken token)
     {
@@ -129,6 +138,10 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
         Exception? failure = null;
         try
         {
+            // Reobserve freshness as a result before entering the native WRITE.
+            // On exact stale, retire this still-unclaimed handle below before reporting
+            // a clean no-write outcome; unknown admission/commit errors still fault.
+            await DemandCurrentFileVersionAsync(exact, token).ConfigureAwait(false);
             var claim = await broker.ClaimExecutionObservedAsync(capability, "dev", Action, [scope], arguments, token).ConfigureAwait(false);
             var attested = broker.CaptureClaimedAttestation(capability);
             if (claim.Disposition != HomeResourceClaimDisposition.Claimed || claim.Actor != actor ||

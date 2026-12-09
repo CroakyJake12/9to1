@@ -11,6 +11,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private TextPage? _largeTextPage;
     private string _largeTextStatus = "";
     private string? _largeSectionDraft;
+    private bool _largeSectionStale;
 
     private bool TryGetSelectedTextValue(string path, out object? value)
     {
@@ -38,7 +39,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private bool CanEditSelectedLargeSource => _manual && _manualReader?.CanEditLargeSourceSections == true &&
-            _presentOriginalProjectRead is not null && _largeTextPage is not null;
+            _presentOriginalProjectRead is not null && _largeTextPage is not null && !_largeSectionStale;
 
     private bool HasLargeSectionDraft => _largeSectionDraft is not null && _largeTextPage is { } page &&
             !string.Equals(_largeSectionDraft, page.Text, StringComparison.Ordinal);
@@ -105,7 +106,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         {
                             if (!ReferenceEquals(_largeText, selected) || !ReferenceEquals(_largeTextPage, page)) return;
                             _largeSectionDraft = command == "dev.large-source-edit" ? page?.Text : null;
-                            _largeTextStatus = command == "dev.large-source-discard" ? "Section edits discarded." : "";
+                            _largeTextStatus = command == "dev.large-source-discard"
+                                ? _largeSectionStale ? "Section edits discarded. Reopen the file before editing." : "Section edits discarded."
+                                : "";
                         }).ConfigureAwait(false);
                         return;
                     }
@@ -113,7 +116,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     {
                         var result = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SaveOriginalLargeSourceSectionAsync(
                             selected, page!, draft!, _presentOriginalProjectRead!, token))).ConfigureAwait(false);
-                        if (result is null)
+                        if (result == DeveloperManualSourceReadOwner.LargeSectionSaveResult.Stale)
+                        {
+                            await PublishAsync(original, () =>
+                            {
+                                _largeSectionStale = true;
+                                _largeTextStatus = "The file changed. Copy your draft if needed, then reopen the file before saving.";
+                            }).ConfigureAwait(false);
+                            return;
+                        }
+                        if (result == DeveloperManualSourceReadOwner.LargeSectionSaveResult.Declined)
                         {
                             await PublishAsync(original, () => _largeTextStatus = "Not saved. Your section edits are still here.").ConfigureAwait(false);
                             return;
@@ -135,7 +147,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         await PublishAsync(original, () =>
                         {
                             if (!ReferenceEquals(_largeText, selected)) return;
-                            _largeText = null; _largeTextPage = null; _largeSectionDraft = null; _largeTextStatus = "";
+                            _largeText = null; _largeTextPage = null; _largeSectionDraft = null; _largeSectionStale = false; _largeTextStatus = "";
                         }).ConfigureAwait(false);
                         return;
                     }
@@ -190,6 +202,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _largeText = selected;
             _largeTextPage = first;
             _largeSectionDraft = null;
+            _largeSectionStale = false;
             _largeTextStatus = "";
             _workbenchPanel = "code";
             _status = CanEditSelectedLargeSource ? "Opened the source in sections." : "Opened the source read-only.";
