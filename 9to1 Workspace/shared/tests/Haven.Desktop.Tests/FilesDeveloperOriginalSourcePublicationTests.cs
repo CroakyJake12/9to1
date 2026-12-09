@@ -924,6 +924,14 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.True((await home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
             Assert.Single(approvedRead.Scope.Objects).ObjectId, digest, token)).Succeeded);
         Assert.Equal(baseline, await originalRead.WaitAsync(token));
+        var unrelated = Path.Combine(rig.ProjectRoot, "runtime.nupkg");
+        var binaryLength = DeveloperProjectSetupIntent.MaximumFileBytes + 1024L;
+        await using (var archive = File.OpenWrite(unrelated))
+        {
+            archive.Position = binaryLength - 1;
+            archive.WriteByte(0xc1);
+        }
+
         var knownAudit = (await home.Permissions.GetSnapshotAsync(cancellationToken: token))
             .RecentAuditEvents.Select(a => a.AuditId).ToHashSet();
 
@@ -969,6 +977,10 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False(conflict.WriteStarted);
         Assert.Equal(draft, await File.ReadAllTextAsync(rig.SeedPath, token));
         Assert.Equal(0, Volatile.Read(ref readPrompts));
+        await using var unchanged = File.OpenRead(unrelated);
+        Assert.Equal(binaryLength, unchanged.Length);
+        unchanged.Position = binaryLength - 1;
+        Assert.Equal(0xc1, unchanged.ReadByte());
     }
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
