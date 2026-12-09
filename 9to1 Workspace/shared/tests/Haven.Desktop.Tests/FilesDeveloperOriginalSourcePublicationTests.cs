@@ -264,6 +264,70 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
     }
 
+    private sealed class OriginalLargeSectionReviewFixtureResolver : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+    {
+        internal HomeDeveloperLargeSourceWriteReview? Original { get; set; }
+        public string ResourceKind => "dev.project.file-section";
+        public HomePermissionActionPolicy? TryGet(string appId, string actionId) => Original?.TryGet(appId, actionId);
+        public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
+            string action, ResourceScope scope) => Original?.IsIssuedOriginalWrite(context, actor, action, scope) == true;
+        public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action, ResourceScope scope,
+            CancellationToken token) => ValueTask.FromResult(new ResourceAccessDecision(false, "FIXTURE_ORIGINAL_ONLY",
+                actor.ActorId, scope.Revision, actor.OrganisationId));
+        public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actor, string action, ResourceScope scope, CancellationToken token) =>
+            Original?.EvaluateOriginalWriteAsync(context, actor, action, scope, token) ?? EvaluateAsync(actor, action, scope, token);
+    }
+
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real section edit requires Linux native review.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Large_selected_source_changes_only_the_reviewed_bytes_after_an_independent_home_write(bool approve)
+    {
+        var channel = new OriginalLargeSectionReviewFixtureResolver();
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true, largeSectionReview: channel);
+        var token = rig.Token;
+        const string prefix = "immutable prefix\n";
+        const string before = "old é text\r\n";
+        const string after = "new 🎮 text\r\nsecond line\r\n";
+        var suffix = new string('z', 4 * 1024 * 1024 + 257) + "\nuntouched tail\n";
+        var target = Path.Combine(rig.ProjectRoot, "large.txt");
+        await File.WriteAllTextAsync(target, prefix + before + suffix, token);
+        var original = SHA256.HashData(await File.ReadAllBytesAsync(target, token));
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var metaPending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token,
+            (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(metaPending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Accept);
+        await using var meta = await metaPending;
+        var product = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, meta, token));
+        await using var readSource = Assert.IsAssignableFrom<IFilesOriginalRegisteredSelectedFileRead>(product);
+        var valid = await rig.Keep(readSource.PrepareFileAsync("large.txt", token));
+        var contentPending = rig.Keep(rig.Reads.AcquireExactRegisteredFileContentAsync(valid, token,
+            (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(contentPending, HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction, HomeApprovalChoice.Accept);
+        await using var content = await contentPending;
+        var native = Assert.IsAssignableFrom<IOriginalLargeSourceSectionPublisher>(
+            rig.Graph.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>());
+        var write = new HomeDeveloperLargeSourceWriteReview(rig.Home.StateStore, rig.Home.Profiles, rig.Home.Broker, rig.Reads,
+            () => rig.Selections, () => native);
+        channel.Original = write;
+        var request = new DeveloperLargeSourceSectionEdit(Encoding.UTF8.GetByteCount(prefix), before, after);
+        var review = await rig.Keep(readSource.PrepareLargeSectionReviewAsync(valid, content, request, token));
+        Assert.Equal(Convert.ToHexString(original).ToLowerInvariant(), review.OriginalSha256);
+        Assert.Equal(original, SHA256.HashData(await File.ReadAllBytesAsync(target, token)));
+        var run = rig.Keep(write.ReviewAndApplyAsync(valid, content, review, (_, _) => Task.CompletedTask, token));
+        var pending = await rig.ObservePendingAsync(run, HomeDeveloperLargeSourceWriteReview.Action);
+        Assert.Equal(original, SHA256.HashData(await File.ReadAllBytesAsync(target, token)));
+        await rig.DecideNextAsync(run, HomeDeveloperLargeSourceWriteReview.Action,
+            approve ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline);
+        Assert.Equal(approve ? review.ReplacementSha256 : null, await run);
+        Assert.Equal(prefix + (approve ? after : before) + suffix, await File.ReadAllTextAsync(target, token));
+        Assert.Empty(Directory.EnumerateFiles(rig.ProjectRoot, ".haven-section-recovery-*"));
+        Assert.Equal(approve ? HomePermissionRequestState.Succeeded : HomePermissionRequestState.Denied,
+            (await rig.Home.Broker.GetAuthorizationAsync(pending.RequestId, token)).State);
+    }
+
     // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
     // does not broaden any installed Home action or use an injected successful decision.
     private sealed class RootFolderReviewFixtureResolver(bool bindsDirectory = false, bool stagesWorkspace = false)
@@ -2624,7 +2688,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             RootFolderReviewFixtureResolver? rootFolderReview = null,
             RootFolderReviewFixtureResolver? rootBindingReview = null,
             IHomePersistedWriteObserver? persistedObserver = null,
-            RootFolderReviewFixtureResolver? rootWorkspaceReview = null)
+            RootFolderReviewFixtureResolver? rootWorkspaceReview = null,
+            OriginalLargeSectionReviewFixtureResolver? largeSectionReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2675,6 +2740,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 {
                     resolvers.Add(rootWorkspaceReview);
                     policies.Add(rootWorkspaceReview);
+                }
+                if (largeSectionReview is not null)
+                {
+                    resolvers.Add(largeSectionReview);
+                    policies.Add(largeSectionReview);
                 }
                 var homeStatePath = Path.Combine(homeRoot, "state.json");
                 var homeState = persistedObserver is null ? new FileHomeCoreStateStore(homeStatePath)
