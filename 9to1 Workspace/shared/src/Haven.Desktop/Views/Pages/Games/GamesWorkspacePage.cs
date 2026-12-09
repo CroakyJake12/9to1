@@ -548,6 +548,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 {
                     DemandSaved();
                     IDisposable? engineLease = null;
+                    GamesSavedHudPlayCapture? savedHud = null;
                     using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
                     _ownedRunCancellation = runCancellation;
                     try
@@ -562,6 +563,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             var saved = await _workspace.ReadAsync(Project().Root, displayed.RelativePath, runCancellation.Token);
                             if (saved.Sha256 != displayed.Sha256)
                                 throw new InvalidOperationException("The scene changed on disk. Reload and review it before starting the engine.");
+                            savedHud = await GamesSavedHudPlayCapture.CaptureAsync(Project().Root, saved, runCancellation.Token);
                             _leavePreviewAfterEngine = false;
                             _enginePreview = true; Present();
                             // C# gameplay loads from a built assembly, so a first
@@ -577,6 +579,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             DemandUnchangedSource(launchRevision); DemandSaved();
                             if (!ReferenceEquals(_source, displayed)) throw new InvalidOperationException("The preview source changed before engine launch.");
                             await PrepareImportedAssetsAsync(displayed.RelativePath, runCancellation.Token);
+                            if (savedHud is not null)
+                            {
+                                DemandSaved(); DemandUnchangedSource(launchRevision);
+                                if (!ReferenceEquals(_source, displayed))
+                                    throw new InvalidOperationException("The preview source changed before engine launch.");
+                                await savedHud.RecheckAfterBuildAsync(Project().Root,
+                                    _previewDocument?.SceneRelativePath ?? throw new InvalidOperationException("The saved Play scene is unavailable."),
+                                    runCancellation.Token);
+                            }
                             engineLease = _embeddedHost.AcquireRun(out var target);
                             embedded = target;
                         }
@@ -602,7 +613,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     }
                     finally
                     {
-                        engineLease?.Dispose();
+                        try { engineLease?.Dispose(); }
+                        finally { savedHud?.Dispose(); }
                         _enginePreview = false; _receivingRunOutput = false; _ownedRunCancellation = null;
                         if (_leavePreviewAfterEngine) ReturnToAuthoringAfterRun();
                         else if (IsPreview) ResetScenePreview();

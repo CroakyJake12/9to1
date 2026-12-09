@@ -1,0 +1,80 @@
+namespace Haven.Application.Games;
+
+/// <summary>Saved declaration, not execution authority or a reflective action name.</summary>
+public sealed record GamesSavedHudPlayDeclaration(string AssetPath, string AssetSha256,
+    string CapabilityRegistration, string RuntimeManifestSha256)
+{
+    public const string CompanionPath = "GameCuiHud.cs";
+    public const string CompanionSha256 = "bd7b3f615706cf3de5773bf989c444464cc8b89c2e73764df5730f150be7a2a7";
+    public const string PinnedRuntimeManifestSha256 = "989499117059728aea0f1b54b57521e23dcf7125b304c9b3532c59c5ff87faf1";
+    public const string RuntimeManifestPath = ".godot/mono/temp/bin/Debug/9to1-game-hud-runtime.sha256";
+    public const int MaximumAssetBytes = 4096;
+
+    public static bool HasCanonicalOptIn(string savedText)
+    {
+        if (!savedText.Contains("NineToOneCuiHud", StringComparison.Ordinal) &&
+            !savedText.Contains("res://" + CompanionPath, StringComparison.Ordinal)) return false;
+        using var lines = new StringReader(savedText);
+        while (lines.ReadLine() is { } line)
+        {
+            var text = line.AsSpan().TrimStart();
+            if (text.StartsWith("[node ", StringComparison.Ordinal) &&
+                text.Contains("name=\"NineToOneCuiHud\"", StringComparison.Ordinal)
+                || text.StartsWith("[ext_resource ", StringComparison.Ordinal) &&
+                text.Contains("path=\"res://GameCuiHud.cs\"", StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+}
+
+public sealed partial class GodotSceneDocument
+{
+    public GamesSavedHudPlayDeclaration ReadCanonicalSavedHud()
+    {
+        const string companion = "res://" + GamesSavedHudPlayDeclaration.CompanionPath;
+        var namedNodes = _sections.Where(section => section.Kind == "node"
+            && section.Attributes.GetValueOrDefault("name") == "\"NineToOneCuiHud\"").ToArray();
+        var scripts = _sections.Where(section => section.Kind == "ext_resource"
+            && section.Attributes.GetValueOrDefault("path") == "\"" + companion + "\"").ToArray();
+        if (!IsEditable || _sections.FirstOrDefault()?.Attributes.GetValueOrDefault("format") != "3"
+            || namedNodes.Length != 1 || scripts.Length != 1
+            || namedNodes[0].Attributes.GetValueOrDefault("type") != "\"CanvasLayer\""
+            || namedNodes[0].Attributes.GetValueOrDefault("parent") != "\".\""
+            || scripts[0].Attributes.GetValueOrDefault("type") != "\"Script\""
+            || scripts[0].Attributes.GetValueOrDefault("id") != "\"9to1_cui_hud\""
+            || _sections.Count(section => section.Kind == "ext_resource"
+                && ScalarId(section.Attributes.GetValueOrDefault("id") ?? "") == "9to1_cui_hud") != 1)
+            throw new InvalidDataException("Play requires one saved 9to1 HUD attached to the scene root. Review the saved scene attachment.");
+
+        var properties = namedNodes[0].Properties;
+        string Require(string name)
+        {
+            var rows = properties.Where(property => property.Name == name).ToArray();
+            if (rows.Length != 1)
+                throw new InvalidDataException("The saved CUI HUD attachment is incomplete or ambiguous. Review it before Play.");
+            return rows[0].RawValue;
+        }
+
+        if (Require("script") != "ExtResource(\"9to1_cui_hud\")"
+            || _sections.Where(section => section.Kind == "node").Count(section =>
+                section.Properties.Any(property => property.Name == "script"
+                    && property.RawValue == "ExtResource(\"9to1_cui_hud\")")) != 1)
+            throw new InvalidDataException("The saved CUI HUD must use its one declared Games runtime.");
+        var asset = Literal(Require("HudAsset"));
+        var digest = Literal(Require("HudAssetSha256"));
+        var registration = Literal(Require("CapabilityRegistration"));
+        var manifest = Literal(Require("RuntimeManifestSha256"));
+        if (asset.Split('/') is not ["Hud", var name] || name.Length is <= 4 or > 56
+            || !name.EndsWith(".cui", StringComparison.Ordinal)
+            || !name[..^4].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
+            || digest.Length != 64 || !digest.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
+            || registration.Length is 0 or > 64
+            || !registration.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
+            || manifest != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
+            throw new InvalidDataException("The saved CUI HUD needs its exact project asset, named gameplay registration and qualified runtime.");
+        return new(asset, digest, registration, manifest);
+    }
+
+    private static string Literal(string token) => token.Length >= 2 && token[0] == '"' && token[^1] == '"'
+        ? token[1..^1] : throw new InvalidDataException("Review the saved CUI HUD attachment before Play.");
+}
