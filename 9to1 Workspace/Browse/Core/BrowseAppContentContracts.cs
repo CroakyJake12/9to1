@@ -108,6 +108,13 @@ public interface IBrowseAppContentSession
     Task CloseAndDrainAsync();
 }
 
+/// <summary>A Stacks route lost its original admission; neither a saved tab nor its address grants a new one.</summary>
+public sealed class BrowseStacksRouteReopenRequired(bool isSourceFile) : UnauthorizedAccessException(
+    isSourceFile ? "Reopen this file from Stacks." : "Reopen this Stacks project from Files.")
+{
+    public bool IsSourceFile { get; } = isSourceFile;
+}
+
 /// <summary>Optional plain-language empty state from the actual registered app owner.</summary>
 public interface IBrowseAppUnavailableStatus
 {

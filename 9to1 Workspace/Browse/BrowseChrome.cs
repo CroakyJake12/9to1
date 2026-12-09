@@ -949,8 +949,17 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 // not a reason to keep an empty tab's resources alive. Release only
                 // through the actual owner; any cleanup failure stays retained.
                 tab.EngineState = BrowseEngineState.Unsupported;
-                tab.Status = "The saved native app could not start: " + FirstLine(failure)
-                    + ". Its route is retained; reopen it from Home.";
+                tab.Status = failure switch
+                {
+                    BrowseStacksRouteReopenRequired { IsSourceFile: true }
+                        when address.Authority == "dev" && address.ResourceSegments is ["stacks-source", ..] =>
+                        "Reopen this file from Stacks.",
+                    BrowseStacksRouteReopenRequired { IsSourceFile: false }
+                        when address.Authority == "dev" && address.ResourceSegments is ["stacks", ..] =>
+                        "Reopen this Stacks project from Files.",
+                    _ => "The saved native app could not start: " + FirstLine(failure)
+                        + ". Its route is retained; reopen it from Home."
+                };
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {

@@ -93,7 +93,7 @@ internal sealed partial class StacksBuildContentBinding
             !_pendingBuildDocuments.TryGetValue(lookup, out var pending) || pending.Address.Value != lookup ||
             !_pendingBuildDocuments.TryRemove(lookup, out var exact) || !ReferenceEquals(exact, pending) ||
             !exact.Original.IsOriginalCurrent || exact.Document.OriginalRevocation.IsCancellationRequested)
-            throw new UnauthorizedAccessException("Open this file in Build from its original Stacks tab.");
+            throw new BrowseStacksRouteReopenRequired(isSourceFile: true);
         return new BuildSourceSession(this, request, exact);
     }
 

@@ -139,7 +139,7 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
             if (segments.Count != 5 || !Guid.TryParseExact(segments[4], "D", out var claim) ||
                 !owner._pending.TryGetValue(claim, out var pending) || !StringComparer.Ordinal.Equals(pending.Address.Value, request.Address.Value) ||
                 !owner._pending.TryRemove(claim, out var admitted))
-                throw new UnauthorizedAccessException("Open the registered Stacks project from Files.");
+                throw new BrowseStacksRouteReopenRequired(isSourceFile: false);
             return new Session(owner, request, admitted.Lease, admitted.Authoring);
         }
     }

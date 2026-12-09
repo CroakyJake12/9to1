@@ -403,8 +403,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
         var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
+        var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
         SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
+            : saveStacksBranch ? "Save branch edit?"
             : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         SetOriginalModel("InlineOrdinary", !registeredRead);
@@ -413,6 +415,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
             "dev.project.selected-file.read" => "Open this source file",
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
+            "files.stacks.branch-working-edit" when saveStacksBranch => "Save this file to its branch",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",
             "dev.project.setup.commit" => "Register this project in Build",

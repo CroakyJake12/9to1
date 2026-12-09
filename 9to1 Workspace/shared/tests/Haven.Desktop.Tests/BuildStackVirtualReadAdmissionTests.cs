@@ -307,7 +307,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                         var sessions = new List<IBrowseNativeAppContentSession>();
                         var writeChoice = "Decline";
                         var reviews = 0;
-                        async Task PresentAsync(string requestId, string choice, CancellationToken ct)
+                        async Task PresentAsync(string requestId, string choice, CancellationToken ct, bool write = false)
                         {
                             var pending = await Dispatcher.UIThread.InvokeAsync<Task>(async () =>
                             {
@@ -320,6 +320,15 @@ public sealed class BuildStackVirtualReadAdmissionTests
                                         .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
                                     decision = surface?.GetVisualDescendants().OfType<Button>()
                                         .SingleOrDefault(button => button.IsEffectivelyVisible && Equals(button.Content, choice));
+                                    if (write && decision is not null)
+                                    {
+                                        var labels = surface!.GetVisualDescendants().OfType<TextBlock>()
+                                            .Where(item => item.IsEffectivelyVisible).Select(item => item.Text).ToArray();
+                                        Assert.Contains("Save branch edit?", labels);
+                                        Assert.Contains("Save this file to its branch", labels);
+                                        Assert.Contains($"Save the reviewed working change to {sourcePath} in {branchName}.", labels);
+                                        Assert.DoesNotContain("files.stacks.branch-working-edit", labels);
+                                    }
                                     return decision is not null;
                                 }, ct);
                                 Assert.IsType<Button>(decision).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -338,7 +347,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                             graph.GetRequiredService<HomeResourceOperationBroker>(), (id, ct) =>
                             {
                                 reviews++;
-                                return PresentAsync(id, writeChoice, ct);
+                                return PresentAsync(id, writeChoice, ct, write: true);
                             });
                         var factory = stacksContent.Alongside(new UnexpectedFallback());
                         var filesRequest = new BrowseAppContentRequest(Guid.NewGuid(), AppContentAddress.Parse("9to1://files"),
