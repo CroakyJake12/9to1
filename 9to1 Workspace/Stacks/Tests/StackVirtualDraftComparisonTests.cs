@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,8 +9,7 @@ public sealed class StackVirtualDraftComparisonTests
 {
     private sealed class LinuxDraftFactAttribute : FactAttribute
     {
-        public LinuxDraftFactAttribute([CallerFilePath] string? file = null, [CallerLineNumber] int line = 0)
-            : base(file, line)
+        public LinuxDraftFactAttribute()
         {
             if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                 Skip = "Exact borrowed source exclusion is only implemented for Linux x64.";
