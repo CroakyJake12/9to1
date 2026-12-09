@@ -66,6 +66,7 @@
     <Compile Include="BoardsCreateDestinationRoutingTests.cs" />
     <Compile Include="NativeHomeFilesBoardCreationIntegrationTests.cs" />
     <Compile Include="BuildStackVirtualReadAdmissionTests.cs" />
+    <Compile Include="NativeHomeRegisteredStackIdentitySourceTests.cs" />
     <Compile Include="HomeRegisteredProjectInlineApprovalTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
