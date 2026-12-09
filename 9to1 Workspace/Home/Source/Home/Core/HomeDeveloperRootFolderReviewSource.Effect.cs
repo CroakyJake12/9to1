@@ -3,30 +3,43 @@ using HavenOS.Home.PermissionsTrustNotifications;
 
 namespace HavenOS.Home.Core;
 
-internal interface IHomeOriginalRootFolderEffectOwner : IDeveloperProjectOriginalRootRegistrationSelectionSource
+public interface IHomeOriginalRootFolderEffectOwner : IDeveloperProjectOriginalRootRegistrationSelectionSource
 {
     Task<object> RunOriginalRootFolderEffectAsync(IDeveloperProjectOriginalRootRegistrationSelection selection,
-        DeveloperProjectOriginalRootRegistrationObservation observed, HomeDeveloperRootFolderReviewSource.RootFolderEntry entry,
+        DeveloperProjectOriginalRootRegistrationObservation observed, HomeOriginalRootFolderCommitEntry entry,
         CancellationToken token);
     Task<DeveloperProjectOriginalStepOutcomeObservation> VerifyOriginalRootFolderEffectAsync(
         IDeveloperProjectOriginalRootRegistrationSelection selection, Task<object> originalTask, object actualOutcome,
         CancellationToken token);
 }
 
+// Public for the configured NativeHost producer to VERIFY only. Its internal
+// constructor, sealed identity and private active issuer registry prevent an
+// arbitrary producer from minting an entry or holding one beyond this effect.
+public sealed class HomeOriginalRootFolderCommitEntry
+{
+    private readonly IDeveloperProjectOriginalRootRegistrationSelection _selection;
+    private readonly DeveloperProjectOriginalRootRegistrationObservation _observed;
+    private readonly IHomeLocalOperationLease _lease;
+    private readonly Func<HomeOriginalRootFolderCommitEntry, bool> _isHeldOriginal;
+
+    internal HomeOriginalRootFolderCommitEntry(IDeveloperProjectOriginalRootRegistrationSelection selection,
+        DeveloperProjectOriginalRootRegistrationObservation observed, IHomeLocalOperationLease lease,
+        Func<HomeOriginalRootFolderCommitEntry, bool> isHeldOriginal) =>
+        (_selection, _observed, _lease, _isHeldOriginal) = (selection, observed, lease, isHeldOriginal);
+
+    public async ValueTask<bool> IsCurrentForAsync(IDeveloperProjectOriginalRootRegistrationSelection selection,
+        DeveloperProjectOriginalRootRegistrationObservation observed, CancellationToken token)
+    {
+        if (!_isHeldOriginal(this) || !ReferenceEquals(_selection, selection) ||
+            !ReferenceEquals(_observed, observed)) return false;
+        return await _lease.IsCurrentAsync(token).ConfigureAwait(false) && _isHeldOriginal(this);
+    }
+}
+
 internal sealed partial class HomeDeveloperRootFolderReviewSource
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<RootFolderEntry, byte> _activeFolderEntries = new();
-    internal sealed class RootFolderEntry(HomeDeveloperRootFolderReviewSource owner, Context context, IHomeLocalOperationLease lease)
-    {
-        internal async ValueTask<bool> IsCurrentForAsync(IDeveloperProjectOriginalRootRegistrationSelection selection,
-            DeveloperProjectOriginalRootRegistrationObservation observed, CancellationToken token)
-        {
-            if (!owner._activeFolderEntries.ContainsKey(this) ||
-                !ReferenceEquals(context.Preparation.Binding.Selection, selection) ||
-                !ReferenceEquals(context.Preparation.Binding.Observation, observed)) return false;
-            return await lease.IsCurrentAsync(token).ConfigureAwait(false) && owner._activeFolderEntries.ContainsKey(this);
-        }
-    }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<HomeOriginalRootFolderCommitEntry, byte> _activeFolderEntries = new();
 
     internal async Task<DeveloperProjectSetupCheckpoint> RunApprovedOriginalFolderAsync(ApprovedFolderStep approved,
         FileHomeCoreStateStore actualStore, HomeLocalProfileIdentity profiles, CancellationToken token)
@@ -56,7 +69,7 @@ internal sealed partial class HomeDeveloperRootFolderReviewSource
                     .ConfigureAwait(false) ?? throw new UnauthorizedAccessException("The same held Home WRITE entry is unavailable.");
                 await using (home.ConfigureAwait(false))
                 {
-                    var entry = new RootFolderEntry(this, context, home);
+                    var entry = new HomeOriginalRootFolderCommitEntry(binding.Selection, binding.Observation, home, _activeFolderEntries.ContainsKey);
                     if (!_activeFolderEntries.TryAdd(entry, 0)) throw new InvalidOperationException("Folder entry already issued.");
                     try
                     {

@@ -19,24 +19,24 @@ public sealed partial class FilesDeveloperOriginalSetupScopeSource : IHomeOrigin
 
     Task<object> IHomeOriginalRootFolderEffectOwner.RunOriginalRootFolderEffectAsync(
         IDeveloperProjectOriginalRootRegistrationSelection selection, DeveloperProjectOriginalRootRegistrationObservation observed,
-        HomeDeveloperRootFolderReviewSource.RootFolderEntry entry, CancellationToken token)
+        HomeOriginalRootFolderCommitEntry entry, CancellationToken token)
     {
         DemandOriginalRootFolderCommitCurrent(selection, observed);
         var local = (RootRegistrationSelection)selection;
         var intent = observed.Intent;
         var step = intent.Steps[0];
         var effect = new OriginalRootFolderEffect(local);
-        lock (_gate)
-        {
-            if (_retiring || _rootFolderEffects.Count >= 128 || !_rootFolderEffects.TryAdd(intent.SetupId, effect))
-                throw new UnauthorizedAccessException("The original root folder effect is retired or already reserved.");
-        }
         return effect.Outer = Start<object>(async sources =>
         {
             token.ThrowIfCancellationRequested();
             if (!await sources.Observe(() => entry.IsCurrentForAsync(selection, observed, token).AsTask()).ConfigureAwait(false))
                 throw new UnauthorizedAccessException("The actual Home folder entry does not own this selection.");
             DemandOriginalRootFolderCommitCurrent(selection, observed);
+            lock (_gate)
+            {
+                if (_retiring || _rootFolderEffects.Count >= 128 || !_rootFolderEffects.TryAdd(intent.SetupId, effect))
+                    throw new UnauthorizedAccessException("The original root folder effect is retired or already reserved.");
+            }
             var destination = local.Destination;
             var parent = new HostedItemId(intent.OriginalDestinationFolderId);
             var folder = new HostedItemId(intent.ProjectFolderId);
