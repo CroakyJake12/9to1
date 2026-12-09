@@ -16,6 +16,7 @@ public sealed record DeveloperGitCommand(DeveloperProjectReference Project, Deve
             DeveloperProjectGitInspectionKind.Status => DeveloperGitOperation.Status,
             DeveloperProjectGitInspectionKind.Diff => DeveloperGitOperation.Diff,
             DeveloperProjectGitInspectionKind.Branches => DeveloperGitOperation.Branches,
+            DeveloperProjectGitInspectionKind.WorktreeIdentity => DeveloperGitOperation.WorktreeIdentity,
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         });
 
@@ -33,11 +34,13 @@ public sealed record DeveloperGitCommand(DeveloperProjectReference Project, Deve
             DeveloperGitOperation.Status => ["status", "--porcelain=v1", "--branch", "--untracked-files=all"],
             DeveloperGitOperation.Diff => ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--"],
             DeveloperGitOperation.Branches => ["branch", "--list", "--no-color"],
+            DeveloperGitOperation.WorktreeIdentity => ["worktree", "list", "--porcelain", "-z"],
             DeveloperGitOperation.CreateBranch => ["branch", "--", ValidateBranch(branchName)],
             DeveloperGitOperation.SwitchBranch => ["switch", "--no-guess", "--", ValidateBranch(branchName)],
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
-        var inspection = operation is DeveloperGitOperation.Status or DeveloperGitOperation.Diff or DeveloperGitOperation.Branches;
+        var inspection = operation is DeveloperGitOperation.Status or DeveloperGitOperation.Diff or DeveloperGitOperation.Branches or
+            DeveloperGitOperation.WorktreeIdentity;
         var options = inspection ? " '--no-optional-locks' '-c' 'core.fsmonitor=false'" : "";
         var command = (OperatingSystem.IsWindows() ? "& " : "") + "'git' '--no-pager'" + options + " '-C' " + Quote(project.Root.Location) + " " + string.Join(" ", arguments.Select(Quote));
         // General JSON over the exact typed reference/root/repository, operation, literal command

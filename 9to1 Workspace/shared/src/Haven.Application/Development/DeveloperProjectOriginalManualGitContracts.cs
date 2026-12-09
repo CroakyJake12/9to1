@@ -1,6 +1,6 @@
 namespace Haven.Application;
 
-public enum DeveloperProjectGitInspectionKind { Status, Diff, Branches }
+public enum DeveloperProjectGitInspectionKind { Status, Diff, Branches, WorktreeIdentity }
 
 /// <summary>Display facts from a privately issued registered project/repository snapshot.
 /// This is neither a RunConfiguration nor Task identity. Only its configured issuer grants use.</summary>

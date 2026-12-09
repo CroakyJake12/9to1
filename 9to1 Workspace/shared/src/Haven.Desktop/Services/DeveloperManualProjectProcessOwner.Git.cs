@@ -34,6 +34,26 @@ public sealed partial class DeveloperManualProjectProcessOwner
             operation.Projection = projection; _operations.Add(operation); begin.SetResult(); return projection;
         }
     }
+    /// <summary>Observe the actual registered worktree through the existing separately
+    /// approved Git owner, preserving genuine process and cleanup evidence. No tracked file
+    /// list or portable path is returned in the extracted identity.</summary>
+    public async Task<(DeveloperManualGitObservation Observation, DeveloperGitWorktreeIdentity? Identity)>
+        InspectOriginalGitWorktreeIdentityAsync(DeveloperResolvedProject project, Action<Action> originalCallerCallback,
+            CancellationToken token)
+    {
+        const DeveloperProjectGitInspectionKind kind = DeveloperProjectGitInspectionKind.WorktreeIdentity;
+        var prepared = DeveloperGitCommand.Prepare(project, kind);
+        var pinned = prepared.Value ?? throw new UnauthorizedAccessException(prepared.Error?.Message);
+        var actual = await InspectGitAsync(project, kind, pinned.DefinitionSha256, originalCallerCallback, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var identity = actual.ProcessSucceeded && actual.OperationId is not null && actual.Project == project.Reference &&
+            actual.Operation == kind && actual.DefinitionSha256 == pinned.DefinitionSha256 &&
+            actual.RepositoryBindingId == project.Repository?.BindingId &&
+            actual.CanonicalRepositoryId == project.Repository?.CanonicalRepositoryId
+            ? DeveloperGitWorktreeIdentity.FromCompletedPorcelain(actual.Process, project.Root.Location) : null;
+        return (actual, identity);
+    }
+
     private static async Task<DeveloperManualGitObservation> ProjectGitAsync(Task<ManualProcessOutcome> original,
         DeveloperResolvedProject project, DeveloperProjectGitInspectionKind kind, string digest)
     {

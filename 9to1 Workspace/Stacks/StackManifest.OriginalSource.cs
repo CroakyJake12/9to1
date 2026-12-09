@@ -124,7 +124,7 @@ public sealed partial class JsonFileStackProjectStore
 
     private Task<IStackOriginalSourceRevision> SaveOriginalCoreAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken,
-        StackVirtualBranchDeltaReview? approved = null, Func<CancellationToken, ValueTask>? demandOwnedWrite = null)
+        StackVirtualBranchDeltaReview? approved = null, Func<CancellationToken, ValueTask>? demandOwnedWrite = null, StackPhysicalBuildWorktreeLinkReview? approvedLink = null)
     {
         ArgumentNullException.ThrowIfNull(manifest); ArgumentNullException.ThrowIfNull(originalRevision);
         // Capture the actual proposal before the first asynchronous gate/read. Later caller
@@ -146,10 +146,10 @@ public sealed partial class JsonFileStackProjectStore
             if (!actual.Matches(source.Raw)) throw OriginalConflict("The project source changed in another session. Reopen it before applying this change.");
             if (JsonNode.DeepEquals(source.KnownManifest, knownManifest) && JsonNode.DeepEquals(source.KnownRoots, knownRoots)) return source;
             var nextRoots = Bytes(ApplyKnownDelta(Node(actual.Roots), source.KnownRoots, knownRoots));
-            if (approved is not null)
+            if (approved is not null || approvedLink is not null)
             {
                 if (!JsonNode.DeepEquals(source.KnownRoots, knownRoots))
-                    throw OriginalConflict("The reviewed branch edit attempted to change Roots.");
+                    throw OriginalConflict("The reviewed Stacks edit attempted to change Roots.");
                 nextRoots = actual.Roots;
             }
             var next = new RawPair(Bytes(ApplyKnownDelta(Node(actual.Manifest), source.KnownManifest, knownManifest)), nextRoots);
@@ -157,6 +157,10 @@ public sealed partial class JsonFileStackProjectStore
                 approved.OriginalManifestSha256 != actual.ManifestHash || approved.PreservedRootsSha256 != actual.RootsHash ||
                 approved.ProjectedManifestSha256 != next.ManifestHash || approved.PreservedRootsSha256 != next.RootsHash))
                 throw OriginalConflict("The exact before/after source hashes no longer match the approved branch edit.");
+            if (approvedLink is not null && (approvedLink.Link.StackProjectId != proposedProjectId || demandOwnedWrite is null ||
+                approvedLink.OriginalManifestSha256 != actual.ManifestHash || approvedLink.ProjectedManifestSha256 != next.ManifestHash ||
+                approvedLink.PreservedRootsSha256 != actual.RootsHash || approvedLink.PreservedRootsSha256 != next.RootsHash))
+                throw OriginalConflict("The exact source changed after review of the physical Build worktree.");
             DemandBound(next.Manifest); DemandBound(next.Roots);
             if (actual.Matches(next)) return source; // Actual complete byte equality under the SAME writer fence.
 
