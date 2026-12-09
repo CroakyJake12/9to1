@@ -114,6 +114,30 @@ public sealed class HavenChatSpaceTurnExecutor(
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Whole-procedure execution through the canonical chat service, with the same
+    /// capability/permission forwarding as <see cref="ExecuteCollaborativeAsync"/>; the
+    /// service owns graph sequencing and per-step evidence-bound completion.</summary>
+    public async Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        ArgumentNullException.ThrowIfNull(graph);
+        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
+            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
+        return await _sessions.ExecuteProcedureAsync(request.Conversation, collaboration, graph, request.Model,
+            _preferences.DefaultEffort,
+            conversationToolGrant: request.ToolGrant,
+            generationOptions: _preferences.GenerationOptions,
+            workspaceRoot: request.WorkspaceRoot,
+            capabilities: activeCapabilities,
+            filePermission: _preferences.FilePermission,
+            commandPermission: _preferences.CommandPermission,
+            browserPermission: _preferences.BrowserPermission,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<(string Prompt, IReadOnlyList<string>? Images)> ResolveAttachmentsAsync(
         ChatSpaceTurnRequest request,
         CancellationToken cancellationToken)

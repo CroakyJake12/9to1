@@ -338,6 +338,32 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend
             collaboration, taskId, participantId, progress, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Procedure admission mirrors <see cref="ExecuteAssignmentAsync"/> exactly —
+    /// membership, current branch, safety, eligible model and Space model policy are rechecked
+    /// after every await — then delegates to the turn executor, which owns graph sequencing
+    /// through the canonical chat service.</summary>
+    public async Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        ArgumentNullException.ThrowIfNull(graph);
+        if (!string.Equals(collaboration.ConversationId, request.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The collaborative conversation does not name this canonical conversation; refusing to execute a procedure across conversations.");
+        var actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        RequireCurrentBranch(actual, request.BranchId);
+        await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-procedure", cancellationToken).ConfigureAwait(false);
+        var model = await RequireEligibleModelAsync(request.Model, cancellationToken).ConfigureAwait(false);
+        actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        RequireCurrentBranch(actual, request.BranchId);
+        await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-procedure", cancellationToken).ConfigureAwait(false);
+        await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await turns.ExecuteProcedureAsync(request with { Conversation = actual.Conversation, Model = model },
+            collaboration, graph, progress, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task PersistStoppedPartialAsync(Guid conversationId, Guid branchId, ChatMessage acceptedInput, ChatMessage message, CancellationToken cancellationToken)
     {
         // acceptedInput is the exact post-commit callback record from this send. Do not

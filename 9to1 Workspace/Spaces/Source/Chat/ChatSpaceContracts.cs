@@ -201,6 +201,14 @@ public interface IChatSpaceTurnExecutor
         IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat turn executor does not support collaborative assignment execution.");
 
+    /// <summary>Executes a whole multi-step collaborative procedure graph through the canonical
+    /// chat service and returns its terminal outcome. Executors without procedure support must
+    /// refuse explicitly instead of silently degrading.</summary>
+    Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat turn executor does not support collaborative procedure execution.");
+
     /// <summary>
     /// Backward-compatible dispatch for callers that do not need live streaming deltas.
     /// </summary>
@@ -238,6 +246,13 @@ public interface IChatSpaceBackend
         CollaborativeConversation collaboration, string taskId, string participantId,
         IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat backend does not support collaborative assignment execution.");
+    /// <summary>Admits and executes a whole collaborative procedure graph on the canonical
+    /// conversation, returning its terminal outcome. Backends without support must refuse
+    /// explicitly.</summary>
+    Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat backend does not support collaborative procedure execution.");
     /// <summary>Retains a stopped partial reply after admitting the exact persisted input on the same canonical branch.</summary>
     Task PersistStoppedPartialAsync(Guid conversationId, Guid branchId, ChatMessage acceptedInput, ChatMessage message, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat backend cannot persist stopped partial replies.");

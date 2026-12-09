@@ -272,6 +272,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                         _controller.ExecuteNextAssignmentAsync(collaboration, token))).ConfigureAwait(false);
                 }
                 break;
+            case "chat.execute-procedure":
+                {
+                    var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
+                    await original.AwaitAsync(InvokeOriginalSource(() =>
+                        _controller.ExecuteWaitingProcedureAsync(collaboration, token))).ConfigureAwait(false);
+                }
+                break;
             case "chat.stop":
                 if (!_controller.StopActiveResponse())
                     throw new InvalidOperationException("There is no active Chat Space response to stop.");

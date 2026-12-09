@@ -173,8 +173,7 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Collaborative UI/persistence**: the Spaces surface now calls the
   collaborative path (see above: toolbar "Send to team" -> page dispatch ->
   controller -> backend admission -> executor -> `SendCollaborativeAsync`).
-  Remaining: relevance classification heuristics and a Spaces/UI caller for
-  whole-procedure execution remain future integration work. (Persistent
+  Remaining: relevance classification heuristics remain future work. (Persistent
   store, production factory wiring, roster editing UI, in-turn tool
   execution, single-assignment supervision and multi-step procedure
   sequencing shipped — see follow-ups below; leader absence degrades to
@@ -530,3 +529,24 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   assignment preflight executes nothing). Combined
   collaborative+supervisor **11/11**; full tool-loop suite **35/35**.
   Remaining: a Spaces/UI caller for whole-procedure execution.
+
+## Follow-up verification (Spaces/UI caller for whole-procedure execution)
+
+- Chain: `IChatSpaceBackend.ExecuteProcedureAsync` / `IChatSpaceTurnExecutor.ExecuteProcedureAsync`
+  (explicit-refusal defaults) -> `HavenChatSpaceBackend` two-phase admission
+  (membership/branch/safety `chat.collaborative-procedure`/eligible model/policy rechecked
+  after awaits) -> `HavenChatSpaceTurnExecutor` forwarding grant/workspace/root/resolved
+  capabilities/preference permissions -> `ChatSessionService.ExecuteProcedureAsync`.
+  Controller `ExecuteProcedureAsync` applies the same gates/turn queue as collaborative
+  sends, and `ExecuteWaitingProcedureAsync` builds a linear procedure from all waiting
+  assignments (oldest first, each step depending on the previous; explicit no-op status
+  when none wait). Chat Space toolbar gained **Run procedure**
+  (`chat.execute-procedure`) with bindings availability (conversation open, not
+  safety-locked, not sending; no draft required).
+- Tests: Spaces controller/backend **12/12** collaborative+assignment+procedure (linear
+  graph built from waiting assignments with grant union forwarded and completion refresh,
+  explicit graph forwarded verbatim with stopped status, no-waiting explicit no-op,
+  backend fresh-record admission with `chat.collaborative-procedure` x2); Desktop
+  executor integration **3/3** (procedure through the real service: s1 workspace tool
+  write completed with evidence, s2 text step completed, both replies persisted
+  attributed). Page acceptance unchanged (same 3 pre-existing failures).

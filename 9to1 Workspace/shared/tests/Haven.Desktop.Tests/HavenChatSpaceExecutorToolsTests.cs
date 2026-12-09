@@ -105,6 +105,43 @@ public sealed class HavenChatSpaceExecutorToolsTests
         finally { root.Delete(true); }
     }
 
+    [Fact]
+    public async Task Executor_procedure_sequences_steps_with_tool_context_to_completion()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("executor-procedure-");
+        try
+        {
+            var rig = CreateRig(root.FullName);
+            rig.Collaboration.AssignTask("task-1", "coder-participant",
+                CollaborativeConversation.UserAuthorId, "Create the file");
+            rig.Collaboration.AssignTask("task-2", "video-participant",
+                CollaborativeConversation.UserAuthorId, "Summarize it");
+            var graph = new CollaborativeProcedureGraph(
+            [
+                new("s2", "task-2", "video-participant", "Summarize it", ["s1"]),
+                new("s1", "task-1", "coder-participant", "Create the file"),
+            ]);
+
+            var outcome = await rig.Executor.ExecuteProcedureAsync(
+                Request(rig, "Create the file"), rig.Collaboration, graph, null, token);
+
+            Assert.True(outcome.Completed);
+            Assert.Equal(["s1", "s2"], outcome.Steps.Select(step => step.StepId).ToArray());
+            Assert.Equal("created-by-coder", File.ReadAllText(Path.Combine(rig.WorkspaceRoot, "collab-coder.txt")));
+            Assert.All(rig.Collaboration.Participants.SelectMany(p => rig.Collaboration.AssignmentsFor(p.ParticipantId)),
+                record => Assert.Equal(CollaborativeAssignmentState.Completed, record.State));
+            var persisted = rig.Conversations.Messages.Where(message => message.Role == MessageRole.Assistant).ToArray();
+            Assert.Equal(2, persisted.Length);
+            Assert.Contains(persisted, message => message.AgentName == "Coder"
+                && message.MetadataJson!.Contains("task-1", StringComparison.Ordinal)
+                && message.MetadataJson.Contains("toolActivities", StringComparison.Ordinal));
+            Assert.Contains(persisted, message => message.AgentName == "Video"
+                && message.MetadataJson!.Contains("task-2", StringComparison.Ordinal));
+        }
+        finally { root.Delete(true); }
+    }
+
     private sealed class ExecutorFakeOllama(ModelDescriptor model) : IOllamaClient
     {
         private int _toolCalls;
