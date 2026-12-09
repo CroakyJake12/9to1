@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Haven.Infrastructure.Native.Linux;
 using Microsoft.Win32.SafeHandles;
@@ -11,9 +12,12 @@ namespace Haven.Infrastructure.Games;
 internal sealed class GamesPrivateHudInstallFeed : IDisposable
 {
     private const string Config = "NuGet.Config";
-    private static readonly IReadOnlyDictionary<string, string> ExactMembers = new Dictionary<string, string>(StringComparer.Ordinal)
+    private const string ReleasePackage = "NineToOne.Games.CuiHud.Runtime.0.1.0-preview.2.nupkg";
+    private const string ReleaseManifest = "runtime-members.sha256";
+    private const string ReleaseSignature = "owner-signature.bin";
+    private const string ReleaseTrustResource = "Haven.Infrastructure.Games.HudReleaseOwner.spki";
+    private static readonly IReadOnlyDictionary<string, string> Sidecars = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [GamesPrivateCleanHudRuntime.PackageFileName] = GamesPrivateCleanHudRuntime.PackageSha,
         ["godot.net.sdk.4.7.2.nupkg"] = "805c4be14cffb6907498269501c2c27341553d79267beaeb4c9595d6bf216866",
         ["godot.sourcegenerators.4.7.2.nupkg"] = "4170a0666ce2d1137a8b2c9f7aab72a6782256c8c824a35e8a249f72b4445a42",
         ["godotsharp.4.7.2.nupkg"] = "3dfcc5c7a452d56e9ce103cac92bc46f25f23828b886064bf363474af287fad3",
@@ -23,26 +27,67 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
     private readonly SafeFileHandle _root;
     private readonly LinuxOriginalDownloadIdentity _identity;
     private readonly string _absolutePath;
+    private readonly Dictionary<string, string> _members = new(Sidecars, StringComparer.Ordinal);
+    internal GamesInstalledHudReleaseEvidence? ReleaseEvidence { get; }
     private readonly Dictionary<string, LinuxOriginalDownloadIdentity> _versions = new(StringComparer.Ordinal);
 
     internal static GamesPrivateHudInstallFeed Capture()
     {
-        try { return new(); }
+        try { return new(installed: false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         { throw new InvalidDataException("The installed Games HUD runtime is missing or does not match this build.", error); }
     }
 
-    private GamesPrivateHudInstallFeed()
+    // Build-owned public trust does not come from the app data directory, a
+    // developer environment variable, a manifest beside the key, or a project.
+    // An ordinary build without distribution trust must not admit a release.
+    internal static GamesPrivateHudInstallFeed CaptureInstalled()
     {
-        _absolutePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "managed", "games-hud-357e"));
-        if (!GamesPrivateCleanHudRuntime.Enabled || _absolutePath.IndexOfAny([';', ',', '=', '%', '\n', '\r']) >= 0)
+        try { return new(installed: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        { throw new InvalidDataException("The installed Games HUD runtime is unavailable or unverified.", error); }
+    }
+
+    private GamesPrivateHudInstallFeed(bool installed)
+    {
+        _absolutePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "managed",
+            installed ? "games-hud" : "games-hud-357e"));
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64
+            || !installed && !GamesPrivateCleanHudRuntime.Enabled
+            || _absolutePath.IndexOfAny([';', ',', '=', '%', '\n', '\r']) >= 0)
             throw new InvalidDataException("The installed Games HUD runtime is not enabled for this build.");
+        if (installed)
+        {
+            _members.Add(ReleasePackage, "25a112d198c61b794acd07e8aba4667e586433ea27df5e0f5326df5069657f47");
+            _members.Add(ReleaseManifest, GamesInstalledHudReleaseEvidence.RuntimeManifestSha);
+            _members.Add(ReleaseSignature, ""); // Only a valid app-owner signature supplies this digest.
+        }
+        else _members.Add(GamesPrivateCleanHudRuntime.PackageFileName, GamesPrivateCleanHudRuntime.PackageSha);
         _root = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(_absolutePath, mutable: false);
         try
         {
             _identity = LinuxOriginalDownloadPaths.ReadIdentity(_root);
             DemandFolder();
-            foreach (var (file, digest) in ExactMembers) _versions.Add(file, Observe(file, digest));
+            if (installed)
+            {
+                using var trust = typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceStream(ReleaseTrustResource);
+                if (trust is null || trust.Length is < 64 or > 1024)
+                    throw new InvalidDataException("This build does not contain the Games HUD distribution trust.");
+                var key = new byte[checked((int)trust.Length)];
+                trust.ReadExactly(key);
+                var package = Observe(ReleasePackage, _members[ReleasePackage], capture: true);
+                var manifest = Observe(ReleaseManifest, _members[ReleaseManifest], capture: true);
+                var signature = Observe(ReleaseSignature, null, capture: true, maximum: 512);
+                ReleaseEvidence = GamesInstalledHudReleaseEvidence.Verify(package.Bytes!, manifest.Bytes!, key, signature.Bytes!);
+                _members[ReleaseSignature] = ReleaseEvidence.SignatureSha;
+                _versions.Add(ReleasePackage, package.Identity);
+                _versions.Add(ReleaseManifest, manifest.Identity);
+                _versions.Add(ReleaseSignature, signature.Identity);
+            }
+            foreach (var (file, digest) in Sidecars) _versions.Add(file, Observe(file, digest).Identity);
+            if (!installed)
+                _versions.Add(GamesPrivateCleanHudRuntime.PackageFileName,
+                    Observe(GamesPrivateCleanHudRuntime.PackageFileName, GamesPrivateCleanHudRuntime.PackageSha).Identity);
             DemandFolder();
         }
         catch { _root.Dispose(); throw; }
@@ -51,8 +96,8 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
     internal void DemandCurrent()
     {
         DemandFolder();
-        foreach (var (file, digest) in ExactMembers)
-            if (!_versions[file].SameReadVersion(Observe(file, digest)))
+        foreach (var (file, digest) in _members)
+            if (!_versions[file].SameReadVersion(Observe(file, digest).Identity))
                 throw new InvalidDataException("The installed Games HUD runtime changed during the operation.");
         DemandFolder();
     }
@@ -76,23 +121,28 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
         var current = LinuxOriginalDownloadPaths.ReadIdentity(_root);
         if (!current.IsDirectory || !_identity.SamePermissions(current) || (current.Mode & 0x92) != 0
             || !Directory.EnumerateFileSystemEntries(_absolutePath).Select(Path.GetFileName)
-                .ToHashSet(StringComparer.Ordinal).SetEquals(ExactMembers.Keys))
+                .ToHashSet(StringComparer.Ordinal).SetEquals(_members.Keys))
             throw new InvalidDataException("The installed Games HUD feed is not the exact read-only source.");
     }
 
-    private LinuxOriginalDownloadIdentity Observe(string file, string digest)
+    private (LinuxOriginalDownloadIdentity Identity, byte[]? Bytes) Observe(string file, string? digest,
+        bool capture = false, ulong maximum = 48 * 1024 * 1024)
     {
         using var member = LinuxOriginalDownloadPaths.OpenAt(_root, file, 0x80000UL | 0x800UL);
         LinuxOriginalDownloadPaths.DemandPath(member, Path.Combine(_absolutePath, file), directory: false);
         var identity = LinuxOriginalDownloadPaths.ReadIdentity(member);
         if (!identity.IsRegular || identity.Links != 1 || (identity.Mode & 0x92) != 0
-            || identity.Size is 0 or > 48 * 1024 * 1024)
+            || identity.Size == 0 || identity.Size > maximum)
             throw new InvalidDataException("The installed Games HUD runtime member is not an exact read-only file.");
         using var input = new FileStream(member, FileAccess.Read);
-        if (Convert.ToHexStringLower(SHA256.HashData(input)) != digest
+        byte[]? raw = capture ? new byte[checked((int)identity.Size)] : null;
+        if (raw is not null) input.ReadExactly(raw);
+        var hash = raw is null ? SHA256.HashData(input) : SHA256.HashData(raw);
+        if (input.ReadByte() != -1 || digest is not null && Convert.ToHexStringLower(hash) != digest
             || !identity.SameReadVersion(LinuxOriginalDownloadPaths.ReadIdentity(member)))
             throw new InvalidDataException("The installed Games HUD runtime member did not match this build.");
-        return identity;
+        LinuxOriginalDownloadPaths.DemandPath(member, Path.Combine(_absolutePath, file), directory: false);
+        return (identity, raw);
     }
 
     public void Dispose() => _root.Dispose();
