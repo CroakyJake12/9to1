@@ -44,8 +44,18 @@ public sealed partial class FilesDeveloperImportGuardTests
     {
         await using var rig = await Rig.Create();
         var operation = rig.Folder();
-        var first = await rig.Drive.CreateOriginalDeveloperFolderAsync(operation, "project", rig.Store,
-            [new(rig.Parent.Id, rig.Parent.CurrentRevisionId)], rig.Guard(true), TestContext.Current.CancellationToken);
+        var token = TestContext.Current.CancellationToken;
+        var actual = rig.Drive.CreateOriginalDeveloperFolderAsync(operation, "project", rig.Store,
+            [new(rig.Parent.Id, rig.Parent.CurrentRevisionId)], rig.Guard(true), token);
+        var first = await actual;
+        var raw = new List<Task>();
+        await rig.Drive.VerifyOriginalDeveloperFolderCommitAsync(actual, first, invoke => invoke(), raw.Add, token);
+        Assert.Single(raw);
+        Assert.True(raw[0].IsCompletedSuccessfully);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Drive.VerifyOriginalDeveloperFolderCommitAsync(
+            Task.FromResult(first), first, invoke => invoke(), raw.Add, token));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Drive.VerifyOriginalDeveloperFolderCommitAsync(
+            actual, first with { }, invoke => invoke(), raw.Add, token));
         Assert.True(first.IsSuccess);
         Assert.Equal(FilesOperationState.Committed, first.Value!.State);
         Assert.Equal(operation.Id, first.Value.Id);
