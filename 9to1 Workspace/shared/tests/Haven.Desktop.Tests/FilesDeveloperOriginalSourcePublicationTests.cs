@@ -156,6 +156,39 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_directory_pages_browse_past_previous_count_limit_without_reading_large_binary()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "many")).FullName;
+        for (var index = 4100; index >= 0; index--)
+            using (File.Create(Path.Combine(nested, $"entry-{index:0000}.cui"))) { }
+        var large = Path.Combine(nested, "zz-package.nupkg");
+        await using (var binary = File.OpenWrite(large))
+            binary.SetLength(DeveloperProjectSetupIntent.MaximumFileBytes + 1024L);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+
+        IDeveloperProjectDirectoryMetadataCursor? cursor = null;
+        var total = 0;
+        do
+        {
+            var page = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("many", cursor, rig.Token)));
+            Assert.InRange(page.Entries.Count, 1, 100);
+            foreach (var entry in page.Entries)
+            {
+                Assert.Equal(DeveloperProjectDirectoryMetadataKind.File, entry.Kind);
+                Assert.Equal(total == 4101 ? "zz-package.nupkg" : $"entry-{total:0000}.cui", entry.Name);
+                total++;
+            }
+            cursor = page.Next;
+        } while (cursor is not null);
+        Assert.Equal(4102, total);
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_directory_pages_refuse_wrong_folder_replayed_and_changed_cursors()
     {
         await using var rig = await Rig.CreateAsync();
@@ -204,6 +237,393 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         DeveloperProjectDirectoryMetadataResult result) =>
         Assert.Equal(reason, Assert.IsType<DeveloperProjectDirectoryMetadataResult.Refused>(result).Reason);
 
+    private sealed class OriginalBindingPersistedFault(int revision) : IHomePersistedWriteObserver
+    {
+        internal IOException ExactCause { get; } = new("Original bind checkpoint " + revision + " committed before observation fault.");
+        internal string? OriginalRoot { get; set; }
+        private string? _movedRoot;
+
+        public Task OnPersistedWriteAsync(string recordId, long actualRecordRevision, CancellationToken cancellationToken)
+        {
+            if (!recordId.StartsWith("home.dev-project-setup:", StringComparison.Ordinal) ||
+                actualRecordRevision != Math.Abs(revision)) return Task.CompletedTask;
+            if (revision >= 0) return Task.FromException(ExactCause);
+            var root = OriginalRoot ?? throw new InvalidOperationException("Expected an isolated physical root to replace.");
+            _movedRoot = root + "-held-original";
+            Directory.Move(root, _movedRoot);
+            Directory.CreateDirectory(root);
+            return Task.CompletedTask;
+        }
+
+        internal void RestorePhysicalControl()
+        {
+            if (_movedRoot is not { } held || OriginalRoot is not { } root) return;
+            Directory.Delete(root); // only the empty replacement this disposable fixture created
+            Directory.Move(held, root);
+            _movedRoot = null;
+        }
+    }
+
+    // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
+    // does not broaden any installed Home action or use an injected successful decision.
+    private sealed class RootFolderReviewFixtureResolver(bool bindsDirectory = false, bool stagesWorkspace = false)
+        : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+    {
+        internal IOriginalCanonicalWriteResolver? Owner { get; set; }
+        public string ResourceKind => stagesWorkspace ? HomeDeveloperRootWorkspaceReviewSource.Kind :
+            bindsDirectory ? HomeDeveloperRootBindingReviewSource.Kind : HomeDeveloperRootFolderReviewSource.Kind;
+        public HomePermissionActionPolicy? TryGet(string appId, string actionId) => (Owner as IHomeActionPolicySource)?.TryGet(appId, actionId);
+        public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
+            ResourceScope scope, CancellationToken token) => Owner?.EvaluateAsync(actor, actionId, scope, token)
+                ?? ValueTask.FromResult(new ResourceAccessDecision(false, "UNAVAILABLE", actor.ActorId,
+                    scope.Revision, actor.OrganisationId));
+        public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actor,
+            string actionId, ResourceScope scope) => Owner?.IsIssuedOriginalWrite(context, actor, actionId, scope) == true;
+        public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actor, string actionId, ResourceScope scope, CancellationToken token) =>
+            Owner?.EvaluateOriginalWriteAsync(context, actor, actionId, scope, token)
+                ?? ValueTask.FromResult(new ResourceAccessDecision(false, "UNAVAILABLE", actor.ActorId,
+                    scope.Revision, actor.OrganisationId));
+    }
+
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    [InlineData(false, false, null, 0, false)]
+    [InlineData(true, true, null, 0, false)]
+    [InlineData(true, false, false, 0, false)]
+    [InlineData(true, false, true, 0, false)]
+    [InlineData(true, false, true, 0, true)]
+    [InlineData(true, false, null, 0, false)]
+    [InlineData(true, false, true, 4, false)]
+    [InlineData(true, false, true, 5, false)]
+    [InlineData(true, false, true, -4, false)]
+    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(
+        bool approveFolderStep, bool stopAfterAdmission, bool? approveDirectoryBinding, int bindFaultRevision, bool approveWorkspace)
+    {
+        var deferred = new RootFolderReviewFixtureResolver();
+        var deferredBinding = new RootFolderReviewFixtureResolver(bindsDirectory: true);
+        var deferredWorkspace = new RootFolderReviewFixtureResolver(stagesWorkspace: true);
+        var fault = bindFaultRevision == 0 ? null : new OriginalBindingPersistedFault(bindFaultRevision);
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
+            enableActualProjectSetup: true, rootFolderReview: deferred, rootBindingReview: deferredBinding,
+            persistedObserver: fault, rootWorkspaceReview: deferredWorkspace);
+        var token = rig.Token;
+        var directory = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "unregistered-project")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(directory, $"entry-{index:000}.cui"), "original source", token);
+        var names = Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray();
+        if (fault is not null) fault.OriginalRoot = directory;
+        var files = rig.Graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var workspace = (await rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var destination = await rig.Keep(files.CaptureOriginalDestinationAsync(workspace.Configuration.StoreId,
+            workspace.Configuration.AppFolders["write"], token));
+        var selected = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(workspace.Configuration.StoreId, directory, token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selected, token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selected, read, token));
+        var registration = await rig.Keep(files.PrepareOriginalRootRegistrationSelectionAsync(destination, selected, read, root,
+            "Existing test project", token));
+        var actor = (await rig.Home.Profiles.GetCurrentAsync(token))!;
+        var observed = await rig.Keep(files.ObserveCurrentOriginalRootRegistrationAsync(registration, actor, token));
+        Assert.True(files.IsIssuedOriginalRootRegistration(registration));
+        Assert.Same(root, observed.RootWitness);
+        Assert.Same(read, observed.ReadAdmission);
+        Assert.Equal(DeveloperProjectSetupMode.RegisterExistingRootOnly, observed.Intent.Mode);
+        Assert.Equal(DeveloperProjectSetupRootIdentity.LinuxStatxBirthV1, observed.NativeRootIdentity.Algorithm);
+        Assert.Equal(4, observed.Intent.Steps.Length);
+        Assert.Empty(observed.Intent.Files);
+        Assert.Empty(observed.Intent.Folders);
+        Assert.Equal(directory, observed.Intent.OriginalExistingProjectRoot);
+
+        var journal = rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var preparator = new HomeDeveloperRootOnlyPreparatoryOwner(journal, rig.Home.Profiles, rig.Selections, rig.Reads, files);
+        var actualAttempt = await rig.Keep(preparator.PrepareOriginalAsync(registration, token));
+        var ready = actualAttempt.Preparation;
+        var original = actualAttempt.Original;
+        await rig.Keep(journal.ValidateOriginalRootOnlyReviewReadinessAsync(ready, original, token));
+        Assert.Same(observed.Intent, ready.Intent);
+        Assert.Null(await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+        var checkpoint = await rig.Keep(journal.RecordOriginalRootOnlyAttemptAsync(ready, original, token));
+        Assert.Equal(1L, checkpoint.Revision);
+        Assert.Equal(ready.Intent.Digest(), checkpoint.Intent.Digest());
+        Assert.Equal(observed.NativeRootIdentity, checkpoint.Intent.OriginalRootIdentity);
+        Assert.Equal(ready.Intent.Steps.Select(step => step.StepId), checkpoint.Observations.Select(step => step.StepId));
+        Assert.All(checkpoint.Observations, step =>
+        {
+            Assert.Equal(DeveloperProjectSetupStepState.NotStarted, step.State);
+            Assert.Null(step.OriginalReceiptReference);
+            Assert.Null(step.OriginalOutcomeDigest);
+            Assert.Null(step.ErrorCode);
+        });
+        // New journal owner has no original readiness or execution state. It can only
+        // recover exact saved metadata, not reconstitute a live review or an effect.
+        var reopened = new HomeDeveloperProjectSetupJournal(rig.Home.StateStore, rig.Home.Profiles, rig.Selections);
+        try
+        {
+            var restored = Assert.IsType<DeveloperProjectSetupCheckpoint>(
+                await reopened.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+            Assert.Equal(JsonSerializer.Serialize(checkpoint), JsonSerializer.Serialize(restored));
+        }
+        finally { await reopened.CloseAndDrainAsync(); }
+
+        var driver = new HomeDeveloperRootOnlyFirstFolderDriver(preparator, rig.Home.StateStore, rig.Home.Profiles,
+            rig.Home.Broker, rig.Home.Permissions);
+        var scopedReview = driver.OriginalReviews;
+        deferred.Owner = scopedReview;
+        string? presented = null;
+        var folderApproval = await rig.Keep(driver.BeginOriginalAsync(actualAttempt, (id, _) =>
+        {
+            presented = id;
+            return Task.CompletedTask;
+        }, token));
+        Assert.NotNull(presented);
+        Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Waiting>(
+            await driver.FinishOriginalAsync(folderApproval, token));
+        var context = folderApproval.Context;
+        Assert.Equal(DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder, context.Step.Kind);
+        Assert.Equal(ready.Intent.Steps[0].StepId.ToString("N"), context.OriginalScope.Id);
+        Assert.Equal(ready.Intent.Digest(), context.OriginalScope.Revision);
+        Assert.True((await scopedReview.EvaluateOriginalWriteAsync(context, actor,
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateAsync(actor, HomeDeveloperRootFolderReviewSource.Action,
+            context.OriginalScope, token)).Allowed);
+        var copied = new HomeDeveloperRootFolderReviewSource.Context(scopedReview, ready, original, context.Step);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(copied, actor,
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor,
+            HomeDeveloperRootOnlyRegistrationReview.Action, context.OriginalScope, token)).Allowed);
+        Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor with { AuthenticationRevision = "other" },
+            HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
+
+        var requestId = presented!;
+        var reviewSnapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        var pendingRequest = Assert.Single(reviewSnapshot.PendingRequests,
+            request => request.RequestId == requestId);
+        Assert.Equal(HomeDeveloperRootFolderReviewSource.Action, pendingRequest.Scope.ActionName);
+        Assert.True(pendingRequest.Policy.RequiresPerActionApproval);
+        Assert.Equal(context.OriginalScope, Assert.Single(pendingRequest.Impact.ResourceBinding!.Scopes));
+        Assert.True((await rig.Home.Permissions.DecideAsync(requestId,
+            approveFolderStep ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
+            cancellationToken: token)).Succeeded);
+        var expectedCheckpoint = checkpoint;
+        if (stopAfterAdmission)
+        {
+            var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
+            Assert.NotNull(approved);
+            // Stop at the actual guarded durable transition, before invoking any
+            // Drive mutation. There is no copied journal write or synthetic ACK.
+            expectedCheckpoint = await journal.AdvanceOriginalRootFolderAsync(ready, rig.Home.Broker,
+                approved.Attestation, null, token);
+            Assert.Equal(2L, expectedCheckpoint.Revision);
+            Assert.Equal(DeveloperProjectSetupStepState.Admitted, expectedCheckpoint.Observations[0].State);
+            await approved.DisposeAsync();
+
+            var freshJournal = new HomeDeveloperProjectSetupJournal(rig.Home.StateStore, rig.Home.Profiles, rig.Selections);
+            try
+            {
+                var currentWorkspace = rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>();
+                await using var freshFiles = new FilesDeveloperOriginalSetupScopeSource(currentWorkspace, rig.Selections, () => freshJournal);
+                var freshDestination = await freshFiles.CaptureOriginalDestinationAsync(workspace.Configuration.StoreId,
+                    workspace.Configuration.AppFolders["write"], token);
+                var freshSelection = await rig.Selections.SelectOriginalExistingProjectAsync(workspace.Configuration.StoreId, directory, token);
+                var freshPending = rig.Keep(rig.Reads.AcquireOriginalAsync(freshSelection, token));
+                await rig.DecideNextAsync(freshPending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+                await using var freshRead = await freshPending;
+                await using var freshRoot = await rig.Selections.CaptureOriginalExistingRootReadAsync(freshSelection, freshRead, token);
+                var freshRegistration = await freshFiles.PrepareOriginalRootRegistrationSelectionAsync(
+                    freshDestination, freshSelection, freshRead, freshRoot, "Fresh recovery selection", token);
+                var freshReview = new HomeDeveloperRootOnlyRegistrationReview(rig.Home.Profiles, rig.Selections, rig.Reads, () => freshFiles);
+                freshJournal.BindRootOnlyReviewReadinessOwner(freshReview);
+                var freshOriginal = new CloudflareOriginalTaskLedger();
+                var freshBinding = await freshReview.BindOriginalAsync(freshOriginal, freshRegistration, token);
+                Assert.NotEqual(ready.Intent.SetupId, freshBinding.Observation.Intent.SetupId);
+                Assert.Equal(ready.Intent.OriginalRootIdentity, freshBinding.Observation.NativeRootIdentity);
+                var inspector = new HomeDeveloperRootFolderReviewSource(freshJournal, rig.Home.Broker);
+                Assert.Equal(HomeRootFolderRecoveryObservation.NotObserved, await inspector.InspectOriginalAdmittedRootFolderAsync(
+                    ready.Intent.SetupId, freshBinding, freshOriginal, token));
+            }
+            finally { await freshJournal.CloseAndDrainAsync(); }
+        }
+        else if (approveFolderStep)
+        {
+            expectedCheckpoint = Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.FolderAcknowledged>(
+                await rig.Keep(driver.FinishOriginalAsync(folderApproval, token))).Checkpoint;
+            Assert.Equal(3L, expectedCheckpoint.Revision);
+            Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[0].State);
+            Assert.StartsWith("dev-original-root-folder:", expectedCheckpoint.Observations[0].OriginalReceiptReference);
+            Assert.All(expectedCheckpoint.Observations.Skip(1), state =>
+                Assert.Equal(DeveloperProjectSetupStepState.NotStarted, state.State));
+            Assert.Equal(HomePermissionRequestState.Succeeded,
+                (await rig.Home.Broker.GetAuthorizationAsync(requestId, token)).State);
+        }
+        else Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Declined>(
+            await driver.FinishOriginalAsync(folderApproval, token));
+        if (approveFolderStep && !stopAfterAdmission)
+        {
+            var mappingBefore = await File.ReadAllBytesAsync(rig.SavedRegistryPath, token);
+            var bindingReview = new HomeDeveloperRootBindingReviewSource(preparator, rig.Home.StateStore, rig.Home.Profiles,
+                rig.Home.Broker, rig.Home.Permissions);
+            deferredBinding.Owner = bindingReview;
+            var bind = await bindingReview.PrepareOriginalAsync(actualAttempt, token);
+            Assert.Equal(ready.Intent.Steps.Single(step => step.Kind == DeveloperProjectSetupStepKind.BindRootOnlyProjectFolder)
+                .StepId.ToString("N"), bind.OriginalScope.Id);
+            Assert.False((await bindingReview.EvaluateAsync(actor, HomeDeveloperRootBindingReviewSource.Action,
+                bind.OriginalScope, token)).Allowed);
+            var bindRequest = await bindingReview.RequestOriginalReviewAsync(bind, token);
+            Assert.Equal(HomePermissionRequestState.PendingApproval, bindRequest.State);
+            var beforeBind = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(
+                ready.Intent.SetupId, actor, token));
+            Assert.Equal(3L, beforeBind.Revision);
+            Assert.All(beforeBind.Observations.Skip(1), value =>
+                Assert.Equal(DeveloperProjectSetupStepState.NotStarted, value.State));
+            Assert.False((await workspace.Directories.ResolveProfileAsync(Guid.Parse(actor.ProfileId),
+                "dev.project." + ready.Intent.ProjectId.ToString("N"), token)).IsSuccess);
+            var state = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests
+                .Single(x => x.RequestId == bindRequest.RequestId);
+            Assert.Equal(HomeDeveloperRootBindingReviewSource.Action, state.Scope.ActionName);
+            Assert.Equal(bind.OriginalScope, Assert.Single(state.Impact.ResourceBinding!.Scopes));
+            Assert.NotEqual(requestId, bindRequest.RequestId);
+            if (approveDirectoryBinding is null)
+            {
+                var rootFolder = new HostedItemId(ready.Intent.ProjectFolderId);
+                var committed = (await workspace.Provider.GetAsync(rootFolder, token)).Value!;
+                var now = DateTimeOffset.UtcNow;
+                var changed = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, rootFolder, null, null,
+                    "Rename", committed.CurrentRevisionId, null, FilesOperationState.Pending, now, now, null, null);
+                Assert.True((await workspace.Provider.MutateAsync(changed, "Later folder name", token)).IsSuccess);
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+                    await bindingReview.EvaluateOriginalWriteAsync(bind, actor, HomeDeveloperRootBindingReviewSource.Action,
+                        bind.OriginalScope, token));
+            }
+            Assert.True((await rig.Home.Permissions.DecideAsync(bindRequest.RequestId,
+                approveDirectoryBinding == true ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
+                cancellationToken: token)).Succeeded);
+            var bindingClaim = await bindingReview.ClaimApprovedReviewAsync(bind, token);
+            if (approveDirectoryBinding == true)
+            {
+                Assert.NotNull(bindingClaim);
+                await using (bindingClaim)
+                {
+                    if (fault is null)
+                        expectedCheckpoint = await rig.Keep(bindingReview.RunApprovedOriginalBindingAsync(bindingClaim, token));
+                    else
+                    {
+                        Exception blocked;
+                        try
+                        {
+                            blocked = await Assert.ThrowsAnyAsync<Exception>(() =>
+                                rig.Keep(bindingReview.RunApprovedOriginalBindingAsync(bindingClaim, token)));
+                            if (bindFaultRevision < 0)
+                            {
+                                if (blocked is AggregateException errors)
+                                    Assert.All(errors.Flatten().InnerExceptions, cause => Assert.True(cause is IOException or UnauthorizedAccessException));
+                                else Assert.True(blocked is IOException or UnauthorizedAccessException, blocked.ToString());
+                            }
+                            else Assert.Contains(fault.ExactCause.Message, blocked.ToString());
+                            rig.Expect(blocked);
+                        }
+                        finally { fault.RestorePhysicalControl(); }
+                        expectedCheckpoint = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(
+                            ready.Intent.SetupId, actor, token));
+                    }
+                }
+                Assert.Equal(Math.Abs(bindFaultRevision) == 4 ? 4L : 5L, expectedCheckpoint.Revision);
+                Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[1].State);
+                Assert.Equal(ready.Binding.Observation.RootReadReference,
+                    expectedCheckpoint.Observations[1].OriginalReceiptReference);
+                Assert.Equal(ready.Binding.Observation.RootReadDigest, expectedCheckpoint.Observations[1].OriginalOutcomeDigest);
+                Assert.Equal(Math.Abs(bindFaultRevision) == 4 ? DeveloperProjectSetupStepState.Admitted : DeveloperProjectSetupStepState.Acknowledged,
+                    expectedCheckpoint.Observations[2].State);
+                if (Math.Abs(bindFaultRevision) != 4)
+                    Assert.StartsWith("dev-original-root-binding:", expectedCheckpoint.Observations[2].OriginalReceiptReference);
+                Assert.Equal(DeveloperProjectSetupStepState.NotStarted, expectedCheckpoint.Observations[3].State);
+                Assert.Equal(bindFaultRevision switch
+                    {
+                        4 or -4 => HomePermissionRequestState.Failed,
+                        5 => HomePermissionRequestState.PartiallyCompleted,
+                        _ => HomePermissionRequestState.Succeeded
+                    }, (await rig.Home.Broker.GetAuthorizationAsync(bindRequest.RequestId, token)).State);
+            }
+            else Assert.Null(bindingClaim);
+            Assert.False((await workspace.Directories.ResolveProfileAsync(Guid.Parse(actor.ProfileId),
+                "dev.project." + ready.Intent.ProjectId.ToString("N"), token)).IsSuccess);
+            if (approveDirectoryBinding == true && Math.Abs(bindFaultRevision) != 4)
+            {
+                var durableMapping = await new VersionedJsonStateStore<FilesWorkspaceDirectoryResolver.BindingState>(rig.SavedRegistryPath, 1,
+                    () => throw new InvalidOperationException("The test must inspect only the original existing mapping envelope.")).ReadExistingAsync(token);
+                var staged = Assert.Single(durableMapping.RootOnlyStagedBindings!, row => row.SetupId == ready.Intent.SetupId);
+                Assert.Equal(ready.Intent.ProjectId, staged.ProjectId);
+                Assert.Equal(directory, staged.CanonicalRoot);
+                Assert.Equal(ready.Intent.OriginalRootIdentity!.Sha256, staged.NativeRootSha256);
+                Assert.Equal(bind.Observation.FolderRevision, staged.FolderRevision.Value);
+            }
+            else Assert.Equal(mappingBefore, await File.ReadAllBytesAsync(rig.SavedRegistryPath, token));
+            if (approveDirectoryBinding == true && bindFaultRevision == 0)
+            {
+                var workspaceReview = new HomeDeveloperRootWorkspaceReviewSource(preparator, rig.Home.StateStore, rig.Home.Profiles,
+                    rig.Home.Permissions, rig.Home.Broker, () => rig.SavedStore);
+                deferredWorkspace.Owner = workspaceReview;
+                var proposed = await workspaceReview.PrepareOriginalAsync(actualAttempt, rig.SavedStore, token);
+                Assert.Equal(ready.Intent.Steps[3].StepId.ToString("N"), proposed.OriginalScope.Id);
+                Assert.Equal(expectedCheckpoint.Observations[2].OriginalOutcomeDigest,
+                    proposed.Staged.StagedBindOutcome.OriginalOutcomeDigest);
+                Assert.False((await workspaceReview.EvaluateAsync(actor, HomeDeveloperRootWorkspaceReviewSource.Action,
+                    proposed.OriginalScope, token)).Allowed);
+                Assert.False((await workspaceReview.EvaluateOriginalWriteAsync(proposed, actor,
+                    HomeDeveloperRootBindingReviewSource.Action, proposed.OriginalScope, token)).Allowed);
+                var workspaceRequest = await workspaceReview.RequestOriginalReviewAsync(proposed, token);
+                Assert.Equal(HomePermissionRequestState.PendingApproval, workspaceRequest.State);
+                Assert.NotEqual(bindRequest.RequestId, workspaceRequest.RequestId);
+                Assert.True((await rig.Home.Permissions.DecideAsync(workspaceRequest.RequestId,
+                    approveWorkspace ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline, cancellationToken: token)).Succeeded);
+                var physical = Assert.IsType<WorkspaceToolService>(rig.Graph.GetRequiredService<IWorkspaceToolService>());
+                var writer = physical.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore);
+                var devDirectory = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
+                Directory.CreateDirectory(devDirectory); // isolated pre-existing app-owned metadata parent
+                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-folderApproval");
+                Assert.False(File.Exists(hidden));
+                Assert.Equal(approveWorkspace, await rig.Keep(workspaceReview.RunApprovedOriginalWorkspaceStageAsync(
+                    proposed, () => writer, token)));
+                Assert.Equal(approveWorkspace, File.Exists(hidden));
+                if (approveWorkspace)
+                {
+                    expectedCheckpoint = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(
+                        ready.Intent.SetupId, actor, token));
+                    Assert.Equal(7L, expectedCheckpoint.Revision);
+                    var stage = expectedCheckpoint.Observations[3];
+                    Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, stage.State);
+                    Assert.Equal("dev-original-root-workspace:" + ready.Intent.Steps[3].StepId.ToString("N"), stage.OriginalReceiptReference);
+                    var bytes = await File.ReadAllBytesAsync(hidden, token);
+                    Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant(),
+                        stage.OriginalOutcomeDigest);
+                }
+                Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
+                Assert.Equal(approveWorkspace ? HomePermissionRequestState.Succeeded : HomePermissionRequestState.Denied,
+                    (await rig.Home.Broker.GetAuthorizationAsync(workspaceRequest.RequestId, token)).State);
+            }
+        }
+        var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
+        Assert.Equal(approveFolderStep && !stopAfterAdmission, item.IsSuccess);
+        if (approveFolderStep && !stopAfterAdmission)
+        {
+            Assert.Equal(approveDirectoryBinding is null ? "Later folder name" : ready.Intent.ProjectName, item.Value!.Name);
+            Assert.Equal(new HostedItemId(ready.Intent.OriginalDestinationFolderId), item.Value.ParentId);
+        }
+        var afterDecision = Assert.IsType<DeveloperProjectSetupCheckpoint>(
+            await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+        Assert.Equal(JsonSerializer.Serialize(expectedCheckpoint), JsonSerializer.Serialize(afterDecision));
+        if (fault is null || bindFaultRevision < 0) Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
+        else Assert.Contains(original.OriginalTasks, task => task.IsFaulted);
+        Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
+        Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
+        Assert.All(names, file => Assert.Equal("original source", File.ReadAllText(file)));
+        var snapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        Assert.DoesNotContain(snapshot.RecentAuditEvents, audit =>
+            audit.ActionName == HomeDeveloperRootOnlyRegistrationReview.Action ||
+            audit.ActionName == HomeDeveloperProjectSetupPermissionSource.SetupAction);
+        Assert.Empty(snapshot.Grants);
+    }
+
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_only_read_observes_no_children_and_grants_no_manifest_authority()
     {
@@ -251,6 +671,231 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         rig.Expect(close);
     }
 
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    [InlineData("continue")]
+    [InlineData("changed")]
+    [InlineData("revoked")]
+    [InlineData("replaced-before-capture")]
+    [InlineData("replaced-between-pages")]
+    public async Task Registered_directory_page_requires_the_active_exact_saved_and_read_witness(string outcome)
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(nested, $"entry-{index:000}.cui"), "contents not read", rig.Token);
+        var baseline = outcome == "replaced-between-pages" ? FixtureDescriptorTargets(rig) : null;
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, rig.Token,
+            (id, _) => { shown.TrySetResult(id); return Task.CompletedTask; }));
+        var presented = await shown.Task.WaitAsync(rig.Token);
+        var request = await rig.ObservePendingAsync(pending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction);
+        Assert.Equal(presented, request.RequestId);
+        var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
+        var actor = (await rig.Home.Profiles.GetCurrentAsync(rig.Token))!;
+        Assert.True((await rig.Home.Permissions.AcknowledgePromptDisplayedAsync(presented, digest, rig.Token)).Succeeded);
+        Assert.True((await rig.Home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
+            Assert.Single(request.Scope.Objects).ObjectId, digest, rig.Token)).Succeeded);
+        await using var read = await pending;
+        if (outcome == "replaced-before-capture")
+        {
+            // Keep the first descriptor alive but put a different real directory at its old path.
+            var displaced = rig.ProjectRoot + "-displaced";
+            Directory.Move(rig.ProjectRoot, displaced);
+            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+            try
+            {
+                await rig.RefusesAsync(() => rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
+                    selection, descriptor, read, rig.Token));
+                Assert.Empty(replacement.EnumerateFileSystemInfos());
+            }
+            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
+            return;
+        }
+        var directory = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
+            selection, descriptor, read, rig.Token));
+        if (outcome == "replaced-between-pages")
+        {
+            await AssertRegisteredDirectoryReplacementRetainedAsync(rig, directory, read, request.RequestId, baseline!);
+            return;
+        }
+        await using var closingDirectory = directory;
+        var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
+        Assert.Equal(100, first.Entries.Count);
+        var cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
+        if (outcome == "continue")
+        {
+            var last = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
+            Assert.Equal(4, last.Entries.Count);
+            Assert.Null(last.Next);
+        }
+        else if (outcome == "changed")
+        {
+            var original = await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token);
+            await File.AppendAllTextAsync(rig.SavedMetadataPath, "\n ", rig.Token);
+            try { await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token)); }
+            finally { await File.WriteAllBytesAsync(rig.SavedMetadataPath, original, rig.Token); }
+        }
+        else
+        {
+            // Retire the authentic borrowed admission out of order to model loss of the READ
+            // while the directory view is alive. Its still-valid metadata cursor grants nothing.
+            await read.DisposeAsync();
+            await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token));
+        }
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Registered_selected_file_reads_past_four_mebibytes_only_with_exact_selected_file_review()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        const string name = "long.txt";
+        var file = Path.Combine(rig.ProjectRoot, name);
+        var suffix = Encoding.UTF8.GetBytes("long source tail Ω");
+        await using (var output = File.OpenWrite(file))
+        {
+            output.Position = DeveloperProjectSetupIntent.MaximumFileBytes;
+            await output.WriteAsync(suffix, rig.Token);
+        }
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, rig.Token, (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Accept);
+        await using var metadata = await pending;
+        await using var directory = Assert.IsAssignableFrom<IFilesOriginalRegisteredSelectedFileRead>(
+            await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, metadata, rig.Token)));
+        var binding = await rig.Keep(directory.PrepareFileAsync(name, rig.Token));
+
+        await rig.RefusesAsync(() => rig.Reads.ValidateExactFileContentAdmissionAsync(binding, metadata, rig.Token));
+        var acquire = rig.Keep(rig.Reads.AcquireExactRegisteredFileContentAsync(binding, rig.Token, (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(acquire, HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction, HomeApprovalChoice.Accept);
+        await using var content = await acquire;
+
+        var boundary = DeveloperProjectSetupIntent.MaximumFileBytes;
+        Assert.Equal(new byte[] { 0, 0, suffix[0], suffix[1] },
+            await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary - 2, 4, rig.Token)));
+        Assert.Equal(suffix, await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary, 65_536, rig.Token)));
+        Assert.Empty(await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary + suffix.Length, 32, rig.Token)));
+        var copied = binding with { };
+        await rig.RefusesAsync(() => rig.Reads.ValidateExactFileContentAdmissionAsync(copied, content, rig.Token));
+    }
+
+    private static async Task AssertRegisteredDirectoryReplacementRetainedAsync(Rig rig,
+        IFilesOriginalRegisteredDirectoryRead directory, IDeveloperProjectOriginalReadAdmission read,
+        string requestId, string[] baseline)
+    {
+        var phases = new List<(string Name, Exception? Error)>();
+        async Task CapturePhase(string phase, Func<Task> operation)
+        {
+            try { await rig.Keep(operation()); phases.Add((phase, null)); }
+            catch (Exception error) { phases.Add((phase, error)); }
+        }
+
+        var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
+        Assert.Equal(100, first.Entries.Count);
+        var cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
+        var held = FixtureDescriptorTargets(rig);
+        var active = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).RecentAuditEvents;
+        var displaced = rig.ProjectRoot + "-displaced";
+        Directory.Move(rig.ProjectRoot, displaced);
+        var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+        var replacementRemainedEmpty = false;
+        try
+        {
+            await CapturePhase("direct page", () => directory.ReadPageAsync("nested", cursor, rig.Token));
+            replacementRemainedEmpty = !replacement.EnumerateFileSystemInfos().Any();
+        }
+        finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
+
+        await CapturePhase("registered wrapper", () => directory.DisposeAsync().AsTask());
+        var afterWrapper = FixtureDescriptorTargets(rig);
+        await CapturePhase("borrowed Home READ", () => read.DisposeAsync().AsTask());
+        var terminal = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).RecentAuditEvents;
+        await CapturePhase("Files owner", rig.Selections.CloseAndDrainOriginalSelectionsAsync);
+        await CapturePhase("kernel owner", rig.Kernel.CloseAndDrainOriginalCapturesAsync);
+        var afterOwners = FixtureDescriptorTargets(rig);
+
+        // Do not assume different owning tasks surface the same Exception object. Record each
+        // actually observed exact path fault separately for independent fixture owner settlement.
+        // Any other error remains unregistered and is explicitly reported by the phase assertion.
+        foreach (var phase in phases)
+        {
+            if (phase.Name == "borrowed Home READ" || phase.Error is null) continue;
+            foreach (var fault in Leaves(phase.Error).Where(IsExactPathFault)) rig.Expect(fault);
+        }
+        foreach (var phase in phases)
+        {
+            if (phase.Name == "borrowed Home READ") Assert.Null(phase.Error);
+            else
+            {
+                Assert.NotNull(phase.Error);
+                var faults = Leaves(phase.Error).ToArray();
+                Assert.NotEmpty(faults);
+                Assert.All(faults, error => Assert.True(IsExactPathFault(error), phase.Name + ": " + error));
+            }
+        }
+        Assert.True(replacementRemainedEmpty);
+        Assert.Contains(Path.Combine(rig.ProjectRoot, "nested"), held);
+        Assert.Contains(rig.SavedMetadataPath, held);
+        Assert.Contains(rig.SavedRegistryPath, held);
+        Assert.True(held.Count(path => path == rig.ProjectRoot) >= 2);
+        Assert.Equal(baseline, afterWrapper);
+        Assert.Equal(baseline, afterOwners);
+        Assert.Throws<ObjectDisposedException>(() => { _ = directory.ReadPageAsync("nested", cursor, rig.Token); });
+        Assert.DoesNotContain(active, entry => entry.RequestId == requestId && entry.Kind == HomePermissionAuditKind.ExecutionCompleted);
+        var completion = Assert.Single(terminal, entry => entry.RequestId == requestId &&
+            entry.Kind == HomePermissionAuditKind.ExecutionCompleted);
+        Assert.Equal(HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, completion.ActionName);
+        Assert.Equal(HomePermissionRequestState.Succeeded, completion.RequestState);
+
+        static IEnumerable<Exception> Leaves(Exception error) =>
+            error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : new[] { error };
+        static bool IsExactPathFault(Exception error) =>
+            error is UnauthorizedAccessException &&
+            error.Message == "The actual original Linux descriptor resolves to another or removed path." &&
+            error.StackTrace?.Contains("DemandLinuxDescriptorPath", StringComparison.Ordinal) == true;
+    }
+
+    private static string[] FixtureDescriptorTargets(Rig rig)
+    {
+        // The actual native witnesses retain project/scan, configured Files root,
+        // metadata directory/document and the registered state file. Do not compare
+        // transient Home broker database descriptors when its durable audit updates.
+        var files = rig.FilesRoot;
+        var project = rig.ProjectRoot;
+        var metadata = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
+        var document = rig.SavedMetadataPath;
+        var registration = rig.SavedRegistryPath;
+        return Directory.EnumerateFileSystemEntries("/proc/self/fd")
+            .Select(descriptor => new FileInfo(descriptor).LinkTarget)
+            .OfType<string>()
+            .Where(target =>
+            {
+                // Classify even a deleted descriptor as a witness; retain its literal
+                // target in the comparison so deletion cannot be mistaken for close.
+                var path = target.EndsWith(" (deleted)", StringComparison.Ordinal) ? target[..^10] : target;
+                return path == files || path == project || path.StartsWith(project + "/", StringComparison.Ordinal) ||
+                    path == metadata || path == document || path == registration;
+            })
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Registered_directory_refuses_generic_Read_without_consuming_legacy_source_capture()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await rig.RefusesAsync(() => rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, read, rig.Token));
+        await rig.RefusesAsync(() => rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+        var legacy = await rig.Keep(rig.Selections.CaptureOriginalAsync(selection, read, rig.Token));
+        Assert.Contains(legacy.OriginalFiles, file => file.RelativePath == "seed.txt");
+    }
+
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Reviewed_save_reuses_only_existing_exact_read_scope_and_still_waits_for_its_own_write()
     {
@@ -279,6 +924,14 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.True((await home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
             Assert.Single(approvedRead.Scope.Objects).ObjectId, digest, token)).Succeeded);
         Assert.Equal(baseline, await originalRead.WaitAsync(token));
+        var unrelated = Path.Combine(rig.ProjectRoot, "runtime.nupkg");
+        var binaryLength = DeveloperProjectSetupIntent.MaximumFileBytes + 1024L;
+        await using (var archive = File.OpenWrite(unrelated))
+        {
+            archive.Position = binaryLength - 1;
+            archive.WriteByte(0xc1);
+        }
+
         var knownAudit = (await home.Permissions.GetSnapshotAsync(cancellationToken: token))
             .RecentAuditEvents.Select(a => a.AuditId).ToHashSet();
 
@@ -324,6 +977,10 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False(conflict.WriteStarted);
         Assert.Equal(draft, await File.ReadAllTextAsync(rig.SeedPath, token));
         Assert.Equal(0, Volatile.Read(ref readPrompts));
+        await using var unchanged = File.OpenRead(unrelated);
+        Assert.Equal(binaryLength, unchanged.Length);
+        unchanged.Position = binaryLength - 1;
+        Assert.Equal(0xc1, unchanged.ReadByte());
     }
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
@@ -406,6 +1063,63 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             var button = Assert.Single(surface.GetVisualDescendants().OfType<Button>(), item => item.Name == "approval-accept");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
+    }
+
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real project capture fixture requires Linux.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Manual_Build_oversized_root_only_intake_never_claims_registration(bool enablePreparation)
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
+        var token = rig.Token;
+        var graph = rig.Graph;
+        var root = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName,
+            "manual-oversized-root")).FullName;
+        for (var i = 0; i <= DeveloperProjectSetupIntent.MaximumFiles; i++)
+            await File.WriteAllTextAsync(Path.Combine(root, $"source-{i:000}.cui"), "Original fixture bytes", token);
+        var workspace = (await graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var scopes = graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var journal = graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var owner = enablePreparation
+            ? new HomeDeveloperRootOnlyPreparatoryOwner(journal, rig.Home.Profiles, rig.Selections, rig.Reads, scopes)
+            : null;
+        var manual = new DeveloperManualProjectEntryAdapter(rig.Selections, rig.Reads, scopes, journal,
+            graph.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
+            graph.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(), rig.SavedStore, originalRootOnly: owner);
+        var folder = workspace.Configuration.AppFolders["write"].Value;
+        var original = rig.Keep(manual.RegisterExistingFolderAsync(workspace.Configuration.StoreId, folder, root, token));
+        await rig.DecideNextAsync(original, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        if (enablePreparation)
+        {
+            var blocked = await Assert.ThrowsAsync<DeveloperManualAttemptBlockedException>(async () => await original);
+            rig.Expect(blocked);
+            Assert.Equal("OriginalRootRegistrationDriverUnavailable", blocked.State);
+            var actor = (await rig.Home.Profiles.GetCurrentAsync(token))!;
+            var recorded = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(blocked.SetupId, actor, token));
+            Assert.Equal(DeveloperProjectSetupMode.RegisterExistingRootOnly, recorded.Intent.Mode);
+            Assert.Equal(1L, recorded.Revision);
+            Assert.Empty(recorded.Intent.Files);
+            Assert.All(recorded.Observations, row => Assert.Equal(DeveloperProjectSetupStepState.NotStarted, row.State));
+            Assert.False((await rig.SavedStore.GetAsync(recorded.Intent.WorkspaceId, token)).Succeeded);
+            var repeat = await Assert.ThrowsAsync<DeveloperManualAttemptBlockedException>(() =>
+                manual.RegisterExistingFolderAsync(workspace.Configuration.StoreId, folder, root, token));
+            Assert.Equal(blocked.SetupId, repeat.SetupId);
+        }
+        else
+        {
+            var limited = await Assert.ThrowsAsync<DeveloperManualOriginalManifestLimitException>(async () => await original);
+            rig.Expect(limited);
+            Assert.Equal(DeveloperOriginalLegacyManifestLimitObservation.FileCount, limited.Limit);
+        }
+        Assert.Null(manual.RetainedWorkspaceId);
+        var files = Directory.GetFiles(root);
+        Assert.Equal(DeveloperProjectSetupIntent.MaximumFiles + 1, files.Length);
+        Assert.All(files, path => Assert.Equal("Original fixture bytes", File.ReadAllText(path)));
+        var snapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        Assert.DoesNotContain(snapshot.RecentAuditEvents, item =>
+            item.ActionName == HomeDeveloperProjectSetupPermissionSource.SetupAction ||
+            item.ActionName == HomeDeveloperRootFolderReviewSource.Action);
+        Assert.Empty(snapshot.Grants);
     }
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real project capture fixture requires Linux.")]
@@ -1885,6 +2599,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         private string? _savedRegistryPath;
         internal string ProjectRoot = null!;
         internal bool PreserveStorage;
+        internal string FilesRoot => _workspace.Configuration.RootDirectory;
         internal string TargetPath => Path.Combine(ProjectRoot, Target);
         internal string SeedPath => Path.Combine(ProjectRoot, "seed.txt");
         internal Guid FilesStoreId => _workspace.Configuration.StoreId;
@@ -1905,7 +2620,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         internal static async Task<Rig> CreateWithManualReviewAsync(string? existingTarget = null,
             bool canonicalSavedProject = false, bool registerSavedProject = true, bool bindSavedStore = true,
             string? manualRunCommand = null, bool enableActualProjectSetup = false,
-            Func<string, CancellationToken, Task>? presentManualReview = null)
+            Func<string, CancellationToken, Task>? presentManualReview = null,
+            RootFolderReviewFixtureResolver? rootFolderReview = null,
+            RootFolderReviewFixtureResolver? rootBindingReview = null,
+            IHomePersistedWriteObserver? persistedObserver = null,
+            RootFolderReviewFixtureResolver? rootWorkspaceReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -1942,8 +2661,26 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 if (canonicalSavedProject && bindSavedStore) resolvers.Add(destinationResolver);
                 var policies = new List<IHomeActionPolicySource> { readPolicy, editPolicy, runPolicy };
                 if (setupPolicy is not null) policies.Add(setupPolicy);
+                if (rootFolderReview is not null)
+                {
+                    resolvers.Add(rootFolderReview);
+                    policies.Add(rootFolderReview);
+                }
+                if (rootBindingReview is not null)
+                {
+                    resolvers.Add(rootBindingReview);
+                    policies.Add(rootBindingReview);
+                }
+                if (rootWorkspaceReview is not null)
+                {
+                    resolvers.Add(rootWorkspaceReview);
+                    policies.Add(rootWorkspaceReview);
+                }
+                var homeStatePath = Path.Combine(homeRoot, "state.json");
+                var homeState = persistedObserver is null ? new FileHomeCoreStateStore(homeStatePath)
+                    : new FileHomeCoreStateStore(homeStatePath, persistedObserver);
                 rig._registration = CloudflareLocalDomainRegistration.CreateOriginal(
-                    new FileHomeCoreStateStore(Path.Combine(homeRoot, "state.json")), new OperatingSystemPrincipalSource(), new Paths(rig._root),
+                    homeState, new OperatingSystemPrincipalSource(), new Paths(rig._root),
                     originalResolvers: resolvers, originalPolicies: policies,
                     configureOriginalStores: identity =>
                     {

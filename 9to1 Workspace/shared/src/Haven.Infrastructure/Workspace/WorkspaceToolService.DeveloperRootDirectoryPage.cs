@@ -8,18 +8,17 @@ public sealed partial class WorkspaceToolService
     private sealed partial class DeveloperCaptureSource
     {
         private const int RootDirectoryMetadataPageSize = 100;
-        private const int RootDirectoryMetadataMaximumNames = 4_096;
 
         private sealed class RootDirectoryCursor : IDeveloperProjectDirectoryMetadataCursor { }
 
         private sealed class RootDirectoryScan(string relative, string full, SafeFileHandle held,
-            LinuxIdentity version, IReadOnlyList<string> names) : IDisposable
+            LinuxIdentity version) : IDisposable
         {
             public string Relative => relative;
             public string Full => full;
             public SafeFileHandle Held => held;
-            public IReadOnlyList<string> Names => names;
-            public int Offset;
+            public string? LastName;
+            public bool HasMore;
             public bool HasCurrentVersion()
             {
                 // Losing the held directory's path is a custody fault, not an ordinary
@@ -102,11 +101,15 @@ public sealed partial class WorkspaceToolService
                         }
                         var current = scan ?? throw new InvalidOperationException("No original directory scan is active.");
                         if (!current.HasCurrentVersion()) return DeveloperProjectDirectoryMetadataRefusal.FolderChanged;
-                        var end = Math.Min(current.Offset + RootDirectoryMetadataPageSize, current.Names.Count);
-                        for (; current.Offset < end; current.Offset++)
+                        // Keep one sorted page and one look-ahead row, not an array
+                        // proportional to directory size. Seek by last observed name
+                        // against the same unchanged held directory on continuation.
+                        var names = ReadNextRootDirectoryNames(current, token);
+                        current.HasMore = names.Count > RootDirectoryMetadataPageSize;
+                        foreach (var name in names.Take(RootDirectoryMetadataPageSize))
                         {
                             token.ThrowIfCancellationRequested();
-                            var name = current.Names[current.Offset];
+                            current.LastName = name;
                             if (!SafeLeaf(name)) { omitted++; continue; }
                             var kind = DeveloperProjectDirectoryMetadataKind.Unavailable;
                             try
@@ -144,7 +147,7 @@ public sealed partial class WorkspaceToolService
                         token.ThrowIfCancellationRequested();
                         if (original.Sealed || !ReferenceEquals(original.RootReadWitness, witness))
                             throw new UnauthorizedAccessException("The original root READ retired before directory publication.");
-                        if (observed.Offset < observed.Names.Count)
+                        if (observed.HasMore)
                         {
                             next = new();
                             witness.DirectoryScan = observed; witness.NextDirectoryCursor = next;
@@ -160,6 +163,27 @@ public sealed partial class WorkspaceToolService
                     finally { lock (_gate) witness.DirectoryPageBusy = false; }
                 }
             });
+        }
+
+        private static SortedSet<string> ReadNextRootDirectoryNames(RootDirectoryScan scan, CancellationToken token)
+        {
+            var anchored = $"/proc/{Environment.ProcessId}/fd/{LinuxDescriptor(scan.Held)}";
+            var retained = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(anchored))
+            {
+                token.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(entry);
+                if (scan.LastName is { } previous && StringComparer.Ordinal.Compare(name, previous) <= 0)
+                    continue;
+                if (retained.Count > RootDirectoryMetadataPageSize &&
+                    StringComparer.Ordinal.Compare(name, retained.Max) > 0)
+                    continue;
+                if (!retained.Add(name))
+                    throw new IOException("The unchanged original directory returned a duplicate name.");
+                if (retained.Count > RootDirectoryMetadataPageSize + 1)
+                    retained.Remove(retained.Max!);
+            }
+            return retained;
         }
 
         private static (RootDirectoryScan? Scan, DeveloperProjectDirectoryMetadataRefusal? Refusal)
@@ -184,25 +208,8 @@ public sealed partial class WorkspaceToolService
             {
                 DemandLinuxDescriptorPath(raw, full);
                 var before = ReadLinuxIdentity(raw);
-                var anchored = $"/proc/{Environment.ProcessId}/fd/{LinuxDescriptor(raw)}";
-                var names = new List<string>();
-                foreach (var entry in Directory.EnumerateFileSystemEntries(anchored))
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (names.Count == RootDirectoryMetadataMaximumNames)
-                    {
-                        DemandLinuxDescriptorPath(raw, full);
-                        return (null, before.SameReadVersion(ReadLinuxIdentity(raw))
-                            ? DeveloperProjectDirectoryMetadataRefusal.DirectoryLimit
-                            : DeveloperProjectDirectoryMetadataRefusal.FolderChanged);
-                    }
-                    names.Add(Path.GetFileName(entry));
-                }
-                names.Sort(StringComparer.Ordinal);
-                var result = new RootDirectoryScan(relativeDirectory, full, raw, before, names);
+                var result = new RootDirectoryScan(relativeDirectory, full, raw, before);
                 if (!result.HasCurrentVersion()) return (null, DeveloperProjectDirectoryMetadataRefusal.FolderChanged);
-                for (var i = 1; i < names.Count; i++)
-                    if (names[i - 1] == names[i]) throw new IOException("The unchanged original directory returned a duplicate name.");
                 raw = null; // Transfer the same native handle into the scan.
                 return (result, null);
             }

@@ -25,3 +25,34 @@ public interface IDeveloperProjectOriginalRootRegistrationSelectionSource
         IDeveloperProjectOriginalRootRegistrationSelection sameSelection,
         AuthenticatedResourceActor sameActor, CancellationToken cancellationToken);
 }
+
+/// <summary>Kernel-owned observation from the exact held native root READ. The stable
+/// identity can be persisted for comparison; the live receipt cannot be reissued from it.</summary>
+public sealed record DeveloperOriginalRootRegistrationIdentityObservation(
+    string RootPath, string ReadReference, string ReadDigest, DeveloperProjectSetupRootIdentity NativeIdentity);
+
+public interface IDeveloperOriginalRootRegistrationReadAuthority
+{
+    // Finite native-only recheck under a separately held Home WRITE entry. It
+    // neither acquires permissions nor invokes any Home/Files asynchronous source.
+    void DemandOriginalRootFolderCommitCurrent(IDeveloperProjectOriginalPhysicalSelection samePhysical,
+        IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+        IDeveloperProjectOriginalExistingRootRead sameRoot, DeveloperProjectSetupRootIdentity expectedIdentity)
+        => throw new NotSupportedException("No exact root folder commit currentness is available.");
+
+    Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveOriginalRootRegistrationReadAsync(
+        IDeveloperProjectOriginalPhysicalSelection samePhysical,
+        IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+        IDeveloperProjectOriginalExistingRootRead sameRoot, CancellationToken token);
+}
+
+/// <summary>Only a known native count bound selects root-only review. This is neither
+/// a source capture nor any setup permission; all other legacy refusal reasons remain distinct.</summary>
+public enum DeveloperOriginalLegacyManifestLimitObservation { NotEstablished, FileCount, FolderCount, FileBytes, TotalBytes }
+
+public interface IDeveloperOriginalLegacyManifestLimitSource
+{
+    Task<DeveloperOriginalLegacyManifestLimitObservation> ObserveLegacyManifestCountLimitAsync(
+        IDeveloperProjectOriginalPhysicalSelection physical, IDeveloperProjectOriginalReadSelection logical,
+        IDeveloperProjectOriginalReadAdmission read, CancellationToken token);
+}

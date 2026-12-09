@@ -4,6 +4,23 @@ namespace HavenOS.Files.NativeHost;
 
 public sealed partial class FilesDeveloperOriginalSourceSelection
 {
+    /// <summary>Genuine unregistered metadata-only preflight; no capture is attempted.
+    /// Only native file/folder counts or sizes crossing a legacy capture bound can select root-only review.</summary>
+    public Task<DeveloperOriginalLegacyManifestLimitObservation> ObserveOriginalLegacyManifestCountLimitAsync(
+        IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+        CancellationToken token) => Start(async sources =>
+    {
+        var selection = Require(sameSelection);
+        if (selection.Registered is not null || _physical is not IDeveloperOriginalLegacyManifestLimitSource source)
+            return DeveloperOriginalLegacyManifestLimitObservation.NotEstablished;
+        await RevalidateBody(selection, selection.Workspace.Actor, sources, token).ConfigureAwait(false);
+        await sources.ObserveVoid(() => reads.ValidateOriginalAsync(selection, sameRead, token)).ConfigureAwait(false);
+        var result = await sources.Observe(() => source.ObserveLegacyManifestCountLimitAsync(selection.Root,
+            selection, sameRead, token)).ConfigureAwait(false);
+        await RevalidateBody(selection, selection.Workspace.Actor, sources, token).ConfigureAwait(false);
+        return result;
+    });
+
     /// <summary>Proves only the selected existing root beneath the actual configured Files root.
     /// Unregistered roots and active original READs only. This is intentionally not routed to
     /// project registration, the workbench, or any complete/captured-source consumer.</summary>

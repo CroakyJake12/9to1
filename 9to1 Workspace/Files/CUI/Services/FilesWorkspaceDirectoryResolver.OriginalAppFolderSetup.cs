@@ -59,11 +59,12 @@ public sealed partial class FilesWorkspaceDirectoryResolver
                 var existing = state.Bindings.Where(value => value.AccountId == Guid.Empty && value.ProfileId == profile &&
                     value.OwningAppId == candidate.OwningAppId).Take(2).ToArray();
                 if (existing.Length == 1 && existing[0] == candidate) return state;
-                if (existing.Length != 0 || state.Bindings.Any(value => value.FolderId == candidate.FolderId ||
+                if (existing.Length != 0 || ConflictsWithStagedRoot(state, candidate.FolderId, candidate.OwningAppId, candidate.DirectoryPath) ||
+                    state.Bindings.Any(value => value.FolderId == candidate.FolderId ||
                     string.Equals(value.DirectoryPath, candidate.DirectoryPath,
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
                     throw new OriginalAppBindingConflictException("A different app, folder or physical mapping already occupies this setup destination.");
-                return new([.. state.Bindings, candidate]);
+                return state with { Bindings = [.. state.Bindings, candidate] };
             }, async ct =>
             {
                 if (!File.Exists(_originalExecutionStatePath) || !ReferenceEquals(_profileProviders?.Invoke(profile.Value), originalProvider) ||

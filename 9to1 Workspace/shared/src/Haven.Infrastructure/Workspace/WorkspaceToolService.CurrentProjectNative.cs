@@ -65,13 +65,14 @@ public sealed partial class WorkspaceToolService
         }
         private sealed class Read(CurrentProjectNativeSource owner, Work work,
             IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor descriptor,
-            IDeveloperOriginalRegisteredProjectSelectionSource issuer) : IDeveloperOriginalCurrentProjectNativeRead
+            IDeveloperOriginalRegisteredProjectSelectionSource issuer, IDeveloperProjectOriginalReadAdmission admission) : IDeveloperOriginalCurrentProjectNativeRead
         {
             internal CurrentProjectNativeSource Owner => owner;
             internal Work Work => work;
             internal IDeveloperProjectOriginalReadSelection Selection => selection;
             internal IDeveloperOriginalRegisteredProjectDescriptor Descriptor => descriptor;
             internal IDeveloperOriginalRegisteredProjectSelectionSource Issuer => issuer;
+            internal IDeveloperProjectOriginalReadAdmission Admission => admission;
             internal Task? Close, NativeClose;
             internal readonly object NativeGate = new();
             internal bool Sealed, Published;
@@ -207,7 +208,7 @@ public sealed partial class WorkspaceToolService
                 callback => Invoke(work, () => { callback(); return true; }), task => Retain(work, task), token)).ConfigureAwait(false);
             await ObserveVoid(work, () => validateRead(selection, admission,
                 callback => Invoke(work, () => { callback(); return true; }), task => Retain(work, task), token)).ConfigureAwait(false);
-            var read = new Read(this, work, selection, descriptor, source);
+            var read = new Read(this, work, selection, descriptor, source, admission);
             lock (_gate) { if (_retiring || _reads.Count >= 128) throw new InvalidOperationException("Current project read custody is sealed or full."); _reads.Add(read); }
             Task<IDeveloperOriginalCurrentProjectNativeRead>? raw = null; var errors = new List<Exception>();
             try
@@ -464,6 +465,22 @@ public sealed partial class WorkspaceToolService
         private bool Owned(IDeveloperProjectOriginalReadSelection selection, Task actual, IDeveloperOriginalCurrentProjectNativeRead value)
             => value is Read read && ReferenceEquals(read.Owner, this) && _reads.Contains(read) &&
                 ReferenceEquals(read.Selection, selection) && ReferenceEquals(read.Work.Driver, actual);
+        public void DemandSameRegisteredDirectoryRoot(IDeveloperProjectOriginalReadSelection selection,
+            IDeveloperProjectOriginalReadAdmission admission, Task actual, IDeveloperOriginalCurrentProjectNativeRead value,
+            IDeveloperProjectOriginalExistingRootRead directoryRoot)
+        {
+            if (value is not Read read || !IsIssuedRegisteredOriginalRead(selection, actual, read) ||
+                !ReferenceEquals(read.Admission, admission) || directoryRoot is not IRegisteredDirectoryPhysicalRoot nativeRoot)
+                throw new UnauthorizedAccessException("Exact original directory and saved project READ witnesses are required.");
+            if (read.WindowsSid is not null)
+                throw new NotSupportedException("Registered metadata pages need the native Linux directory provider.");
+            Demand(read);
+            var actualRoot = nativeRoot.DemandHeldLinuxIdentity(selection, admission);
+            if (!actualRoot.IsDirectory || read.WorkingIdentity.MountId == 0 || actualRoot.MountId == 0 ||
+                !read.WorkingIdentity.SameFile(actualRoot))
+                throw new UnauthorizedAccessException("The saved project and metadata page hold different native directory identities.");
+        }
+
         public bool IsOwnedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection selection, Task actual, IDeveloperOriginalCurrentProjectNativeRead value)
         { lock (_gate) return Owned(selection, actual, value); }
         public bool IsIssuedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection selection, Task actual, IDeveloperOriginalCurrentProjectNativeRead value)

@@ -170,6 +170,10 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             {
                 var configuration = await files.GetConfigurationAsync(ct)
                     ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
+                if (manualAdapter.RetainedSetupId is null &&
+                    await FindOriginalRegisteredManualProjectAsync(workspaces, development, configuration.StoreId, root, ct)
+                        .ConfigureAwait(false) is { } registered)
+                    return registered;
                 if (!configuration.AppFolders.TryGetValue("write", out var writeFolder) || writeFolder.Value == Guid.Empty)
                     throw new InvalidOperationException("The configured Files root has no canonical write destination folder for a new manual project.");
                 return await manualAdapter.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value, root, ct);

@@ -113,7 +113,7 @@ public sealed class DeveloperManualSourceEditOwner(
         string relativePath, CancellationToken token, Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
-        await using var lease = await AcquireReadAsync(project, token, presentHumanRead).ConfigureAwait(false);
+        await using var lease = await AcquireReadAsync(project, token, presentHumanRead, relativePath).ConfigureAwait(false);
         var text = await capture.ReadOriginalCapturedFileTextAsync(lease.Capture, lease.ReadAdmission, relativePath, token).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The requested source file is not part of the genuine saved-project capture.", relativePath);
         return (text, Sha256(text));
@@ -146,7 +146,7 @@ public sealed class DeveloperManualSourceEditOwner(
         var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
-            var captured = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
+            var captured = await CaptureSaveSourceAsync(selection, readAdmission, relativePath, token).ConfigureAwait(false);
             if (reportConflict)
             {
                 var current = await capture.ReadOriginalCapturedFileTextAsync(captured, readAdmission, relativePath, token).ConfigureAwait(false)
@@ -283,7 +283,7 @@ public sealed class DeveloperManualSourceEditOwner(
     }
 
     private async Task<ReadLease> AcquireReadAsync(DeveloperResolvedProject project, CancellationToken token,
-        Func<string, CancellationToken, Task>? presentHumanRead = null)
+        Func<string, CancellationToken, Task>? presentHumanRead = null, string? selectedEditPath = null)
     {
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
@@ -291,7 +291,7 @@ public sealed class DeveloperManualSourceEditOwner(
         var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
-            var captureValue = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
+            var captureValue = await CaptureSaveSourceAsync(selection, readAdmission, selectedEditPath, token).ConfigureAwait(false);
             return new(selection, readAdmission, captureValue);
         }
         catch (Exception error)
@@ -301,6 +301,13 @@ public sealed class DeveloperManualSourceEditOwner(
             throw;
         }
     }
+
+    private Task<IDeveloperProjectOriginalExistingSourceCapture> CaptureSaveSourceAsync(
+        IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission read,
+        string? path, CancellationToken token) =>
+        path is not null && selections.SupportsOriginalSelectedEditFile(selection)
+            ? selections.CaptureOriginalSelectedEditFileAsync(selection, read, path, token)
+            : selections.CaptureOriginalAsync(selection, read, token);
 
     private Task<IDeveloperProjectOriginalReadAdmission> AcquireSaveReadAdmissionAsync(
         IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task>? presentHumanRead,

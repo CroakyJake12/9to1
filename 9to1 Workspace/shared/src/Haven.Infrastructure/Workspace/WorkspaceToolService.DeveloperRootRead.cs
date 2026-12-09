@@ -4,11 +4,18 @@ namespace Haven.Infrastructure;
 
 public sealed partial class WorkspaceToolService
 {
+    // Kernel-private brand: callers cannot manufacture a statx result or export it as a token.
+    private interface IRegisteredDirectoryPhysicalRoot
+    {
+        LinuxIdentity DemandHeldLinuxIdentity(IDeveloperProjectOriginalReadSelection logical,
+            IDeveloperProjectOriginalReadAdmission admission);
+    }
+
     private sealed partial class DeveloperCaptureSource
     {
         private sealed partial class RootRead(DeveloperCaptureSource owner, PhysicalSelection physical,
             IDeveloperProjectOriginalReadSelection logical, IDeveloperProjectOriginalReadAdmission admission)
-            : IDeveloperProjectOriginalExistingRootRead
+            : IDeveloperProjectOriginalExistingRootRead, IRegisteredDirectoryPhysicalRoot
         {
             private DeveloperCaptureSource Owner => owner;
             public PhysicalSelection Physical => physical;
@@ -19,6 +26,22 @@ public sealed partial class WorkspaceToolService
             // The witness is one-shot for this physical selection. Close joins the original
             // held descriptor's work, while Home READ lifetime remains owned by its caller.
             public ValueTask DisposeAsync() => new(owner.Close(physical));
+
+            LinuxIdentity IRegisteredDirectoryPhysicalRoot.DemandHeldLinuxIdentity(
+                IDeveloperProjectOriginalReadSelection sameLogical, IDeveloperProjectOriginalReadAdmission sameAdmission)
+            {
+                lock (owner._gate)
+                {
+                    if (owner._retiring || physical.Sealed || !owner._issued.Contains(physical) ||
+                        !ReferenceEquals(physical.RootReadWitness, this) || !ReferenceEquals(logical, sameLogical) ||
+                        !ReferenceEquals(admission, sameAdmission))
+                        throw new UnauthorizedAccessException("The exact directory READ root is not held.");
+                    if (physical.WindowsRoot is not null)
+                        throw new NotSupportedException("Registered metadata pages need the native Linux directory provider.");
+                    owner.DemandCurrent(physical);
+                    return ReadLinuxIdentity(physical.Project);
+                }
+            }
         }
 
         public Task<IDeveloperProjectOriginalExistingRootRead> CaptureOriginalRootReadAsync(

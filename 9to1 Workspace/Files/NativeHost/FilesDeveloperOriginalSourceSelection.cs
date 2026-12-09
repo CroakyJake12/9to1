@@ -197,8 +197,52 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         DemandRegisteredCaptureNative(selection, capture);
         return capture;
     });
+    private readonly HashSet<IDeveloperProjectOriginalSourceCapture> _selectedEditCaptures =
+        new(ReferenceEqualityComparer.Instance);
+
+    public bool SupportsOriginalSelectedEditFile(IDeveloperProjectOriginalReadSelection value) =>
+        OperatingSystem.IsLinux() && Require(value).Registered is not null &&
+        _physical is IDeveloperProjectSelectedEditCaptureSource;
+
+    public Task<IDeveloperProjectOriginalExistingSourceCapture> CaptureOriginalSelectedEditFileAsync(
+        IDeveloperProjectOriginalReadSelection value, IDeveloperProjectOriginalReadAdmission read,
+        string path, CancellationToken token) => Start<IDeveloperProjectOriginalExistingSourceCapture>(async sources =>
+        {
+            var selection = Require(value);
+            if (selection.Registered is null || _physical is not IDeveloperProjectSelectedEditCaptureSource files)
+                throw new UnauthorizedAccessException("The exact registered Files source is required for a selected-file save.");
+            await RevalidateBody(selection, selection.Workspace.Actor, sources, token).ConfigureAwait(false);
+            await sources.ObserveVoid(() => reads.ValidateOriginalAsync(selection, read, token)).ConfigureAwait(false);
+            var registered = await CaptureRegisteredWitnessAsync(selection, read, sources, token).ConfigureAwait(false)
+                ?? throw new UnauthorizedAccessException("The genuine native saved-project witness is missing.");
+            var capture = await sources.Observe(() => files.CaptureOriginalSelectedEditFileAsync(
+                selection.Root, selection, read, path, token)).ConfigureAwait(false);
+            if (!files.IsIssuedOriginalSelectedEditFile(capture, selection.Root, selection) ||
+                capture.OriginalExistingProjectRoot != selection.Root.OriginalProjectRoot)
+                throw new UnauthorizedAccessException("The native selected edit capture does not match the requested original.");
+            lock (_gate)
+            {
+                _captures.Add(capture, selection);
+                _registeredCaptures.Add(capture, registered);
+                _selectedEditCaptures.Add(capture);
+            }
+            await RevalidateBody(selection, selection.Workspace.Actor, sources, token).ConfigureAwait(false);
+            DemandRegisteredCaptureNative(selection, capture);
+            return capture;
+        });
+
+    private bool IsIssuedOriginalForEdit(IDeveloperProjectOriginalExistingSourceCapture capture)
+    {
+        if (IsIssuedOriginal(capture)) return true;
+        lock (_gate) return !_retiring && _selectedEditCaptures.Contains(capture) &&
+            _captures.TryGetValue(capture, out var selection) && IsIssuedOriginal(selection) &&
+            IsIssuedRegisteredCapture(selection, capture) &&
+            _physical is IDeveloperProjectSelectedEditCaptureSource files &&
+            files.IsIssuedOriginalSelectedEditFile(capture, selection.Root, selection);
+    }
+
     public bool IsIssuedOriginal(IDeveloperProjectOriginalSourceCapture capture)
-    { lock (_gate) return !_retiring && _captures.TryGetValue(capture, out var selection) && IsIssuedOriginal(selection) &&
+    { lock (_gate) return !_retiring && !_selectedEditCaptures.Contains(capture) && _captures.TryGetValue(capture, out var selection) && IsIssuedOriginal(selection) &&
         IsIssuedRegisteredCapture(selection, capture) && _physical.IsIssuedOriginalCapture(capture, selection.Root, selection); }
     public Task RevalidateOriginalAsync(IDeveloperProjectOriginalSourceCapture capture, AuthenticatedResourceActor actor, CancellationToken token)
         => Start(async sources =>
@@ -218,7 +262,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         IDeveloperProjectOriginalExistingSourceCapture capture, string projectRelativePath, string expectedSha256)
     {
         var selection = Require(value);
-        if (capture is null || !IsIssuedOriginal(capture) || capture.OriginalExistingProjectRoot != selection.Root.OriginalProjectRoot)
+        if (capture is null || !IsIssuedOriginalForEdit(capture) || capture.OriginalExistingProjectRoot != selection.Root.OriginalProjectRoot)
             throw new UnauthorizedAccessException("Original captured source required for an edit scope.");
         if (!IsHash(expectedSha256)) throw new ArgumentException("The expected current source SHA-256 is required.", nameof(expectedSha256));
         DemandCapturedFile(selection, capture, projectRelativePath);
@@ -359,7 +403,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             await RevalidateRegisteredCaptureAsync(selection, capture, sources, token).ConfigureAwait(false);
             await sources.ObserveVoid(() => _physical.RevalidateOriginalCaptureAsync(capture, token)).ConfigureAwait(false);
             DemandCapturedFile(selection, capture, projectRelativePath);
-            if (!IsIssuedOriginal(capture)) throw new UnauthorizedAccessException("Original captured source retired during edit revalidation.");
+            if (!IsIssuedOriginalForEdit(capture)) throw new UnauthorizedAccessException("Original captured source retired during edit revalidation.");
             if (!IsHash(expectedSha256)) throw new ArgumentException("The expected current source SHA-256 is required.", nameof(expectedSha256));
             return true;
         });
@@ -425,7 +469,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             // A completed prevalidation alone never freezes source/capture changes; these live probes
             // run immediately before the finite swap. No remembered boolean or private registry
             // membership alone can satisfy this.
-            if (!owner.IsIssuedOriginal(selection) || !owner.IsIssuedOriginal(capture))
+            if (!owner.IsIssuedOriginal(selection) || !owner.IsIssuedOriginalForEdit(capture))
                 throw new UnauthorizedAccessException("The SAME configured Files source/capture retired before the finite swap.");
             owner.DemandRegisteredCaptureNative(selection, capture);
             DemandCapturedFile(selection, capture, relativePath);
