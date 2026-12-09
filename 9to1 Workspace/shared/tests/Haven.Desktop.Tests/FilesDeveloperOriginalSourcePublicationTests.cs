@@ -320,6 +320,10 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(original, SHA256.HashData(await File.ReadAllBytesAsync(target, token)));
         var run = rig.Keep(write.ReviewAndApplyAsync(valid, content, review, (_, _) => Task.CompletedTask, token));
         var pending = await rig.ObservePendingAsync(run, HomeDeveloperLargeSourceWriteReview.Action);
+        Assert.Contains("large.txt", pending.Impact.ChangePreview);
+        Assert.Contains($"bytes {request.Offset + 1:N0}–{request.Offset + Encoding.UTF8.GetByteCount(before):N0}",
+            pending.Impact.ChangePreview);
+
         Assert.Equal(original, SHA256.HashData(await File.ReadAllBytesAsync(target, token)));
         if (outcome == "stale")
         {
