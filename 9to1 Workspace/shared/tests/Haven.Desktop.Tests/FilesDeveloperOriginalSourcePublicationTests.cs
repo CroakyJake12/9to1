@@ -323,17 +323,34 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             approveFolderStep ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
             cancellationToken: token)).Succeeded);
         var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
+        var expectedCheckpoint = checkpoint;
         if (approveFolderStep)
         {
             Assert.NotNull(approved);
-            await approved.DisposeAsync();
-            Assert.Equal(HomePermissionRequestState.Cancelled,
+            await using (approved)
+            {
+                expectedCheckpoint = await rig.Keep(scopedReview.RunApprovedOriginalFolderAsync(approved,
+                    rig.Home.StateStore, rig.Home.Profiles, token));
+            }
+            Assert.Equal(3L, expectedCheckpoint.Revision);
+            Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[0].State);
+            Assert.StartsWith("dev-original-root-folder:", expectedCheckpoint.Observations[0].OriginalReceiptReference);
+            Assert.All(expectedCheckpoint.Observations.Skip(1), state =>
+                Assert.Equal(DeveloperProjectSetupStepState.NotStarted, state.State));
+            Assert.Equal(HomePermissionRequestState.Succeeded,
                 (await rig.Home.Broker.GetAuthorizationAsync(requested.RequestId, token)).State);
         }
         else Assert.Null(approved);
+        var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
+        Assert.Equal(approveFolderStep, item.IsSuccess);
+        if (approveFolderStep)
+        {
+            Assert.Equal(ready.Intent.ProjectName, item.Value!.Name);
+            Assert.Equal(new HostedItemId(ready.Intent.OriginalDestinationFolderId), item.Value.ParentId);
+        }
         var afterDecision = Assert.IsType<DeveloperProjectSetupCheckpoint>(
             await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
-        Assert.Equal(JsonSerializer.Serialize(checkpoint), JsonSerializer.Serialize(afterDecision));
+        Assert.Equal(JsonSerializer.Serialize(expectedCheckpoint), JsonSerializer.Serialize(afterDecision));
         Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));

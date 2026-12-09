@@ -8,9 +8,11 @@ namespace HavenOS.Home.Core;
 /// <summary>Original owner admission for the first, and only the first, root-only Files
 /// folder operation. Register this resolver and policy only together with the owning
 /// step driver; ordinary Build composition does not install or advertise them.</summary>
-internal sealed class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSetupJournal journal,
+internal sealed partial class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSetupJournal journal,
     HomeResourceOperationBroker broker) : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
 {
+    private HomeDeveloperProjectSetupJournal Journal => journal;
+    private HomeResourceOperationBroker Broker => broker;
     internal const string Action = "dev.project.existing-root.record-folder";
     internal const string Kind = "dev.project.existing-root.folder-record";
     private readonly ConditionalWeakTable<HomeDeveloperProjectSetupJournal.RootOnlyReviewPreparation, Context> _issued = new();
@@ -105,21 +107,37 @@ internal sealed class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSe
     // The trusted first-step owner will hold this exact claim through its entry
     // and raw Files outcome. No general capability or operation delegate escapes.
     internal sealed class ApprovedFolderStep(HomeResourceOperationBroker broker,
-        HomeClaimedResourceAttestation attestation) : IAsyncDisposable
+        HomeClaimedResourceAttestation attestation, Context context) : IAsyncDisposable
     {
         private readonly object _gate = new();
         private Task? _close;
+        private bool _effectStarted;
+        internal Context OriginalContext { get; } = context;
+        internal HomeClaimedResourceAttestation Attestation { get; } = attestation;
+        internal void BeginEffect()
+        {
+            lock (_gate)
+            {
+                if (_close is not null || _effectStarted)
+                    throw new UnauthorizedAccessException("The approved folder effect was already attempted or closed.");
+                _effectStarted = true;
+            }
+        }
 
         // This source cannot attest a successful effect. Its only current close
         // records that no Files step started; it must never handle an uncertain write.
         public ValueTask DisposeAsync()
         {
-            lock (_gate) return new(_close ??= CloseWithoutEffectsAsync());
+            lock (_gate)
+            {
+                if (_effectStarted) return ValueTask.CompletedTask; // this driver alone records the terminal outcome
+                return new(_close ??= CloseWithoutEffectsAsync());
+            }
         }
 
         private async Task CloseWithoutEffectsAsync()
         {
-            var outcome = await broker.CompleteExecutionAsync(attestation.Capability,
+            var outcome = await broker.CompleteExecutionAsync(Attestation.Capability,
                 new(HomePermissionRequestState.Cancelled, "DEV_ROOT_FOLDER_NOT_STARTED",
                     "The approved root-folder step closed without any Files operation.", []),
                 CancellationToken.None).ConfigureAwait(false);
@@ -156,7 +174,7 @@ internal sealed class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSe
             if (claimed.Disposition != HomeResourceClaimDisposition.Claimed || claimed.Actor != actual.Actor ||
                 attested is null || attested.Actor != actual.Actor || attested.Policy != TryGet("dev", Action))
                 throw new UnauthorizedAccessException("The original Home approval was not individually and exactly claimed.");
-            return new ApprovedFolderStep(broker, attested);
+            return new ApprovedFolderStep(broker, attested, actual);
         }
         catch (Exception cause)
         {
