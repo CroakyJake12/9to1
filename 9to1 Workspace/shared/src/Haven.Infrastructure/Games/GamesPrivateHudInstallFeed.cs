@@ -54,8 +54,12 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
 
     internal static void DemandAllowedProjectRoot(string path)
     {
-        if (HasResource(FixtureTrustResource) && (!IsPrivateGenericFixture || !IsFixtureRoot(path)))
-            throw new UnauthorizedAccessException("The private HUD fixture can only use its disposable test directory.");
+        if (!HasResource(FixtureTrustResource)) return;
+        var home = Environment.GetEnvironmentVariable("HOME");
+        if (!IsPrivateGenericFixture || home is null || !IsFixtureRoot(path)
+            || !Path.GetFullPath(path).StartsWith(Path.GetFullPath(Path.Combine(home, "Documents", "9to1"))
+                + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("The private HUD fixture can only use its own disposable test workspace.");
     }
 
     internal static string PreparedProjectSha(bool usePrivateCanary) => usePrivateCanary

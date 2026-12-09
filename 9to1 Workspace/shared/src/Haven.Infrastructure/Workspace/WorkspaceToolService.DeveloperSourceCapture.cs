@@ -831,6 +831,13 @@ public sealed partial class WorkspaceToolService
                                 Fingerprint(actual), preserved);
                         }
                     }, token).ConfigureAwait(false);
+                    // A compiled fixture resource and its newly created desktop
+                    // profile are both mandatory for this actual native crash
+                    // proof. A normal distribution cannot enter this branch.
+                    if (GamesPrivateHudInstallFeed.IsPrivateGenericFixture && permit.Index is 2 or 3
+                        && Environment.GetEnvironmentVariable("HAVEN_GAMES_PRIVATE_HUD_FAULT_AFTER_EFFECT")
+                            == permit.Index.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        Environment.Exit(75);
                     return receipt;
 
                     void DemandBefore()
