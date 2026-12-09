@@ -93,15 +93,19 @@ public sealed partial class HomeDeveloperProjectSetupJournal
         if (intent.Mode != DeveloperProjectSetupMode.RegisterExistingRootOnly)
             throw new UnauthorizedAccessException("Only the original root-only setup may enter this journal path.");
 
-        // Reserve before entering the original write, even if the write later returns an
-        // uncertain result. Across journal lifetimes the original record ID is reserved
-        // by create-only storage and can only be inspected, never re-prepared.
-        lock (_gate)
-            if (!_rootOnlyDurableAttempts.Add(intent.SetupId))
-                throw new InvalidOperationException("This root setup was already recorded or attempted. Inspect the same setup ID.");
-
         await Await(original, () => review.ValidateOriginalAsync(enclosingOriginal, binding, token)).ConfigureAwait(false);
         await RequireActorAsync(original, intent.OriginalActor, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+
+        // Only the exact validated enclosing original can reserve a write. Keep the
+        // reservation on an uncertain outcome. Across journal lifetimes the original
+        // record ID is reserved by create-only storage, never re-prepared.
+        lock (_gate)
+        {
+            DemandIssuedRootOnlyPreparation(preparation);
+            if (!_rootOnlyDurableAttempts.Add(intent.SetupId))
+                throw new InvalidOperationException("This root setup was already recorded or attempted. Inspect the same setup ID.");
+        }
         var id = RecordId(intent.OriginalActor, intent.SetupId);
         var checkpoint = new DeveloperProjectSetupCheckpoint(intent, 1, intent.Steps.Select(step =>
             new DeveloperProjectSetupStepObservation(step.StepId, DeveloperProjectSetupStepState.NotStarted,
