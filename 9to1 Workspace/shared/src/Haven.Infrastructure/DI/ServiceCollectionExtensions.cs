@@ -313,10 +313,26 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<Dulche.Runtime.IInferenceRuntimeObservationSource>(provider => provider.GetRequiredService<LlamaCppRuntimeObservationSource>());
         services.TryAddSingleton<IManagedOriginalRequestRuntimeObservationSource>(provider => provider.GetRequiredService<LlamaCppRuntimeObservationSource>());
         services.TryAddSingleton<IStrataOriginalRequestObservationSource>(provider => provider.GetRequiredService<StrataRuntimeObservationSource>());
-        services.TryAddSingleton<ManagedDulcheInferenceComposition>(provider => new ManagedDulcheInferenceComposition(
-            provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
-            provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
-            provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>()));
+        services.TryAddSingleton<ManagedDulcheInferenceComposition>(provider =>
+        {
+            // Basalt registers only when the host composed the genuine verified-installation
+            // source + enabled candidate profile (AddHavenApprovedDeveloperBasaltArtifacts).
+            // Without them all three stay null and Basalt remains inactive, fail-closed.
+            if (provider.GetService<IBasaltVerifiedInstallationSource>() is null)
+                return new ManagedDulcheInferenceComposition(
+                    provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
+                    provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
+                    provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>());
+            var profile = provider.GetService<Dulche.Runtime.BasaltCandidateProfile>()
+                ?? throw new InvalidOperationException("A Basalt verified installation source is composed without its candidate profile; register via AddHavenApprovedDeveloperBasaltArtifacts.");
+            return new ManagedDulcheInferenceComposition(
+                provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalBasaltModelSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalBasaltWorkerSource>(),
+                profile);
+        });
         services.TryAddSingleton<IManagedDulcheInferenceCompositionSource>(provider => provider.GetRequiredService<ManagedDulcheInferenceComposition>());
         services.TryAddSingleton<Dulche.Runtime.ConfiguredInferenceEnginePreferences>();
         services.TryAddSingleton<Dulche.Runtime.IInferenceEnginePreferenceSource>(provider => provider.GetRequiredService<Dulche.Runtime.ConfiguredInferenceEnginePreferences>());

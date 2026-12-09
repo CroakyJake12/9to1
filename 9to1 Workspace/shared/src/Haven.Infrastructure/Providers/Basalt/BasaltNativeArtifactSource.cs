@@ -169,7 +169,8 @@ public sealed class BasaltNativeArtifactSource : IOriginalBasaltModelSource, IOr
 
     private sealed record InstallationCapture(ModelIdentity Model, string ServerRoot, StrataInstalledFile ServerFile,
         string PackRoot, StrataInstalledFile PackFile, InferenceModelRequirements Requirements,
-        Uri LoopbackBaseAddress, InferenceEngineSupport? BuildSupport, long? KvBytesPerToken, int[] Devices);
+        Uri LoopbackBaseAddress, InferenceEngineSupport? BuildSupport, long? KvBytesPerToken, int[] Devices,
+        string? ServePythonPath);
 
     private static InstallationCapture Capture(BasaltVerifiedInstallationLease installation)
     {
@@ -195,7 +196,8 @@ public sealed class BasaltNativeArtifactSource : IOriginalBasaltModelSource, IOr
                 NativeRegistrations = support.NativeRegistrations?.ToFrozenSet(StringComparer.Ordinal)
             },
             installation.OriginalKvBytesPerToken,
-            installation.OriginalCudaDeviceIndices.ToArray());
+            installation.OriginalCudaDeviceIndices.ToArray(),
+            installation.OriginalServePythonPath);
     }
 
     // Worker + model for one attempt share ONE original attempt pin (the pin lease is
@@ -380,7 +382,10 @@ public sealed class BasaltNativeArtifactSource : IOriginalBasaltModelSource, IOr
         public override BasaltBundledServer OriginalServer => new(
             _held.FullPath, _held.Expected.Sha256, _held.Capture.LoopbackBaseAddress,
             InterpreterPath: null,
-            EnvironmentPassthrough: ["PATH", "LD_LIBRARY_PATH"]);
+            EnvironmentPassthrough: ["PATH", "LD_LIBRARY_PATH"],
+            ExplicitEnvironment: _held.Capture.ServePythonPath is { } pythonPath && !string.IsNullOrWhiteSpace(pythonPath)
+                ? new Dictionary<string, string> { ["PYTHONPATH"] = pythonPath }
+                : null);
         public override void DemandCurrentOriginalBinding() => _held.Demand();
         public override ValueTask DisposeAsync() => new(_held.CloseOriginalAsync());
     }

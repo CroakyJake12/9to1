@@ -332,6 +332,10 @@ public sealed class BasaltServerWorker : IBasaltNativeWorker, IOriginalInference
                     ["model"] = _model.OriginalPackFilePath,
                     ["alias"] = Model.Model.ModelId,
                     ["gpu"] = string.Join(",", _model.ActualCudaDeviceIndices),
+                    // Qualified candidate precision/placement (never lowered for speed):
+                    // int8 KV and the RAM-resident ple table, as calibrated.
+                    ["kv"] = "int8",
+                    ["ple-io"] = "ram",
                     ["max-context"] = Model.ContextTokens,
                     ["max-running"] = Plan.Slots
                 }
@@ -373,6 +377,12 @@ public sealed class BasaltServerWorker : IBasaltNativeWorker, IOriginalInference
             var value = Environment.GetEnvironmentVariable(name);
             if (!string.IsNullOrEmpty(value)) start.Environment[name] = value;
         }
+        // Producer-observed explicit environment (e.g. the donor serve
+        // PYTHONPATH carrying its pinned packages) wins over passthrough.
+        if (bundled.ExplicitEnvironment is not null)
+            foreach (var (name, value) in bundled.ExplicitEnvironment)
+                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrEmpty(value))
+                    start.Environment[name] = value;
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         _process = process;
         if (!process.Start()) throw new InvalidOperationException("The actual bundled Basalt server did not start.");

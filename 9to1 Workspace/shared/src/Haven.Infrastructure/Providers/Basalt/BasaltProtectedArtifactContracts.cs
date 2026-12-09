@@ -28,6 +28,10 @@ public abstract class BasaltVerifiedInstallationLease : IAsyncDisposable
     /// <summary>Producer-measured KV bytes/token for this exact pack/build; null stays at the
     /// conservative single-slot plan (never invented from a model name).</summary>
     public virtual long? OriginalKvBytesPerToken => null;
+    /// <summary>Site-packages directory carrying the donor's pinned serving packages for the
+    /// python launcher the server binary execs; null when the producer observes none (the
+    /// worker then inherits only its cleared-environment passthrough).</summary>
+    public virtual string? OriginalServePythonPath => null;
     public abstract IReadOnlyList<int> OriginalCudaDeviceIndices { get; }
     public abstract void DemandCurrentOriginalInstallation();
     public abstract ValueTask DisposeAsync();

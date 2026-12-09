@@ -42,14 +42,13 @@ public sealed class ManagedDulcheInferenceComposition : IManagedDulcheInferenceC
         // are all composed together. Partial composition is a configuration error, never a
         // silent half-registration.
         //
-        // QUALIFICATION UPDATE (2026-12-09, private/dulche-basalt-qualification-20261209):
-        // BasaltNativeArtifactSource now exists (Providers/Basalt/) mirroring
-        // StrataNativeArtifactSource custody over an IBasaltVerifiedInstallationSource, and is
-        // registered in DI. It still fails closed with BASALT_VERIFIED_INSTALLATION_SOURCE_REQUIRED
-        // until the host composes a genuine verified-installation issuer (Home-approved or
-        // system-installed) plus an enabled pinned BasaltCandidateProfile here. That remaining
-        // host composition is deliberately still NOT wired: this qualification branch must not
-        // activate Basalt in the live managed runtime on donor-only evidence. A
+        // INTEGRATION UPDATE (2026-12-09): the genuine verified-installation issuer now
+        // exists (HomeApprovedBasaltDeveloperArtifactSource, Providers/Basalt/) mirroring
+        // Strata custody, with AddHavenApprovedDeveloperBasaltArtifacts composing it plus
+        // the enabled pinned BasaltCandidateProfile. DI passes all three only when that
+        // registration happened; until then BasaltNativeArtifactSource still fails closed
+        // with BASALT_VERIFIED_INSTALLATION_SOURCE_REQUIRED and this composition receives
+        // nulls, so Basalt stays inactive in hosts that did not opt in. A
         // filesystem-scanning "artifact source" remains refused (a path is not permission).
         if((basaltModels is null)!=(basaltBinaries is null)) throw new ArgumentException("The actual Basalt binary and model sources must be composed together.");
         if(basaltModels is not null && basaltProfile is null) throw new ArgumentException("Basalt sources require an explicit candidate profile.");

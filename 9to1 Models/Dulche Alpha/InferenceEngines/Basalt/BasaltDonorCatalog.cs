@@ -181,7 +181,8 @@ public abstract class BasaltOriginalModelLease : IAsyncDisposable
 /// for script launchers, and the names of environment variables the producer explicitly
 /// allows through (for example PATH / LD_LIBRARY_PATH on the qualification host).</summary>
 public sealed record BasaltBundledServer(string ExecutablePath, string ExpectedSha256, Uri BaseAddress,
-    string? InterpreterPath = null, IReadOnlyList<string>? EnvironmentPassthrough = null);
+    string? InterpreterPath = null, IReadOnlyList<string>? EnvironmentPassthrough = null,
+    IReadOnlyDictionary<string, string>? ExplicitEnvironment = null);
 
 /// <summary>Held protected installed Basalt server. Expected hashes alone do not establish
 /// execution trust; the actual source must preserve the original binding until whole close.</summary>
