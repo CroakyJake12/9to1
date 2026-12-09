@@ -66,6 +66,16 @@ public sealed partial class FilesDeveloperImportGuardTests
             [new(rig.Parent.Id, rig.Parent.CurrentRevisionId)], rig.Guard(true), TestContext.Current.CancellationToken);
         Assert.Equal(FilesErrorCode.InvalidState, second.Error!.Code);
         Assert.Equal(item.Value, (await rig.Drive.GetAsync(operation.ItemId, TestContext.Current.CancellationToken)).Value);
+
+        var changed = await rig.Drive.MutateAsync(operation with
+        {
+            Id = new(Guid.NewGuid()), Operation = "Rename", DestinationParentId = null,
+            BaseRevisionId = item.Value.CurrentRevisionId
+        }, "new name", token);
+        Assert.True(changed.IsSuccess);
+        await Assert.ThrowsAsync<InvalidDataException>(() => rig.Drive.VerifyOriginalDeveloperFolderCommitAsync(
+            actual, first, invoke => invoke(), raw.Add, token));
+        Assert.Equal("new name", (await rig.Drive.GetAsync(operation.ItemId, token)).Value!.Name);
     }
 
     [Fact]
