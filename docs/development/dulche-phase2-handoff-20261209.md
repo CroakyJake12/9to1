@@ -231,3 +231,16 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - Python `test_agent_concurrency` + `test_agent_concurrency_admission`:
   **12 passed** — including preview requested-vs-confirmed, impossible-floor
   refusal reported without loading, and legacy-profile preview.
+
+## Follow-up verification (roster factory)
+
+- `ChatSpaceCollaborativeRoster` mapping tests (`Haven.Desktop.Tests` filtered
+  `ChatSpaceCollaborativeRoster`): **4 passed** — enabled/non-archived
+  Assistants only (Specialists/disabled/archived excluded), stable
+  `namespace:definition` participant ids, per-assistant private memory scopes,
+  instruction fallback (instructions -> purpose -> description), async factory
+  resolving through the canonical bridge at send time, empty eligible set -> null.
+- `ChatSpacePageAcceptanceTests` (4 tests) fail in this worktree with
+  `CUIR053 Invalid CUI CellGap` **both with and without** the new
+  "Send to team" button (verified by temporary removal) — pre-existing scene
+  load failure unrelated to phase-2 wiring; recorded here, not hidden.

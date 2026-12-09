@@ -28,7 +28,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     INotifyPropertyChanged, IDisposable, IAsyncDisposable
 {
     private readonly ChatSpaceController _controller;
-    private readonly Func<Guid, CollaborativeConversation?>? _collaborativeRoster;
+    private readonly Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? _collaborativeRoster;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -44,7 +44,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public ChatSpacePage(IChatSpaceBackend backend, ICuiSceneReadiness readiness, Guid? conversationId = null, IPlatformShellService? clipboard = null,
         Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
-        Func<Guid, CollaborativeConversation?>? collaborativeRoster = null)
+        Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? collaborativeRoster = null)
     {
         _collaborativeRoster = collaborativeRoster;
         _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver);
@@ -251,7 +251,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 break;
             case "chat.send-collaborative":
                 {
-                    var collaboration = ResolveCollaborativeRoster(parameter);
+                    var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
                     IReadOnlyList<string>? directed = parameter is string text && text.Trim().Length > 0
                         ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         : null;
@@ -307,13 +307,14 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     /// <summary>Resolves the team roster for a collaborative send: an explicitly supplied
     /// conversation wins, otherwise the injected roster factory builds one for the open
     /// conversation. No factory configured is an explicit failure, never a silent ordinary send.</summary>
-    private CollaborativeConversation ResolveCollaborativeRoster(object? parameter)
+    private async Task<CollaborativeConversation> ResolveCollaborativeRosterAsync(object? parameter, CancellationToken token)
     {
         if (parameter is CollaborativeConversation supplied) return supplied;
         var conversationId = _controller.State.Conversation?.Id
             ?? throw new InvalidOperationException("Open a conversation before sending to a team.");
-        return _collaborativeRoster?.Invoke(conversationId)
-            ?? throw new InvalidOperationException("No collaborative team roster is configured for this Chat Space.");
+        var roster = _collaborativeRoster is null ? null : await _collaborativeRoster(conversationId, token).ConfigureAwait(false);
+        return roster ?? throw new InvalidOperationException(
+            "No collaborative team roster is available for this conversation (no roster factory configured, or no enabled Assistants).");
     }
 
     private string? ResolveModelName(object? parameter)

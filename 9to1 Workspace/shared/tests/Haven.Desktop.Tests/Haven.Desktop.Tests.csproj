@@ -132,6 +132,7 @@
     <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs;NewChatModelPresentationTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />
+    <Compile Include="ChatSpaceCollaborativeRosterTests.cs" />
     <Compile Include="ChatAddMenuNativePopupTests.cs;ChatThemeAdaptationTests.cs;GoPageResponsiveTests.cs" />
     <Compile Include="ChatAddMenuAtlasTests.cs;ChatAddMenuSearchTests.cs" />
     <Compile Include="ChatAddMenuComposerQueryTests.cs;ChatBranchReviewTests.cs;ChatMessageActionThreadTests.cs" />

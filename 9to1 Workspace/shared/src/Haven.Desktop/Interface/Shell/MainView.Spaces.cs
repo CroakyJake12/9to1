@@ -191,9 +191,15 @@ public sealed partial class MainView
             _conversationSafety);
 
         DemandCanonicalPageAcquisition();
+        // Collaborative roster: built at send time from the canonical Assistants catalogue
+        // when the bridge is composed in DI. It is not registered globally today (the bridge
+        // lives inside the Assistants App/Den composition), so this stays null — and the page
+        // fails explicitly — until that composition exposes it here.
+        var collaborativeBridge = services?.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
         var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
             clipboard: services?.GetService<IPlatformShellService>(),
-            avatarResolver: role => ResolveChatSpaceAvatar(role));
+            avatarResolver: role => ResolveChatSpaceAvatar(role),
+            collaborativeRoster: collaborativeBridge is null ? null : ChatSpaceCollaborativeRoster.Factory(collaborativeBridge));
         // A fresh page per open is not reachable from a shell field, so it must join the retained
         // cohort or its retirement would never be joined and the native CUI host would leak.
         RetainOriginalCanonicalPage(page);
