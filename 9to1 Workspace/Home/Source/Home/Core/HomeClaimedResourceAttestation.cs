@@ -13,13 +13,14 @@ public sealed class HomeClaimedResourceAttestation
 {
     internal HomeClaimedResourceAttestation(HomeResourceOperationBroker issuer,
         HomeResourceExecutionCapability capability, AuthenticatedResourceActor actor,
-        HomePermissionRequestSubmission submission, HomePermissionActionPolicy policy)
-    { Issuer = issuer; Capability = capability; Actor = actor; Submission = submission; Policy = policy; }
+        HomePermissionRequestSubmission submission, HomePermissionActionPolicy policy, IOriginalCanonicalWriteContext? originalWriteContext)
+    { Issuer = issuer; Capability = capability; Actor = actor; Submission = submission; Policy = policy; OriginalWriteContext = originalWriteContext; }
     internal HomeResourceOperationBroker Issuer { get; }
     internal HomeResourceExecutionCapability Capability { get; }
     internal AuthenticatedResourceActor Actor { get; }
     internal HomePermissionRequestSubmission Submission { get; }
     internal HomePermissionActionPolicy Policy { get; }
+    internal IOriginalCanonicalWriteContext? OriginalWriteContext { get; }
 }
 
 public sealed partial class HomeResourceOperationBroker
@@ -41,7 +42,7 @@ public sealed partial class HomeResourceOperationBroker
         if (!MatchesClaimedOriginal(binding, request) || !request.Policy.RequiresPerActionApproval ||
             request.AppliedGrantId is not null || request.AppliedTrustLevel != PermissionTrustLevel.Session) return;
         _claimedAttestations.Add(capability, new(this, capability, binding.Actor,
-            binding.OriginalSubmission!, binding.OriginalPolicy!));
+            binding.OriginalSubmission!, binding.OriginalPolicy!, binding.OriginalWriteContext));
     }
     /// <summary>No reads or admission. Returns only this issuer's exact retained already-claimed handle.
     /// Missing original full intent or an owner outcome already retained denies the final mutation fence.</summary>
@@ -51,6 +52,16 @@ public sealed partial class HomeResourceOperationBroker
         return originalCapability.IsUncompletedClaim(this) && _claimedAttestations.TryGetValue(originalCapability, out var actual)
             ? actual : null;
     }
+    internal async Task<bool> RevalidateClaimedOriginalWriteObservationAsync(HomeClaimedResourceAttestation attestation,
+        IOriginalCanonicalWriteContext expected, CancellationToken token)
+    {
+        if (!ReferenceEquals(attestation.OriginalWriteContext, expected)
+            || !ReferenceEquals(CaptureClaimedAttestation(attestation.Capability), attestation)) return false;
+        var current = await resources.AuthorizeOriginalWriteForActorAsync(attestation.Actor, expected,
+            attestation.Submission.Scope.ActionName, attestation.Capability.Scopes, token).ConfigureAwait(false);
+        return current == attestation.Actor && ReferenceEquals(CaptureClaimedAttestation(attestation.Capability), attestation);
+    }
+
     /// <summary>Optional local final fence for one/two actual individual claimed resource operations.
     /// It is not owner mutation permission. SQL callers must acquire SQL first, validate their private
     /// owner admissions outside this lease, and release before any Home audit.</summary>

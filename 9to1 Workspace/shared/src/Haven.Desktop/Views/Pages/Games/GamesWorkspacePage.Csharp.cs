@@ -17,7 +17,7 @@ internal sealed partial class GamesWorkspacePage
     /// readable diagnostic and the engine is never started against a stale or
     /// missing assembly.
     /// </summary>
-    private async Task PrepareCsharpGameplayAsync(CancellationToken token)
+    private async Task PrepareCsharpGameplayAsync(CancellationToken token, GamesSavedHudPlayCapture? savedHud = null)
     {
         var project = Project();
         if (!GamesCsharpGameplay.IsGameplayProject(project)) return;
@@ -43,7 +43,7 @@ internal sealed partial class GamesWorkspacePage
         var generation = _runGeneration;
         using var progress = new CoalescedRunProgress(value =>
         { if (!_disposed && _receivingRunOutput && generation == _runGeneration) Input("output").Text = value; });
-        var result = await _builds.BuildAsync(dotnet, project.Root, selection.RelativePath, engine, progress, token);
+        var result = await _builds.BuildAsync(dotnet, project.Root, selection.RelativePath, engine, progress, token, savedHud);
         PresentCsharpBuild(selection.RelativePath, result);
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
