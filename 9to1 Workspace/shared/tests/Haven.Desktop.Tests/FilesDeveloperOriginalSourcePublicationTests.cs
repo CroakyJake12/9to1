@@ -402,12 +402,29 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             error.StackTrace?.Contains("DemandLinuxDescriptorPath", StringComparison.Ordinal) == true;
     }
 
-    private static string[] FixtureDescriptorTargets(Rig rig) =>
-        Directory.EnumerateFileSystemEntries("/proc/self/fd")
+    private static string[] FixtureDescriptorTargets(Rig rig)
+    {
+        // The actual native witnesses retain project/scan, configured Files root,
+        // metadata directory/document and the registered state file. Do not compare
+        // transient Home broker database descriptors when its durable audit updates.
+        var files = rig.FilesRoot;
+        var project = rig.ProjectRoot;
+        var metadata = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
+        var document = rig.SavedMetadataPath;
+        var registration = rig.SavedRegistryPath;
+        return Directory.EnumerateFileSystemEntries("/proc/self/fd")
             .Select(descriptor => new FileInfo(descriptor).LinkTarget)
             .OfType<string>()
-            .Where(target => target == rig.FixtureDirectory || target.StartsWith(rig.FixtureDirectory + "/", StringComparison.Ordinal))
+            .Where(target =>
+            {
+                // Classify even a deleted descriptor as a witness; retain its literal
+                // target in the comparison so deletion cannot be mistaken for close.
+                var path = target.EndsWith(" (deleted)", StringComparison.Ordinal) ? target[..^10] : target;
+                return path == files || path == project || path.StartsWith(project + "/", StringComparison.Ordinal) ||
+                    path == metadata || path == document || path == registration;
+            })
             .Order(StringComparer.Ordinal).ToArray();
+    }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Registered_directory_refuses_generic_Read_without_consuming_legacy_source_capture()
@@ -2058,7 +2075,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         private string? _savedRegistryPath;
         internal string ProjectRoot = null!;
         internal bool PreserveStorage;
-        internal string FixtureDirectory => _root;
+        internal string FilesRoot => _workspace.Configuration.RootDirectory;
         internal string TargetPath => Path.Combine(ProjectRoot, Target);
         internal string SeedPath => Path.Combine(ProjectRoot, "seed.txt");
         internal Guid FilesStoreId => _workspace.Configuration.StoreId;
