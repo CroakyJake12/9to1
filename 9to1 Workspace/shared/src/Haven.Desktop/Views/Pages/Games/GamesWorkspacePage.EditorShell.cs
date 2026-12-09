@@ -494,6 +494,50 @@ internal sealed partial class GamesWorkspacePage
         Label("status", "Duplicated the saved scene to " + copy.RelativePath + ". The original is unchanged.");
     }
 
+    private sealed record ProjectAssetCopyRequest(GodotProjectSnapshot Project, GodotProjectFile File, long Revision);
+
+    private ProjectAssetCopyRequest? CaptureProjectAssetCopy()
+    {
+        var path = _contentsBrowser?.SelectedPath;
+        return _project is { Truncated: false } project && path is not null && !HasDirtySource
+            && !IsPreview && _workspace is IGodotProjectAssetCopy copier
+            && project.Files.FirstOrDefault(file => file.RelativePath == path) is { } file
+            && copier.CanCopyAsset(file) ? new(project, file, _sourceRevision) : null;
+    }
+
+    private async Task CopyProjectAssetAsync(ProjectAssetCopyRequest? captured, CancellationToken token)
+    {
+        if (captured is null || _workspace is not IGodotProjectAssetCopy copier)
+            throw new InvalidOperationException("Select a supported asset in Manage Game Contents.");
+        void DemandCurrentSelection()
+        {
+            token.ThrowIfCancellationRequested();
+            if (_disposed || _retiring || IsPreview || HasDirtySource || !ReferenceEquals(_project, captured.Project)
+                || _sourceRevision != captured.Revision || _contentsBrowser?.SelectedPath != captured.File.RelativePath)
+                throw new InvalidOperationException("The selected file or project changed. Nothing was copied.");
+        }
+        DemandCurrentSelection();
+        await using var operation = copier.OpenAssetCopy(captured.Project.Root, captured.File, token);
+        var suffix = Path.GetExtension(captured.File.RelativePath);
+        var example = Path.GetFileNameWithoutExtension(captured.File.RelativePath) + " Copy";
+        var name = await PromptSceneNameAsync("Copy file", "New file name", "Copy", example, token);
+        if (name is null) return;
+        DemandCurrentSelection();
+        if (name.Length == 0 || name is "." or ".." || name.Any(character => char.IsControl(character)
+                || character is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'))
+            throw new InvalidDataException("Enter a new filename, not a folder or path.");
+        var filename = name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name : name + suffix;
+        var copy = await operation.CopyAsync(filename, token);
+        _signalListingChange?.Invoke(captured.Project.Root);
+        try { await RefreshFilesAsync(token); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
+        {
+            if (!_disposed) Label("status", "File copied to " + copy.RelativePath + ". Refresh Contents to see it.");
+            return;
+        }
+        Label("status", "Copied the file to " + copy.RelativePath + ". The original is unchanged.");
+    }
+
     /// <summary>Shared browser commands use the current real Contents selection.</summary>
     private void AttachContentsContextMenu(SelectingItemsControl list)
     {
@@ -550,12 +594,14 @@ internal sealed partial class GamesWorkspacePage
         rename.Click += async (_, _) => await ActAsync("contents-rename");
         var duplicateScene = new HavenMenuItem { Header = "Duplicate saved scene…", Icon = GamesMenuIcon("duplicate", list), IsVisible = false };
         duplicateScene.Click += async (_, _) => await ActAsync("copy-saved-scene");
+        var copyAsset = new HavenMenuItem { Header = "Copy file…", Icon = GamesMenuIcon("copy", list), IsVisible = false };
+        copyAsset.Click += async (_, _) => await ActAsync("copy-project-asset");
         var move = new HavenMenuItem
         { Header = "Move to folder…", Icon = GamesMenuIcon("move", list) };
         move.Click += async (_, _) => await ActAsync("contents-move");
         menu.ItemsSource = new Control[]
         {
-            open, mainLevel, new Separator(), rename, move, duplicateScene, new Separator(), importFiles, create, new Separator(),
+            open, mainLevel, new Separator(), rename, move, duplicateScene, copyAsset, new Separator(), importFiles, create, new Separator(),
             copy, copyAbsolute, reveal
         };
         CompactMenu(menu);
@@ -587,6 +633,7 @@ internal sealed partial class GamesWorkspacePage
             rename.IsVisible = selected; move.IsVisible = selected;
             rename.IsEnabled = relocatable; move.IsEnabled = relocatable;
             duplicateScene.IsEnabled = duplicateScene.IsVisible = writable && CaptureSavedSceneCopy() is not null;
+            copyAsset.IsEnabled = copyAsset.IsVisible = writable && CaptureProjectAssetCopy() is not null;
             newScene.IsEnabled = _initialized && !_busy && !_loadingProject && !_retiring
                 && _project is not null && !HasDirtySource;
         };

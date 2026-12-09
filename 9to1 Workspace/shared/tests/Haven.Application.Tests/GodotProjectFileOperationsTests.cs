@@ -68,6 +68,32 @@ public sealed class GodotProjectFileOperationsTests
     }
 
     [Fact]
+    public async Task Linux_asset_copy_refuses_swapped_source_and_overwrite()
+    {
+        if (!IsLinux) return;
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var source = Path.Combine(rig.Project, "Sprite.png");
+        File.WriteAllBytes(source, [0, 1, 2, 3, 255]);
+        var row = Assert.Single((await rig.Workspace.OpenAsync(rig.Project, token)).Files,
+            file => file.RelativePath == "Sprite.png");
+        await using var first = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        var copy = await first.CopyAsync("Sprite copy.png", token);
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(Path.Combine(rig.Project, copy.RelativePath)));
+        await using var collision = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        await Assert.ThrowsAsync<IOException>(() => collision.CopyAsync(copy.RelativePath, token));
+        await using var stale = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        File.Move(source, source + ".before");
+        File.WriteAllBytes(source, [255, 2, 1, 0, 3]);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => stale.CopyAsync("Stale.png", token));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "Stale.png")));
+        File.Delete(source);
+        File.CreateSymbolicLink(source, source + ".before");
+        Assert.Throws<IOException>(() => rig.Workspace.OpenAssetCopy(rig.Project, row, token));
+        rig.AssertNoTemporaryFiles();
+    }
+
+    [Fact]
     public async Task Import_copies_exact_asset_bytes_and_never_replaces_a_collision_or_original()
     {
         using var rig = new Rig();

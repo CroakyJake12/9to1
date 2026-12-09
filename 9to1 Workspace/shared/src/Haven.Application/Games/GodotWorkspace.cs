@@ -38,6 +38,18 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
+/// <summary>A bounded one-shot copy of an existing, selected regular project asset.</summary>
+public interface IGodotProjectAssetCopySession : IAsyncDisposable
+{
+    Task<GodotProjectFile> CopyAsync(string newFileName, CancellationToken token = default);
+}
+
+public interface IGodotProjectAssetCopy
+{
+    bool CanCopyAsset(GodotProjectFile file);
+    IGodotProjectAssetCopySession OpenAssetCopy(string root, GodotProjectFile file, CancellationToken token = default);
+}
+
 /// <summary>Copies one saved text scene alongside the original, without overwriting or moving it.</summary>
 public interface IGodotProjectSceneCopy
 {

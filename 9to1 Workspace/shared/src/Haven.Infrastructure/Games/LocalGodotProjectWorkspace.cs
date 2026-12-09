@@ -2,12 +2,14 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Haven.Application.Games;
+using Haven.Infrastructure.Native.Linux;
+using Microsoft.Win32.SafeHandles;
 
 namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectSceneCopy, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectSceneCopy, IGodotProjectAssetCopy, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -143,6 +145,80 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
         {
             try { if (temporary is not null) File.Delete(temporary); }
             finally { Writes.Release(); }
+        }
+    }
+
+    private static readonly HashSet<string> CopyableAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".png", ".jpg", ".jpeg", ".webp", ".wav", ".ogg", ".mp3", ".glb" };
+    public bool CanCopyAsset(GodotProjectFile file) => OperatingSystem.IsLinux()
+        && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64
+        && file.Kind == GodotFileKind.Asset && file.Bytes >= 0
+        && CopyableAssetExtensions.Contains(Path.GetExtension(file.RelativePath));
+
+    public IGodotProjectAssetCopySession OpenAssetCopy(string root, GodotProjectFile file, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!CanCopyAsset(file)) throw new InvalidDataException("Choose an eligible regular project asset.");
+        var originalPath = Resolve(root, file.RelativePath);
+        var directory = Path.GetDirectoryName(originalPath)!;
+        var parent = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(directory, mutable: true);
+        SafeFileHandle? source = null;
+        try
+        {
+            source = LinuxOriginalDownloadPaths.OpenRead(parent, Path.GetFileName(originalPath));
+            var stamp = LinuxOriginalDownloadPaths.ReadIdentity(source);
+            if (!stamp.IsRegular || stamp.Links != 1 || stamp.Size != (ulong)file.Bytes)
+                throw new IOException("The selected asset changed or is not a standalone regular file.");
+            LinuxOriginalDownloadPaths.DemandPath(source, originalPath, directory: false);
+            var session = new AssetCopySession(root, file, directory, originalPath, parent, source, stamp);
+            source = null;
+            return session;
+        }
+        catch { source?.Dispose(); parent.Dispose(); throw; }
+    }
+
+    private sealed class AssetCopySession(string root, GodotProjectFile file, string directory, string originalPath,
+        SafeFileHandle parent, SafeFileHandle source, LinuxOriginalDownloadIdentity stamp) : IGodotProjectAssetCopySession
+    {
+        private bool _used, _disposed;
+
+        public async Task<GodotProjectFile> CopyAsync(string newFileName, CancellationToken token = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_used) throw new InvalidOperationException("Open the selected asset again to create another copy.");
+            _used = true;
+            var oldName = Path.GetFileName(file.RelativePath);
+            if (!LinuxOriginalDownloadPaths.IsSafeLeaf(newFileName)
+                || !string.Equals(Path.GetExtension(oldName), Path.GetExtension(newFileName), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(newFileName, oldName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Choose a different filename with the same extension in this folder.");
+            var slash = file.RelativePath.LastIndexOf('/');
+            var destination = (slash < 0 ? "" : file.RelativePath[..(slash + 1)]) + newFileName;
+            Task Guard(CancellationToken checkToken)
+            {
+                checkToken.ThrowIfCancellationRequested();
+                if (Resolve(root, file.RelativePath) != originalPath)
+                    throw new IOException("The original project asset path changed.");
+                LinuxOriginalDownloadPaths.DemandPath(parent, directory, directory: true);
+                LinuxOriginalDownloadPaths.DemandPath(source, originalPath, directory: false);
+                if (!stamp.SameReadVersion(LinuxOriginalDownloadPaths.ReadIdentity(source)))
+                    throw new IOException("The original asset changed. Nothing was copied.");
+                return Task.CompletedTask;
+            }
+            await Guard(token).ConfigureAwait(false);
+            await using var input = new FileStream(source, FileAccess.Read, 65536, isAsync: false);
+            var anchored = "/proc/self/fd/" + parent.DangerousGetHandle().ToInt32().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var bytes = await PublishNewFileAsync(root, destination, input, file.Bytes, token, Guard, anchored).ConfigureAwait(false);
+            return new(destination, GodotFileKind.Asset, bytes, false);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            _disposed = true;
+            source.Dispose();
+            parent.Dispose();
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -765,14 +841,15 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
     // Additions are published only after a complete exact-length copy and final path revalidation.
     // File.Move without overwrite preserves a destination created by another application meanwhile.
     private static async Task<long> PublishNewFileAsync(string root, string relativePath, Stream input,
-        long expectedLength, CancellationToken token, Func<CancellationToken, Task>? validateInput = null)
+        long expectedLength, CancellationToken token, Func<CancellationToken, Task>? validateInput = null, string? retainedFolder = null)
     {
         await Writes.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
         try
         {
             var destination = ResolveNewPath(root, relativePath);
-            temporary = Path.Combine(Path.GetDirectoryName(destination)!, ".9to1-save-" + Guid.NewGuid().ToString("N"));
+            if (retainedFolder is not null) destination = Path.Combine(retainedFolder, Path.GetFileName(destination));
+            var stagedName = Path.Combine(Path.GetDirectoryName(destination)!, ".9to1-save-" + Guid.NewGuid().ToString("N"));
             long length = 0;
             token.ThrowIfCancellationRequested();
             if (input.Length != expectedLength)
@@ -780,7 +857,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             // On supported filesystems reserve the actual admitted size before copying;
             // on others the filesystem still enforces capacity as writes occur.
             // The destination is never exposed until the complete copy is durable.
-            await using (var output = new FileStream(temporary, new FileStreamOptions
+            await using (var output = new FileStream(stagedName, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
@@ -790,6 +867,7 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
                 PreallocationSize = expectedLength
             }))
             {
+                temporary = stagedName; // Only delete a temporary name this operation successfully opened.
                 var buffer = new byte[65536];
                 int read;
                 while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
