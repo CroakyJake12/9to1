@@ -20,13 +20,14 @@ public sealed class StackBorrowedSourceSelection
     private readonly Func<bool> _selectionCurrent;
     private readonly Func<CancellationToken, Task<StackBorrowedSourceBytes>> _read;
 
-    internal StackBorrowedSourceSelection(StackBorrowedSourceIdentity identity, string projectName, string domainName, CancellationToken originalRevocation,
+    internal StackBorrowedSourceSelection(StackBorrowedSourceIdentity identity, string projectName, string domainName, StackDomainKind domainKind, CancellationToken originalRevocation,
         Func<CancellationToken, Task> validate, Func<CancellationToken, Task<StackBorrowedSourceBytes>> read, Func<bool> selectionCurrent)
-    { Identity = identity; ProjectName = projectName; DomainName = domainName; OriginalRevocation = originalRevocation; _validate = validate; _read = read; _selectionCurrent = selectionCurrent; }
+    { Identity = identity; ProjectName = projectName; DomainName = domainName; DomainKind = domainKind; OriginalRevocation = originalRevocation; _validate = validate; _read = read; _selectionCurrent = selectionCurrent; }
 
     public StackBorrowedSourceIdentity Identity { get; }
     public string ProjectName { get; }
     public string DomainName { get; }
+    public StackDomainKind DomainKind { get; }
     public CancellationToken OriginalRevocation { get; }
 
     /// <summary>Fresh original-source observation before presenting or admitting an independent
@@ -53,7 +54,7 @@ public sealed partial class StackCuiWorkspace
             throw new InvalidOperationException("Select an effective Stacks source file.");
         var snapshot = _snapshot;
         var projectName = tab.Summary?.Name ?? throw new UnauthorizedAccessException("The project is unavailable.");
-        var domainName = tab.Domain?.Name ?? throw new UnauthorizedAccessException("The branch is unavailable.");
+        var domain = tab.Domain ?? throw new UnauthorizedAccessException("The branch is unavailable.");
         bool SameSelection() => !IsRetiring && ReferenceEquals(_tab, tab) &&
             ReferenceEquals(_snapshot, snapshot) && ReferenceEquals(tab.Observation, observed) &&
             StringComparer.Ordinal.Equals(tab.SelectedPath, path) && observed.ContainsEffectiveFile(path);
@@ -65,7 +66,7 @@ public sealed partial class StackCuiWorkspace
             if (!SameSelection())
                 throw new UnauthorizedAccessException("The selected Stacks file is absent or changed.");
             effective.ThrowIfCancellationRequested();
-            return new StackBorrowedSourceSelection(identity, projectName, domainName, _borrowedAuthority,
+            return new StackBorrowedSourceSelection(identity, projectName, domain.Name, domain.Kind, _borrowedAuthority,
                 checkToken => ValidateBorrowedSelectionAsync(tab.Source, observed, identity, checkToken),
                 readToken => ReadBorrowedSourceAsync(tab.Source, observed, identity, readToken), SameSelection);
         }, token);

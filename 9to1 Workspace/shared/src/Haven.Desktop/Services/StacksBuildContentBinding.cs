@@ -12,6 +12,7 @@ using HavenOS.Apps.Stacks.NativeUI;
 using HavenOS.Files;
 using HavenOS.Files.NativeHost;
 using HavenOS.Files.NativeUI;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -20,7 +21,8 @@ namespace Haven.Desktop.Services;
 internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceActor actor,
     ICuiSceneReadiness readiness, CuiThemePreferenceContext theme, CancellationToken windowLifetime,
     Func<bool> hostCurrent, Func<BrowseNavigationIntent, Task, Task?> queueOriginal, Action<Task> retainOriginal,
-    BuildStackVirtualReadAdmission buildReads, Func<string, Task, CancellationToken, Task> presentBuildReview)
+    BuildStackVirtualReadAdmission buildReads, Func<string, Task, CancellationToken, Task> presentBuildReview,
+    HomeResourceOperationBroker? branchWrites = null, Func<string, CancellationToken, Task>? presentBranchWriteReview = null)
 {
     private readonly AuthenticatedResourceActor _actor = actor;
     private readonly ICuiSceneReadiness _readiness = readiness;
@@ -30,7 +32,12 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
     private readonly Action<Task> _retainOriginal = retainOriginal;
     private readonly BuildStackVirtualReadAdmission _buildReads = buildReads;
     private readonly Func<string, Task, CancellationToken, Task> _presentBuildReview = presentBuildReview;
-    private readonly ConcurrentDictionary<Guid, (AppContentAddress Address, NativeHomeFilesStackReadSource.ReadLease Lease)> _pending = new();
+    private readonly HomeResourceOperationBroker? _branchWrites = branchWrites;
+    private readonly Func<string, CancellationToken, Task>? _presentBranchWriteReview = presentBranchWriteReview;
+    private sealed record AuthoringOrigin(NativeHomeRegisteredStackIdentitySource Issuer,
+        FilesNativeBrowserPage Page, HostedItemMetadata Folder);
+    private readonly ConcurrentDictionary<Guid, (AppContentAddress Address, NativeHomeFilesStackReadSource.ReadLease Lease,
+        AuthoringOrigin? Authoring)> _pending = new();
 
     internal IFilesNativeStackOpenHost ForFilesTab(BrowseAppContentRequest request,
         FilesNativeBrowserService browser, AuthenticatedResourceActor current)
@@ -38,7 +45,7 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
         Demand(request);
         if (current != _actor)
             throw new UnauthorizedAccessException("The original Files actor changed.");
-        return new SelectHost(this, request, new(browser, _actor));
+        return new SelectHost(this, request, browser, new(browser, _actor));
     }
 
     internal IBrowseAppContentFactory Alongside(IBrowseAppContentFactory build) => new BuildBinding(this, build);
@@ -52,7 +59,7 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
     }
 
     private sealed class SelectHost(StacksBuildContentBinding owner, BrowseAppContentRequest origin,
-        NativeHomeFilesStackReadSource original) : IFilesNativeStackOpenHost
+        FilesNativeBrowserService browser, NativeHomeFilesStackReadSource original) : IFilesNativeStackOpenHost
     {
         public bool IsAvailable => owner.Alive;
 
@@ -80,7 +87,8 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
                     $"9to1://dev/stacks/{read.StoreId:D}/{read.Reference.BackingFolderId.Value:D}/{read.ProjectId:D}/{claim:D}", out var address) ||
                     address is null)
                     throw new InvalidOperationException("Could not name the selected Stacks source.");
-                if (owner._pending.Count >= 16 || !owner._pending.TryAdd(claim, (address, read)))
+                var authoring = CaptureBranchAuthoring(page, originalFolder);
+                if (owner._pending.Count >= 16 || !owner._pending.TryAdd(claim, (address, read, authoring)))
                     throw new InvalidOperationException("Finish the existing Stacks openings before trying again.");
                 registered = true;
                 var navigation = owner._queueOriginal(new(origin.TabId, address, OpenInNewTab: true), originalSettlement);
@@ -95,7 +103,13 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
                     await read.DisposeAsync();
             }
         }
+
+        private AuthoringOrigin? CaptureBranchAuthoring(FilesNativeBrowserPage page, HostedItemMetadata folder) =>
+            owner.HasBranchWriter && browser.HasOriginalStacksSelection(page, folder, owner._actor, directChildOnly: true)
+                ? new(new NativeHomeRegisteredStackIdentitySource(browser), page, folder) : null;
     }
+
+    private bool HasBranchWriter => _branchWrites is not null && _presentBranchWriteReview is not null;
 
     private async Task ReleaseUnclaimedAfterAsync(Task navigation, Guid claim)
     {
@@ -121,12 +135,12 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
                 !owner._pending.TryGetValue(claim, out var pending) || !StringComparer.Ordinal.Equals(pending.Address.Value, request.Address.Value) ||
                 !owner._pending.TryRemove(claim, out var admitted))
                 throw new UnauthorizedAccessException("Open the registered Stacks project from Files.");
-            return new Session(owner, request, admitted.Lease);
+            return new Session(owner, request, admitted.Lease, admitted.Authoring);
         }
     }
 
     private sealed class Session(StacksBuildContentBinding owner, BrowseAppContentRequest request,
-        NativeHomeFilesStackReadSource.ReadLease lease) : IBrowseNativeAppContentSession
+        NativeHomeFilesStackReadSource.ReadLease lease, AuthoringOrigin? authoring) : IBrowseNativeAppContentSession
     {
         private readonly object _gate = new();
         private Task? _initialization, _close;
@@ -175,7 +189,7 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
                 {
                     if (_close is not null) throw new ObjectDisposedException(nameof(Session));
                     _mounted = lease.MountOriginal(owner._readiness, owner._theme,
-                        (original, settlement, token) => owner.OpenSelectedInBuildAsync(request, original, settlement, token));
+                        (original, settlement, token) => owner.OpenSelectedInBuildAsync(request, original, authoring, settlement, token));
                 }
                 if ((await _mounted.OriginalShow).State != CuiSceneAvailabilityState.Ready)
                     throw new UnauthorizedAccessException("The original Home Stacks source is not available.");
