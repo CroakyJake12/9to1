@@ -603,7 +603,8 @@ internal sealed partial class GamesWorkspacePage
         { Header = "Move to folder…", Icon = GamesMenuIcon("move", list) };
         move.Click += async (_, _) => await ActAsync("contents-move");
         var attachHud = new HavenMenuItem { Header = "Attach HUD…", Icon = GamesMenuIcon("layers", list) };
-        attachHud.Click += async (_, _) => await ActAsync("hud-attach-review");
+        attachHud.Click += async (_, _) => await ActAsync(CanReviewPreparedHud(_contentsBrowser?.SelectedPath)
+            ? "hud-attach-review" : "hud-attach-existing");
         menu.ItemsSource = new Control[]
         {
             open, mainLevel, attachHud, new Separator(), rename, move, duplicateScene, copyAsset, new Separator(), importFiles, create, new Separator(),
@@ -616,7 +617,7 @@ internal sealed partial class GamesWorkspacePage
             var relative = _contentsBrowser?.SelectedPath;
             var commands = relative is null ? [] : _contentsBrowser?.CommandsFor(relative) ?? [];
             var selected = relative is not null;
-            attachHud.IsVisible = CanReviewPreparedHud(relative);
+            attachHud.IsVisible = CanReviewPreparedHud(relative) || CanReviewExistingHud(relative);
             attachHud.IsEnabled = attachHud.IsVisible && !_busy && !_loadingProject;
             open.IsVisible = selected;
             copy.IsVisible = selected;

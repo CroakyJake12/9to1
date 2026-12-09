@@ -86,13 +86,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         GamesPictureDocumentRoute? pictureDocument = null,
         Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
         Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
-        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null)
+        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
+        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<bool>>? attachExistingHud = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
         _observeListingVersion = observeListingVersion;
         _signalListingChange = signalListingChange;
         _qualifyCompletedHud = qualifyCompletedHud;
+        _attachExistingHud = attachExistingHud;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
         _pictureDocument = pictureDocument;
@@ -345,6 +347,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
                 case "clear-search": Input("project-search").Text = ""; break;
                 case "hud-attach-review": await ReviewPreparedHudAsync(token); break;
+                case "hud-attach-existing": await AttachExistingHudAsync(token); break;
                 case "hud-attach-apply": await ApplyPreparedHudReviewAsync(token); break;
                 case "hud-attach-cancel": CancelPreparedHudReview(); break;
                 case "new-script": case "new-folder": case "import-asset":

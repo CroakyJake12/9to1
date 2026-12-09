@@ -11,7 +11,8 @@ internal sealed partial class GamesWorkspacePage
 
     private bool CanReviewPreparedHud(string? path) => GamesPreparedStarterHudDraft.IsPreparedReviewEnabled && path == GamesPreparedStarterHudDraft.Asset
         && IsSceneSource && !IsPreview && _sceneDocument is { IsEditable: true }
-        && _project is { Truncated: false } && !HasDirtySource && !_runner.IsRunning
+        && _project is { Truncated: false } prepared && prepared.Files.Any(file => file.RelativePath == "GamesHudStarter.csproj")
+        && prepared.Files.Any(file => file.RelativePath == "StarterGame.cs") && !HasDirtySource && !_runner.IsRunning
         && !_disposed && !_retiring && _pendingHudReview is null;
 
     private async Task ReviewPreparedHudAsync(CancellationToken token)

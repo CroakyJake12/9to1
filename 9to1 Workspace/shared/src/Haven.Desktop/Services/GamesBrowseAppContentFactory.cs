@@ -76,7 +76,8 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
                 projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture,
                 buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>(), build: _build, listingChanges: _listingChanges,
-                qualifyCompletedHud: (root, scene, operation, token) => QualifyOriginalGamesHudAsync(request.ProfileId, root, scene, operation, token));
+                qualifyCompletedHud: (root, scene, operation, token) => QualifyOriginalGamesHudAsync(request.ProfileId, root, scene, operation, token),
+                existingHud: new GamesExistingHudOperation(_services, _home, request.ProfileId, lifetime.Token));
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
@@ -166,6 +167,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly GamesPictureDocumentRoute? _picture;
     private readonly GamesProjectListingChanges? _listingChanges;
     private readonly Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? _qualifyCompletedHud;
+    private readonly GamesExistingHudOperation? _existingHud;
     private readonly object _gate = new();
     private IBuildBorrowedResources? _borrowed;
     private GamesWorkspacePage? _page;
@@ -181,14 +183,30 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null,
         IDeveloperWorkspaceStore? buildWorkspaces = null, BuildBrowseAppContentFactory? build = null,
         GamesProjectListingChanges? listingChanges = null,
-        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null)
+        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
+        GamesExistingHudOperation? existingHud = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
         _qualifyCompletedHud = qualifyCompletedHud;
+        _existingHud = existingHud;
         _workspace = workspace; _buildWorkspaces = buildWorkspaces; _build = build; _listingChanges = listingChanges; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
+    }
+
+    private Task<bool> PublishExistingGamesHudAsync(string root, GodotSourceSnapshot scene, string path, string action,
+        Action demandPageCurrent, CancellationToken token)
+    {
+        if (_existingHud is null) throw new UnauthorizedAccessException("The original Games HUD owner is unavailable.");
+        return _existingHud.ReviewAndAttachAsync(root, scene, path, action, DemandCurrentAsync, token);
+
+        Task DemandCurrentAsync(CancellationToken current) => Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+        {
+            await AuthorizeAsync(current);
+            if (!IsPublicationCurrent) throw new UnauthorizedAccessException("Games closed during the HUD review.");
+            demandPageCurrent();
+        }).GetTask().Unwrap();
     }
 
     private async Task<HomeCompletedGamesHudReview> AuthorizeCompletedHudAsync(string root, GodotSourceSnapshot saved,
@@ -316,7 +334,8 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 resolveBuildScript: ResolveBuildScriptAsync,
                 observeListingVersion: _listingChanges is null ? null : root => _listingChanges.Version(_request.ProfileId, root),
                 signalListingChange: _listingChanges is null ? null : root => _listingChanges.Changed(_request.ProfileId, root),
-                qualifyCompletedHud: _qualifyCompletedHud is null ? null : AuthorizeCompletedHudAsync);
+                qualifyCompletedHud: _qualifyCompletedHud is null ? null : AuthorizeCompletedHudAsync,
+                attachExistingHud: _existingHud is null ? null : PublishExistingGamesHudAsync);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;
