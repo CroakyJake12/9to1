@@ -280,10 +280,12 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real section edit requires Linux native review.")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Large_selected_source_changes_only_the_reviewed_bytes_after_an_independent_home_write(bool approve)
+    [InlineData("decline")]
+    [InlineData("approve")]
+    [InlineData("stale")]
+    public async Task Large_selected_source_changes_only_the_reviewed_bytes_after_an_independent_home_write(string outcome)
     {
+        var approve = outcome == "approve";
         var channel = new OriginalLargeSectionReviewFixtureResolver();
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true, largeSectionReview: channel);
         var token = rig.Token;
@@ -319,6 +321,21 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var run = rig.Keep(write.ReviewAndApplyAsync(valid, content, review, (_, _) => Task.CompletedTask, token));
         var pending = await rig.ObservePendingAsync(run, HomeDeveloperLargeSourceWriteReview.Action);
         Assert.Equal(original, SHA256.HashData(await File.ReadAllBytesAsync(target, token)));
+        if (outcome == "stale")
+        {
+            // Competing real write while the original author is reviewing.
+            // The exact pinned old range must never overwrite this version.
+            const string external = "externally changed";
+            await File.WriteAllTextAsync(target, prefix + external + suffix, token);
+            await rig.DecideNextAsync(run, HomeDeveloperLargeSourceWriteReview.Action, HomeApprovalChoice.Accept);
+            var error = await Assert.ThrowsAnyAsync<Exception>(async () => await run);
+            rig.Expect(error);
+            Assert.Equal(prefix + external + suffix, await File.ReadAllTextAsync(target, token));
+            Assert.Empty(Directory.EnumerateFiles(rig.ProjectRoot, ".haven-section-recovery-*"));
+            Assert.NotEqual(HomePermissionRequestState.Succeeded,
+                (await rig.Home.Broker.GetAuthorizationAsync(pending.RequestId, token)).State);
+            return;
+        }
         await rig.DecideNextAsync(run, HomeDeveloperLargeSourceWriteReview.Action,
             approve ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline);
         Assert.Equal(approve ? review.ReplacementSha256 : null, await run);
