@@ -15,6 +15,20 @@ public sealed partial class DurableDriveProvider
         FilesResult<FilesOperation> originalResult, Action<Action> originalScope, Action<Task> retainOriginalTask,
         CancellationToken token)
     {
+        var (planned, expected) = RequireOriginalDeveloperFolderCommit(originalTask, originalResult, originalScope, token);
+        var state = await FilesOriginalDeveloperTaskSource.ObserveAsync(() => _store.ReadExistingAsync(token),
+            originalScope, retainOriginalTask).ConfigureAwait(false);
+        FilesOriginalDeveloperTaskSource.Invoke(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            DemandExactOriginalDeveloperFolder(state, planned, expected);
+        }, originalScope);
+    }
+
+    private (OriginalDeveloperFolderCommit Planned, FilesOperation Expected) RequireOriginalDeveloperFolderCommit(
+        Task<FilesResult<FilesOperation>> originalTask, FilesResult<FilesOperation> originalResult,
+        Action<Action> originalScope, CancellationToken token)
+    {
         ArgumentNullException.ThrowIfNull(originalTask);
         ArgumentNullException.ThrowIfNull(originalResult);
         OriginalDeveloperFolderCommit? retained = null;
@@ -33,27 +47,25 @@ public sealed partial class DurableDriveProvider
             retained = issued;
             committed = outcome;
         }, originalScope);
-        var planned = retained ?? throw new InvalidOperationException("Original folder custody is unavailable.");
-        var expected = committed ?? throw new InvalidOperationException("Original folder outcome is unavailable.");
-        var state = await FilesOriginalDeveloperTaskSource.ObserveAsync(() => _store.ReadExistingAsync(token),
-            originalScope, retainOriginalTask).ConfigureAwait(false);
-        FilesOriginalDeveloperTaskSource.Invoke(() =>
-        {
-            token.ThrowIfCancellationRequested();
-            RequireOriginalReadStore(state, planned.StoreId);
-            var operation = state.Operations.SingleOrDefault(value => value.Id == expected.Id);
-            var item = state.Items.SingleOrDefault(value => value.Metadata.Id == expected.ItemId);
-            var change = state.Events.SingleOrDefault(value => value.OperationId == expected.Id);
-            if (operation != expected || item is null || !IsVisible(state, item) ||
-                item.Metadata.Kind != HostedItemKind.Folder || item.Metadata.IsShared ||
-                item.Metadata.ParentId != expected.DestinationParentId ||
-                item.Metadata.CurrentRevisionId != expected.ResultRevisionId ||
-                !StringComparer.Ordinal.Equals(item.Metadata.Name, expected.Payload?.NewName) ||
-                change is null || change.ItemId != expected.ItemId || change.ActorId != expected.ActorId ||
-                change.Kind != expected.Operation || change.BaseRevisionId != expected.BaseRevisionId ||
-                change.ResultRevisionId != expected.ResultRevisionId || change.Metadata != item.Metadata)
-                throw new InvalidDataException("The exact original durable folder record changed; no successful observation was returned.");
-            RequireOriginalReadItem(item.Metadata);
-        }, originalScope);
+        return (retained ?? throw new InvalidOperationException("Original folder custody is unavailable."),
+            committed ?? throw new InvalidOperationException("Original folder outcome is unavailable."));
+    }
+
+    private void DemandExactOriginalDeveloperFolder(State state, OriginalDeveloperFolderCommit planned, FilesOperation expected)
+    {
+        RequireOriginalReadStore(state, planned.StoreId);
+        var operation = state.Operations.SingleOrDefault(value => value.Id == expected.Id);
+        var item = state.Items.SingleOrDefault(value => value.Metadata.Id == expected.ItemId);
+        var change = state.Events.SingleOrDefault(value => value.OperationId == expected.Id);
+        if (operation != expected || item is null || !IsVisible(state, item) ||
+            item.Metadata.Kind != HostedItemKind.Folder || item.Metadata.IsShared ||
+            item.Metadata.ParentId != expected.DestinationParentId ||
+            item.Metadata.CurrentRevisionId != expected.ResultRevisionId ||
+            !StringComparer.Ordinal.Equals(item.Metadata.Name, expected.Payload?.NewName) ||
+            change is null || change.ItemId != expected.ItemId || change.ActorId != expected.ActorId ||
+            change.Kind != expected.Operation || change.BaseRevisionId != expected.BaseRevisionId ||
+            change.ResultRevisionId != expected.ResultRevisionId || change.Metadata != item.Metadata)
+            throw new InvalidDataException("The exact original durable folder record changed; no successful observation was returned.");
+        RequireOriginalReadItem(item.Metadata);
     }
 }
