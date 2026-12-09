@@ -176,12 +176,16 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   wiring (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was
   not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
-  the CUI fields persist requested values through the existing profile save,
-  and the read-only preview now shipped (`Preview agent concurrency` button ->
-  `GET .../agent-preview` -> Python `preview_agent_concurrency`, requested vs
-  confirmed with limiting factor, never loads or saves) covers the preview
-  half. Remaining: per-session application state, drain/apply transactions
-  and confirmed-allocation readback in the full Model Hub flow.
+  the CUI fields persist requested values through the existing profile save;
+  the read-only preview (`Preview agent concurrency` ->
+  `GET .../agent-preview` -> `preview_agent_concurrency`, requested vs
+  confirmed, never loads or saves) and the per-session apply flow now shipped
+  (below) cover preview + apply + retry/restore with confirmed-allocation
+  readback (`agent_apply_status`). Remaining: a true drain transaction for
+  reloads — applying a *different* profile still uses the existing load/switch
+  transition, whose established behaviour stops this model's running work;
+  in-place re-apply on the already-active profile updates the confirmed
+  allocation and lets active sessions drain naturally under `capacity()`.
 
 ## Next steps (approved checkpoint)
 
@@ -192,9 +196,9 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Feed the ChatSpacePage roster factory from a persistent Teams store, add
-   Model Hub per-session application-state flow, and wire the procedure-graph
-   supervisor (s4.C.a.ii.6.e/f) onto collaborative turns.
+4. Feed the ChatSpacePage roster factory from a persistent Teams store and
+   wire the procedure-graph supervisor (s4.C.a.ii.6.e/f) onto collaborative
+   turns. (Model Hub per-session application state shipped — see below.)
 
 
 ## Follow-up verification (wiring pass)
@@ -289,3 +293,39 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   checkpoint benchmark/promotion rules. **No donor build, pack download or
   sm_120 execution was performed; GPU qualification remains DEFERRED to an
   approved checkpoint.**
+
+## Follow-up verification (Model Hub per-session apply flow)
+
+- Python service (`controller.py`, daemon routes): `apply_agent_concurrency`
+  derives the confirmed plan exactly as a load would and records a durable,
+  bounded (last 20) attempt per model — requested plan, confirmed allocation,
+  previous allocation, and a per-session outcome (`confirmed` /
+  `refused_retained`) for every active run on the model. A refused plan
+  (impossible floor included) changes nothing: sessions and the stored
+  confirmed allocation keep the previous values. `retry_agent_apply`
+  re-derives under current observations (idempotent on the latest succeeded
+  attempt, `retry_of` linking otherwise); `restore_agent_apply` re-applies
+  the previous profile as a recorded `restored` attempt (toggle-capable);
+  `agent_apply_status` reads back attempts + confirmed + capacity. Routes:
+  `POST …/profiles/{pid}/agent-apply`, `GET …/agent-apply(-status)`,
+  `POST …/agent-apply-retry`, `POST …/agent-apply-restore` (mutations 503
+  while draining).
+- CUI (existing Dulche Performance → Current profile surface): Apply / Retry /
+  Restore buttons + `agent-apply-status` text; retry posts the last attempt
+  id the panel recorded; enablement follows the loaded-profiles gating;
+  `DescribeAgentApply` formats requested-vs-confirmed plus per-session
+  outcomes including retained allocations.
+- Tests: `test_agent_concurrency_admission` **12/12** (6 new: feasible apply
+  confirms sessions+prefs+status and idempotent retry; impossible-floor apply
+  refused with previous allocation retained; retry refused-again then succeeds
+  after resources improve with `retry_of`; restore returns to the previous
+  profile clearing the confirmed plan; legacy apply clears confirmed; bounded
+  attempts and 404s). Adjacent `test_agent_concurrency` +
+  `test_controller_transition_admission` + `test_inference_management`:
+  **47/47**. `Haven.Desktop.Tests` filtered `HomeDulche`: **71/71** (new panel
+  test drives Apply → Retry with tracked attempt id → Restore through the
+  real buttons against the handled routes).
+- Fixture race fixed in passing: the admission fixture's `resources()` now
+  serves the GPU observation `observe_gpu` installs, so the controller
+  monitor's poll cannot overwrite it mid-test (pre-existing race, exposed by
+  re-deriving plans after a load).

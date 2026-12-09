@@ -419,10 +419,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(
                         200, ctx.preview_agent_concurrency(route[1], route[3])
                     )
+                if not get and len(route) == 5 and route[4] == "agent-apply":
+                    if ctx.phase != "ready":
+                        raise Fault(503, "Dulche is draining")
+                    return self.send_json(
+                        200, ctx.apply_agent_concurrency(route[1], route[3])
+                    )
                 if not get and len(route) == 5 and route[4] in ("select", "rename"):
                     return self.send_json(
                         200, ctx.edit_profile(route[1], body, route[3], route[4])
                     )
+            if get and len(route) == 3 and route[2] in ("agent-apply", "agent-apply-status"):
+                return self.send_json(200, ctx.agent_apply_status(route[1]))
+            if not get and len(route) == 3 and route[2] in ("agent-apply-retry", "agent-apply-restore"):
+                if ctx.phase != "ready":
+                    raise Fault(503, "Dulche is draining")
+                if route[2] == "agent-apply-retry":
+                    attempt_id = body.get("attempt_id") if isinstance(body, dict) else None
+                    return self.send_json(200, ctx.retry_agent_apply(route[1], attempt_id))
+                return self.send_json(200, ctx.restore_agent_apply(route[1]))
             if len(route) == 3 and not get and route[2] == "count-tokens":
                 return self.send_json(
                     200, ctx.count_prompt(route[1], body.get("messages"))

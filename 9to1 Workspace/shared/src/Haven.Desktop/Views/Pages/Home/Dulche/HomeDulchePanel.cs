@@ -31,7 +31,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
     private readonly Dictionary<string, List<Dictionary<string, string>>> _histories = new();
     private readonly CancellationTokenSource _lifetime = new();
     private bool _active, _connected, _polling, _generating, _managing, _operating, _projects;
-    private string? _loadedProfiles, _removeConfirmation, _inspectedRevision;
+    private string? _loadedProfiles, _removeConfirmation, _inspectedRevision, _lastAgentApplyAttemptId;
     private int _reads;
     private long _promptRevision;
     private bool _acceptingRequests;
@@ -62,9 +62,9 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             Mount(id, new ComboBox());
         foreach (var id in new[] { "prompt", "search", "library-search", "import-path", "import-base", "profile-name", "profile-settings", "profile-device", "profile-context", "profile-agent-mode", "profile-agent-maximum", "profile-agent-minimum-workers", "profile-agent-minimum-context", "profile-agent-context", "profile-requests-per-endpoint", "filter-architecture", "filter-size", "filter-capability", "filter-quant", "adapter-path", "adapter-scale" })
             Mount(id, new TextBox());
-        foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "agent-concurrency-status", "agent-preview-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status", "schedule-status" })
+        foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "agent-concurrency-status", "agent-preview-status", "agent-apply-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status", "schedule-status" })
             Mount(id, new TextBlock());
-        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "profile-agent-preview", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "schedule-refresh", "schedule-enable", "schedule-disable", "schedule-check", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
+        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "profile-agent-preview", "profile-agent-apply", "profile-agent-retry", "profile-agent-restore", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "schedule-refresh", "schedule-enable", "schedule-disable", "schedule-check", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
         {
             var button = new Button();
             Mount(id, button);

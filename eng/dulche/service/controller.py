@@ -458,6 +458,231 @@ class Controller:
             }
         return {"profile_id": profile, **plan}
 
+    # ---- Per-session agent-concurrency apply (s4.C.b.i.12) ----
+    # Preview (above) is read-only; apply records a durable attempt per model with the
+    # requested plan, the confirmed allocation it produced, the previous allocation it
+    # replaced, and a per-session outcome for every active run on the model. A refused
+    # attempt changes nothing: sessions keep their previous allocation and the stored
+    # confirmed plan is retained, so retry (after resources change) or restore (back to
+    # the previous profile) are both well-defined from the attempt history.
+
+    def _agent_apply_attempts(self, mid):
+        attempts = self.state.get("agent-apply-attempts:" + mid, [])
+        return attempts if isinstance(attempts, list) else []
+
+    def _agent_apply_sessions(self, mid):
+        active = getattr(self.jobs, "active", {}) or {}
+        return [
+            {"run_id": run, "model": control.get("model", mid)}
+            for run, control in active.items()
+            if isinstance(control, dict) and control.get("model", mid) == mid
+        ]
+
+    def _record_agent_apply(self, mid, attempt):
+        attempts = [*self._agent_apply_attempts(mid), attempt][-20:]
+        self.state.set("agent-apply-attempts:" + mid, attempts)
+        self.state.audit("model.agent_apply", mid, {
+            "attempt_id": attempt["id"], "profile_id": attempt["profile_id"],
+            "state": attempt["state"], "sessions": len(attempt["sessions"]),
+        })
+        return attempt
+
+    def _agent_apply_previous(self, mid):
+        pref = self._prefs(mid)
+        confirmed = pref.get("agent_concurrency_confirmed")
+        confirmed = dict(confirmed) if isinstance(confirmed, dict) else None
+        profile_id = (
+            (confirmed or {}).get("profile_id") or pref.get("active_profile")
+            or pref.get("profile") or "current"
+        )
+        return {"profile_id": profile_id, "confirmed": confirmed}
+
+    @staticmethod
+    def _agent_session_outcomes(sessions, admitted, confirmed_slots, guaranteed, previous_confirmed):
+        previous = previous_confirmed or {}
+        outcomes = []
+        for index, session in enumerate(sessions):
+            if admitted and (confirmed_slots is None or index < confirmed_slots):
+                outcomes.append({
+                    **session,
+                    "outcome": "confirmed",
+                    "confirmed_slots": confirmed_slots,
+                    "guaranteed_context_tokens_per_worker": guaranteed,
+                    "reason": (
+                        "Confirmed under the applied allocation."
+                        if confirmed_slots is not None
+                        else "Confirmed under legacy capacity; no agent-concurrency policy applies."
+                    ),
+                })
+            elif admitted:
+                outcomes.append({
+                    **session,
+                    "outcome": "refused_retained",
+                    "confirmed_slots": previous.get("confirmed_slots"),
+                    "guaranteed_context_tokens_per_worker": previous.get(
+                        "guaranteed_context_tokens_per_worker"),
+                    "reason": (
+                        f"Beyond the {confirmed_slots} confirmed slot(s) of the applied allocation; "
+                        "retained its previous allocation until it drains."
+                    ),
+                })
+            else:
+                outcomes.append({
+                    **session,
+                    "outcome": "refused_retained",
+                    "confirmed_slots": previous.get("confirmed_slots"),
+                    "guaranteed_context_tokens_per_worker": previous.get(
+                        "guaranteed_context_tokens_per_worker"),
+                    "reason": "Application refused; retained its previous allocation unchanged.",
+                })
+        return outcomes
+
+    def apply_agent_concurrency(self, mid, profile, retry_of=None, restore_of=None):
+        """Apply a persisted profile's agent-concurrency policy and record the attempt.
+
+        Derives the confirmed plan exactly as a load would; a refused plan (including an
+        impossible context floor) records a refused attempt with per-session
+        retained-previous outcomes and leaves the stored allocation untouched — the
+        floor is never shrunk to manufacture admission. An admitted plan either updates
+        the confirmed allocation in place (model already loaded on this profile; active
+        sessions drain naturally under capacity()) or goes through the existing
+        load/switch transition, which stores the same confirmed plan. Returns the
+        recorded attempt; only unknown models/profiles raise."""
+        with self.lock:
+            entries = {entry["id"]: entry for entry in self.profiles(mid)}
+            if profile not in entries:
+                raise Fault(404, "Unknown performance profile")
+            settings = {} if profile == "current" else entries[profile]["settings"]
+            previous = self._agent_apply_previous(mid)
+            sessions = self._agent_apply_sessions(mid)
+            try:
+                plan = self._agent_concurrency_plan(mid, settings)
+            except Fault as exc:
+                plan = {
+                    "requested": None, "admitted": False, "confirmed_slots": 0,
+                    "guaranteed_context_tokens_per_worker": 0,
+                    "limiting_factor": "policy-validation", "reason": str(exc),
+                    "admitted_device_ids": [], "kv_budget_bytes": 0,
+                }
+            admitted = plan is None or plan["admitted"]
+            state = "refused"
+            if admitted:
+                try:
+                    row = self.model(mid)
+                    if row["state"] == "loaded" and row.get("active_profile_id") == profile:
+                        pref = self._prefs(mid)
+                        if plan is not None:
+                            pref["agent_concurrency_confirmed"] = {
+                                "confirmed_slots": plan["confirmed_slots"],
+                                "guaranteed_context_tokens_per_worker": plan[
+                                    "guaranteed_context_tokens_per_worker"],
+                                "limiting_factor": plan["limiting_factor"],
+                                "admitted_device_ids": plan["admitted_device_ids"],
+                                "reason": plan["reason"],
+                                "profile_id": profile,
+                            }
+                        else:
+                            pref.pop("agent_concurrency_confirmed", None)
+                        self.state.set("model:" + mid, pref)
+                    else:
+                        self.change(
+                            mid, "switch" if row["state"] == "loaded" else "load",
+                            profile=profile)
+                    state = "succeeded-legacy" if plan is None else "succeeded"
+                    if restore_of is not None:
+                        state = "restored"
+                except Fault as exc:
+                    admitted = False
+                    plan = {
+                        "requested": None if plan is None else plan.get("requested"),
+                        "admitted": False, "confirmed_slots": 0,
+                        "guaranteed_context_tokens_per_worker": 0,
+                        "limiting_factor": "apply-refused", "reason": str(exc),
+                        "admitted_device_ids": [], "kv_budget_bytes": 0,
+                    }
+            confirmed_slots = None if plan is None else plan["confirmed_slots"]
+            guaranteed = (
+                None if plan is None else plan["guaranteed_context_tokens_per_worker"])
+            attempt = {
+                "id": identity(),
+                "model_id": mid,
+                "profile_id": profile,
+                "state": state,
+                "at": time.time(),
+                "retry_of": retry_of,
+                "restore_of": restore_of,
+                "requested": None if plan is None else plan.get("requested"),
+                "admitted": bool(admitted),
+                "confirmed_slots": confirmed_slots if admitted else 0,
+                "guaranteed_context_tokens_per_worker": guaranteed if admitted else 0,
+                "limiting_factor": (
+                    "legacy" if plan is None else plan.get("limiting_factor")),
+                "reason": (
+                    "No agent-concurrency policy in this profile; legacy capacity applies unchanged."
+                    if plan is None else plan.get("reason", "")),
+                "admitted_device_ids": [] if plan is None else plan.get("admitted_device_ids", []),
+                "kv_budget_bytes": 0 if plan is None else plan.get("kv_budget_bytes", 0),
+                "previous": previous,
+                "sessions": self._agent_session_outcomes(
+                    sessions, admitted,
+                    confirmed_slots if admitted else None, guaranteed,
+                    previous["confirmed"]),
+            }
+            return self._record_agent_apply(mid, attempt)
+
+    def retry_agent_apply(self, mid, attempt_id=None):
+        """Re-derive and re-apply a refused attempt's profile under current observations.
+        Retrying the latest succeeded attempt is idempotent: the recorded attempt is
+        returned unchanged and no duplicate is written."""
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            if not attempts:
+                raise Fault(404, "No agent-concurrency apply attempt has been recorded for this model")
+            source = None
+            if attempt_id:
+                source = next(
+                    (a for a in reversed(attempts) if a.get("id") == attempt_id), None)
+                if source is None:
+                    raise Fault(404, "Unknown agent-concurrency apply attempt")
+            else:
+                source = attempts[-1]
+            if source.get("state") in ("succeeded", "succeeded-legacy", "restored") \
+                    and attempts and source is attempts[-1]:
+                return source
+            return self.apply_agent_concurrency(mid, source["profile_id"], retry_of=source["id"])
+
+    def restore_agent_apply(self, mid):
+        """Re-apply the profile held before the latest successful application. The
+        restore is itself a recorded attempt whose previous allocation is the one being
+        restored away from, so a second restore toggles back. A profile that no longer
+        exists fails loudly instead of silently falling back."""
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            source = next((
+                a for a in reversed(attempts)
+                if a.get("state") in ("succeeded", "succeeded-legacy", "restored")
+                and a.get("previous")), None)
+            if source is None:
+                raise Fault(404, "No successful agent-concurrency application with a previous allocation to restore")
+            target = source["previous"].get("profile_id") or "current"
+            return self.apply_agent_concurrency(mid, target, restore_of=source["id"])
+
+    def agent_apply_status(self, mid):
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            confirmed = (self._prefs(mid) or {}).get("agent_concurrency_confirmed")
+            return {
+                "model_id": mid,
+                "attempts": attempts,
+                "latest": attempts[-1] if attempts else None,
+                "confirmed": dict(confirmed) if isinstance(confirmed, dict) else None,
+                "sessions": self._agent_apply_sessions(mid),
+                "capacity": self.capacity(mid),
+            }
+
     def capacity(self, mid):
         row = self.cache.get(mid, {})
         legacy = max(1, min(self._capacity_ceiling(mid, row),

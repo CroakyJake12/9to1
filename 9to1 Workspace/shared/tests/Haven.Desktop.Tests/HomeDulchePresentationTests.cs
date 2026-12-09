@@ -453,6 +453,51 @@ public sealed partial class HomeDulcheIntegrationTests
     }
 
     [AvaloniaFact]
+    public async Task Agent_concurrency_apply_retry_and_restore_use_the_recorded_attempt_endpoints()
+    {
+        var root = Directory.CreateTempSubdirectory("dulche-agent-apply-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var handler = new ModelPresentationHandler
+        {
+            ApplyResponse = JsonNode.Parse("""
+                {"id":"attempt-1","model_id":"one","profile_id":"fast","state":"succeeded","admitted":true,
+                 "confirmed_slots":3,"guaranteed_context_tokens_per_worker":4096,
+                 "limiting_factor":"requests-per-endpoint","reason":"Confirmed 3 worker slot(s) guaranteeing 4096 tokens per worker.",
+                 "requested":{"mode":"dynamic","maximum_workers":4},"retry_of":null,"restore_of":null,
+                 "sessions":[{"run_id":"run-1","model":"one","outcome":"confirmed","confirmed_slots":3,
+                              "guaranteed_context_tokens_per_worker":4096,"reason":"Confirmed under the applied allocation."}]}
+                """)
+        };
+        var page = new DiscoverView(new HomeDiscoverCatalog([]), null, null,
+            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)), handler));
+        var window = new Window { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(timeout.Token); await OpenFirstModelAsync(page, timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-view-performance", timeout.Token);
+            ModelUiControl<ComboBox>(page, "dulche-profiles").SelectedIndex = 1;
+            await SelectModelSectionAsync(page, "dulche-profile-agent-apply", timeout.Token);
+            var applied = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/models/one/profiles/fast/agent-apply", applied.Path);
+            var status = ModelUiControl<TextBlock>(page, "dulche-agent-apply-status").Text;
+            Assert.Contains("Apply succeeded (profile fast)", status);
+            Assert.Contains("run-1: confirmed (3 slot(s), 4096 guaranteed tokens)", status);
+
+            await ModelUiWaitAsync(() => ModelUiControl<Button>(page, "dulche-profile-agent-retry").IsEffectivelyEnabled, timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-profile-agent-retry", timeout.Token);
+            var retried = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/models/one/agent-apply-retry", retried.Path);
+            Assert.Equal("attempt-1", retried.Body["attempt_id"]?.ToString());
+
+            await ModelUiWaitAsync(() => ModelUiControl<Button>(page, "dulche-profile-agent-restore").IsEffectivelyEnabled, timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-profile-agent-restore", timeout.Token);
+            var restored = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/models/one/agent-apply-restore", restored.Path);
+        }
+        finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public async Task A_model_without_its_own_capability_cannot_inherit_another_models_optimiser_or_adapter_support()
     {
         var root = Directory.CreateTempSubdirectory("dulche-capability-scope-");
@@ -601,6 +646,7 @@ public sealed partial class HomeDulcheIntegrationTests
             {"phase":"ready","stop_all":false,"policy":"never","models":[{"id":"one","name":"Local multimodal model with its complete readable identity and 524,288-token context","state":"unloaded","can_start":true,"serving_supported":true,"context":524288,"profile_id":"current","engine":"Fixture engine","gpu":"Both configured devices","quantization":"Fixture quantisation","recovery":{"attempts":0,"limit":3,"pending":false,"exhausted":false}}],"agents":[],"resources":{"host_available_mib":65536,"gpus":[{"name":"RTX fixture","used_mib":2048,"total_mib":16384,"temperature_c":41},{"name":"V100 fixture","used_mib":1024,"total_mib":16384,"temperature_c":37}]}}
             """)!.AsObject();
         public JsonNode? Operation { get; set; }
+        public JsonNode? ApplyResponse { get; set; }
         public JsonArray CatalogueResults { get; set; } = [];
         public JsonArray InstalledFiles { get; set; } = [];
         public JsonObject RepositoryDetails { get; set; } = new();
@@ -630,6 +676,8 @@ public sealed partial class HomeDulcheIntegrationTests
                     schedule["phase"] = body["enabled"]!.GetValue<bool>() ? "waiting" : "disabled";
                     response = schedule.DeepClone();
                 }
+                else if (path.Contains("/agent-apply", StringComparison.Ordinal))
+                    response = ApplyResponse?.DeepClone() ?? new JsonObject();
             }
             else if (path == "/v1/status") response = Status.DeepClone();
             else if (path == "/v1/catalog/search")
