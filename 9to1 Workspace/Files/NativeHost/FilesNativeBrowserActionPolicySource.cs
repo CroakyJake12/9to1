@@ -10,6 +10,9 @@ public sealed class FilesNativeBrowserActionPolicySource : IHomeActionPolicySour
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId)
     {
+        if (appId == "files" && actionId == FilesNativeBrowserService.StacksBranchWriteAction)
+            return new(PermissionRisk.Elevated, IsReversible: true, HasExternalSideEffects: false,
+                RequiresPerActionApproval: true);
         if (appId == "files" && actionId == "files.board.write")
         {
             var boardSave = FilesServiceActionCatalog.GetPage().Items.Single(item => item.Name == "SaveBoardDocument");

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using Haven.Application;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Stacks;
@@ -98,6 +99,27 @@ public sealed class NativeHomeRegisteredStackIdentitySourceTests
                 actor, project.ProjectId, () => true, ownerWindow.Token, token));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => issuer.ObserveAsync(page, row,
                 actor, Guid.NewGuid(), () => true, ownerWindow.Token, token));
+            Assert.Equal(manifest, await File.ReadAllBytesAsync(sourceManifest, token));
+            Assert.Equal(roots, await File.ReadAllBytesAsync(sourceRoots, token));
+
+            // Actual Files ownership and Home per-action policy, not a generic WRITE accepted
+            // from a matching ID. The request remains pending and writes no source data.
+            var resources = graph.GetRequiredService<ResourceAuthorizationService>();
+            var broker = graph.GetRequiredService<HomeResourceOperationBroker>();
+            var write = await browser.CaptureOriginalStacksBranchWriteAsync(page, row, actor,
+                () => !ownerWindow.IsCancellationRequested, token);
+            var action = FilesNativeBrowserService.StacksBranchWriteAction;
+            Assert.True(resources.IsOriginalWriteContextForActor(actor, write, action, [write.OriginalScope]));
+            Assert.False(resources.IsOriginalWriteContextForActor(actor, write, "files.board.write", [write.OriginalScope]));
+            Assert.False(resources.IsOriginalWriteContextForActor(actor, write, action,
+                [write.OriginalScope with { Id = root.ToString() }]));
+            Assert.False((await graph.GetRequiredService<FilesArtifactResourceResolver>()
+                .EvaluateAsync(actor, action, write.OriginalScope, token)).Allowed);
+            var approval = await broker.AuthorizeOriginalWriteForActorAsync(actor, write, "files", action,
+                [write.OriginalScope], JsonSerializer.SerializeToElement(new { project = project.ProjectId, operation = "test-selected-branch-write" }),
+                "Review a single working change within the original Stacks branch.", null, "private-stacks-branch-fixture", token);
+            Assert.Equal(HomePermissionRequestState.PendingApproval, approval.State);
+            Assert.False(approval.IsAllowed);
             Assert.Equal(manifest, await File.ReadAllBytesAsync(sourceManifest, token));
             Assert.Equal(roots, await File.ReadAllBytesAsync(sourceRoots, token));
 

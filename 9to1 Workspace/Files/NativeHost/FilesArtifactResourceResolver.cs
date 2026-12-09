@@ -142,6 +142,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         (actionId == "canvas.file.save" && write.Original.Action == "canvas.file.open" ||
          actionId == "files.board.write" && write.Original.Action == "files.board.read" ||
          actionId == "files.board.create" && write.Original.Action == "files.board.create" ||
+         actionId == FilesNativeBrowserService.StacksBranchWriteAction && write.Original.Action == FilesNativeBrowserService.StacksBranchWriteAction ||
          actionId == "flow.file.save" && write.Original.Action == "flow.file.open" ||
          actionId == "flow.file.create" && write.Original.Action == "flow.file.create");
 
@@ -196,6 +197,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
             && originalProvider is DurableDriveProvider && originalStoreId is not null;
         var boardDocumentCreate = actionId == "files.board.create" && scope.Access == ResourceAccess.Write
             && originalProvider is DurableDriveProvider && originalStoreId is not null;
+        var stacksBranchWrite = actionId == FilesNativeBrowserService.StacksBranchWriteAction && scope.Access == ResourceAccess.Write
+            && originalProvider is DurableDriveProvider && originalStoreId is not null && originalFolders is not null;
         var mailAttachmentRead = actionId == "mail.attachment.read" && scope.Access == ResourceAccess.Read
             && originalProvider is DurableDriveProvider && originalStoreId is not null;
         var ownerApp = actionId switch
@@ -209,7 +212,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         };
         if ((sitesWrite || pictureImport) && scope.Access != ResourceAccess.Write) return Deny("FilesActionInvalid");
         if ((pictureExport || pictureCopy) && scope.Access is not (ResourceAccess.Read or ResourceAccess.Write)) return Deny("FilesActionInvalid");
-        if (!pictureExport && !pictureCopy && !sitesWrite && !mediaRead && !packageRead && !mailAttachmentRead && !textPreviewRead && !boardDocumentRead && !boardDocumentWrite && !boardDocumentCreate && !folderRead && !browserRead && !browserWrite && !browserShare && !trashRead && !trashRestore && (ownerApp is null || scope.Access != ((actionId.EndsWith(".open", StringComparison.Ordinal) || actionId == "games.scene.observe") ? ResourceAccess.Read : ResourceAccess.Write)))
+        if (!pictureExport && !pictureCopy && !sitesWrite && !mediaRead && !packageRead && !mailAttachmentRead && !textPreviewRead && !boardDocumentRead && !boardDocumentWrite && !boardDocumentCreate && !stacksBranchWrite && !folderRead && !browserRead && !browserWrite && !browserShare && !trashRead && !trashRestore && (ownerApp is null || scope.Access != ((actionId.EndsWith(".open", StringComparison.Ordinal) || actionId == "games.scene.observe") ? ResourceAccess.Read : ResourceAccess.Write)))
             return Deny("FilesActionInvalid");
         var provider = originalProvider ?? await _providers(actor, cancellationToken).ConfigureAwait(false);
         if (provider is null) return Deny("FilesProviderUnauthorised");
@@ -265,6 +268,9 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesMediaSourceInvalid");
         if (boardDocumentCreate) return item.Kind == HostedItemKind.Folder
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesDestinationInvalid");
+        if (stacksBranchWrite) return item.Kind == HostedItemKind.Folder && item.ParentId is { } originalParent &&
+            originalFolders!.TryGetValue("stacks", out var stacksRoot) && originalParent == stacksRoot && item.Id != stacksRoot
+            ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesStacksProjectParentChanged");
         if (boardDocumentWrite) return FilesNativeBrowserService.IsBoardDocumentCandidate(item)
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesBoardDocumentInvalid");
         var creating = actionId.EndsWith(".create", StringComparison.Ordinal);
