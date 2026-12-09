@@ -99,8 +99,12 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
         var scope = new ResourceScope(ResourceKind, root.Id + ":" + exact.Target.RelativePath, digest, ResourceAccess.Write);
         var actual = new Context(actor, exact, content, review, scope, arguments);
         if (!_reviews.TryAdd(review, actual)) throw new UnauthorizedAccessException("The exact large-file review already began.");
+        var firstByte = checked(review.Edit.Offset + 1);
+        var lastByte = checked(review.Edit.Offset + System.Text.Encoding.UTF8.GetByteCount(review.Edit.OriginalSection));
+        var summary = $"Save the reviewed changes to bytes {firstByte:N0}–{lastByte:N0} in {exact.Target.RelativePath}. " +
+            "All bytes outside this section stay unchanged.";
         var request = await broker.AuthorizeOriginalWriteForActorAsync(actor, actual, "dev", Action, [scope], arguments,
-            "Save only the reviewed section of " + exact.Target.RelativePath + ". All other bytes remain unchanged.", null,
+            summary, null,
             "dev:original-section-edit:" + digest, token).ConfigureAwait(false);
         if (request.State != HomePermissionRequestState.PendingApproval)
             throw new UnauthorizedAccessException("The selected large-file write requires its own individual review.");

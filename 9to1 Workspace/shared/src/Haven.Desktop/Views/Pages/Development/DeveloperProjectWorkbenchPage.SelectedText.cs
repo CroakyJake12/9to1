@@ -21,7 +21,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LargeSourceName" => _largeText?.RelativePath ?? "",
             "LargeSourceText" => _largeTextPage?.Text ?? "",
             "LargeSourceRange" => _largeTextPage is { } page
-                ? $"Bytes {page.FirstByte + 1:N0}–{page.NextByte:N0} of {page.TotalBytes:N0}"
+                ? $"{(_largeSectionDraft is null ? "Read-only view" : "Editing section")} · bytes {page.FirstByte + 1:N0}–{page.NextByte:N0} of {page.TotalBytes:N0}"
                 : "",
             "LargeSourceStatus" => _largeTextStatus,
             "LargeSourceReadOnly" => _largeSectionDraft is null && _largeTextPage is not null,
