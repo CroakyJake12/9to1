@@ -263,6 +263,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "nested")).FullName;
         for (var index = 0; index < 104; index++)
             await File.WriteAllTextAsync(Path.Combine(nested, $"entry-{index:000}.cui"), "contents not read", rig.Token);
+        var baseline = outcome == "replaced-between-pages" ? FixtureDescriptorTargets(rig) : null;
         var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
         var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
         var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -296,7 +297,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             selection, descriptor, read, rig.Token));
         if (outcome == "replaced-between-pages")
         {
-            await AssertRegisteredDirectoryReplacementRetainedAsync(rig, directory);
+            await AssertRegisteredDirectoryReplacementRetainedAsync(rig, directory, read, request.RequestId, baseline!);
             return;
         }
         await using var closingDirectory = directory;
@@ -326,45 +327,87 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     private static async Task AssertRegisteredDirectoryReplacementRetainedAsync(Rig rig,
-        IFilesOriginalRegisteredDirectoryRead directory)
+        IFilesOriginalRegisteredDirectoryRead directory, IDeveloperProjectOriginalReadAdmission read,
+        string requestId, string[] baseline)
     {
-        UnauthorizedAccessException? refusal = null;
-        IDeveloperProjectDirectoryMetadataCursor? cursor = null;
-        try
+        var phases = new List<(string Name, Exception? Error)>();
+        async Task CapturePhase(string phase, Func<Task> operation)
         {
-            var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
-            Assert.Equal(100, first.Entries.Count);
-            cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
-            var displaced = rig.ProjectRoot + "-displaced";
-            Directory.Move(rig.ProjectRoot, displaced);
-            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
-            try
-            {
-                var pageError = await Assert.ThrowsAnyAsync<Exception>(() =>
-                    rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
-                refusal = Assert.IsType<UnauthorizedAccessException>(Assert.Single(OriginalFaults(pageError)));
-                Assert.Equal("The actual original Linux descriptor resolves to another or removed path.", refusal.Message);
-                rig.Expect(refusal); // Rig may only ignore this very exception in its independent owner joins.
-                Assert.Empty(replacement.EnumerateFileSystemInfos());
-            }
-            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
-        }
-        finally
-        {
-            var close = rig.Keep(directory.DisposeAsync().AsTask());
-            if (refusal is null) await close;
-            else
-            {
-                var closeError = await Assert.ThrowsAnyAsync<Exception>(() => close);
-                Assert.Same(refusal, Assert.Single(OriginalFaults(closeError)));
-                Assert.Same(close, directory.DisposeAsync().AsTask());
-                Assert.Throws<ObjectDisposedException>(() => { _ = directory.ReadPageAsync("nested", cursor, rig.Token); });
-            }
+            try { await rig.Keep(operation()); phases.Add((phase, null)); }
+            catch (Exception error) { phases.Add((phase, error)); }
         }
 
-        static IEnumerable<Exception> OriginalFaults(Exception error) =>
+        var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
+        Assert.Equal(100, first.Entries.Count);
+        var cursor = Assert.IsAssignableFrom<IDeveloperProjectDirectoryMetadataCursor>(first.Next);
+        var held = FixtureDescriptorTargets(rig);
+        var active = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).RecentAuditEvents;
+        var displaced = rig.ProjectRoot + "-displaced";
+        Directory.Move(rig.ProjectRoot, displaced);
+        var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+        var replacementRemainedEmpty = false;
+        try
+        {
+            await CapturePhase("direct page", () => directory.ReadPageAsync("nested", cursor, rig.Token));
+            replacementRemainedEmpty = !replacement.EnumerateFileSystemInfos().Any();
+        }
+        finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
+
+        await CapturePhase("registered wrapper", () => directory.DisposeAsync().AsTask());
+        var afterWrapper = FixtureDescriptorTargets(rig);
+        await CapturePhase("borrowed Home READ", () => read.DisposeAsync().AsTask());
+        var terminal = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).RecentAuditEvents;
+        await CapturePhase("Files owner", rig.Selections.CloseAndDrainOriginalSelectionsAsync);
+        await CapturePhase("kernel owner", rig.Kernel.CloseAndDrainOriginalCapturesAsync);
+        var afterOwners = FixtureDescriptorTargets(rig);
+
+        // Do not assume different owning tasks surface the same Exception object. Record each
+        // actually observed exact path fault separately for independent fixture owner settlement.
+        // Any other error remains unregistered and is explicitly reported by the phase assertion.
+        foreach (var phase in phases)
+        {
+            if (phase.Name == "borrowed Home READ" || phase.Error is null) continue;
+            foreach (var fault in Leaves(phase.Error).Where(IsExactPathFault)) rig.Expect(fault);
+        }
+        foreach (var phase in phases)
+        {
+            if (phase.Name == "borrowed Home READ") Assert.Null(phase.Error);
+            else
+            {
+                Assert.NotNull(phase.Error);
+                var faults = Leaves(phase.Error).ToArray();
+                Assert.NotEmpty(faults);
+                Assert.All(faults, error => Assert.True(IsExactPathFault(error), phase.Name + ": " + error));
+            }
+        }
+        Assert.True(replacementRemainedEmpty);
+        Assert.Contains(Path.Combine(rig.ProjectRoot, "nested"), held);
+        Assert.Contains(rig.SavedMetadataPath, held);
+        Assert.Contains(rig.SavedRegistryPath, held);
+        Assert.True(held.Count(path => path == rig.ProjectRoot) >= 2);
+        Assert.Equal(baseline, afterWrapper);
+        Assert.Equal(baseline, afterOwners);
+        Assert.Throws<ObjectDisposedException>(() => { _ = directory.ReadPageAsync("nested", cursor, rig.Token); });
+        Assert.DoesNotContain(active, entry => entry.RequestId == requestId && entry.Kind == HomePermissionAuditKind.ExecutionCompleted);
+        var completion = Assert.Single(terminal, entry => entry.RequestId == requestId &&
+            entry.Kind == HomePermissionAuditKind.ExecutionCompleted);
+        Assert.Equal(HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, completion.ActionName);
+        Assert.Equal(HomePermissionRequestState.Succeeded, completion.RequestState);
+
+        static IEnumerable<Exception> Leaves(Exception error) =>
             error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : new[] { error };
+        static bool IsExactPathFault(Exception error) =>
+            error is UnauthorizedAccessException &&
+            error.Message == "The actual original Linux descriptor resolves to another or removed path." &&
+            error.StackTrace?.Contains("DemandLinuxDescriptorPath", StringComparison.Ordinal) == true;
     }
+
+    private static string[] FixtureDescriptorTargets(Rig rig) =>
+        Directory.EnumerateFileSystemEntries("/proc/self/fd")
+            .Select(descriptor => new FileInfo(descriptor).LinkTarget)
+            .OfType<string>()
+            .Where(target => target == rig.FixtureDirectory || target.StartsWith(rig.FixtureDirectory + "/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal).ToArray();
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Registered_directory_refuses_generic_Read_without_consuming_legacy_source_capture()
@@ -2015,6 +2058,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         private string? _savedRegistryPath;
         internal string ProjectRoot = null!;
         internal bool PreserveStorage;
+        internal string FixtureDirectory => _root;
         internal string TargetPath => Path.Combine(ProjectRoot, Target);
         internal string SeedPath => Path.Combine(ProjectRoot, "seed.txt");
         internal Guid FilesStoreId => _workspace.Configuration.StoreId;
