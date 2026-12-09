@@ -61,7 +61,8 @@ internal static class OriginalRootBindingStageTests
                     throw new InvalidOperationException("A stale root was incorrectly staged.");
                 }
                 catch (UnauthorizedAccessException) { }
-                Check.True(bytes.SequenceEqual(await File.ReadAllBytesAsync(maps, token)));
+                var retainedBytes = await File.ReadAllBytesAsync(maps, token);
+                Check.True(bytes.SequenceEqual(retainedBytes));
             }
             // Staged data neither resolves nor is erased by ordinary metadata updates.
             Check.False((await resolver.ResolveProfileAsync(profile, "dev.project." + row.ProjectId.ToString("N"), token)).IsSuccess);
