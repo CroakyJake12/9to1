@@ -14,6 +14,37 @@ internal static class DeveloperLargeSourceSectionStage
 
     internal sealed record Receipt(long OriginalBytes, long StagedBytes, string BeforeSha256, string AfterSha256);
 
+
+    // Review computes exact before/after digests without allocating a temp file
+    // under READ. Bounded scratch is reused by StageAsync; this sink retains no bytes.
+    internal static async Task<Receipt> PreviewAsync(Stream original, long observedOriginalLength,
+        long sectionFirstByte, string exactOriginalSection, string editedSection, CancellationToken token)
+    {
+        using var rejected = new CountingSink();
+        return await StageAsync(original, rejected, observedOriginalLength, sectionFirstByte,
+            exactOriginalSection, editedSection, token).ConfigureAwait(false);
+    }
+
+    private sealed class CountingSink : Stream
+    {
+        private long _length;
+        public override bool CanRead => false;
+        public override bool CanSeek => true;
+        public override bool CanWrite => true;
+        public override long Length => _length;
+        public override long Position { get => _length; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => _length = checked(_length + count);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _length = checked(_length + buffer.Length);
+            return ValueTask.CompletedTask;
+        }
+    }
     internal static async Task<Receipt> StageAsync(Stream original, Stream privateStage,
         long observedOriginalLength, long sectionFirstByte, string exactOriginalSection,
         string editedSection, CancellationToken token)
