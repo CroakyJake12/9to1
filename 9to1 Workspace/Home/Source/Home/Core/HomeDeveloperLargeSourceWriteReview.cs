@@ -56,7 +56,7 @@ public sealed class HomeDeveloperLargeSourceWriteReview(FileHomeCoreStateStore s
         JsonElement Arguments) : IOriginalCanonicalWriteContext;
 
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) => appId == "dev" && actionId == Action
-        ? new(HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
+        ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, RequiresPerActionApproval: true) : null;
 
     public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
         ResourceScope scope, CancellationToken token) => ValueTask.FromResult(Decision(actor, scope, false));
