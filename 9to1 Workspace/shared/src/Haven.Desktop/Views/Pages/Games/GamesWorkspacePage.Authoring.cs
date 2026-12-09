@@ -587,7 +587,6 @@ internal sealed partial class GamesWorkspacePage
             case "history-undo": UndoScene(); break;
             case "history-redo": RedoScene(); break;
             case "duplicate-entity": DuplicateSelectedEntity(); break;
-            case "delete-scene-leaf": DeleteSelectedSceneLeaf(); break;
             case "hierarchy-add": ShowComponentDialog(); break;
             case "component-dialog-close": CloseComponentDialog(); break;
             case "component-add-ui":
@@ -882,17 +881,36 @@ internal sealed partial class GamesWorkspacePage
             + ". Save scene to publish it to the same project file.");
     }
 
-    private void DeleteSelectedSceneLeaf()
+    private sealed record PlainSceneLeafAction(GodotSceneDocument Document, GodotSceneDocumentNode Node, long Revision);
+
+    private PlainSceneLeafAction? CapturePlainSceneLeafAction()
     {
-        var node = DemandEditableSceneNode();
-        var text = Input("source").Text ?? "";
-        var next = _sceneDocument!.DeleteSceneLeaf(text, node.Identity);
-        PushUndo(text);
+        var document = _sceneDocument;
+        var node = SelectedSceneNode();
+        return document is not null && node is not null && !IsPreview && IsSceneSource
+            && document.CanChangePlainSceneLeaf(node.NodePath) ? new(document, node, _sourceRevision) : null;
+    }
+
+    private void ApplyPlainSceneLeafAction(PlainSceneLeafAction captured, string? newName, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || IsPreview || !IsSceneSource || _sourceRevision != captured.Revision
+            || !ReferenceEquals(_sceneDocument, captured.Document) || SelectedSceneNode()?.Identity != captured.Node.Identity)
+            throw new InvalidOperationException("The scene or selection changed. No changes were made.");
+        var previous = Input("source").Text ?? "";
+        var node = captured.Node;
+        var (next, selectedPath) = newName is null
+            ? (captured.Document.DeleteSceneLeaf(previous, node.Identity), node.Parent!)
+            : captured.Document.RenameSceneLeaf(previous, node.Identity, newName);
+        if (next == previous) return;
+        PushUndo(previous);
         Input("source").Text = next;
-        _selectedSceneNode = node.Parent;
+        _selectedSceneNode = selectedPath;
         _inspectorIdentity = null;
         UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
-        Label("status", "Removed " + node.Name + " from the scene draft. Undo restores it. Save scene publishes the change.");
+        Label("status", newName is null
+            ? "Removed " + node.Name + " from the scene draft. Undo restores it. Save scene publishes the change."
+            : "Renamed " + node.Name + " to " + newName + " in the scene draft. Save scene publishes the change.");
     }
 
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)

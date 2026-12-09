@@ -31,8 +31,8 @@ public sealed class GodotSceneDocumentTests
     {
         var scene = Parse(PlainScene);
         var leaf = scene.GetNode("Crate").Identity;
-        Assert.True(scene.CanDeleteSceneLeaf("Crate"));
-        Assert.False(scene.CanDeleteSceneLeaf("."));
+        Assert.True(scene.CanChangePlainSceneLeaf("Crate"));
+        Assert.False(scene.CanChangePlainSceneLeaf("."));
         var changed = scene.DeleteSceneLeaf(PlainScene, leaf);
         Assert.Equal(PlainScene.Replace(LeafDeclaration, ""), changed);
         Assert.Equal(new[] { ".", "Other" }, Parse(changed).Nodes.Select(node => node.NodePath));
@@ -48,8 +48,22 @@ public sealed class GodotSceneDocumentTests
     {
         var text = PlainScene + suffix;
         var scene = Parse(text);
-        Assert.False(scene.CanDeleteSceneLeaf("Crate"));
+        Assert.False(scene.CanChangePlainSceneLeaf("Crate"));
         Assert.Throws<InvalidDataException>(() => scene.DeleteSceneLeaf(text, scene.GetNode("Crate").Identity));
+    }
+
+    [Fact]
+    public void Plain_leaf_rename_patches_only_its_name_and_preserves_other_entities()
+    {
+        var scene = Parse(PlainScene);
+        var identity = scene.GetNode("Crate").Identity;
+        var result = scene.RenameSceneLeaf(PlainScene, identity, "Display Crate");
+        Assert.Equal("Display Crate", result.Path);
+        Assert.Equal(PlainScene.Replace("name=\"Crate\"", "name=\"Display Crate\""), result.Text);
+        Assert.Throws<InvalidDataException>(() => scene.RenameSceneLeaf(PlainScene, identity, "other"));
+        Assert.Throws<InvalidDataException>(() => scene.RenameSceneLeaf(PlainScene, identity, "../other"));
+        Assert.Throws<IOException>(() => scene.RenameSceneLeaf(PlainScene + "\n", identity, "Changed"));
+        Assert.Equal(PlainScene, scene.RenameSceneLeaf(PlainScene, identity, "Crate").Text);
     }
 
     [Fact]

@@ -291,16 +291,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             return Task.CompletedTask;
         }
         if (_busy || _loadingProject) return Task.CompletedTask;
+        var leafAction = action is "rename-scene-leaf" or "delete-scene-leaf" ? CapturePlainSceneLeafAction() : null;
         var sceneCreation = action == "create-scene" ? CaptureSceneCreation() : null;
         var graphAttachment = CaptureGraphAttachmentAction(action);
         var graphAction = graphAttachment is null && action.StartsWith("graph-", StringComparison.Ordinal) ? CaptureGraphAction(action) : null;
         var projectTask = CaptureProjectTaskAction(action);
         _busy = true; Present();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask); start.SetResult(); return _action;
+        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction); start.SetResult(); return _action;
     }
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
-        ProjectTaskAction? projectTask)
+        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction)
     {
         var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
         var mountedRevision = _sourceRevision;
@@ -316,6 +317,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (graphAction is not null) { await ActGraphAsync(graphAction, token); return; }
             switch (action)
             {
+                case "rename-scene-leaf": case "delete-scene-leaf":
+                    if (leafAction is null) throw new InvalidOperationException("Select an eligible scene entity first.");
+                    if (action == "delete-scene-leaf") ApplyPlainSceneLeafAction(leafAction, null, token);
+                    else if (await PromptSceneLeafNameAsync(leafAction.Node.Name, token) is { } name)
+                        ApplyPlainSceneLeafAction(leafAction, name, token);
+                    break;
                 case "authoring-mounted":
                     token.ThrowIfCancellationRequested();
                     if (mountedScene is not null && IsCurrentMountedAuthoringScene(mountedScene, mountedRevision))
@@ -407,7 +414,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "toggle-branch": case "tool-select": case "tool-pan": case "tool-move": case "tool-rotate": case "tool-scale": case "tool-resize": case "zoom-in": case "zoom-out":
                 case "apply-transform": case "apply-hud": case "apply-property": case "apply-viewport": case "add-component":
                 case "set-main-level": case "mark-level": case "apply-level-lighting": case "setup-level-runtime":
-                case "history-undo": case "history-redo": case "duplicate-entity": case "delete-scene-leaf": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
+                case "history-undo": case "history-redo": case "duplicate-entity": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
                 case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
                 case "viewport-maximise":
                     await ActAuthoringAsync(action, token); break;

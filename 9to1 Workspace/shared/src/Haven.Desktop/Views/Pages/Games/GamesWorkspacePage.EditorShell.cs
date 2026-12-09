@@ -220,7 +220,7 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
-        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuDelete, _hierarchyMenuEmpty;
+        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuDelete, _hierarchyMenuRename, _hierarchyMenuEmpty;
 
     /// <summary>One contextual command's outline icon, drawn from the same
     /// canonical catalog as the toolbar and the hierarchy rows. Without it the
@@ -358,10 +358,13 @@ internal sealed partial class GamesWorkspacePage
         };
         var delete = new HavenMenuItem { Header = "Delete from scene", IsVisible = false };
         delete.Click += async (_, _) => await ActAsync("delete-scene-leaf");
+        var rename = new HavenMenuItem { Header = "Rename entity…", Icon = GamesMenuIcon("pen", list), IsVisible = false };
+        rename.Click += async (_, _) => await ActAsync("rename-scene-leaf");
+        _hierarchyMenuRename = rename;
         _hierarchyMenuDelete = delete;
         _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
         _hierarchyMenuSource = source; _hierarchyMenuDuplicate = duplicate; _hierarchyMenuCopy = copy;
-        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, copy, delete };
+        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, rename, copy, delete };
         CompactMenu(menu);
         menu.Resources["CuiPopupShadowMargin"] = default(Thickness);
         menu.Resources["CuiPopupShadow"] = default(BoxShadows);
@@ -381,7 +384,7 @@ internal sealed partial class GamesWorkspacePage
         if (_hierarchyMenuAdd is not { } add || _hierarchyMenuEmpty is not { } empty
             || _hierarchyMenuBranch is not { } branch || _hierarchyMenuSource is not { } source
             || _hierarchyMenuDuplicate is not { } duplicate || _hierarchyMenuCopy is not { } copy
-            || _hierarchyMenuDelete is not { } delete) return;
+            || _hierarchyMenuDelete is not { } delete || _hierarchyMenuRename is not { } rename) return;
         var selected = SelectedSceneNode();
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
             && IsSceneSource && _sceneDocument is not null;
@@ -402,8 +405,9 @@ internal sealed partial class GamesWorkspacePage
             ? _sceneDocument.DuplicateBlocker(selected!.NodePath) : null;
         duplicate.IsEnabled = editable && duplicateBlocker is null;
         ToolTip.SetTip(duplicate, duplicateBlocker ?? "Duplicate this entity and its child hierarchy in the scene draft");
-        delete.IsVisible = editable && _sceneDocument!.CanDeleteSceneLeaf(selected!.NodePath);
-        delete.IsEnabled = delete.IsVisible;
+        var canChangeLeaf = editable && _sceneDocument!.CanChangePlainSceneLeaf(selected!.NodePath);
+        delete.IsVisible = delete.IsEnabled = canChangeLeaf;
+        rename.IsVisible = rename.IsEnabled = canChangeLeaf;
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
         // The canonical glyphs are resolved here as well as at construction: the
@@ -421,6 +425,30 @@ internal sealed partial class GamesWorkspacePage
     /// Games binds only commands it can actually perform. No placeholder item is shown.
     /// The same menu serves the list, grid and drawer so an action never disappears
     /// when the presentation changes.</summary>
+    private async Task<string?> PromptSceneLeafNameAsync(string current, CancellationToken token)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
+        var input = new HavenTextInput { Text = current, MaxLength = 256, Watermark = "Entity name" };
+        var apply = new HavenButton { Content = "Rename", IsDefault = true };
+        apply.Classes.Add("accent");
+        var cancel = new HavenButton { Content = "Cancel", IsCancel = true };
+        var dialog = new Window { Title = "Rename entity", Width = 420, SizeToContent = SizeToContent.Height,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new StackPanel { Margin = new Thickness(20), Spacing = 12, Children = {
+                input, new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8, Children = { cancel, apply } }
+            } } };
+        string? answer = null;
+        apply.Click += (_, _) => { answer = input.Text?.Trim() ?? ""; dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };
+        using var registration = token.Register(() => Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(); }));
+        token.ThrowIfCancellationRequested();
+        await dialog.ShowDialog(owner);
+        token.ThrowIfCancellationRequested();
+        return answer;
+    }
+
     private void AttachContentsContextMenu(SelectingItemsControl list)
     {
         var menu = new HavenContextMenu();

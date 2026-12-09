@@ -6,7 +6,7 @@ public sealed partial class GodotSceneDocument
     public string DeleteSceneLeaf(string current, GodotSceneNodeIdentity identity)
     {
         var node = DemandCurrent(current, identity);
-        if (!CanDeleteSceneLeaf(node.NodePath))
+        if (!CanChangePlainSceneLeaf(node.NodePath))
             throw new InvalidDataException("This scene entity cannot safely be removed.");
         var section = _nodeSections[node.NodePath];
         var propertyLines = section.Properties.Select(property => property.SourceLine).ToHashSet();
@@ -22,7 +22,35 @@ public sealed partial class GodotSceneDocument
         return result;
     }
 
-    public bool CanDeleteSceneLeaf(string path)
+    /// <summary>Renames a plain local leaf without changing any other source bytes.</summary>
+    public (string Text, string Path) RenameSceneLeaf(string current, GodotSceneNodeIdentity identity, string name)
+    {
+        var node = DemandCurrent(current, identity);
+        if (!CanChangePlainSceneLeaf(node.NodePath))
+            throw new InvalidDataException("This scene entity cannot safely be renamed.");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 256 || name != name.Trim()
+            || name.Any(c => char.IsControl(c) || c is '.' or '/' or '\\' or ':' or '@' or '"' or '%'))
+            throw new InvalidDataException("Use a unique name without reserved characters.");
+        if (name == node.Name) return (current, node.NodePath);
+        if (Nodes.Any(other => other.NodePath != node.NodePath && other.Parent == node.Parent
+            && string.Equals(other.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("An entity with that name already exists under this parent.");
+        var header = _nodeSections[node.NodePath].Header;
+        var original = current[header.Start..header.ContentEnd];
+        // Rename only the name span; preserve the original parent literal.
+        if (!TryHeaderValueSpans(original, out var values) || !values.TryGetValue("name", out var value))
+            throw new InvalidDataException("This entity's original name could not be read.");
+        var next = Replace(current, [(new(header.Start + value.Start, value.Length), Quoted(name))]);
+        var path = node.Parent == "." ? name : node.Parent + "/" + name;
+        var expected = Nodes.Select(other => other.NodePath == node.NodePath
+            ? other.Identity with { NodePath = path } : other.Identity);
+        var parsed = Parse(ProjectRoot, SceneRelativePath, next);
+        if (!parsed.IsEditable || !parsed.Nodes.Select(other => other.Identity).SequenceEqual(expected))
+            throw new InvalidDataException("Renaming this entity would change the scene unexpectedly.");
+        return (next, path);
+    }
+
+    public bool CanChangePlainSceneLeaf(string path)
     {
         var node = Nodes.FirstOrDefault(other => other.NodePath == path);
         if (!IsEditable || node is not { Parent: not null, IsEditable: true } || Warnings.Count != 0
