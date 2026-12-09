@@ -41,6 +41,20 @@ public sealed class ManagedDulcheInferenceComposition : IManagedDulcheInferenceC
         // owners and an explicit enabled candidate profile for the pinned donor revision
         // are all composed together. Partial composition is a configuration error, never a
         // silent half-registration.
+        //
+        // PHASE-2 BLOCKER (recorded 2026-12-09, docs/development/dulche-phase2-handoff-20261209.md):
+        // no production IOriginalBasaltModelSource/IOriginalBasaltWorkerSource exists in the host
+        // yet — unlike Strata (StrataNativeArtifactSource over a verified-installation source),
+        // there is no Basalt verified-installation issuer, protected pack root, or bundled-server
+        // producer. This is deliberate fail-closed behaviour, not a missing registration: a
+        // filesystem-scanning "artifact source" would treat paths as permission and violate the
+        // canonical custody rules. To unblock: (1) build the pinned donor (v0.7.2 c696074a) for
+        // the checkpoint host and record its digest/registration set, (2) implement
+        // BasaltNativeArtifactSource mirroring StrataNativeArtifactSource (verified installation
+        // lease -> protected held pack + server leases, same-admission checks, exactly-once
+        // custody), (3) register both owners plus an enabled BasaltCandidateProfile here in DI.
+        // Until then Basalt support rows stay unavailable and automatic selection can never
+        // reach it in the live managed runtime.
         if((basaltModels is null)!=(basaltBinaries is null)) throw new ArgumentException("The actual Basalt binary and model sources must be composed together.");
         if(basaltModels is not null && basaltProfile is null) throw new ArgumentException("Basalt sources require an explicit candidate profile.");
         if(basaltProfile is not null && basaltModels is null) throw new ArgumentException("A Basalt candidate profile without its actual binary and model sources registers nothing; compose them together or omit all three.");

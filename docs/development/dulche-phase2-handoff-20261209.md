@@ -92,11 +92,23 @@ all UI work uses the existing CUI Dulche profile surface.
      presentation only; user-directed attributed messages, assignments,
      approvals/safety events remain visible per mode and the full audit log is
      retained in `Messages` in every mode.
-   - Scope boundary (honest): this coordinator is the canonical Dulche-side
-     routing/policy layer over the existing `Agents`/TaskRun contracts. It is
-     not yet wired into `ChatSessionService` or a Spaces/Assistants CUI screen,
-     and persistent Teams storage/UI (roster editing, leader absence) remains
-     future work — see gaps. No competing state owner was introduced.
+   - Scope boundary (honest): this coordinator is the canonical routing/policy
+     layer. Follow-up (same branch): `CollaborativeConversation` moved to
+     `Haven.Application` (its canonical owner layer — Dulche.Runtime references
+     Haven.Application, not the reverse) and wired into `ChatSessionService`
+     via `SendCollaborativeAsync` (`Chat/ChatSessionService.Collaborative.cs`):
+     directed/broadcast turns execute through the SAME ollama client and
+     conversation repository as ordinary chat, each participant's request built
+     only from its eligible context + own private notes, every committed
+     message persisted in order with participant attribution metadata
+     (`authorParticipantId`, kind, directed set, relevance, sequence).
+     Integration tests in `Haven.Core.Tests` (`ChatSessionToolLoopTests.Collaborative`)
+     prove directed-only delivery, broadcast attribution and private-note
+     isolation through the real service. Still future work: Spaces/Assistants
+     CUI screens consuming this API, persistent Teams storage/UI (roster
+     editing, leader absence), tool-loop execution inside collaborative turns
+     (text turns only today), and procedure-graph supervisor wiring. No
+     competing state owner was introduced.
 
 ## Verification (CPU-only, this worktree, guarded serial SDK)
 
@@ -134,16 +146,23 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - **Production Basalt pack/server producers**: composition still fail-closed
   requires genuine `IOriginalBasaltModelSource`/`IOriginalBasaltWorkerSource`
   owners, which do not exist in the host yet; until composed, Basalt cannot be
-  selected in the live managed service (intended).
+  selected in the live managed service (intended). Recorded as an explicit
+  PHASE-2 BLOCKER code follow-up in `ManagedDulcheInferenceComposition`
+  (exact unblock steps: pinned donor build + digest/registrations, a
+  `BasaltNativeArtifactSource` mirroring Strata's verified-installation
+  pattern, DI registration of both owners + enabled profile). Deliberately
+  not faked with a filesystem-scanning source, which would treat paths as
+  permission.
 - **Python service admission**: the Python planner validates persisted profile
   settings and is available to schedulers, but live swarm/engine admission in
   `eng/dulche/service` does not yet consume it for slot decisions; Basalt has
   no engine spec in the Python service.
-- **Collaborative UI/persistence**: no Spaces/Assistants screen consumes
-  `CollaborativeConversation` yet; Teams roster editing, leader absence,
-  relevance classification heuristics, and procedure-graph supervisor wiring
-  (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was not
-  available to design against.
+- **Collaborative UI/persistence**: `ChatSessionService.SendCollaborativeAsync`
+  now consumes the coordinator on the canonical chat path (see above), but no
+  Spaces/Assistants screen calls it yet; Teams roster editing, leader absence,
+  relevance classification heuristics, tool execution inside collaborative
+  turns, and procedure-graph supervisor wiring (s4.C.a.ii.6.e/f) remain future
+  integration work. Atlas V7.7.2 was not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
   the CUI fields persist requested values through the existing profile save;
   per-session application state, preview/drain UX and confirmed-allocation
@@ -158,5 +177,17 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Wire `CollaborativeConversation` into ChatSessionService/Spaces and the
-   Python swarm admission path; add Model Hub application-state flow.
+4. Wire a Spaces/Assistants screen onto `ChatSessionService.SendCollaborativeAsync`
+   and the Python swarm admission path; add Model Hub application-state flow.
+
+
+## Follow-up verification (wiring pass)
+
+- `Haven.Core.Tests` filtered `Collaborative`: **2 passed** (directed turn
+  reaches only the named participant and persists attribution; broadcast keeps
+  private notes inside the owner's request only).
+- `Haven.Core.Tests` filtered `ChatSessionToolLoopTests`: **26 passed**
+  (no regression in the ordinary chat path).
+- `Dulche.Runtime.Tests` filtered (Basalt | InferenceEngine | InferenceCalibration
+  | Collaborative | SpeedOptimisation): **91 passed, 0 failed** after the
+  coordinator move to `Haven.Application`.

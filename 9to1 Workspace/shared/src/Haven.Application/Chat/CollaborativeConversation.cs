@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Dulche.Runtime.Agents;
+namespace Haven.Application;
 
 /// <summary>User-facing visibility of assistant-to-assistant chat in a Team/Multi-Agent
 /// conversation (SPUI-160). Presentation only: it never disables coordination, deletes the
@@ -320,10 +320,14 @@ public sealed class CollaborativeConversation
         IEnumerable<string>? directedParticipantIds = null,
         bool directedToAllAgents = true,
         string? taskId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<CollaborativeMessage, CancellationToken, Task>? onMessageCommitted = null)
     {
         ArgumentNullException.ThrowIfNull(executor);
         var trigger = PostUserMessage(userContent, directedParticipantIds, directedToAllAgents, taskId);
+        // Canonical owners (e.g. ChatSessionService) persist each committed message in order
+        // through this callback; the coordinator itself never writes storage directly.
+        if (onMessageCommitted is not null) await onMessageCommitted(trigger, cancellationToken).ConfigureAwait(false);
         var newMessages = new List<CollaborativeMessage> { trigger };
         var responded = new List<string>();
         var declined = new List<string>();
@@ -365,6 +369,7 @@ public sealed class CollaborativeConversation
                     }
                     var message = AppendReply(participantId, kind, reply, trigger, taskId);
                     newMessages.Add(message);
+                    if (onMessageCommitted is not null) await onMessageCommitted(message, cancellationToken).ConfigureAwait(false);
                     if (repeated) stopped = true;
                 }
                 if (results.Length > 0 && results.All(r => r.Item2?.Content is null or { Length: 0 }))

@@ -1,5 +1,5 @@
 using Dulche.Runtime;
-using Dulche.Runtime.Agents;
+using Haven.Application;
 using Xunit;
 
 namespace Dulche.Runtime.Tests;
