@@ -18,7 +18,7 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
         {
             var store = new FileDeveloperWorkspaceStore(directory);
             var root = Directory.CreateDirectory(Path.Combine(directory, "disposable-project")).FullName;
-            var token = TestContext.Current.CancellationToken;
+            var token = CancellationToken.None;
             var profile = Guid.NewGuid();
             var folder = Guid.NewGuid();
             var nativeHash = new string('a', 64);
@@ -62,7 +62,7 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             var bytes = await File.ReadAllBytesAsync(path, token);
             Assert.Equal(stage.DocumentSha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
             Assert.Equal(intent.SetupId, stage.SetupId);
-            Assert.Throws<UnauthorizedAccessException>(() => store.EncodeOriginalRootWorkspaceForActivation(shape, bytes));
+            Assert.Throws<UnauthorizedAccessException>(() => { _ = store.EncodeOriginalRootWorkspaceForActivation(shape, bytes); });
             var done = new DeveloperProjectSetupCheckpoint(intent, 7, shape.Observations.SetItem(3,
                 new(intent.Steps[3].StepId, DeveloperProjectSetupStepState.Acknowledged,
                     "dev-original-root-workspace:" + intent.Steps[3].StepId.ToString("N"), stage.DocumentSha256, null)));
@@ -79,7 +79,7 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             Assert.Equal(root, actualRoot.GetProperty("location").GetString());
             var actualProject = Assert.Single(actualWorkspace.GetProperty("projects").EnumerateArray());
             Assert.Equal(intent.ProjectId, actualProject.GetProperty("projectId").GetGuid());
-            Assert.Throws<UnauthorizedAccessException>(() => store.EncodeOriginalRootWorkspaceForActivation(done, bytes[..^1]));
+            Assert.Throws<UnauthorizedAccessException>(() => { _ = store.EncodeOriginalRootWorkspaceForActivation(done, bytes[..^1]); });
 
             // A substituted staged project does not become canonical even when a
             // fixture pairs the forged bytes with a matching bare checksum.
@@ -89,7 +89,7 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             var alternateReceipt = done.Observations[3] with
             { OriginalOutcomeDigest = Convert.ToHexString(SHA256.HashData(alternateBytes)).ToLowerInvariant() };
             var alternateDone = done with { Observations = done.Observations.SetItem(3, alternateReceipt) };
-            Assert.Throws<InvalidDataException>(() => store.EncodeOriginalRootWorkspaceForActivation(alternateDone, alternateBytes));
+            Assert.Throws<InvalidDataException>(() => { _ = store.EncodeOriginalRootWorkspaceForActivation(alternateDone, alternateBytes); });
             var reader = new ControlledPublication();
             var cold = new FileDeveloperWorkspaceStore(directory, () => reader);
             Assert.False((await cold.GetAsync(intent.WorkspaceId, token)).Succeeded);
