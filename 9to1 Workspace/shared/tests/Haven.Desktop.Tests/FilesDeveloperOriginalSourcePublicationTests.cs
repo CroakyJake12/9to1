@@ -255,6 +255,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     [InlineData("continue")]
     [InlineData("changed")]
     [InlineData("revoked")]
+    [InlineData("replaced-before-capture")]
+    [InlineData("replaced-between-pages")]
     public async Task Registered_directory_page_requires_the_active_exact_saved_and_read_witness(string outcome)
     {
         await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
@@ -275,6 +277,21 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.True((await rig.Home.Permissions.DecideRegisteredProjectReadTrustAsync(presented, actor,
             Assert.Single(request.Scope.Objects).ObjectId, digest, rig.Token)).Succeeded);
         await using var read = await pending;
+        if (outcome == "replaced-before-capture")
+        {
+            // Keep the first descriptor alive but put a different real directory at its old path.
+            var displaced = rig.ProjectRoot + "-displaced";
+            Directory.Move(rig.ProjectRoot, displaced);
+            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+            try
+            {
+                await rig.RefusesAsync(() => rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
+                    selection, descriptor, read, rig.Token));
+                Assert.Empty(replacement.EnumerateFileSystemInfos());
+            }
+            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
+            return;
+        }
         await using var directory = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(
             selection, descriptor, read, rig.Token));
         var first = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", null, rig.Token)));
@@ -285,6 +302,18 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             var last = ObservedDirectoryPage(await rig.Keep(directory.ReadPageAsync("nested", cursor, rig.Token)));
             Assert.Equal(4, last.Entries.Count);
             Assert.Null(last.Next);
+        }
+        else if (outcome == "replaced-between-pages")
+        {
+            var displaced = rig.ProjectRoot + "-displaced";
+            Directory.Move(rig.ProjectRoot, displaced);
+            var replacement = Directory.CreateDirectory(rig.ProjectRoot);
+            try
+            {
+                await rig.RefusesAsync(() => directory.ReadPageAsync("nested", cursor, rig.Token));
+                Assert.Empty(replacement.EnumerateFileSystemInfos());
+            }
+            finally { replacement.Delete(); Directory.Move(displaced, rig.ProjectRoot); }
         }
         else if (outcome == "changed")
         {

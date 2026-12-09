@@ -35,7 +35,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
                     selection, actualReadAdmission, token)).ConfigureAwait(false);
                 if (!StringComparer.Ordinal.Equals(root.OriginalProjectRoot, descriptor.RegisteredProjectRoot))
                     throw new UnauthorizedAccessException("The native directory does not match the registered project.");
-                await ValidateRegisteredDirectoryAsync(selection, descriptor, actualReadAdmission, saved, sources, token)
+                await ValidateRegisteredDirectoryAsync(selection, descriptor, actualReadAdmission, saved, root, sources, token)
                     .ConfigureAwait(false);
                 await sources.ObserveVoid(() => root.RevalidateOriginalAsync(token)).ConfigureAwait(false);
                 return new RegisteredDirectoryRead(this, selection, descriptor, actualReadAdmission, saved, root);
@@ -50,7 +50,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
 
     private async Task ValidateRegisteredDirectoryAsync(Selection selection, RegisteredDescriptor descriptor,
         IDeveloperProjectOriginalReadAdmission admission, RegisteredWitness saved,
-        FilesOriginalReadSourceScope sources, CancellationToken token)
+        IDeveloperProjectOriginalExistingRootRead root, FilesOriginalReadSourceScope sources, CancellationToken token)
     {
         await RevalidateBody(selection, descriptor.OriginalActor, sources, token).ConfigureAwait(false);
         await sources.ObserveVoid(() => reads.ValidateOriginalRegisteredPurposeAsync(selection, descriptor, admission, token))
@@ -58,6 +58,11 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         await sources.ObserveVoid(() => saved.Native.ValidateRegisteredOriginalReadWithinSourceAsync(selection,
             saved.ActualCapture, saved.Read, sources.OriginalSynchronousScope, sources.RetainOriginalTask, token))
             .ConfigureAwait(false);
+        _ = sources.Invoke(() =>
+        {
+            saved.Native.DemandSameRegisteredDirectoryRoot(selection, admission, saved.ActualCapture, saved.Read, root);
+            return true;
+        });
     }
 
     private static async Task CloseRegisteredDirectoryAsync(RegisteredWitness saved,
@@ -96,11 +101,11 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
                 if (_pending is { IsCompleted: false }) throw new InvalidOperationException("A registered metadata page is in progress.");
                 return _pending = owner.Start(async sources =>
                 {
-                    await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, sources, token)
+                    await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, root, sources, token)
                         .ConfigureAwait(false);
                     var result = await sources.Observe(() => root.ReadDirectoryMetadataPageAsync(directory, cursor, token))
                         .ConfigureAwait(false);
-                    await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, sources, token)
+                    await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, root, sources, token)
                         .ConfigureAwait(false);
                     return result;
                 });
