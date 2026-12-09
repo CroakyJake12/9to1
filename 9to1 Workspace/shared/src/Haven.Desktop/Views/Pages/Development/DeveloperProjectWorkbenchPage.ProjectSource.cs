@@ -38,7 +38,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         long generation;
         lock (_gate)
         {
-            if (!_active || _work.IsRetiring || CurrentProjectSourceObservation() is not null) return;
+            if (!_active || _work.IsRetiring || CurrentProjectSourceObservation() is not null || CurrentDirectoryExplorer() is not null) return;
             _originalExplorerStarted = true;
             generation = _generation;
         }
@@ -51,6 +51,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 await PublishAsync(original, () => _automaticExplorerStatus = "Opening project files…").ConfigureAwait(false);
                 var project = await ResolveProjectAsync(original, scope.Token).ConfigureAwait(false);
+                if (await original.AwaitAsync(InvokeOriginalSource(() =>
+                    _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, scope.Token))).ConfigureAwait(false))
+                {
+                    await OpenOriginalPagedExplorerAsync(original, project, _restoredExplorer, presenter, scope.Token).ConfigureAwait(false);
+                    return;
+                }
                 DeveloperProjectViewRead? read = _restoredExplorer
                     ? await InvokeOriginalSource(() => _manualReader!.TryCaptureRestoredExplorerAsync(project, scope.Token, presenter)).ConfigureAwait(false)
                     : await InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(

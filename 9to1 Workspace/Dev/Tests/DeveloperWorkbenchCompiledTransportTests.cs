@@ -92,6 +92,7 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             .ToArray();
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
+            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close",
             "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
             "dev.project-entries-next", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",
@@ -129,6 +130,7 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             .ToArray();
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
+            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close",
             "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
             "dev.project-entries-next", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",

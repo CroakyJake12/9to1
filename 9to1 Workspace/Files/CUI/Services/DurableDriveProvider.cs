@@ -94,7 +94,9 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             operation.DestinationParentId is not { } parent || !captured.Any(value => value.ItemId == parent))
             return Task.FromResult(Fail<FilesOperation>(FilesErrorCode.PermissionDenied,
                 "Retain the original owned store, parent revisions, once-created folder/step IDs and held commit authority.", operation.Operation, operation.ItemId));
-        return MutateCoreAsync(operation, newName, originalStoreId, captured, originalAuthority, cancellationToken);
+        var actual = MutateCoreAsync(operation, newName, originalStoreId, captured, originalAuthority, cancellationToken);
+        _originalDeveloperFolderCommits.Add(actual, new(originalStoreId, operation));
+        return actual;
     }
 
     /// <summary>Owning native browser commit after its actual Home claim. The exact displayed

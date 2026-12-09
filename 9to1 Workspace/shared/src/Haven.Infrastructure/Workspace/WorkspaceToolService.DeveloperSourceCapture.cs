@@ -124,15 +124,16 @@ public sealed partial class WorkspaceToolService
         }
         private sealed class Capture(DeveloperCaptureSource issuer, PhysicalSelection physical,
             IDeveloperProjectOriginalReadSelection logical, ImmutableArray<string> folders,
-            ImmutableArray<DeveloperProjectCapturedSourceFile> files, IReadOnlyList<HeldFile> held)
+            ImmutableArray<DeveloperProjectCapturedSourceFile> files, IReadOnlyList<HeldFile> held, bool selectedEditOnly = false)
             : IDeveloperProjectOriginalExistingSourceCapture
         {
             public DeveloperCaptureSource Issuer => issuer;
             public PhysicalSelection Physical => physical;
             public IDeveloperProjectOriginalReadSelection Logical => logical;
             public IReadOnlyList<HeldFile> Held => held;
+            public bool SelectedEditOnly => selectedEditOnly;
             public bool Closed;
-            public string OriginalCaptureReference { get; } = "dev-source-capture:" + Guid.NewGuid().ToString("D");
+            public string OriginalCaptureReference { get; } = (selectedEditOnly ? "dev-source-edit-file:" : "dev-source-capture:") + Guid.NewGuid().ToString("D");
             public string OriginalCaptureDigest { get; } = Convert.ToHexString(SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(new { projectRoot = physical.OriginalProjectRoot, folders, files }))).ToLowerInvariant();
             public ImmutableArray<string> OriginalFolderPaths => folders;
@@ -407,10 +408,15 @@ public sealed partial class WorkspaceToolService
             });
         }
         public bool IsIssuedOriginalCapture(IDeveloperProjectOriginalSourceCapture value, IDeveloperProjectOriginalPhysicalSelection physical, IDeveloperProjectOriginalReadSelection logical)
-        { lock (_gate) return value is Capture actual && ReferenceEquals(actual.Issuer, this) && _captures.Contains(actual) && !actual.Closed && ReferenceEquals(actual.Physical, physical) && ReferenceEquals(actual.Logical, logical) && !actual.Physical.Sealed; }
+            => value is Capture { SelectedEditOnly: false } actual && IsIssuedNativeCapture(actual, physical, logical);
+
+        private bool IsIssuedNativeCapture(Capture actual, IDeveloperProjectOriginalPhysicalSelection physical,
+            IDeveloperProjectOriginalReadSelection logical)
+        { lock (_gate) return ReferenceEquals(actual.Issuer, this) && _captures.Contains(actual) && !actual.Closed &&
+            ReferenceEquals(actual.Physical, physical) && ReferenceEquals(actual.Logical, logical) && !actual.Physical.Sealed; }
         public Task RevalidateOriginalCaptureAsync(IDeveloperProjectOriginalSourceCapture value, CancellationToken token)
         {
-            if (value is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical)) throw new UnauthorizedAccessException("Foreign or retired original capture.");
+            if (value is not Capture actual || !IsIssuedNativeCapture(actual, actual.Physical, actual.Logical)) throw new UnauthorizedAccessException("Foreign or retired original capture.");
             return Start(actual.Physical, () =>
             {
                 token.ThrowIfCancellationRequested(); Invoke(() =>
@@ -439,7 +445,7 @@ public sealed partial class WorkspaceToolService
         /// APIs, so it is safe beneath a held Home entry.</summary>
         public bool IsOriginalCapturedFileCurrentNative(IDeveloperProjectOriginalExistingSourceCapture sameCapture, string projectRelativePath)
         {
-            if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical))
+            if (sameCapture is not Capture actual || !IsIssuedNativeCapture(actual, actual.Physical, actual.Logical))
                 return false;
             DemandSafeProjectRelativePath(projectRelativePath);
             HeldFile? held;
@@ -616,7 +622,7 @@ public sealed partial class WorkspaceToolService
         public Task<string?> ReadOriginalCapturedFileTextAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
             IDeveloperProjectOriginalReadAdmission sameReadAdmission, string projectRelativePath, CancellationToken token)
         {
-            if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical))
+            if (sameCapture is not Capture actual || !IsIssuedNativeCapture(actual, actual.Physical, actual.Logical))
                 throw new UnauthorizedAccessException("Foreign or retired original capture.");
             DemandSafeProjectRelativePath(projectRelativePath);
             DeveloperProjectCapturedSourceFile? entry = null;
@@ -698,7 +704,7 @@ public sealed partial class WorkspaceToolService
             IDeveloperProjectOriginalEditAdmission sameEditAdmission,
             string projectRelativePath, string expectedSha256, string newText, bool requiresAbsentTarget, CancellationToken token)
         {
-            if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical))
+            if (sameCapture is not Capture actual || !IsIssuedNativeCapture(actual, actual.Physical, actual.Logical) || requiresAbsentTarget && actual.SelectedEditOnly)
                 throw new UnauthorizedAccessException("Foreign or retired original capture.");
             DemandSafeProjectRelativePath(projectRelativePath);
             if (!requiresAbsentTarget && !IsHexDigest(expectedSha256)) throw new ArgumentException("The exact reviewed current SHA-256 revision is required.", nameof(expectedSha256));

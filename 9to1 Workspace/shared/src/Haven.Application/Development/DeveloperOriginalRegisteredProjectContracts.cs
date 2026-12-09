@@ -55,6 +55,11 @@ public interface IDeveloperOriginalRegisteredProjectNativeSource
         Action<Action> originalSynchronousScope, Action<Task> retainOriginalTask, CancellationToken token);
     bool IsIssuedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection sameSelection,
         Task sameActualCaptureTask, IDeveloperOriginalCurrentProjectNativeRead sameRead);
+    /// <summary>Requires actual same held native directory identity, not matching path text.</summary>
+    void DemandSameRegisteredDirectoryRoot(IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperProjectOriginalReadAdmission sameAdmission, Task sameActualCaptureTask,
+        IDeveloperOriginalCurrentProjectNativeRead sameRead, IDeveloperProjectOriginalExistingRootRead sameDirectoryRoot)
+        => throw new NotSupportedException("The native source does not bind both held directory witnesses.");
     bool IsOwnedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection sameSelection,
         Task sameActualCaptureTask, IDeveloperOriginalCurrentProjectNativeRead sameRead);
     Task ValidateRegisteredOriginalReadWithinSourceAsync(IDeveloperProjectOriginalReadSelection sameSelection,

@@ -11,7 +11,9 @@ namespace Haven.Desktop.Services;
 /// drains. A project switch retires this instance and obtains a separately admitted pair.
 /// This owner never derives file or registration authority from directory metadata.</summary>
 internal sealed class DeveloperPagedProjectExplorerOwner(
-    DeveloperProjectReference project, IDeveloperProjectOriginalExistingRootRead witness)
+    DeveloperProjectReference project,
+    Func<string, IDeveloperProjectDirectoryMetadataCursor?, CancellationToken,
+        Task<DeveloperProjectDirectoryMetadataResult>> readPage)
 {
     internal sealed record FolderRefusal(FolderScope Target, DeveloperProjectDirectoryMetadataRefusal Reason)
     {
@@ -30,6 +32,13 @@ internal sealed class DeveloperPagedProjectExplorerOwner(
     public Observation Current
     {
         get { lock (_gate) return new(_view.Current, _refusal, !_retired && _inFlight is not null); }
+    }
+
+    public DeveloperPagedProjectExplorerProjection.Row? Select(PageView visible, object? selection)
+    {
+        lock (_gate)
+            return !_retired && _inFlight is null && ReferenceEquals(visible, _view.Current)
+                ? _view.FindCurrentSelection(visible.Target, selection) : null;
     }
 
     public Task<bool> RootAsync(CancellationToken cancellationToken) =>
@@ -89,7 +98,7 @@ internal sealed class DeveloperPagedProjectExplorerOwner(
     {
         try
         {
-            var result = await witness.ReadDirectoryMetadataPageAsync(request.Target.Folder, cursor, cancellationToken)
+            var result = await readPage(request.Target.Folder, cursor, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             lock (_gate)

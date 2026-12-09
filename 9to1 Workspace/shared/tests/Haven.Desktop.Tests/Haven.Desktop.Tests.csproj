@@ -216,6 +216,7 @@
     <Compile Include="FilesDeveloperOriginalDirectorySetupProducerTests.cs" />
     <!-- Genuine Home/Files manual source CREATE/EDIT and native publication controls. -->
     <Compile Include="FilesDeveloperOriginalSourcePublicationTests.cs" />
+    <Compile Include="FilesOriginalFolderBindingPinTests.cs" />
     <!-- SAME existing Task current-project native controls and their unchanged partial helper
          closure. Their synthetic READ is kernel compatibility evidence, not Home acceptance. -->
     <Compile Include="FilesDeveloperOriginalCurrentProjectNativeTests.cs;FilesDeveloperOriginalExecutionPinTests.cs;FilesDeveloperOriginalWorkspaceMetadataSetupProducerTests.cs;FilesDeveloperOriginalProjectRegistrationProducerTests.cs" />
