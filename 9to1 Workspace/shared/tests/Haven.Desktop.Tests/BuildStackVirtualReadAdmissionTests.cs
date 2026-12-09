@@ -9,9 +9,13 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
+using Haven.Browser;
+using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Infrastructure.Native.Linux;
+using HavenOS.Apps.Browse;
 using HavenOS.Apps.Stacks;
 using HavenOS.Apps.Stacks.NativeUI;
 using HavenOS.Files;
@@ -261,77 +265,151 @@ public sealed class BuildStackVirtualReadAdmissionTests
                 Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, token));
                 Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
 
-                // Genuine Stacks route selection and Build READ, followed by a distinct
-                // Home-rendered WRITE review and the actual original owning branch writer.
-                using (var owner = new CancellationTokenSource())
+                // Drive the actual Stacks→Build route, native text field and branch Save
+                // button. Only the navigation host is miniature; resource sessions and Home
+                // decisions use the real compiled CUI owner on the disposable Files graph.
+                using (var owner = CancellationTokenSource.CreateLinkedTokenSource(token))
+                using (var routeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                using (var theme = new CuiThemePreferenceContext(new StacksFixtureTheme()))
                 {
-                    var open = await OpenAsync(owner);
-                    var approvalOwner = new HomeNativeApprovalWindowOwner(approvalRuntime, profiles, trust);
+                    routeTimeout.CancelAfter(TimeSpan.FromSeconds(35));
+                    var current = routeTimeout.Token;
+                    var approvals = new HomeNativeApprovalWindowOwner(approvalRuntime, profiles, trust);
+                    var shell = new Window { Width = 1280, Height = 820 };
+                    shell.Show();
+                    var tickets = new Queue<(BrowseNavigationIntent Intent, Task Original, TaskCompletionSource Complete)>();
+                    var originalTasks = new List<Task>();
+                    var sessions = new List<IBrowseNativeAppContentSession>();
+                    var writeChoice = "Decline";
+                    var reviews = 0;
+                    async Task PresentAsync(string requestId, string choice, CancellationToken ct)
+                    {
+                        var pending = await Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+                        {
+                            var overlay = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(shell));
+                            var shown = approvals.PresentInlineOriginalAsync(shell, requestId, ct);
+                            Button? decision = null;
+                            await WaitForAsync(() =>
+                            {
+                                var surface = overlay.Children.SelectMany(child => child.GetVisualDescendants())
+                                    .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
+                                decision = surface?.GetVisualDescendants().OfType<Button>()
+                                    .SingleOrDefault(button => Equals(button.Content, choice));
+                                return decision is not null;
+                            }, ct);
+                            Assert.IsType<Button>(decision).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await shown;
+                        });
+                        await pending.ConfigureAwait(false);
+                    }
+                    var stacksContent = new StacksBuildContentBinding(workspace.Actor, new ActualFilesReadiness(authority, workspace),
+                        theme, owner.Token, () => !owner.IsCancellationRequested,
+                        (intent, settle) =>
+                        {
+                            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            tickets.Enqueue((intent, settle, completion));
+                            return completion.Task;
+                        }, originalTasks.Add, build, (id, _, ct) => PresentAsync(id, "Accept once", ct),
+                        graph.GetRequiredService<HomeResourceOperationBroker>(), (id, ct) =>
+                        {
+                            reviews++;
+                            return PresentAsync(id, writeChoice, ct);
+                        });
+                    var factory = stacksContent.Alongside(new UnexpectedFallback());
+                    var filesRequest = new BrowseAppContentRequest(Guid.NewGuid(), AppContentAddress.Parse("9to1://files"),
+                        workspace.Actor.ProfileId, BrowserTabPrivacy.Standard);
+                    var origin = stacksContent.ForFilesTab(filesRequest, browser, workspace.Actor);
+                    var page = await browser.ListAsync(workspace.Actor, root.Value, token: current,
+                        expectedStoreId: workspace.Configuration.StoreId);
+                    var row = Assert.Single(page.Items, item => item.Id == folder);
+
+                    async Task<(IBrowseNativeAppContentSession Session, Guid TabId)> MountQueuedAsync(Guid originalTab)
+                    {
+                        await WaitForAsync(() => tickets.Count != 0, current);
+                        var ticket = tickets.Dequeue();
+                        Assert.Equal(originalTab, ticket.Intent.SourceTabId);
+                        Assert.True(ticket.Intent.OpenInNewTab);
+                        await ticket.Original.WaitAsync(current);
+                        var request = filesRequest with { TabId = Guid.NewGuid(), Address = ticket.Intent.Address };
+                        var mounted = Assert.IsAssignableFrom<IBrowseNativeAppContentSession>(factory.CreateSession(request));
+                        sessions.Add(mounted);
+                        try
+                        {
+                            await mounted.InitializeAsync(current);
+                            shell.Content = mounted.OriginalNativeView;
+                            shell.UpdateLayout();
+                            ticket.Complete.TrySetResult();
+                            return (mounted, request.TabId);
+                        }
+                        catch (Exception failure) { ticket.Complete.TrySetException(failure); throw; }
+                    }
+
+                    async Task<Button> ButtonAsync(string label, bool enabled = true)
+                    {
+                        Button? result = null;
+                        await WaitForAsync(() =>
+                        {
+                            shell.UpdateLayout();
+                            result = shell.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                                button.IsEffectivelyVisible && Equals(button.Content, label) && (!enabled || button.IsEnabled));
+                            return result is not null;
+                        }, current);
+                        return Assert.IsType<Button>(result);
+                    }
+
+                    async Task ClickLabelAsync(string label)
+                        => (await ButtonAsync(label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
                     try
                     {
-                        var host = Assert.IsType<CuiSceneHost>(Assert.IsType<Border>(open.Mount.View).Child);
-                        await ClickAsync(host, open.Mount, "SelectDomain", $"Branch · {branchName} ↑");
-                        var read = await PrepareAsync(open.Lease, branch.Id);
-                        await DecideAsync(read, HomeApprovalChoice.Accept);
-                        var source = Assert.IsType<BuildStackVirtualReadAdmission.ReadOnlyDocument>(await build.ReadAfterReviewAsync(read, token));
-                        var page = await browser.ListAsync(workspace.Actor, root.Value, token: token,
-                            expectedStoreId: workspace.Configuration.StoreId);
-                        var row = Assert.Single(page.Items, item => item.Id == folder);
-                        var publisher = new NativeHomeRegisteredStackIdentitySource(browser);
-                        var proof = await publisher.ObserveAsync(page, row, workspace.Actor, project.ProjectId,
-                            () => !owner.IsCancellationRequested, owner.Token, token);
-                        var broker = graph.GetRequiredService<HomeResourceOperationBroker>();
-                        var replacement = Encoding.UTF8.GetBytes("Reviewed one-file branch working edit.");
-                        async Task PresentWriteAsync(HomePermissionAuthorization approval, CancellationToken ct, bool accept)
-                        {
-                            var actual = await Dispatcher.UIThread.InvokeAsync<Task>(async () =>
-                            {
-                                var overlay = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(open.Window));
-                                var shown = approvalOwner.PresentInlineOriginalAsync(open.Window, approval.RequestId, ct);
-                                var label = accept ? "Accept once" : "Decline";
-                                while (true)
-                                {
-                                    ct.ThrowIfCancellationRequested();
-                                    if (shown.IsCompleted) await shown;
-                                    var surface = overlay.Children.SelectMany(child => child.GetVisualDescendants())
-                                        .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
-                                    var button = surface?.GetVisualDescendants().OfType<Button>()
-                                        .SingleOrDefault(candidate => Equals(candidate.Content, label));
-                                    if (button is not null)
-                                    {
-                                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                                        await shown;
-                                        return;
-                                    }
-                                    await Task.Delay(15, ct);
-                                }
-                            });
-                            await actual.ConfigureAwait(false);
-                        }
-                        using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                        writeTimeout.CancelAfter(TimeSpan.FromSeconds(25));
-                        Assert.Null(await publisher.SaveReviewedOriginalBranchAsync(proof, read.Offer.Original, source, replacement,
-                            broker, () => !owner.IsCancellationRequested, (a, ct) => PresentWriteAsync(a, ct, accept: false),
-                            "refused-original-branch-save", writeTimeout.Token));
-                        Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, token));
-                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
-                        var saved = Assert.IsType<StackVirtualBranchDeltaReview>(await publisher.SaveReviewedOriginalBranchAsync(
-                            proof, read.Offer.Original, source, replacement, broker, () => !owner.IsCancellationRequested,
-                            (a, ct) => PresentWriteAsync(a, ct, accept: true), "accepted-original-branch-save", writeTimeout.Token));
-                        Assert.Equal(branch.Id, saved.BranchId);
+                        Assert.True(await origin.OpenOriginalAsync(page, row, workspace.Actor, () => true, Task.CompletedTask, current));
+                        var stacksTab = await MountQueuedAsync(filesRequest.TabId);
+                        await ClickLabelAsync(projectName);
+                        await ClickLabelAsync($"Branch · {branchName} ↑");
+                        await ClickLabelAsync(sourcePath + " · added");
+                        await ClickLabelAsync("Open in Build");
+                        var (buildTab, _) = await MountQueuedAsync(stacksTab.TabId);
+                        await ClickLabelAsync("Edit branch file");
+                        var untouchedBytes = Encoding.UTF8.GetString(branchBytes);
+                        TextBox? editor = null;
+                        await WaitForAsync(() => (editor = shell.GetVisualDescendants().OfType<TextBox>()
+                            .SingleOrDefault(item => item.IsEffectivelyVisible && item.Text == untouchedBytes)) is not null, current);
+                        var text = Assert.IsType<TextBox>(editor);
+                        Assert.True(text.Focus());
+                        text.SelectAll();
+                        const string replacement = "Routed one-file Stacks branch working edit.";
+                        shell.KeyTextInput(replacement);
+                        await WaitForAsync(() => text.Text == replacement, current);
+                        Assert.False(await buildTab.TryPrepareToCloseAsync(current));
+                        Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, current));
+
+                        await ClickLabelAsync("Save branch edit");
+                        await WaitForAsync(() => reviews == 1 && shell.GetVisualDescendants().OfType<TextBlock>()
+                            .Any(item => item.IsEffectivelyVisible && item.Text == "Not saved. Your draft is still here."), current);
+                        Assert.Equal(replacement, text.Text);
+                        Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, current));
+                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, current));
+                        writeChoice = "Accept once";
+                        await ClickLabelAsync("Save branch edit");
+                        await WaitForAsync(() => reviews == 2 && shell.GetVisualDescendants().OfType<TextBlock>()
+                            .Any(item => item.IsEffectivelyVisible && item.Text == "Saved to this branch. Reopen the project in Stacks to see the new working change."), current);
+                        Assert.True(await buildTab.TryPrepareToCloseAsync(current));
+
                         var cold = new StackEngine(new JsonFileStackProjectStore(projectDir));
-                        await cold.OpenProjectAsync(token);
-                        var coldBranch = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, branch.Id, seed, token);
-                        var coldMain = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, project.Id, seed, token);
-                        Assert.Equal(replacement, coldBranch.CopyEffectiveFile(sourcePath)?.Content);
-                        Assert.Equal(expected, coldMain.CopyEffectiveFile(sourcePath)?.Content);
-                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
+                        await cold.OpenProjectAsync(current);
+                        var branchRead = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, branch.Id, seed, current);
+                        var mainRead = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, project.Id, seed, current);
+                        Assert.Equal(Encoding.UTF8.GetBytes(replacement), branchRead.CopyEffectiveFile(sourcePath)?.Content);
+                        Assert.Equal(expected, mainRead.CopyEffectiveFile(sourcePath)?.Content);
+                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, current));
                         Assert.False(File.Exists(Path.Combine(projectDir, sourcePath)));
                     }
                     finally
                     {
-                        try { await approvalOwner.CloseAndDrainAsync(); }
-                        finally { await open.Lease.DisposeAsync(); open.Window.Close(); }
+                        await approvals.CloseAndDrainAsync();
+                        foreach (var session in sessions.AsEnumerable().Reverse()) await session.CloseAndDrainAsync();
+                        await Task.WhenAll(originalTasks);
+                        shell.Close();
                     }
                 }
                 using (var owner = new CancellationTokenSource())
@@ -364,6 +442,24 @@ public sealed class BuildStackVirtualReadAdmissionTests
             }, token));
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+    }
+
+    private static async Task WaitForAsync(Func<bool> ready, CancellationToken token)
+    {
+        while (!ready()) { token.ThrowIfCancellationRequested(); await Task.Delay(15, token); }
+    }
+
+    private sealed class UnexpectedFallback : IBrowseAppContentFactory
+    {
+        public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request) =>
+            throw new InvalidOperationException("The original Stacks/Build navigation unexpectedly used a fallback.");
+    }
+
+    private sealed class StacksFixtureTheme : ICuiThemePreferenceSource
+    {
+        public CuiThemePreferenceSnapshot Current { get; } = new("Professional", 1, "private-stacks-fixture", false,
+            CuiAccessibilitySettings.Default, CuiAppearance.Dark);
+        public event EventHandler? Changed { add { } remove { } }
     }
 
     private static bool IsExpectedStaleClose(Exception error) => error is AggregateException aggregate
