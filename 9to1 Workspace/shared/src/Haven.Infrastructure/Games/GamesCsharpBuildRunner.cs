@@ -27,6 +27,18 @@ public sealed class GamesCsharpBuildRunner
     // engine itself is serialized separately by the process runner.
     private static readonly SemaphoreSlim Builds = new(1, 1);
 
+    internal static async Task<IDisposable> AcquireSetupBuildSlotAsync(CancellationToken token)
+    {
+        await Builds.WaitAsync(token).ConfigureAwait(false);
+        return new SetupBuildSlot();
+    }
+
+    private sealed class SetupBuildSlot : IDisposable
+    {
+        private int _released;
+        public void Dispose() { if (Interlocked.Exchange(ref _released, 1) == 0) Builds.Release(); }
+    }
+
     public const string DotnetUnavailable =
         "C# gameplay is built with the .NET SDK before the engine can load it, but no local .NET SDK was found. Install the .NET SDK, then Play again.";
 
