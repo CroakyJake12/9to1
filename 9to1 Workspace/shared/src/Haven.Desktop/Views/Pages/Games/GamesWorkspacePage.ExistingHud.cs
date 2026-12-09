@@ -58,7 +58,7 @@ internal sealed partial class GamesWorkspacePage
             or InvalidOperationException)
         {
             if (!_disposed && !_retiring)
-                Label("status", "HUD attached and saved, but the scene view could not refresh. Reload the scene. " + error.Message);
+                Label("status", "HUD attached and saved. Reload the scene to see the saved changes.");
         }
 
         void DemandCurrent()
