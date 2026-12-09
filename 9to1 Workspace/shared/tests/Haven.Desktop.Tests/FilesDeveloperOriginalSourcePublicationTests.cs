@@ -207,10 +207,28 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     private sealed class OriginalBindingPersistedFault(int revision) : IHomePersistedWriteObserver
     {
         internal IOException ExactCause { get; } = new("Original bind checkpoint " + revision + " committed before observation fault.");
-        public Task OnPersistedWriteAsync(string recordId, long actualRecordRevision, CancellationToken cancellationToken) =>
-            recordId.StartsWith("home.dev-project-setup:", StringComparison.Ordinal) && actualRecordRevision == revision
-                ? Task.FromException(ExactCause)
-                : Task.CompletedTask;
+        internal string? OriginalRoot { get; set; }
+        private string? _movedRoot;
+
+        public Task OnPersistedWriteAsync(string recordId, long actualRecordRevision, CancellationToken cancellationToken)
+        {
+            if (!recordId.StartsWith("home.dev-project-setup:", StringComparison.Ordinal) ||
+                actualRecordRevision != Math.Abs(revision)) return Task.CompletedTask;
+            if (revision >= 0) return Task.FromException(ExactCause);
+            var root = OriginalRoot ?? throw new InvalidOperationException("Expected an isolated physical root to replace.");
+            _movedRoot = root + "-held-original";
+            Directory.Move(root, _movedRoot);
+            Directory.CreateDirectory(root);
+            return Task.CompletedTask;
+        }
+
+        internal void RestorePhysicalControl()
+        {
+            if (_movedRoot is not { } held || OriginalRoot is not { } root) return;
+            Directory.Delete(root); // only the empty replacement this disposable fixture created
+            Directory.Move(held, root);
+            _movedRoot = null;
+        }
     }
 
     // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
@@ -241,6 +259,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     [InlineData(true, false, null, 0)]
     [InlineData(true, false, true, 4)]
     [InlineData(true, false, true, 5)]
+    [InlineData(true, false, true, -4)]
     public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(
         bool approveFolderStep, bool stopAfterAdmission, bool? approveDirectoryBinding, int bindFaultRevision)
     {
@@ -254,6 +273,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         for (var index = 0; index < 104; index++)
             await File.WriteAllTextAsync(Path.Combine(directory, $"entry-{index:000}.cui"), "original source", token);
         var names = Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray();
+        if (fault is not null) fault.OriginalRoot = directory;
         var files = rig.Graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
         var workspace = (await rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
         var destination = await rig.Keep(files.CaptureOriginalDestinationAsync(workspace.Configuration.StoreId,
@@ -450,27 +470,38 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                         expectedCheckpoint = await rig.Keep(bindingReview.RunApprovedOriginalBindingAsync(bindingClaim, token));
                     else
                     {
-                        var blocked = await Assert.ThrowsAnyAsync<Exception>(() =>
-                            rig.Keep(bindingReview.RunApprovedOriginalBindingAsync(bindingClaim, token)));
-                        Assert.Contains(fault.ExactCause.Message, blocked.ToString());
-                        rig.Expect(blocked);
+                        Exception blocked;
+                        try
+                        {
+                            blocked = await Assert.ThrowsAnyAsync<Exception>(() =>
+                                rig.Keep(bindingReview.RunApprovedOriginalBindingAsync(bindingClaim, token)));
+                            if (bindFaultRevision < 0)
+                            {
+                                if (blocked is AggregateException errors)
+                                    Assert.All(errors.Flatten().InnerExceptions, cause => Assert.True(cause is IOException or UnauthorizedAccessException));
+                                else Assert.True(blocked is IOException or UnauthorizedAccessException, blocked.ToString());
+                            }
+                            else Assert.Contains(fault.ExactCause.Message, blocked.ToString());
+                            rig.Expect(blocked);
+                        }
+                        finally { fault.RestorePhysicalControl(); }
                         expectedCheckpoint = Assert.IsType<DeveloperProjectSetupCheckpoint>(await journal.ReadCheckpointAsync(
                             ready.Intent.SetupId, actor, token));
                     }
                 }
-                Assert.Equal(bindFaultRevision == 4 ? 4L : 5L, expectedCheckpoint.Revision);
+                Assert.Equal(Math.Abs(bindFaultRevision) == 4 ? 4L : 5L, expectedCheckpoint.Revision);
                 Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[1].State);
                 Assert.Equal(ready.Binding.Observation.RootReadReference,
                     expectedCheckpoint.Observations[1].OriginalReceiptReference);
                 Assert.Equal(ready.Binding.Observation.RootReadDigest, expectedCheckpoint.Observations[1].OriginalOutcomeDigest);
-                Assert.Equal(bindFaultRevision == 4 ? DeveloperProjectSetupStepState.Admitted : DeveloperProjectSetupStepState.Acknowledged,
+                Assert.Equal(Math.Abs(bindFaultRevision) == 4 ? DeveloperProjectSetupStepState.Admitted : DeveloperProjectSetupStepState.Acknowledged,
                     expectedCheckpoint.Observations[2].State);
-                if (bindFaultRevision != 4)
+                if (Math.Abs(bindFaultRevision) != 4)
                     Assert.StartsWith("dev-original-root-binding:", expectedCheckpoint.Observations[2].OriginalReceiptReference);
                 Assert.Equal(DeveloperProjectSetupStepState.NotStarted, expectedCheckpoint.Observations[3].State);
                 Assert.Equal(bindFaultRevision switch
                     {
-                        4 => HomePermissionRequestState.Failed,
+                        4 or -4 => HomePermissionRequestState.Failed,
                         5 => HomePermissionRequestState.PartiallyCompleted,
                         _ => HomePermissionRequestState.Succeeded
                     }, (await rig.Home.Broker.GetAuthorizationAsync(bindRequest.RequestId, token)).State);
@@ -478,7 +509,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             else Assert.Null(bindingClaim);
             Assert.False((await workspace.Directories.ResolveProfileAsync(Guid.Parse(actor.ProfileId),
                 "dev.project." + ready.Intent.ProjectId.ToString("N"), token)).IsSuccess);
-            if (approveDirectoryBinding == true && bindFaultRevision != 4)
+            if (approveDirectoryBinding == true && Math.Abs(bindFaultRevision) != 4)
             {
                 var durableMapping = await new VersionedJsonStateStore<FilesWorkspaceDirectoryResolver.BindingState>(rig.SavedRegistryPath, 1,
                     () => throw new InvalidOperationException("The test must inspect only the original existing mapping envelope.")).ReadExistingAsync(token);
@@ -500,7 +531,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var afterDecision = Assert.IsType<DeveloperProjectSetupCheckpoint>(
             await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
         Assert.Equal(JsonSerializer.Serialize(expectedCheckpoint), JsonSerializer.Serialize(afterDecision));
-        if (fault is null) Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
+        if (fault is null || bindFaultRevision < 0) Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         else Assert.Contains(original.OriginalTasks, task => task.IsFaulted);
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
