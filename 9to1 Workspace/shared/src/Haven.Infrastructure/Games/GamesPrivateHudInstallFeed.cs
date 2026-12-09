@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Haven.Infrastructure.Native.Linux;
@@ -81,11 +82,7 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
             DemandFolder();
             if (installed)
             {
-                using var trust = typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceStream(ReleaseTrustResource);
-                if (trust is null || trust.Length is < 64 or > 1024)
-                    throw new InvalidDataException("This build does not contain the Games HUD distribution trust.");
-                var key = new byte[checked((int)trust.Length)];
-                trust.ReadExactly(key);
+                var key = ReadReleaseTrust();
                 var package = Observe(ReleasePackage, _members[ReleasePackage], capture: true);
                 var manifest = Observe(ReleaseManifest, _members[ReleaseManifest], capture: true);
                 var signature = Observe(ReleaseSignature, null, capture: true, maximum: 512);
@@ -102,6 +99,82 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
             DemandFolder();
         }
         catch { _root.Dispose(); throw; }
+    }
+
+    private static byte[] ReadReleaseTrust()
+    {
+        using var trust = typeof(GamesPrivateHudInstallFeed).Assembly.GetManifestResourceStream(ReleaseTrustResource);
+        if (trust is null || trust.Length is < 64 or > 1024)
+            throw new InvalidDataException("This build does not contain the Games HUD distribution trust.");
+        var key = new byte[checked((int)trust.Length)];
+        trust.ReadExactly(key);
+        return key;
+    }
+
+    // Read only: the owning new-project operation must separately authorize
+    // its exact empty-folder creation before any member can be published.
+    internal GamesPreparedHudStarterCatalogue ReadInstalledStarter()
+    {
+        if (ReleaseEvidence is not { } authenticated)
+            throw new InvalidDataException("The starter requires the installed Games HUD release.");
+        DemandCurrent();
+        var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "managed", "games-hud-starter"));
+        using var opened = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(folder, mutable: false);
+        var directory = LinuxOriginalDownloadPaths.ReadIdentity(opened);
+        DemandStarterDirectory();
+        var sealedZip = ReadStarterMember("starter-members.zip", 64 * 1024);
+        var signature = ReadStarterMember("owner-signature.bin", 512);
+        if (Convert.ToHexStringLower(SHA256.HashData(sealedZip))
+            != "367875ced51f7dda8fe2edcf2c55907241b3f0f7a62b1212addfb2f52e0bd68b")
+            throw new InvalidDataException("The installed Games HUD starter archive does not match this build.");
+        using var zip = new ZipArchive(new MemoryStream(sealedZip, writable: false), ZipArchiveMode.Read);
+        var required = GamesPreparedHudStarterCatalogue.RequiredMembers;
+        if (zip.Entries.Count != required.Count || zip.Entries.Select(entry => entry.FullName)
+            .Distinct(StringComparer.Ordinal).Count() != required.Count)
+            throw new InvalidDataException("The installed Games HUD starter has unexpected or duplicate files.");
+        var parts = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (name, limit) in required)
+        {
+            var entry = zip.GetEntry(name);
+            if (entry is null || entry.FullName != name || entry.Length <= 0 || entry.Length > limit)
+                throw new InvalidDataException("The installed Games HUD starter has an invalid member.");
+            var bytes = new byte[checked((int)entry.Length)];
+            using var input = entry.Open();
+            input.ReadExactly(bytes);
+            if (input.ReadByte() != -1)
+                throw new InvalidDataException("The installed Games HUD starter member length changed.");
+            parts.Add(name, bytes);
+        }
+        var result = GamesPreparedHudStarterCatalogue.AdmitInstalled(authenticated, ReadReleaseTrust(), signature, parts);
+        DemandStarterDirectory();
+        DemandCurrent();
+        return result;
+
+        void DemandStarterDirectory()
+        {
+            LinuxOriginalDownloadPaths.DemandPath(opened, folder, directory: true);
+            var current = LinuxOriginalDownloadPaths.ReadIdentity(opened);
+            if (!current.IsDirectory || !directory.SamePermissions(current) || (current.Mode & 0x92) != 0
+                || !Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName)
+                    .ToHashSet(StringComparer.Ordinal).SetEquals(["starter-members.zip", "owner-signature.bin"]))
+                throw new InvalidDataException("The installed Games HUD starter is not an exact read-only source.");
+        }
+
+        byte[] ReadStarterMember(string name, int limit)
+        {
+            using var member = LinuxOriginalDownloadPaths.OpenAt(opened, name, 0x80000UL | 0x800UL);
+            var before = LinuxOriginalDownloadPaths.ReadIdentity(member);
+            if (!before.IsRegular || before.Links != 1 || (before.Mode & 0x92) != 0
+                || before.Size == 0 || before.Size > (ulong)limit)
+                throw new InvalidDataException("The installed Games HUD starter member is not an exact read-only file.");
+            var bytes = new byte[checked((int)before.Size)];
+            using var input = new FileStream(member, FileAccess.Read);
+            input.ReadExactly(bytes);
+            if (input.ReadByte() != -1 || !before.SameReadVersion(LinuxOriginalDownloadPaths.ReadIdentity(member)))
+                throw new InvalidDataException("The installed Games HUD starter changed during the operation.");
+            LinuxOriginalDownloadPaths.DemandPath(member, Path.Combine(folder, name), directory: false);
+            return bytes;
+        }
     }
 
     internal void DemandCurrent()

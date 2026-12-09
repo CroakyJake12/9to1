@@ -70,6 +70,7 @@ public sealed class GamesPreparedHudStarterCatalogueTests
         companion.CopyTo(bytes);
         return new(StringComparer.Ordinal)
         {
+            ["project.godot"] = "config_version=5"u8.ToArray(),
             ["GamesHudStarter.csproj"] = "<Project />"u8.ToArray(),
             ["StarterGame.cs"] = "fixture game"u8.ToArray(),
             [GamesSavedHudPlayDeclaration.CompanionPath] = bytes.ToArray(),

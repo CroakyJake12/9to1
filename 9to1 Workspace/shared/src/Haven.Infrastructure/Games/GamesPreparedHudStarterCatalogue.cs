@@ -14,6 +14,7 @@ internal sealed class GamesPreparedHudStarterCatalogue
 {
     private static readonly (string Path, int Limit)[] Members =
     [
+        ("project.godot", 64 * 1024),
         ("GamesHudStarter.csproj", 64 * 1024),
         ("StarterGame.cs", 64 * 1024),
         (GamesSavedHudPlayDeclaration.CompanionPath, 64 * 1024),
@@ -35,6 +36,17 @@ internal sealed class GamesPreparedHudStarterCatalogue
         CatalogueSha256 = catalogue;
     }
 
+    internal static IReadOnlyList<(string Path, int Limit)> RequiredMembers => Array.AsReadOnly(Members);
+
+    internal static GamesPreparedHudStarterCatalogue AdmitInstalled(GamesInstalledHudReleaseEvidence release,
+        byte[] appReleasePublicKey, byte[] signature, IReadOnlyDictionary<string, byte[]> suppliedMembers)
+    {
+        if (Sha(appReleasePublicKey) != release.SignerSha)
+            throw new InvalidDataException("The HUD runtime and starter were not authorised by the same distribution.");
+        return Admit(appReleasePublicKey, GamesInstalledHudReleaseEvidence.ClosureSha,
+            GamesInstalledHudReleaseEvidence.RuntimeManifestSha, signature, suppliedMembers);
+    }
+
     internal byte[] ReadMember(string exactPath) => (byte[])_members[exactPath].Clone();
 
     /// <summary>
@@ -49,7 +61,6 @@ internal sealed class GamesPreparedHudStarterCatalogue
     {
         if (appReleasePublicKey.Length is < 64 or > 1024 || signature.Length is < 64 or > 512
             || !IsSha(qualifiedClosureSha256) || !IsSha(qualifiedRuntimeManifestSha256)
-            || qualifiedRuntimeManifestSha256 == GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256
             || suppliedMembers.Count != Members.Length)
             throw new InvalidDataException("A separately qualified Games HUD runtime is unavailable.");
 
@@ -89,7 +100,7 @@ internal sealed class GamesPreparedHudStarterCatalogue
     internal static byte[] CanonicalBytes(IReadOnlyDictionary<string, byte[]> entries,
         string closure, string runtimeManifest)
     {
-        var text = new StringBuilder("9to1.games.prepared-hud-starter.v1\n")
+        var text = new StringBuilder("9to1.games.prepared-hud-starter.v2\n")
             .Append("closure=").Append(closure).Append('\n')
             .Append("runtime-manifest=").Append(runtimeManifest).Append('\n');
         foreach (var (path, _) in Members)
