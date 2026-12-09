@@ -293,6 +293,16 @@ public static class ServiceCollectionExtensions
             provider.GetService<IStrataVerifiedInstallationSource>()));
         services.TryAddSingleton<Dulche.Runtime.IOriginalStrataModelSource>(provider => provider.GetRequiredService<StrataNativeArtifactSource>());
         services.TryAddSingleton<Dulche.Runtime.IOriginalStrataWorkerSource>(provider => provider.GetRequiredService<StrataNativeArtifactSource>());
+        // Basalt producers mirror the Strata custody pattern. Lazy descriptors only: without a
+        // genuine IBasaltVerifiedInstallationSource composed by the host, every acquisition
+        // fails closed (BASALT_VERIFIED_INSTALLATION_SOURCE_REQUIRED) and the managed
+        // composition below still receives no Basalt sources/profile, so Basalt stays inactive.
+        services.TryAddSingleton<BasaltNativeArtifactSource>(provider => new BasaltNativeArtifactSource(
+            provider.GetRequiredService<TaskExecutionCoordinator>(),
+            provider.GetRequiredService<TaskRunPermissionAuthority>(),
+            provider.GetService<IBasaltVerifiedInstallationSource>()));
+        services.TryAddSingleton<Dulche.Runtime.IOriginalBasaltModelSource>(provider => provider.GetRequiredService<BasaltNativeArtifactSource>());
+        services.TryAddSingleton<Dulche.Runtime.IOriginalBasaltWorkerSource>(provider => provider.GetRequiredService<BasaltNativeArtifactSource>());
         services.TryAddSingleton<StrataRuntimeObservationSource>(provider => new StrataRuntimeObservationSource(
             provider.GetRequiredService<StrataNativeArtifactSource>()));
         services.TryAddSingleton<LlamaCppRuntimeObservationSource>(provider => new LlamaCppRuntimeObservationSource(
