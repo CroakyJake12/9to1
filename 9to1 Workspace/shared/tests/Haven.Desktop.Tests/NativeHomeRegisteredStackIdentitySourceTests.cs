@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -17,7 +18,8 @@ public sealed class NativeHomeRegisteredStackIdentitySourceTests
 {
     private sealed class LinuxFactAttribute : FactAttribute
     {
-        public LinuxFactAttribute()
+        public LinuxFactAttribute([CallerFilePath] string? file = null, [CallerLineNumber] int line = 0)
+            : base(file, line)
         {
             if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                 Skip = "The original borrowed Stacks fence requires Linux x64.";
