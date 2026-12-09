@@ -48,7 +48,7 @@ public interface IDeveloperOriginalRootRegistrationReadAuthority
 
 /// <summary>Only a known native count bound selects root-only review. This is neither
 /// a source capture nor any setup permission; all other legacy refusal reasons remain distinct.</summary>
-public enum DeveloperOriginalLegacyManifestLimitObservation { NotEstablished, FileCount, FolderCount }
+public enum DeveloperOriginalLegacyManifestLimitObservation { NotEstablished, FileCount, FolderCount, FileBytes, TotalBytes }
 
 public interface IDeveloperOriginalLegacyManifestLimitSource
 {

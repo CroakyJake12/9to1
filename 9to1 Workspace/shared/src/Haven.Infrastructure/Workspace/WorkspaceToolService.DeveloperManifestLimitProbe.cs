@@ -15,7 +15,7 @@ public sealed partial class WorkspaceToolService
             {
                 await CheckRootReadAsync(original, logical, read, token).ConfigureAwait(false);
                 if (original.WindowsRoot is not null) return DeveloperOriginalLegacyManifestLimitObservation.NotEstablished;
-                var counts = (Files: 0, Folders: 0);
+                var counts = (Files: 0, Folders: 0, Bytes: 0UL);
                 var result = Invoke(() => read.RunOriginalRead(() => Visit(original.OriginalProjectRoot, 0), token));
                 await CheckRootReadAsync(original, logical, read, token).ConfigureAwait(false);
                 return result;
@@ -51,6 +51,14 @@ public sealed partial class WorkspaceToolService
                                 throw new UnauthorizedAccessException("The original native entry is not an unaliased regular file.");
                             if (++counts.Files > DeveloperProjectSetupIntent.MaximumFiles)
                                 observed = DeveloperOriginalLegacyManifestLimitObservation.FileCount;
+                            else if (native.Size > (ulong)DeveloperProjectSetupIntent.MaximumFileBytes)
+                                observed = DeveloperOriginalLegacyManifestLimitObservation.FileBytes;
+                            else
+                            {
+                                counts.Bytes += native.Size;
+                                if (counts.Bytes > (ulong)DeveloperProjectSetupIntent.MaximumTotalBytes)
+                                    observed = DeveloperOriginalLegacyManifestLimitObservation.TotalBytes;
+                            }
                         }
                         if (observed != DeveloperOriginalLegacyManifestLimitObservation.NotEstablished) break;
                     }

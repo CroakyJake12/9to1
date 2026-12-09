@@ -5,7 +5,7 @@ namespace HavenOS.Files.NativeHost;
 public sealed partial class FilesDeveloperOriginalSourceSelection
 {
     /// <summary>Genuine unregistered metadata-only preflight; no capture is attempted.
-    /// Only an observed native count crossing the existing bound can select root-only review.</summary>
+    /// Only native file/folder counts or sizes crossing a legacy capture bound can select root-only review.</summary>
     public Task<DeveloperOriginalLegacyManifestLimitObservation> ObserveOriginalLegacyManifestCountLimitAsync(
         IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
         CancellationToken token) => Start(async sources =>

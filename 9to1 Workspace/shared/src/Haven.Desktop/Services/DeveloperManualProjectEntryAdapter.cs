@@ -208,7 +208,8 @@ public sealed class DeveloperManualProjectEntryAdapter(
             {
                 var limit = await selections.ObserveOriginalLegacyManifestCountLimitAsync(selection, read, token)
                     .ConfigureAwait(false);
-                if (limit is DeveloperOriginalLegacyManifestLimitObservation.FileCount or DeveloperOriginalLegacyManifestLimitObservation.FolderCount)
+                if (limit is DeveloperOriginalLegacyManifestLimitObservation.FileCount or DeveloperOriginalLegacyManifestLimitObservation.FolderCount
+                    or DeveloperOriginalLegacyManifestLimitObservation.FileBytes or DeveloperOriginalLegacyManifestLimitObservation.TotalBytes)
                 {
                     if (originalRootOnly is null || !originalRootOnly.IsBoundToJournal(journal))
                         throw new DeveloperManualOriginalManifestLimitException(limit);
