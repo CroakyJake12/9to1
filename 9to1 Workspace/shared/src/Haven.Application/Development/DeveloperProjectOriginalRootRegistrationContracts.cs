@@ -25,3 +25,16 @@ public interface IDeveloperProjectOriginalRootRegistrationSelectionSource
         IDeveloperProjectOriginalRootRegistrationSelection sameSelection,
         AuthenticatedResourceActor sameActor, CancellationToken cancellationToken);
 }
+
+/// <summary>Kernel-owned observation from the exact held native root READ. The stable
+/// identity can be persisted for comparison; the live receipt cannot be reissued from it.</summary>
+public sealed record DeveloperOriginalRootRegistrationIdentityObservation(
+    string RootPath, string ReadReference, string ReadDigest, DeveloperProjectSetupRootIdentity NativeIdentity);
+
+public interface IDeveloperOriginalRootRegistrationReadAuthority
+{
+    Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveOriginalRootRegistrationReadAsync(
+        IDeveloperProjectOriginalPhysicalSelection samePhysical,
+        IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+        IDeveloperProjectOriginalExistingRootRead sameRoot, CancellationToken token);
+}

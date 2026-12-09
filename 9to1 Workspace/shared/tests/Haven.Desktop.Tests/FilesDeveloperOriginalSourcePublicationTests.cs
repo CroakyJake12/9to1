@@ -205,6 +205,57 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(reason, Assert.IsType<DeveloperProjectDirectoryMetadataResult.Refused>(result).Reason);
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Oversized_existing_project_prepares_genuine_root_only_Home_review_without_any_registration()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
+        var token = rig.Token;
+        var directory = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "unregistered-project")).FullName;
+        for (var index = 0; index < 104; index++)
+            await File.WriteAllTextAsync(Path.Combine(directory, $"entry-{index:000}.cui"), "original source", token);
+        var names = Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal).ToArray();
+        var files = rig.Graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var workspace = (await rig.Graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var destination = await rig.Keep(files.CaptureOriginalDestinationAsync(workspace.Configuration.StoreId,
+            workspace.Configuration.AppFolders["write"], token));
+        var selected = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(workspace.Configuration.StoreId, directory, token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selected, token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selected, read, token));
+        var registration = await rig.Keep(files.PrepareOriginalRootRegistrationSelectionAsync(destination, selected, read, root,
+            "Existing test project", token));
+        var actor = (await rig.Home.Profiles.GetCurrentAsync(token))!;
+        var observed = await rig.Keep(files.ObserveCurrentOriginalRootRegistrationAsync(registration, actor, token));
+        Assert.True(files.IsIssuedOriginalRootRegistration(registration));
+        Assert.Same(root, observed.RootWitness);
+        Assert.Same(read, observed.ReadAdmission);
+        Assert.Equal(DeveloperProjectSetupMode.RegisterExistingRootOnly, observed.Intent.Mode);
+        Assert.Equal(DeveloperProjectSetupRootIdentity.LinuxStatxBirthV1, observed.NativeRootIdentity.Algorithm);
+        Assert.Equal(4, observed.Intent.Steps.Length);
+        Assert.Empty(observed.Intent.Files);
+        Assert.Empty(observed.Intent.Folders);
+        Assert.Equal(directory, observed.Intent.OriginalExistingProjectRoot);
+
+        var review = new HomeDeveloperRootOnlyRegistrationReview(rig.Home.Profiles, rig.Selections, rig.Reads, () => files);
+        var journal = rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        journal.BindRootOnlyReviewReadinessOwner(review);
+        var original = new CloudflareOriginalTaskLedger();
+        var binding = await rig.Keep(review.BindOriginalAsync(original, registration, token));
+        var ready = await rig.Keep(journal.PrepareOriginalRootOnlyReviewReadinessAsync(binding, original, token));
+        await rig.Keep(journal.ValidateOriginalRootOnlyReviewReadinessAsync(ready, original, token));
+        Assert.Same(observed.Intent, ready.Intent);
+        Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
+        Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
+        Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
+        Assert.All(names, file => Assert.Equal("original source", File.ReadAllText(file)));
+        var snapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
+        Assert.DoesNotContain(snapshot.RecentAuditEvents, audit =>
+            audit.ActionName == HomeDeveloperRootOnlyRegistrationReview.Action ||
+            audit.ActionName == HomeDeveloperProjectSetupPermissionSource.SetupAction);
+        Assert.Empty(snapshot.Grants);
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_only_read_observes_no_children_and_grants_no_manifest_authority()
     {
         await using var rig = await Rig.CreateAsync();
