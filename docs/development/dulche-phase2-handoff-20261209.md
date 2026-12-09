@@ -104,11 +104,14 @@ all UI work uses the existing CUI Dulche profile surface.
      (`authorParticipantId`, kind, directed set, relevance, sequence).
      Integration tests in `Haven.Core.Tests` (`ChatSessionToolLoopTests.Collaborative`)
      prove directed-only delivery, broadcast attribution and private-note
-     isolation through the real service. Still future work: Spaces/Assistants
-     CUI screens consuming this API, persistent Teams storage/UI (roster
-     editing, leader absence), tool-loop execution inside collaborative turns
-     (text turns only today), and procedure-graph supervisor wiring. No
-     competing state owner was introduced.
+     isolation through the real service. The Spaces surface now consumes this
+     API (controller -> backend admission -> executor -> service, page
+     "Send to team" dispatch, roster factory seam — see Implemented item 3
+     follow-ups). Still future work: a persistent Teams roster store feeding
+     that factory in production composition (roster editing, leader absence),
+     tool-loop execution inside collaborative turns (text turns only today),
+     and procedure-graph supervisor wiring. No competing state owner was
+     introduced.
 
 ## Verification (CPU-only, this worktree, guarded serial SDK)
 
