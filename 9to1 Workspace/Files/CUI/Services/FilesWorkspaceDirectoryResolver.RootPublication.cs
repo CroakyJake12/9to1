@@ -6,7 +6,7 @@ namespace HavenOS.Files;
 
 public sealed partial class FilesWorkspaceDirectoryResolver
 {
-    private readonly IDeveloperRootPublicationReader? _rootPublications;
+    private readonly Func<IDeveloperRootPublicationReader>? _rootPublications;
     private readonly Guid? _originalRootStoreId;
 
     private async Task<FilesWorkspaceDirectoryBinding?> ResolvePublishedRootBindingAsync(BindingState state,
@@ -20,7 +20,7 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         var staged = candidates[0];
         // The original native registry still owns the row. A pending row alone
         // is not a binding, and a Home record for another root cannot expose it.
-        var marker = await _rootPublications.ReadProjectPublicationAsync(staged.ProjectId, token).ConfigureAwait(false);
+        var marker = await _rootPublications().ReadProjectPublicationAsync(staged.ProjectId, token).ConfigureAwait(false);
         if (marker is null || !marker.IsWellFormed() || marker.SetupId != staged.SetupId || marker.ProfileId != profile ||
             marker.FilesStoreId != store || marker.ProjectId != staged.ProjectId || marker.FilesFolderId != staged.Folder.Value ||
             marker.CanonicalRoot != staged.CanonicalRoot || marker.NativeRootSha256 != staged.NativeRootSha256 ||

@@ -6,17 +6,18 @@ namespace HavenOS.Apps.Dev;
 
 public sealed partial class FileDeveloperWorkspaceStore
 {
-    private readonly IDeveloperRootPublicationReader? _rootPublications;
+    private readonly Func<IDeveloperRootPublicationReader>? _rootPublications;
 
     private async Task<DeveloperWorkspace?> ReadPublishedOriginalRootAsync(Guid workspaceId, CancellationToken token)
     {
         if (_rootPublications is null) return null;
-        var marker = await _rootPublications.ReadWorkspacePublicationAsync(workspaceId, token).ConfigureAwait(false);
-        if (marker is null || !marker.IsWellFormed() || marker.WorkspaceId != workspaceId) return null;
         // The metadata filename is from the exact configured store, never from
         // a project path supplied by a marker or from the original source tree.
         var path = RootOnlyWorkspaceStagePath(workspaceId);
         if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;
+        var reader = _rootPublications();
+        var marker = await reader.ReadWorkspacePublicationAsync(workspaceId, token).ConfigureAwait(false);
+        if (marker is null || !marker.IsWellFormed() || marker.WorkspaceId != workspaceId) return null;
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         var length = input.Length;
@@ -38,7 +39,7 @@ public sealed partial class FileDeveloperWorkspaceStore
         var ordinary = CreateOriginalRootWorkspace(hidden.Intent, workspace.CreatedAt);
         if (!FixedDigest(JsonSerializer.SerializeToUtf8Bytes(new WorkspaceDocument(CurrentSchemaVersion, ordinary), JsonOptions),
             marker.OrdinaryWorkspaceSha256)) return null;
-        var current = await _rootPublications.ReadWorkspacePublicationAsync(workspaceId, token).ConfigureAwait(false);
+        var current = await reader.ReadWorkspacePublicationAsync(workspaceId, token).ConfigureAwait(false);
         return current == marker ? ordinary : null;
     }
 

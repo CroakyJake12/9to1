@@ -250,7 +250,7 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
         provider ??= new(Path.Combine(metadata, "drive.json"), configuration.LocationId, actor.ActorId);
         var profile = Guid.Parse(actor.ProfileId);
         var directories = new FilesWorkspaceDirectoryResolver(Path.Combine(metadata, "bindings.json"), _ => null,
-            requested => requested == profile ? provider : null, originalRootPublications?.Invoke(), configuration.StoreId);
+            requested => requested == profile ? provider : null, originalRootPublications, configuration.StoreId);
         return new(actor, configuration, provider, directories,
             new FilesMaterializationRegistry(configuration.RootDirectory, Path.Combine(metadata, "materializations.json")));
     }

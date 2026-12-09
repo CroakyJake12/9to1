@@ -33,7 +33,7 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
     private readonly string _workspaceDirectory;
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
 
-    public FileDeveloperWorkspaceStore(string applicationDataRoot, IDeveloperRootPublicationReader? originalRootPublications = null)
+    public FileDeveloperWorkspaceStore(string applicationDataRoot, Func<IDeveloperRootPublicationReader>? originalRootPublications = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(applicationDataRoot);
         _workspaceDirectory = Path.Combine(Path.GetFullPath(applicationDataRoot), "workspaces");

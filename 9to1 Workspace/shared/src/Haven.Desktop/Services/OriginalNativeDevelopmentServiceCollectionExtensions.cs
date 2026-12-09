@@ -34,7 +34,7 @@ public static class OriginalNativeDevelopmentServiceCollectionExtensions
             () => provider.GetRequiredService<HomeDeveloperProjectSetupJournal>());
         services.AddSingleton<FileDeveloperWorkspaceStore>(provider => new(
             Path.Combine(provider.GetRequiredService<IAppPaths>().DataDirectory, "Dev"),
-            provider.GetRequiredService<Func<IDeveloperRootPublicationReader>>()()));
+            provider.GetRequiredService<Func<IDeveloperRootPublicationReader>>()));
         services.AddSingleton<IDeveloperWorkspaceStore>(provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
         services.AddSingleton<DeveloperCanonicalWorkspaceBinding>(provider => new(
             provider.GetRequiredService<IConversationRepository>(), provider.GetRequiredService<IContainerRepository>()));

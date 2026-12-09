@@ -22,7 +22,7 @@ public sealed partial class FilesWorkspaceDirectoryResolver
 
     public FilesWorkspaceDirectoryResolver(string statePath, Func<Guid, IFilesProvider?> authorisedAccountProvider,
         Func<Guid, IFilesProvider?>? authorisedProfileProvider = null,
-        IDeveloperRootPublicationReader? originalRootPublications = null, Guid? originalRootStoreId = null)
+        Func<IDeveloperRootPublicationReader>? originalRootPublications = null, Guid? originalRootStoreId = null)
     {
         _providers = authorisedAccountProvider ?? throw new ArgumentNullException(nameof(authorisedAccountProvider));
         _profileProviders = authorisedProfileProvider;
