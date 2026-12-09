@@ -207,10 +207,16 @@ public sealed class GamesLevelDocumentTests
             var otherTabControl = new TextBox { Text = "Other tab" };
             using var mount = new Mount(page, otherTabControl);
             await page.InitializeAsync(token);
+            // Source is a lazily mounted pane, not a Contents control. Acquire
+            // the actual editor through its normal destination before starting.
+            await page.ActAsync("source-pane");
+            mount.Refresh();
+            var tabSource = Control<TextBox>(page, "source");
+            Assert.True(tabSource.IsEffectivelyVisible);
+            Assert.Equal(Rig.SceneText, tabSource.Text);
             await page.ActAsync("contents");
             mount.Refresh();
             Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
-            var tabSource = Control<TextBox>(page, "source");
             var original = page.CaptureHudSceneRebind();
             var path = Path.Combine(rig.Project, relative);
             var savedText = Rig.SceneText + "\n[node name=\"PublishedHud\" type=\"CanvasLayer\" parent=\".\"]\n";
@@ -246,20 +252,29 @@ public sealed class GamesLevelDocumentTests
                 mount.Refresh();
             }
             Assert.Empty(navigation); // The original mounted editor never requests focus in another tab.
-            Assert.Same(tabSource, Control<TextBox>(page, "source"));
-            if (situation is "clean" or "hidden")
+            var refreshed = situation is "clean" or "hidden";
+            if (refreshed)
             {
-                Assert.Equal(savedText, tabSource.Text);
                 Assert.False(page.HasDirtySource);
                 Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
-                Assert.False(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                    control => control.Name == "games-contents-add" && control.IsEffectivelyVisible);
             }
             else
             {
                 Assert.Equal(originalView, page.CaptureHudSceneRebind().View);
-                Assert.Equal(situation == "dirty" ? Rig.SceneText + "\n; local draft\n" : Rig.SceneText, tabSource.Text);
                 Assert.Equal(situation == "dirty", page.HasDirtySource);
             }
+            // Inspect the source without reopening the scene or its tab.
+            if (page.CaptureHudSceneRebind().View != "development")
+                await page.ActAsync("source-pane");
+            mount.Refresh();
+            var sameEditor = Control<TextBox>(page, "source");
+            Assert.Same(tabSource, sameEditor);
+            Assert.True(sameEditor.IsEffectivelyVisible);
+            Assert.Equal(refreshed ? savedText : situation == "dirty" ? Rig.SceneText + "\n; local draft\n" : Rig.SceneText,
+                sameEditor.Text);
+            Assert.Empty(navigation);
         }
     }
 
