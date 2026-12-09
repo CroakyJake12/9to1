@@ -8,7 +8,7 @@ namespace Haven.Desktop.Services;
 
 /// <summary>Proves that an original local Home profile owns the Files registration of this actual
 /// Stacks project. This is not a writable lease, policy decision, open session, or store API.</summary>
-internal sealed class NativeHomeRegisteredStackIdentitySource(FilesNativeBrowserService browser)
+internal sealed partial class NativeHomeRegisteredStackIdentitySource(FilesNativeBrowserService browser)
 {
     internal sealed class Proof
     {
