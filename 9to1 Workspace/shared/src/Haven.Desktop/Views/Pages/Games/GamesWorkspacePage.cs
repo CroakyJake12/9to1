@@ -19,6 +19,7 @@ using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Infrastructure.Games;
 using HavenOS.Files.Browsing;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -73,6 +74,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
 
+    private readonly Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? _qualifyCompletedHud;
+
     internal GamesWorkspacePage(IAppPaths paths, string profile, Func<CancellationToken, Task> authorize,
         CancellationToken lifetime, CuiThemePreferenceContext? theme = null,
         Func<string, Task, bool>? navigate = null, IGodotProjectWorkspace? workspace = null,
@@ -82,12 +85,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
         GamesPictureDocumentRoute? pictureDocument = null,
         Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
-        Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null)
+        Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
+        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
         _observeListingVersion = observeListingVersion;
         _signalListingChange = signalListingChange;
+        _qualifyCompletedHud = qualifyCompletedHud;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
         _pictureDocument = pictureDocument;
@@ -567,6 +572,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         GodotEmbeddedWindow? embedded = null;
                         string? qualifiedHudRoot = null, qualifiedHudScene = null;
+                        HomeCompletedGamesHudReview? completedHud = null;
+                        Guid? hudSetup = null;
                         if (action == "run-engine")
                         {
                             await StartScenePreviewAsync(token);
@@ -578,7 +585,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                 throw new InvalidOperationException("The scene changed on disk. Reload and review it before starting the engine.");
                             try
                             {
-                                savedHud = await GamesSavedHudPlayCapture.CaptureAsync(Project().Root, saved, runCancellation.Token);
+                                var hudRoot = Project().Root;
+                                if (GamesSavedHudPlayDeclaration.HasCanonicalOptIn(saved.Text))
+                                    hudSetup = GodotSceneDocument.Parse(hudRoot, saved.RelativePath, saved.Text)
+                                        .ReadCanonicalSavedHud().SetupOperationId;
+                                if (hudSetup is { } original)
+                                    completedHud = await (_qualifyCompletedHud ?? throw new UnauthorizedAccessException(
+                                        "The original completed HUD review is unavailable in this Games window."))
+                                        (hudRoot, saved, original, runCancellation.Token);
+                                DemandUnchangedSource(launchRevision);
+                                if (!ReferenceEquals(_source, displayed) || Project().Root != hudRoot)
+                                    throw new UnauthorizedAccessException("The original game scene changed during HUD review.");
+                                savedHud = await GamesSavedHudPlayCapture.CaptureAsync(hudRoot, saved, runCancellation.Token, completedHud);
                             }
                             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
                             {
@@ -610,6 +628,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                     ?? throw new InvalidOperationException("The saved Play scene is unavailable.");
                                 try
                                 {
+                                    if (hudSetup is { } original)
+                                    {
+                                        var finalReview = await _qualifyCompletedHud!(qualifiedHudRoot, saved, original, runCancellation.Token);
+                                        if (finalReview.Checkpoint.IntentSha256 != completedHud!.Checkpoint.IntentSha256
+                                            || !finalReview.Checkpoint.Receipts.SequenceEqual(completedHud.Checkpoint.Receipts))
+                                            throw new UnauthorizedAccessException("The completed game HUD review changed while C# was building.");
+                                        DemandSaved(); DemandUnchangedSource(launchRevision);
+                                        if (!ReferenceEquals(_source, displayed))
+                                            throw new UnauthorizedAccessException("The game scene changed while confirming its HUD setup.");
+                                    }
                                     await savedHud.RecheckAfterBuildAsync(qualifiedHudRoot, qualifiedHudScene, runCancellation.Token);
                                 }
                                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
