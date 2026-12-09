@@ -49,6 +49,11 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
     }
 
     internal IBrowseAppContentFactory Alongside(IBrowseAppContentFactory build) => new BuildBinding(this, build);
+    internal Task CaptureOriginalStacksActions(IBrowseNativeAppContentSession session) =>
+        session is Session original && original.HasOwner(this)
+            ? original.CaptureActions()
+            : throw new UnauthorizedAccessException("The original Stacks session changed.");
+
     private bool Alive => !_windowLifetime.IsCancellationRequested && hostCurrent();
 
     private void Demand(BrowseAppContentRequest request)
@@ -162,6 +167,16 @@ internal sealed partial class StacksBuildContentBinding(AuthenticatedResourceAct
                 if (!IsPublicationCurrent) throw new UnauthorizedAccessException("The original Stacks view retired.");
                 return _mounted!.View;
             }
+        }
+
+        internal bool HasOwner(StacksBuildContentBinding expected) => ReferenceEquals(owner, expected);
+
+        internal Task CaptureActions()
+        {
+            var nativeView = OriginalNativeView as Border;
+            if (nativeView?.Child is not CuiSceneHost originalHost)
+                throw new InvalidOperationException("The original Stacks scene is not mounted.");
+            return originalHost.CaptureOriginalActionSettlement(_mounted!.OriginalShow);
         }
 
         public Task InitializeAsync(CancellationToken cancellationToken = default)

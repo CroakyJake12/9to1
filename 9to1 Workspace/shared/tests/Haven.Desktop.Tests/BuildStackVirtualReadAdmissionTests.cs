@@ -267,6 +267,9 @@ public sealed class BuildStackVirtualReadAdmissionTests
                             Assert.Equal(HomePermissionRequestState.Cancelled,
                                 (await trust.GetAuthorizationAsync(main.Review.RequestId, token)).State);
                             Assert.Null(await build.ReadAfterReviewAsync(main, token));
+                            var branchFile = Assert.Single(host.GetVisualDescendants().OfType<Button>(), button =>
+                                button.IsEffectivelyVisible && Equals(button.Tag, "SelectFile") && IsBranchFileLabel(button.Content, sourcePath));
+                            await ClickAsync(host, open.Mount, "SelectFile", Assert.IsType<string>(branchFile.Content));
                             var other = await PrepareAsync(open.Lease, branch.Id);
                             Assert.NotEqual(main.Review.RequestId, other.Review.RequestId);
                             Assert.Null(await build.ReadAfterReviewAsync(other, token));
@@ -385,22 +388,34 @@ public sealed class BuildStackVirtualReadAdmissionTests
                         async Task ClickLabelAsync(string label, string? actionTag = null)
                             => (await ButtonAsync(label, actionTag)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+                        Exception? routeFailure = null;
                         try
                         {
                             Assert.True(await origin.OpenOriginalAsync(page, row, workspace.Actor, () => true, Task.CompletedTask, current));
                             var stacksTab = await MountQueuedAsync(filesRequest.TabId);
+                            async Task SettleStacksClickAsync()
+                            {
+                                await stacksContent.CaptureOriginalStacksActions(stacksTab.Session).WaitAsync(current);
+                                var originalScene = Assert.IsType<CuiSceneHost>(
+                                    Assert.IsType<Border>(stacksTab.Session.OriginalNativeView).Child);
+                                await Dispatcher.UIThread.InvokeAsync(originalScene.UpdateLayout, DispatcherPriority.Background);
+                                Assert.Null(originalScene.LastActionFailure);
+                            }
+
                             await ClickLabelAsync(projectName, "OpenProject");
+                            await SettleStacksClickAsync();
                             await ClickLabelAsync($"Branch · {branchName} ↑", "SelectDomain");
+                            await SettleStacksClickAsync();
                             Button? selectedFile = null;
                             await WaitForAsync(() =>
                             {
                                 shell.UpdateLayout();
                                 selectedFile = shell.GetVisualDescendants().OfType<Button>().SingleOrDefault(button => button.IsEffectivelyVisible &&
-                                    button.IsEnabled && button.Content is string visible &&
-                                    (visible == sourcePath + " · added" || visible == sourcePath + " · owned change"));
+                                    button.IsEnabled && Equals(button.Tag, "SelectFile") && IsBranchFileLabel(button.Content, sourcePath));
                                 return selectedFile is not null;
                             }, current);
                             Assert.IsType<Button>(selectedFile).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await SettleStacksClickAsync();
                             await ClickLabelAsync("Open in Build");
                             var (buildTab, _) = await MountQueuedAsync(stacksTab.TabId);
                             await ClickLabelAsync("Edit branch file");
@@ -438,13 +453,24 @@ public sealed class BuildStackVirtualReadAdmissionTests
                             Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, current));
                             Assert.False(File.Exists(Path.Combine(projectDir, sourcePath)));
                         }
+                        catch (Exception failure)
+                        {
+                            routeFailure = failure;
+                            throw;
+                        }
                         finally
                         {
-                            await approvals.CloseAndDrainAsync();
-                            while (tickets.TryDequeue(out var abandoned)) abandoned.Complete.TrySetResult();
-                            foreach (var session in sessions.AsEnumerable().Reverse()) await session.CloseAndDrainAsync();
-                            await Task.WhenAll(originalTasks);
-                            shell.Close();
+                            try
+                            {
+                                while (tickets.TryDequeue(out var abandoned)) abandoned.Complete.TrySetResult();
+                                var closures = sessions.AsEnumerable().Reverse().Select(session => session.CloseAndDrainAsync()).ToArray();
+                                await Task.WhenAll(closures.Append(approvals.CloseAndDrainAsync()).Concat(originalTasks));
+                            }
+                            catch (Exception cleanupFailure) when (routeFailure is not null)
+                            {
+                                throw new AggregateException("The native route and its cleanup both failed.", routeFailure, cleanupFailure);
+                            }
+                            finally { shell.Close(); }
                         }
                     }
                 }
@@ -482,6 +508,9 @@ public sealed class BuildStackVirtualReadAdmissionTests
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
     }
+
+    private static bool IsBranchFileLabel(object? content, string sourcePath) =>
+        Equals(content, sourcePath + " · added") || Equals(content, sourcePath + " · owned change");
 
     private static async Task WaitForAsync(Func<bool> ready, CancellationToken token)
     {
