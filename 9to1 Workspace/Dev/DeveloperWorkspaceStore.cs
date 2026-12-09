@@ -307,7 +307,8 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
 
     private static async Task WriteEditorDocumentAsync(string path, WorkspaceDocument document, CancellationToken cancellationToken,
         Action<ReadOnlyMemory<byte>>? observeOriginalSerializedDocument = null,
-        Func<Action, CancellationToken, Task>? originalFinalPublication = null)
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null,
+        bool overwrite = true)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
         // All writers share the genuine native reader's one-MiB bound, including ordinary
@@ -317,7 +318,7 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         // Original metadata provenance observes THESE exact bytes before any write. This is
         // an internal finite validation callback, not a grant or a second physical writer.
         observeOriginalSerializedDocument?.Invoke(bytes.AsMemory());
-        await WriteAtomicWorkspaceBytesAsync(path, bytes, true, null, cancellationToken, originalFinalPublication).ConfigureAwait(false);
+        await WriteAtomicWorkspaceBytesAsync(path, bytes, overwrite, null, cancellationToken, originalFinalPublication).ConfigureAwait(false);
     }
 
     private static async Task WriteAtomicWorkspaceBytesAsync(string path, byte[] bytes, bool overwrite,

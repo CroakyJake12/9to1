@@ -8,7 +8,12 @@ public sealed partial class FileDeveloperWorkspaceStore
 {
     private readonly Func<IDeveloperRootPublicationReader>? _rootPublications;
 
-    private async Task<DeveloperWorkspace?> ReadPublishedOriginalRootAsync(Guid workspaceId, CancellationToken token)
+    private async Task<DeveloperWorkspace?> ReadPublishedOriginalRootAsync(Guid workspaceId, CancellationToken token) =>
+        (await ReadExactPublishedOriginalRootAsync(workspaceId, token).ConfigureAwait(false))?.Workspace;
+
+    private sealed record PublishedOriginalRoot(DeveloperWorkspace Workspace, DeveloperRootPublication Marker);
+
+    private async Task<PublishedOriginalRoot?> ReadExactPublishedOriginalRootAsync(Guid workspaceId, CancellationToken token)
     {
         if (_rootPublications is null) return null;
         // The metadata filename is from the exact configured store, never from
@@ -40,7 +45,7 @@ public sealed partial class FileDeveloperWorkspaceStore
         if (!FixedDigest(JsonSerializer.SerializeToUtf8Bytes(new WorkspaceDocument(CurrentSchemaVersion, ordinary), JsonOptions),
             marker.OrdinaryWorkspaceSha256)) return null;
         var current = await reader.ReadWorkspacePublicationAsync(workspaceId, token).ConfigureAwait(false);
-        return current == marker ? ordinary : null;
+        return current == marker ? new(ordinary, marker) : null;
     }
 
     private static bool FixedDigest(ReadOnlySpan<byte> bytes, string digest) =>

@@ -119,6 +119,66 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
                 _ => ValueTask.FromResult(true), token));
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path, token));
             Assert.Empty(Directory.GetFileSystemEntries(root));
+
+            // Storage-only conflict checks. The Desktop integration uses the actual
+            // Home marker, real Files registration and individual Git approval.
+            var project = new DeveloperResolvedProject(new(reopened.WorkspaceId, reopened.Revision,
+                intent.ProjectId, reopened.Projects.Single().Revision, intent.RootId),
+                reopened, reopened.Projects.Single(), reopened.Roots.Single(), null);
+            var git = new DeveloperGitEnrollmentReview(project.Reference, intent.OriginalFilesStoreId, Guid.NewGuid(),
+                "native-git:" + new string('d', 64), "refs/heads/published-root", new string('c', 40));
+            var ordinaryPath = Path.Combine(cold.OriginalWorkspaceMetadataDirectory, intent.WorkspaceId.ToString("N") + ".json");
+            var scope = new DeveloperDraftRecoveryScope(profile, Guid.Empty, Guid.Empty, Guid.Empty, IsManual: true);
+            Task<DeveloperOperationResult<DeveloperGitEnrollmentEditResult>> Link(
+                Func<Action, CancellationToken, Task> save, Func<CancellationToken, Task>? revalidate = null) =>
+                cold.SaveReviewedGitEnrollmentAsync(project, git, scope, 0,
+                    _ => throw new InvalidOperationException("Published root has no editor recovery key."),
+                    (_, ct) => revalidate?.Invoke(ct) ?? Task.CompletedTask, save, token);
+
+            var incomplete = await Link((_, _) => throw new InvalidOperationException("An incomplete publication cannot enter final custody."));
+            Assert.False(incomplete.Succeeded);
+            Assert.False(File.Exists(ordinaryPath));
+            reader.Marker = marker;
+            var revoked = await Link((_, _) => throw new InvalidOperationException("No longer published."), _ =>
+            {
+                reader.Marker = null;
+                return Task.CompletedTask;
+            });
+            Assert.False(revoked.Succeeded);
+            Assert.False(File.Exists(ordinaryPath));
+            reader.Marker = marker;
+
+            var foreign = await Link(async (rename, ct) =>
+            {
+                await File.WriteAllTextAsync(ordinaryPath, "foreign canonical preimage", ct);
+                rename();
+            });
+            Assert.False(foreign.Succeeded);
+            Assert.Equal("foreign canonical preimage", await File.ReadAllTextAsync(ordinaryPath, token));
+            File.Delete(ordinaryPath); // Fixture-only cleanup of its own simulated conflict.
+
+            byte[] external = [.. bytes, (byte)' '];
+            var tampered = await Link(async (rename, ct) =>
+            {
+                await File.WriteAllBytesAsync(path, external, ct);
+                rename();
+            });
+            Assert.False(tampered.Succeeded);
+            Assert.False(File.Exists(ordinaryPath));
+            Assert.Equal(external, await File.ReadAllBytesAsync(path, token));
+            await File.WriteAllBytesAsync(path, bytes, token); // Restore this fixture to its original pinned bytes.
+
+            var accepted = await Link((rename, _) => { rename(); return Task.CompletedTask; });
+            Assert.True(accepted.Succeeded, accepted.Error?.Message);
+            Assert.True(File.Exists(ordinaryPath));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path, token));
+            Assert.Equal(marker, reader.Marker);
+            var after = await File.ReadAllBytesAsync(ordinaryPath, token);
+            var reread = new FileDeveloperWorkspaceStore(directory, () => reader);
+            Assert.Equal(git.NativeRepositoryId, (await reread.GetAsync(intent.WorkspaceId, token)).Value!.SourceControlBindings.Single().CanonicalRepositoryId);
+            Assert.False((await Link((_, _) => throw new InvalidOperationException("A consumed preimage must not be reused."))).Succeeded);
+            Assert.Equal(after, await File.ReadAllBytesAsync(ordinaryPath, token));
+            Assert.Empty(Directory.GetFileSystemEntries(root));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

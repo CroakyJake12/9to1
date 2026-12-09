@@ -74,9 +74,30 @@ public sealed partial class FileDeveloperWorkspaceStore
         await using var writeLock = acquired.Lock!;
         try
         {
-            var canonicalPath = GetWorkspacePath(project.Reference.WorkspaceId);
-            var originalFileDigest = originalFinalPublication is null ? null : ReadBoundGitMetadataDigest(canonicalPath);
-            var loaded = await ReadEditorDocumentAsync(project.Reference.WorkspaceId, token).ConfigureAwait(false);
+            var projectRef = project.Reference;
+            var canonicalPath = GetWorkspacePath(projectRef.WorkspaceId);
+            PublishedOriginalRoot? publishedRoot = null;
+            byte[]? originalFileDigest = null;
+            DeveloperOperationResult<WorkspaceDocument> loaded;
+            if (originalFinalPublication is not null && reviewed is ReviewedGitEnrollment git && !File.Exists(canonicalPath))
+            {
+                // A staged root becomes usable only through its original Home publication.
+                // This reviewed Git write is the first ordinary Dev document, not a rewrite
+                // or a promotion of the immutable Home registration evidence.
+                publishedRoot = await ReadExactPublishedOriginalRootAsync(projectRef.WorkspaceId, token).ConfigureAwait(false);
+                if (publishedRoot is not { Marker: var marker } || marker.ProfileId != actualManualScope.ProfileId ||
+                    marker.ProjectId != projectRef.ProjectId || marker.RootId != projectRef.RootId ||
+                    marker.FilesStoreId != git.OriginalFilesStoreId || marker.CanonicalRoot != project.Root.Location)
+                    return EditorFailure<ReviewedMetadataEditResult>(DeveloperOperationErrorCode.WorkspaceNotFound,
+                        "This Build project does not have a current published registration. Reopen it before linking Git.",
+                        projectRef.WorkspaceId);
+                loaded = DeveloperOperationResult<WorkspaceDocument>.Success(new(CurrentSchemaVersion, publishedRoot.Workspace));
+            }
+            else
+            {
+                originalFileDigest = originalFinalPublication is null ? null : ReadBoundGitMetadataDigest(canonicalPath);
+                loaded = await ReadEditorDocumentAsync(projectRef.WorkspaceId, token).ConfigureAwait(false);
+            }
             if (!loaded.Succeeded) return CopyEditorError<ReviewedMetadataEditResult>(loaded.Error!);
             var document = loaded.Value!;
             if (!SameEditorWorkspace(document.Workspace, project) || !reviewed.IsCurrent(project))
@@ -130,19 +151,31 @@ public sealed partial class FileDeveloperWorkspaceStore
             token.ThrowIfCancellationRequested(); await revalidateOriginalSource(token).ConfigureAwait(false);
             // Preserve exact CAS semantics even if a foreign/raw writer ignored our lock during
             // key-owner I/O: compare the actual full document again before its atomic replacement.
-            var current = await ReadEditorDocumentAsync(project.Reference.WorkspaceId, token).ConfigureAwait(false);
-            if (!current.Succeeded || JsonSerializer.Serialize(current.Value, JsonOptions) != JsonSerializer.Serialize(document, JsonOptions))
-                return EditorConflict<ReviewedMetadataEditResult>(project.Reference.WorkspaceId);
+            if (publishedRoot is null)
+            {
+                var current = await ReadEditorDocumentAsync(projectRef.WorkspaceId, token).ConfigureAwait(false);
+                if (!current.Succeeded || JsonSerializer.Serialize(current.Value, JsonOptions) != JsonSerializer.Serialize(document, JsonOptions))
+                    return EditorConflict<ReviewedMetadataEditResult>(projectRef.WorkspaceId);
+            }
+            else if (File.Exists(canonicalPath) ||
+                (await ReadExactPublishedOriginalRootAsync(projectRef.WorkspaceId, token).ConfigureAwait(false))?.Marker != publishedRoot.Marker)
+                return EditorConflict<ReviewedMetadataEditResult>(projectRef.WorkspaceId);
             Func<Action, CancellationToken, Task>? final = originalFinalPublication is not { } held ? null :
                 (rename, ct) => held(() =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (originalFileDigest is null || !CryptographicOperations.FixedTimeEquals(originalFileDigest,
-                        ReadBoundGitMetadataDigest(canonicalPath)))
+                    var exactPreimage = publishedRoot is null
+                        ? originalFileDigest is not null && CryptographicOperations.FixedTimeEquals(originalFileDigest,
+                            ReadBoundGitMetadataDigest(canonicalPath))
+                        : !File.Exists(canonicalPath) && CryptographicOperations.FixedTimeEquals(
+                            Convert.FromHexString(publishedRoot.Marker.WorkspaceStageSha256),
+                            ReadBoundGitMetadataDigest(RootOnlyWorkspaceStagePath(projectRef.WorkspaceId)));
+                    if (!exactPreimage)
                         throw new UnauthorizedAccessException("The saved Build document changed before the reviewed Git link could publish.");
                     rename();
                 }, ct);
-            await WriteEditorDocumentAsync(canonicalPath, updated, token, originalFinalPublication: final).ConfigureAwait(false);
+            await WriteEditorDocumentAsync(canonicalPath, updated, token, originalFinalPublication: final,
+                overwrite: publishedRoot is null).ConfigureAwait(false);
             var clean = sessions.SingleOrDefault(value => SameEditorKey(value, actualManualScope.ProfileId, nextReference));
             return DeveloperOperationResult<ReviewedMetadataEditResult>.Success(new(next, actualManualScope,
                 migrated?.Generation ?? 0, clean?.Generation, migrated is not null));

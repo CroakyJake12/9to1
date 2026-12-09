@@ -29,6 +29,7 @@ public sealed partial class FileDeveloperWorkspaceStore
     private sealed class ReviewedGitEnrollment(DeveloperGitEnrollmentReview review) : ReviewedProjectMetadata
     {
         internal override bool IsCurrent(DeveloperResolvedProject project) => review.Matches(project);
+        internal Guid OriginalFilesStoreId => review.OriginalFilesStoreId;
 
         internal override DeveloperResolvedProject Apply(DeveloperResolvedProject canonical)
         {

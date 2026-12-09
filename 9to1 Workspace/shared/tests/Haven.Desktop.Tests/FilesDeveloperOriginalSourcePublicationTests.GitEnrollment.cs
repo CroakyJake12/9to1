@@ -1,4 +1,10 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using Haven.Application;
+using Haven.Infrastructure;
+using HavenOS.Files;
+using HavenOS.Files.NativeHost;
+using Microsoft.Extensions.DependencyInjection;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Dev;
 using HavenOS.Home.Core;
@@ -67,12 +73,137 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
         Assert.Empty((await rig.SavedStore.GetAsync(project.Reference.WorkspaceId, rig.Token)).Value!.SourceControlBindings);
     }
 
-    private static async Task EnrollmentFixtureGitAsync(Rig rig, params string[] arguments)
+    [LinuxPublicationFact]
+    public async Task Original_git_enrollment_accepts_once_on_a_published_large_root_and_reopens_the_binding()
     {
-        var info = new ProcessStartInfo("git") { WorkingDirectory = rig.ProjectRoot, UseShellExecute = false };
+        HomeDeveloperNativeRootRegistration? registration = null;
+        HomeDeveloperGitEnrollmentReview? enrollment = null;
+        var channels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => registration);
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
+            enableActualProjectSetup: true, rootActivationChannels: channels,
+            gitEnrollment: new HomeDeveloperGitEnrollmentChannel(() => enrollment));
+        var graph = rig.Graph;
+        var token = rig.Token;
+        var source = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "new-git-large-project")).FullName;
+        await RunEnrollmentFixtureGitAsync(source, token, "init", "--initial-branch=feature/published-root");
+        await RunEnrollmentFixtureGitAsync(source, token, "-c", "user.name=Git Fixture", "-c", "user.email=fixture@local.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Disposable published fixture");
+        var files = Enumerable.Range(0, 104).Select(index => Path.Combine(source, $"part-{index:000}.txt")).ToArray();
+        foreach (var path in files) await File.WriteAllTextAsync(path, "untouched", token);
+        var binary = Path.Combine(source, "oversized.bin");
+        using (var data = File.Create(binary)) data.SetLength(5 * 1024 * 1024);
+        var head = Path.Combine(source, ".git", "HEAD");
+        var before = await HashSourceAsync();
+
+        var owner = graph.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+        var cfg = (await graph.GetRequiredService<NativeFilesWorkspaceAuthority>().GetCurrentAsync(token))!;
+        var journal = graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
+        var native = Assert.IsType<WorkspaceToolService>(graph.GetRequiredService<IWorkspaceToolService>());
+        registration = new(rig.Home, journal, rig.Selections, rig.Reads, owner, rig.SavedStore,
+            native.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore, () => owner));
+        var adapter = new DeveloperManualProjectEntryAdapter(rig.Selections, rig.Reads, owner, journal,
+            graph.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
+            graph.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(), rig.SavedStore,
+            (_, _) => Task.CompletedTask, nativeLargeRegistration: registration);
+        var publishing = rig.Keep(adapter.RegisterExistingFolderAsync(cfg.Configuration.StoreId,
+            cfg.Configuration.AppFolders["write"].Value, source, token));
+        await rig.DecideNextAsync(publishing, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(publishing, HomeDeveloperRootFolderReviewSource.Action, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(publishing, HomeDeveloperRootBindingReviewSource.Action, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(publishing, HomeDeveloperRootWorkspaceReviewSource.Action, HomeApprovalChoice.Accept);
+        var final = await rig.ObservePendingAsync(publishing, HomeDeveloperProjectSetupJournal.RootPublicationAction);
+        await rig.DecideNextAsync(publishing, HomeDeveloperProjectSetupJournal.RootPublicationAction, HomeApprovalChoice.Accept);
+        var reference = await publishing;
+        Assert.Equal(HomePermissionRequestState.Succeeded, (await rig.Home.Broker.GetAuthorizationAsync(final.RequestId, token)).State);
+        var marker = Assert.IsType<DeveloperRootPublication>(await journal.ReadWorkspacePublicationAsync(reference.WorkspaceId, token));
+        Assert.Equal(source, marker.CanonicalRoot);
+        var metadata = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
+        var hidden = Path.Combine(metadata, "." + reference.WorkspaceId.ToString("N") + ".root-pending");
+        var ordinary = Path.Combine(metadata, reference.WorkspaceId.ToString("N") + ".json");
+        Assert.False(File.Exists(ordinary));
+        var hiddenBytes = await File.ReadAllBytesAsync(hidden, token);
+        Assert.Equal(marker.WorkspaceStageSha256, Convert.ToHexString(SHA256.HashData(hiddenBytes)).ToLowerInvariant());
+        var workspace = (await rig.SavedStore.GetAsync(reference.WorkspaceId, token)).Value!;
+        var project = new DeveloperResolvedProject(reference, workspace, Assert.Single(workspace.Projects),
+            Assert.Single(workspace.Roots), null);
+
+        enrollment = new(rig.Home.StateStore, rig.Home.Profiles, rig.Home.Broker, () => rig.Selections,
+            rig.ProcessOwner.ValidateOriginalGitEnrollmentEvidenceAsync);
+        var reader = new DeveloperManualSourceReadOwner(graph.GetRequiredService<NativeFilesWorkspaceService>(),
+            rig.Selections, rig.Reads, rig.Kernel);
+        var decision = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continueReview = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = rig.Keep(reader.ReviewOriginalRegisteredGitEnrollmentAsync(rig.SavedStore, null,
+            graph.GetRequiredService<IProviderSecretStore>(), graph.GetRequiredService<IAppPaths>(),
+            project, rig.ProcessOwner, enrollment, 0, (id, _) =>
+            {
+                decision.TrySetResult(id);
+                return continueReview.Task;
+            }, body => body(), token));
+        HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequest? approval = null;
+        try
+        {
+            await rig.DecideNextAsync(run, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+            await rig.DecideNextAsync(run, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Accept);
+            var requestId = await decision.Task.WaitAsync(token);
+            Assert.False(File.Exists(ordinary));
+            Assert.Equal(HomePermissionRequestState.PendingApproval,
+                (await rig.Home.Broker.GetAuthorizationAsync(requestId, token)).State);
+            approval = await rig.DecideNextAsync(run, HomeDeveloperGitEnrollmentReview.ActionId, HomeApprovalChoice.Accept);
+            Assert.Equal(requestId, approval.RequestId);
+            continueReview.TrySetResult(true);
+            await rig.DecideNextAsync(run, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        }
+        finally { continueReview.TrySetResult(false); }
+        var attached = await run;
+        Assert.NotNull(attached);
+        Assert.Empty(attached.OriginalErrors);
+        var saved = Assert.IsType<DeveloperGitEnrollmentEditResult>(attached.OriginalStoreResult?.Value).Project;
+        Assert.Equal(reference.WorkspaceRevision + 1, saved.Reference.WorkspaceRevision);
+        Assert.Equal(reference.ProjectRevision + 1, saved.Reference.ProjectRevision);
+        Assert.Equal(marker, await journal.ReadWorkspacePublicationAsync(reference.WorkspaceId, token));
+        Assert.Equal(hiddenBytes, await File.ReadAllBytesAsync(hidden, token));
+        Assert.True(File.Exists(ordinary));
+        var completed = await rig.Home.Broker.GetAuthorizationAsync(approval!.RequestId, token);
+        Assert.Equal(HomePermissionRequestState.Succeeded, completed.State);
+        Assert.Equal("DEV_GIT_ENROLLMENT_SAVED", completed.Code);
+        Assert.Single(rig.Decisions, item => item.Scope.ActionName == HomeDeveloperGitEnrollmentReview.ActionId);
+        var cold = new FileDeveloperWorkspaceStore(Path.GetDirectoryName(metadata)!, () => journal);
+        var reopened = (await cold.GetAsync(reference.WorkspaceId, token)).Value!;
+        Assert.Equal(Assert.Single(saved.Workspace.SourceControlBindings), Assert.Single(reopened.SourceControlBindings));
+        var coldProject = new DeveloperResolvedProject(saved.Reference, reopened, Assert.Single(reopened.Projects),
+            Assert.Single(reopened.Roots), Assert.Single(reopened.SourceControlBindings));
+        var rebound = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, coldProject, token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(rebound);
+        Assert.Equal(source, descriptor.RegisteredProjectRoot);
+        Assert.Equal(saved.Reference.RepositoryBindingId, descriptor.RepositoryBindingId);
+        var coldRead = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(rebound, descriptor, token,
+            (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(coldRead, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Accept);
+        await using var read = await coldRead;
+        await using var page = await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(rebound, descriptor, read, token));
+        var names = ObservedDirectoryPage(await rig.Keep(page.ReadPageAsync("", null, token)));
+        Assert.NotEmpty(names.Entries);
+        Assert.Equal(before, await HashSourceAsync());
+
+        async Task<string[]> HashSourceAsync()
+        {
+            var verified = new List<string>();
+            foreach (var path in files.Append(binary).Append(head))
+                verified.Add(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, token))));
+            return verified.ToArray();
+        }
+    }
+
+    private static Task EnrollmentFixtureGitAsync(Rig rig, params string[] arguments) =>
+        RunEnrollmentFixtureGitAsync(rig.ProjectRoot, rig.Token, arguments);
+
+    private static async Task RunEnrollmentFixtureGitAsync(string root, CancellationToken token, params string[] arguments)
+    {
+        var info = new ProcessStartInfo("git") { WorkingDirectory = root, UseShellExecute = false };
         foreach (var arg in arguments) info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Disposable Git fixture could not start.");
-        await process.WaitForExitAsync(rig.Token);
+        await process.WaitForExitAsync(token);
         Assert.Equal(0, process.ExitCode);
     }
 }
