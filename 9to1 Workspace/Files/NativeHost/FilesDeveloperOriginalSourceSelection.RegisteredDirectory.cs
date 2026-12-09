@@ -11,8 +11,33 @@ public interface IFilesOriginalRegisteredDirectoryRead : IAsyncDisposable
         IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken token);
 }
 
-public sealed partial class FilesDeveloperOriginalSourceSelection
+public interface IFilesOriginalRegisteredSelectedFileRead : IFilesOriginalRegisteredDirectoryRead
 {
+    Task<DeveloperExactFileReadBinding> PrepareFileAsync(string path, CancellationToken token);
+    Task<byte[]> ReadFileChunkAsync(DeveloperExactFileReadBinding binding,
+        IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int count, CancellationToken token);
+}
+
+public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperExactFileContentSelectionSource
+{
+    public bool IsIssuedOriginalExactFileBinding(DeveloperExactFileReadBinding binding) =>
+        binding.Selection is Selection selection && selection.Registered is not null &&
+        IsIssuedOriginal(binding.Selection) &&
+        _physical is IDeveloperProjectOriginalExactFileReadTargetAuthority exact &&
+        exact.IsIssuedOriginalExactFileReadTarget(binding.Root, binding.Selection, binding.MetadataRead, binding.Target);
+
+    public Task<bool> RevalidateOriginalExactFileBindingAsync(DeveloperExactFileReadBinding binding, CancellationToken token) =>
+        Start(async sources =>
+        {
+            if (!IsIssuedOriginalExactFileBinding(binding) ||
+                _physical is not IDeveloperProjectOriginalExactFileReadTargetAuthority exact)
+                throw new UnauthorizedAccessException("The configured Files root did not issue this exact file witness.");
+            var selection = Require(binding.Selection);
+            await RevalidateBody(selection, selection.Workspace.Actor, sources, token).ConfigureAwait(false);
+            return await sources.Observe(() => exact.RevalidateOriginalExactFileReadTargetAsync(binding.Root,
+                binding.Selection, binding.MetadataRead, binding.Target, token)).ConfigureAwait(false);
+        });
+
     public Task<IFilesOriginalRegisteredDirectoryRead> CaptureOriginalRegisteredDirectoryReadAsync(
         IDeveloperProjectOriginalReadSelection actualSelection,
         IDeveloperOriginalRegisteredProjectDescriptor actualDescriptor,
@@ -86,29 +111,53 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
 
     private sealed class RegisteredDirectoryRead(FilesDeveloperOriginalSourceSelection owner, Selection selection,
         RegisteredDescriptor descriptor, IDeveloperProjectOriginalReadAdmission admission, RegisteredWitness saved,
-        IDeveloperProjectOriginalExistingRootRead root) : IFilesOriginalRegisteredDirectoryRead
+        IDeveloperProjectOriginalExistingRootRead root) : IFilesOriginalRegisteredSelectedFileRead
     {
         private readonly object _gate = new();
-        private Task<DeveloperProjectDirectoryMetadataResult>? _pending;
+        private Task? _pending;
         private Task? _close;
 
         public Task<DeveloperProjectDirectoryMetadataResult> ReadPageAsync(string directory,
-            IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken token)
+            IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken token) =>
+            Run(() => root.ReadDirectoryMetadataPageAsync(directory, cursor, token), token);
+
+        public Task<DeveloperExactFileReadBinding> PrepareFileAsync(string path, CancellationToken token) =>
+            PrepareFileCoreAsync(Run(() => root.PrepareExactFileReadTargetAsync(path, token), token));
+
+        private async Task<DeveloperExactFileReadBinding> PrepareFileCoreAsync(Task<DeveloperProjectExactFileReadTargetResult> original)
+        {
+            var result = await original.ConfigureAwait(false);
+            return result is DeveloperProjectExactFileReadTargetResult.Prepared prepared
+                ? new DeveloperExactFileReadBinding(selection, root, admission, prepared.Target)
+                : throw new IOException("The selected file is unavailable or changed.");
+        }
+
+        public Task<byte[]> ReadFileChunkAsync(DeveloperExactFileReadBinding binding,
+            IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int count, CancellationToken token)
+        {
+            if (!ReferenceEquals(binding.Root, root) || !ReferenceEquals(binding.Selection, selection) ||
+                !ReferenceEquals(binding.MetadataRead, admission) || owner._physical is not IDeveloperExactFileChunkSource chunks)
+                throw new UnauthorizedAccessException("The exact registered file and native content provider are required.");
+            return Run(() => chunks.ReadOriginalExactFileChunkAsync(binding, contentAdmission, offset, count, token), token);
+        }
+
+        private Task<T> Run<T>(Func<Task<T>> operation, CancellationToken token)
         {
             lock (_gate)
             {
                 if (_close is not null) throw new ObjectDisposedException(nameof(RegisteredDirectoryRead));
-                if (_pending is { IsCompleted: false }) throw new InvalidOperationException("A registered metadata page is in progress.");
-                return _pending = owner.Start(async sources =>
+                if (_pending is { IsCompleted: false }) throw new InvalidOperationException("A registered file observation is in progress.");
+                var actual = owner.Start(async sources =>
                 {
                     await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, root, sources, token)
                         .ConfigureAwait(false);
-                    var result = await sources.Observe(() => root.ReadDirectoryMetadataPageAsync(directory, cursor, token))
-                        .ConfigureAwait(false);
+                    var result = await sources.Observe(operation).ConfigureAwait(false);
                     await owner.ValidateRegisteredDirectoryAsync(selection, descriptor, admission, saved, root, sources, token)
                         .ConfigureAwait(false);
                     return result;
                 });
+                _pending = actual;
+                return actual;
             }
         }
 

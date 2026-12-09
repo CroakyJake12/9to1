@@ -7,9 +7,10 @@ namespace HavenOS.Home.Core;
 /// does not authorize the later manifest setup effects. Physical root/capture settlement remains
 /// owned by Files/kernel; no held Home store lease is carried across those source validations.</summary>
 public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectOriginalReadAdmissionSource,
-    IDeveloperProjectOriginalReadRetirementSource, ICanonicalResourceAccessResolver, IAsyncDisposable
+    IDeveloperProjectOriginalReadRetirementSource, ICanonicalResourceAccessResolver, IDeveloperExactFileContentAdmissionSource, IAsyncDisposable
 {
     public const string ReadAction = "dev.project.source.read";
+    public const string ExactFileReadAction = "dev.project.selected-file.read";
     public const string RegisteredReadAction = "dev.project.registered.source.read";
     public const string RegisteredReadObjectKind = "dev.project.registered.source";
 
@@ -24,6 +25,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     private readonly Func<string, CancellationToken, Task>? _presentReview;
     private readonly object _sync = new();
     private readonly Dictionary<IDeveloperProjectOriginalReadSelection, Read> _reads = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<DeveloperExactFileReadBinding, Read> _fileReads = new(ReferenceEqualityComparer.Instance);
+    private Read[] AllReadDrivers() => _reads.Values.Concat(_fileReads.Values).ToArray();
     private volatile bool _sealed; private Task? _close; private readonly CloudflareOriginalTaskLedger _closeStages = new();
     public HomeDeveloperProjectReadAdmissionSource(FileHomeCoreStateStore store, HomeLocalProfileIdentity profiles,
         HomeResourceOperationBroker broker, HomePermissionTrustService permissions,
@@ -38,12 +41,12 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     public void DemandExternalOriginalReadAdmissionJoin()
     {
         CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
-        Read[] originals; lock (_sync) originals = _reads.Values.ToArray();
+        Read[] originals; lock (_sync) originals = AllReadDrivers();
         foreach (var original in originals) original.DemandExternalJoin();
     }
     public void RequestOriginalReadRetirement()
     {
-        Read[] originals; lock (_sync) { _sealed = true; originals = _reads.Values.ToArray(); }
+        Read[] originals; lock (_sync) { _sealed = true; originals = AllReadDrivers(); }
         foreach (var original in originals) original.RequestRetirement();
     }
     public Task CloseAndDrainOriginalReadsAsync()
@@ -51,7 +54,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         DemandExternalOriginalReadAdmissionJoin();
         lock (_sync)
         {
-            if (_close is not null) return _close; _sealed = true; var originals = _reads.Values.ToArray();
+            if (_close is not null) return _close; _sealed = true; var originals = AllReadDrivers();
             var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); _closeStages.BindOriginalOwner(this);
             _close = ClosePublishedAsync(begin.Task, originals); begin.SetResult(); return _close;
         }
@@ -105,6 +108,37 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         return AcquireCore(selection, actualDescriptor, token, presentReview, allowDeclinedOutcome: true).OriginalAcquisition;
     }
 
+    public Task<IDeveloperProjectOriginalReadAdmission> AcquireExactRegisteredFileContentAsync(
+        DeveloperExactFileReadBinding binding, CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(presentReview);
+        DemandExternalOriginalReadAdmissionJoin();
+        lock (_sync)
+        {
+            if (_sealed) throw new ObjectDisposedException(nameof(HomeDeveloperProjectReadAdmissionSource));
+            if (!_reads.TryGetValue(binding.Selection, out var metadata) || !ReferenceEquals(metadata, binding.MetadataRead) ||
+                metadata.Action != RegisteredReadAction)
+                throw new UnauthorizedAccessException("Selected-file content requires the exact original registered project READ.");
+            if (_fileReads.TryGetValue(binding, out var original)) return original.RequiredOriginalAcquisition;
+            if (_fileReads.Count >= 128) throw new InvalidOperationException("Selected-file READ custody is full.");
+            var read = new Read(this, binding.Selection, null, presentReview, false, binding);
+            _fileReads.Add(binding, read);
+            read.Start(token);
+            return read.RequiredOriginalAcquisition;
+        }
+    }
+
+    public Task ValidateExactFileContentAdmissionAsync(DeveloperExactFileReadBinding binding,
+        IDeveloperProjectOriginalReadAdmission contentAdmission, CancellationToken token)
+    {
+        Read read;
+        lock (_sync)
+            read = _fileReads.TryGetValue(binding, out var issued) && ReferenceEquals(issued, contentAdmission)
+                ? issued : throw new UnauthorizedAccessException("The same selected-file Home content claim is required.");
+        return read.RevalidateOriginalAsync(token);
+    }
+
     private Read AcquireCore(IDeveloperProjectOriginalReadSelection selection,
         IDeveloperOriginalRegisteredProjectDescriptor? descriptor, CancellationToken token,
         Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
@@ -145,8 +179,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     {
         lock (_sync)
         {
-            var original = !_sealed && (action is ReadAction or RegisteredReadAction)
-                ? _reads.Values.SingleOrDefault(x => x.Action == action && x.HasOriginalScope(actor, scope)) : null;
+            var original = !_sealed && (action is ReadAction or RegisteredReadAction or ExactFileReadAction)
+                ? AllReadDrivers().SingleOrDefault(x => x.Action == action && x.HasOriginalScope(actor, scope)) : null;
             return original is null
                 ? ValueTask.FromResult(new ResourceAccessDecision(false, "DEV_ORIGINAL_READ_SCOPE_REQUIRED", actor.ActorId, scope.Revision, actor.OrganisationId))
                 : new(original.StartOriginalEvaluation(actor, scope, token));
@@ -154,7 +188,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     }
     private sealed class Read(HomeDeveloperProjectReadAdmissionSource owner,
         IDeveloperProjectOriginalReadSelection selection, IDeveloperOriginalRegisteredProjectDescriptor? registeredDescriptor,
-        Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome)
+        Func<string, CancellationToken, Task>? presentReview, bool allowDeclinedOutcome,
+        DeveloperExactFileReadBinding? exactFile = null)
         : IDeveloperProjectOriginalReadAdmission
     {
         private readonly object _gate = new(); private readonly CloudflareOriginalTaskLedger _stages = new();
@@ -166,7 +201,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         private HomeResourcePreparedReview? _review; private HomeResourceExecutionCapability? _capability;
         private HomeClaimedResourceAttestation? _attestation; private Task? _close;
         private bool _exactRegisteredReadClaimed;
-        internal string Action => registeredDescriptor is null ? ReadAction : RegisteredReadAction;
+        internal string Action => exactFile is not null ? ExactFileReadAction : registeredDescriptor is null ? ReadAction : RegisteredReadAction;
+        private readonly string _exactFileScopeId = "dev-project-file:" + Guid.NewGuid().ToString("N");
         internal bool HasExactRegisteredPurpose(IDeveloperOriginalRegisteredProjectDescriptor descriptor) =>
             registeredDescriptor is not null && ReferenceEquals(registeredDescriptor, descriptor);
         internal bool HasExactDescriptor(IDeveloperOriginalRegisteredProjectDescriptor? descriptor, bool allowDecline) =>
@@ -226,6 +262,12 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 registeredDescriptor.OriginalActor == actor &&
                 registered.HasOriginalRegisteredReadTrustIdentity(selection, registeredDescriptor)))
                 throw new UnauthorizedAccessException("The exact saved-project registration and actor are required for the registered READ.");
+            if (exactFile is not null &&
+                (_source is not IDeveloperExactFileContentSelectionSource exact ||
+                !_stages.Invoke(() => exact.IsIssuedOriginalExactFileBinding(exactFile)) ||
+                !await _stages.AwaitAsync(_stages.Invoke(() =>
+                    exact.RevalidateOriginalExactFileBindingAsync(exactFile, token))).ConfigureAwait(false)))
+                throw new UnauthorizedAccessException("The exact selected file changed or is no longer held.");
             DemandLive();
         }
         private async Task<IDeveloperProjectOriginalReadAdmission?> AcquirePublishedAsync(Task begin, CancellationToken token)
@@ -242,20 +284,29 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 var scopes = _stages.Invoke(() => _source.GetOriginalReadScopes(selection)).ToArray();
                 if (scopes.Length != 1 || scopes[0].Kind != owner.ResourceKind || scopes[0].Access != ResourceAccess.Read ||
                     string.IsNullOrWhiteSpace(scopes[0].Id) || string.IsNullOrWhiteSpace(scopes[0].Revision)) throw new UnauthorizedAccessException("The configured selection must issue one distinct exact original source READ scope.");
+                if (exactFile is not null)
+                    scopes = [scopes[0] with { Id = _exactFileScopeId }];
                 lock (_gate) _scopes = scopes;
-                var arguments = JsonSerializer.SerializeToElement(new { sourceSelection = scopes[0].Id, sourceRevision = scopes[0].Revision,
-                    limits = "64 files/64 folders; 4 MiB per file; 16 MiB total; no copy or mutation" });
+                var arguments = exactFile is null
+                    ? JsonSerializer.SerializeToElement(new { sourceSelection = scopes[0].Id, sourceRevision = scopes[0].Revision,
+                        limits = "64 files/64 folders; 4 MiB per file; 16 MiB total; no copy or mutation" })
+                    : JsonSerializer.SerializeToElement(new { exactFile = exactFile.Target.RelativePath,
+                        exactFile.Target.ObservedSizeBytes, operation = "read selected file in bounded chunks" });
                 var projectPath = _stages.Invoke(() => _source.GetOriginalProjectPathForReview(selection));
                 var preview = projectPath is null
                     ? "Read the explicitly selected original project beneath your verified Files root."
                     : $"Read the existing Build project at {projectPath}.";
-                _review = _stages.Invoke(() => registeredDescriptor is null
-                    ? owner._broker.PrepareReviewForActor(_actor, "dev", ReadAction, scopes, arguments,
-                        preview + " This reads files only. Project registration requires a separate approval.", null,
-                        "dev:source:" + _actor.AuthenticationRevision)
-                    : owner._broker.PrepareRegisteredProjectReadReview(_actor, scopes[0], arguments,
-                        projectPath ?? throw new UnauthorizedAccessException("The actual registered project path is unavailable."),
-                        "dev:registered-source:" + _actor.AuthenticationRevision));
+                _review = _stages.Invoke(() => exactFile is not null
+                    ? owner._broker.PrepareReviewForActor(_actor, "dev", ExactFileReadAction, scopes, arguments,
+                        $"Read only {exactFile.Target.RelativePath} in this Build project. This cannot change the file.", null,
+                        "dev:selected-file:" + _exactFileScopeId)
+                    : registeredDescriptor is null
+                        ? owner._broker.PrepareReviewForActor(_actor, "dev", ReadAction, scopes, arguments,
+                            preview + " This reads files only. Project registration requires a separate approval.", null,
+                            "dev:source:" + _actor.AuthenticationRevision)
+                        : owner._broker.PrepareRegisteredProjectReadReview(_actor, scopes[0], arguments,
+                            projectPath ?? throw new UnauthorizedAccessException("The actual registered project path is unavailable."),
+                            "dev:registered-source:" + _actor.AuthenticationRevision));
                 var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved
@@ -384,7 +435,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
 public sealed class HomeDeveloperProjectReadActionPolicySource : IHomeActionPolicySource
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
-        appId == "dev" && (actionId is HomeDeveloperProjectReadAdmissionSource.ReadAction or HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction)
+        appId == "dev" && (actionId is HomeDeveloperProjectReadAdmissionSource.ReadAction or HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction or HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction)
             ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Routine, IsReversible: true,
                 HasExternalSideEffects: false, RequiresPerActionApproval: true) : null;
 }

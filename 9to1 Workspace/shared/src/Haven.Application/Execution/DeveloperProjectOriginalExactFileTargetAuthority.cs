@@ -18,3 +18,29 @@ public interface IDeveloperProjectOriginalExactFileReadTargetAuthority
         IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameMetadataRead,
         IDeveloperProjectOriginalExactFileReadTarget sameTarget, CancellationToken cancellationToken);
 }
+
+/// <summary>All four original objects must be confirmed by the configured Files and native
+/// issuer, never by caller-provided validation.</summary>
+public sealed record DeveloperExactFileReadBinding(IDeveloperProjectOriginalReadSelection Selection,
+    IDeveloperProjectOriginalExistingRootRead Root, IDeveloperProjectOriginalReadAdmission MetadataRead,
+    IDeveloperProjectOriginalExactFileReadTarget Target);
+
+public interface IDeveloperExactFileContentSelectionSource
+{
+    bool IsIssuedOriginalExactFileBinding(DeveloperExactFileReadBinding binding);
+    Task<bool> RevalidateOriginalExactFileBindingAsync(DeveloperExactFileReadBinding binding, CancellationToken token);
+}
+
+public interface IDeveloperExactFileContentAdmissionSource
+{
+    Task ValidateExactFileContentAdmissionAsync(DeveloperExactFileReadBinding binding,
+        IDeveloperProjectOriginalReadAdmission contentAdmission, CancellationToken token);
+}
+
+/// <summary>Content chunks are bounded individually. Bytes never flow under the metadata-only
+/// admission. The genuine native owner rejects stale original file identity and scrubbed paths.</summary>
+public interface IDeveloperExactFileChunkSource
+{
+    Task<byte[]> ReadOriginalExactFileChunkAsync(DeveloperExactFileReadBinding binding,
+        IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int length, CancellationToken token);
+}

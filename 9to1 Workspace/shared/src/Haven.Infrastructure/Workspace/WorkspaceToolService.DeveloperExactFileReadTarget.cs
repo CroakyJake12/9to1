@@ -5,7 +5,7 @@ namespace Haven.Infrastructure;
 
 public sealed partial class WorkspaceToolService
 {
-    private sealed partial class DeveloperCaptureSource : IDeveloperProjectOriginalExactFileReadTargetAuthority
+    private sealed partial class DeveloperCaptureSource : IDeveloperProjectOriginalExactFileReadTargetAuthority, IDeveloperExactFileChunkSource
     {
         private sealed class ExactFileTarget(DeveloperCaptureSource owner, RootRead root, string relativePath,
             string full, SafeFileHandle metadata, LinuxIdentity version) : IDeveloperProjectOriginalExactFileReadTarget
@@ -20,6 +20,27 @@ public sealed partial class WorkspaceToolService
                 DemandLinuxDescriptorPath(metadata, full);
                 var current = ReadLinuxIdentity(metadata);
                 return ExactFileIsSupported(current) && version.SameReadVersion(current);
+            }
+            public byte[] ReadOriginalChunk(long offset, int length, CancellationToken token)
+            {
+                if (!HasOriginalVersion()) throw new IOException("The selected file changed before its content read.");
+                using var handle = OpenLinuxAt(root.Physical.Project, relativePath, LinuxCloseOnExec | LinuxNonBlocking);
+                DemandLinuxDescriptorPath(handle, full);
+                if (!version.SameReadVersion(ReadLinuxIdentity(handle)))
+                    throw new IOException("The selected file was replaced before its content read.");
+                var output = new byte[(int)Math.Min(length, ObservedSizeBytes - offset)];
+                var consumed = 0;
+                while (consumed < output.Length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var read = RandomAccess.Read(handle, output.AsSpan(consumed), offset + consumed);
+                    if (read == 0) throw new IOException("The selected file ended before its observed length.");
+                    consumed += read;
+                }
+                DemandLinuxDescriptorPath(handle, full);
+                if (!version.SameReadVersion(ReadLinuxIdentity(handle)) || !HasOriginalVersion())
+                    throw new IOException("The selected file changed during its content read.");
+                return output;
             }
             public void Retire() => metadata.Dispose();
         }
@@ -41,7 +62,7 @@ public sealed partial class WorkspaceToolService
         }
 
         private static bool ExactFileIsSupported(LinuxIdentity identity) =>
-            identity.IsRegular && identity.Links == 1 && identity.Size <= (ulong)DeveloperProjectSetupIntent.MaximumFileBytes;
+            identity.IsRegular && identity.Links == 1 && identity.Size <= long.MaxValue;
 
         private Task<DeveloperProjectExactFileReadTargetResult> PrepareExactFileTargetAsync(RootRead root,
             string relativePath, CancellationToken token)
@@ -133,6 +154,32 @@ public sealed partial class WorkspaceToolService
                 throw new UnauthorizedAccessException("The configured native owner did not issue this exact file target, root and metadata READ.");
             // Never invoke a caller-provided witness's virtual self-validation.
             return RevalidateExactFileTargetAsync(target, token);
+        }
+
+        public Task<byte[]> ReadOriginalExactFileChunkAsync(DeveloperExactFileReadBinding binding,
+            IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int length, CancellationToken token)
+        {
+            if (length is < 1 or > 65_536 || offset < 0) throw new ArgumentOutOfRangeException(nameof(length));
+            if (ReferenceEquals(binding.MetadataRead, contentAdmission) ||
+                binding.Target is not ExactFileTarget exact ||
+                !IsIssuedOriginalExactFileReadTarget(binding.Root, binding.Selection, binding.MetadataRead, exact) ||
+                admissions is not IDeveloperExactFileContentAdmissionSource claims)
+                throw new UnauthorizedAccessException("A separate exact selected-file content READ is required.");
+            if (offset > exact.ObservedSizeBytes) throw new ArgumentOutOfRangeException(nameof(offset));
+            var physical = exact.Root.Physical;
+            return Start(physical, async () =>
+            {
+                await CheckRootReadAsync(physical, exact.Root.Logical, exact.Root.Admission, token).ConfigureAwait(false);
+                await Observe(physical, () => claims.ValidateExactFileContentAdmissionAsync(binding, contentAdmission, token)).ConfigureAwait(false);
+                var chunk = Invoke(() => contentAdmission.RunOriginalRead(() =>
+                {
+                    DemandCurrent(physical);
+                    return exact.ReadOriginalChunk(offset, length, token);
+                }, token));
+                await Observe(physical, () => claims.ValidateExactFileContentAdmissionAsync(binding, contentAdmission, token)).ConfigureAwait(false);
+                await CheckRootReadAsync(physical, exact.Root.Logical, exact.Root.Admission, token).ConfigureAwait(false);
+                return chunk;
+            });
         }
 
         private Task<bool> RevalidateExactFileTargetAsync(ExactFileTarget witness, CancellationToken token)

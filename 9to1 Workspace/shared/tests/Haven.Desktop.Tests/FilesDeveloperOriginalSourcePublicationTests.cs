@@ -746,6 +746,41 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
     }
 
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Registered_selected_file_reads_past_four_mebibytes_only_with_exact_selected_file_review()
+    {
+        await using var rig = await Rig.CreateAsync(canonicalSavedProject: true);
+        const string name = "long.txt";
+        var file = Path.Combine(rig.ProjectRoot, name);
+        var suffix = Encoding.UTF8.GetBytes("long source tail Ω");
+        await using (var output = File.OpenWrite(file))
+        {
+            output.Position = DeveloperProjectSetupIntent.MaximumFileBytes;
+            await output.WriteAsync(suffix, rig.Token);
+        }
+        var selection = await rig.Keep(rig.Selections.SelectOriginalRegisteredProjectAsync(rig.FilesStoreId, rig.Saved, rig.Token));
+        var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(selection);
+        var pending = rig.Keep(rig.Reads.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, rig.Token, (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction, HomeApprovalChoice.Accept);
+        await using var metadata = await pending;
+        await using var directory = Assert.IsAssignableFrom<IFilesOriginalRegisteredSelectedFileRead>(
+            await rig.Keep(rig.Selections.CaptureOriginalRegisteredDirectoryReadAsync(selection, descriptor, metadata, rig.Token)));
+        var binding = await rig.Keep(directory.PrepareFileAsync(name, rig.Token));
+
+        await rig.RefusesAsync(() => rig.Reads.ValidateExactFileContentAdmissionAsync(binding, metadata, rig.Token));
+        var acquire = rig.Keep(rig.Reads.AcquireExactRegisteredFileContentAsync(binding, rig.Token, (_, _) => Task.CompletedTask));
+        await rig.DecideNextAsync(acquire, HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction, HomeApprovalChoice.Accept);
+        await using var content = await acquire;
+
+        var boundary = DeveloperProjectSetupIntent.MaximumFileBytes;
+        Assert.Equal(new byte[] { 0, 0, suffix[0], suffix[1] },
+            await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary - 2, 4, rig.Token)));
+        Assert.Equal(suffix, await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary, 65_536, rig.Token)));
+        Assert.Empty(await rig.Keep(directory.ReadFileChunkAsync(binding, content, boundary + suffix.Length, 32, rig.Token)));
+        var copied = binding with { };
+        await rig.RefusesAsync(() => rig.Reads.ValidateExactFileContentAdmissionAsync(copied, content, rig.Token));
+    }
+
     private static async Task AssertRegisteredDirectoryReplacementRetainedAsync(Rig rig,
         IFilesOriginalRegisteredDirectoryRead directory, IDeveloperProjectOriginalReadAdmission read,
         string requestId, string[] baseline)
