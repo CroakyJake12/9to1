@@ -564,7 +564,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             var saved = await _workspace.ReadAsync(Project().Root, displayed.RelativePath, runCancellation.Token);
                             if (saved.Sha256 != displayed.Sha256)
                                 throw new InvalidOperationException("The scene changed on disk. Reload and review it before starting the engine.");
-                            savedHud = await GamesSavedHudPlayCapture.CaptureAsync(Project().Root, saved, runCancellation.Token);
+                            try
+                            {
+                                savedHud = await GamesSavedHudPlayCapture.CaptureAsync(Project().Root, saved, runCancellation.Token);
+                            }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                            {
+                                RevealSavedHudPlayRefusal(error);
+                                throw;
+                            }
                             _leavePreviewAfterEngine = false;
                             _enginePreview = true; Present();
                             // C# gameplay loads from a built assembly, so a first
@@ -588,7 +596,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                 qualifiedHudRoot = Project().Root;
                                 qualifiedHudScene = _previewDocument?.SceneRelativePath
                                     ?? throw new InvalidOperationException("The saved Play scene is unavailable.");
-                                await savedHud.RecheckAfterBuildAsync(qualifiedHudRoot, qualifiedHudScene, runCancellation.Token);
+                                try
+                                {
+                                    await savedHud.RecheckAfterBuildAsync(qualifiedHudRoot, qualifiedHudScene, runCancellation.Token);
+                                }
+                                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                                {
+                                    RevealSavedHudPlayRefusal(error);
+                                    throw;
+                                }
                                 // The admission used these exact values. Do not start whatever
                                 // happens to be current after awaited byte checks finish.
                                 DemandUnchangedSource(launchRevision); DemandSaved();
@@ -1114,6 +1130,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         CuiPropertyPresentation.Set(_controls[key], "Text", text, CuiPropertyLevel.Instance, "Games", order: 2);
         if (key == "status") { _statusRevision++; _statusMessage = text; }
+    }
+    private void RevealSavedHudPlayRefusal(Exception error)
+    {
+        if (_disposed) return;
+        _showOutput = true;
+        Label("diagnostic-summary", "Play did not start. Review the saved HUD attachment and try again.");
+        Input("output").Text = error.Message;
     }
     private void Enabled(string key, bool value) => CuiPropertyPresentation.Set(_controls[key], "IsEnabled", value, CuiPropertyLevel.Instance, "Games", order: 2);
     // Run and Stop are host-mounted buttons. Their picture gate is applied
