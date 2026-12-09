@@ -17,6 +17,8 @@ public interface IHomeOriginalGamesHudReview : IOriginalCanonicalWriteContext
 
 public interface IHomeGamesHudNativeEffectOwner
 {
+    GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> footprint,
+        GamesHudRecoveryJournalCursor cursor);
     Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit, string reviewedText,
         CancellationToken token);
 }
@@ -66,8 +68,9 @@ public sealed class HomeGamesHudEffectPermit
         await using var entry = await _store.AcquireLocalOperationLeaseCoreAsync(_profiles, _attestation.Actor, _armedGuard, token)
             .ConfigureAwait(false) ?? throw new UnauthorizedAccessException("The individual Home approval changed before this HUD effect.");
         token.ThrowIfCancellationRequested();
-        if (_clock.GetUtcNow() >= Intent.ExpiresAtUtc)
-            throw new UnauthorizedAccessException("The HUD review expired before this native effect.");
+        if (_clock.GetUtcNow() >= Intent.ExpiresAtUtc || !await entry.IsCurrentAsync(token).ConfigureAwait(false)
+            || _clock.GetUtcNow() >= Intent.ExpiresAtUtc)
+            throw new UnauthorizedAccessException("The HUD review expired or changed before this native effect.");
         var result = commit(); // synchronous through native swap, identity readback and durable flush
         if (!ValidReceipt(result, Index, Effect))
             throw new IOException("The native HUD receipt does not match the reviewed effect; inspect rather than retry.");

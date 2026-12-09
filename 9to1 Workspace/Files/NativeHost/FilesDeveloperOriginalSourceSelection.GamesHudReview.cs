@@ -91,9 +91,9 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
                 return GamesHudRecoveryProgress.Hold;
             var actor = review.Source.Workspace.Actor;
             await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
-            var observed = sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, cursor));
+            var observed = sources.Invoke(() => review.NativeEffectOwner.InspectOwnedPublicationProgress(review.Intent.Effects, cursor));
             await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
-            return observed == sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, cursor))
+            return observed == sources.Invoke(() => review.NativeEffectOwner.InspectOwnedPublicationProgress(review.Intent.Effects, cursor))
                 ? observed : GamesHudRecoveryProgress.Hold;
         });
 

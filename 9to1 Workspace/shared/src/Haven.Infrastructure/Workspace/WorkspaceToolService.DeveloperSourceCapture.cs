@@ -506,6 +506,7 @@ public sealed partial class WorkspaceToolService
             private SafeFileHandle? _root;
             private SafeFileHandle? _hud;
             private LinuxIdentity _hudIdentity;
+            private readonly Dictionary<int, LinuxIdentity> _publishedHud = [];
             internal Capture Capture => capture;
 
             internal void Open()
@@ -638,6 +639,32 @@ public sealed partial class WorkspaceToolService
                 }
             }
 
+            public GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> footprint,
+                GamesHudRecoveryJournalCursor cursor)
+            {
+                lock (owner._gate)
+                {
+                    var replay = InspectOwnedProgress(footprint, cursor);
+                    if (replay == GamesHudRecoveryProgress.Hold) return replay;
+                    try
+                    {
+                        var project = DemandHeldParents();
+                        for (var index = 0; index < cursor.DurableRecordedEffects; index++)
+                        {
+                            var effect = footprint[index];
+                            var current = Read(_root!, effect.Path, effect.Path, project,
+                                GodotSceneDocument.MaximumSourceBytes + 3, absentAllowed: false);
+                            if (!_publishedHud.TryGetValue(index, out var original) || current.Identity is not { } actual
+                                || !original.SameReadVersion(actual) || current.Observation.Sha256 != effect.AfterSha256)
+                                return GamesHudRecoveryProgress.Hold;
+                        }
+                        return replay;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                    { return GamesHudRecoveryProgress.Hold; }
+                }
+            }
+
             public Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit,
                 string reviewedText, CancellationToken token)
             {
@@ -662,7 +689,7 @@ public sealed partial class WorkspaceToolService
 
                     var expected = new GamesHudRecoveryJournalCursor(permit.Index, false);
                     string project, parentPath, leaf; LinuxIdentity? beforeIdentity = null;
-                    using var parent = Invoke(() =>
+                    using var parent = owner.Invoke(() =>
                     {
                         lock (owner._gate)
                         {
@@ -739,6 +766,8 @@ public sealed partial class WorkspaceToolService
                                     || backup.Observation.Sha256 != effect.BeforeSha256)
                                     throw new IOException("The displaced HUD file differs from the reviewed preimage; preserve both inodes and the armed journal.");
                             }
+                            if (!_publishedHud.TryAdd(permit.Index, actual))
+                                throw new IOException("The native effect was already recorded in this exact owner. Preserve the armed journal.");
                             var identity = JsonSerializer.SerializeToUtf8Bytes(actual);
                             return new HomeGamesHudEffectReceipt(permit.Index, effect.Path, digest,
                                 Convert.ToHexStringLower(SHA256.HashData(identity)));
@@ -748,7 +777,7 @@ public sealed partial class WorkspaceToolService
 
                     void DemandBefore()
                     {
-                        if (InspectOwnedProgress(permit.Intent.Effects, expected) != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+                        if (InspectOwnedPublicationProgress(permit.Intent.Effects, expected) != GamesHudRecoveryProgress.MatchesRecordedPrefix)
                             throw new UnauthorizedAccessException("The original HUD transaction's exact durable prefix changed; no new effect was authorised.");
                         var originalAsset = capture.Held.SingleOrDefault(item => item.RelativePath == permit.Intent.HudAsset)
                             ?? throw new UnauthorizedAccessException("The original saved HUD layout is no longer retained.");
