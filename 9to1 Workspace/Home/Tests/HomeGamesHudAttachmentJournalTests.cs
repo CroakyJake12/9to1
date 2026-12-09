@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Haven.Application;
 using Haven.Application.Games;
@@ -83,6 +85,74 @@ public sealed class HomeGamesHudAttachmentJournalTests
         Assert.Null(await rig.Journal.ReadAsync(Guid.NewGuid(), rig.Actor, rig.Token));
     }
 
+    [Fact]
+    public async Task FourActualHomeTransitionsDoNotAdvanceWithoutEachNativeReceipt()
+    {
+        await using var rig = await Rig.CreateAsync(publishFixture: true);
+        var native = Assert.IsType<NativePublicationFixture>(rig.Observation);
+        var terminal = await rig.Journal.PublishOriginalOnceAsync(rig.Actor, rig.Capability, rig.Observation,
+            rig.Intent, native.Payload, rig.Token);
+        Assert.Equal(9L, terminal.Revision);
+        Assert.True(terminal.Cursor.Terminal);
+        Assert.Equal(4, terminal.Receipts.Length);
+        Assert.Null(terminal.ArmedEffect);
+        Assert.Equal(new[] { 0, 1, 2, 3 }, native.EffectOrder);
+        Assert.Equal("old C# project", File.ReadAllText(native.Backup(2)));
+        Assert.Equal("old scene", File.ReadAllText(native.Backup(3)));
+        var refreshed = await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token);
+        Assert.Equal(terminal.Revision, refreshed!.Revision);
+        Assert.Equal(terminal.Receipts.ToArray(), refreshed.Receipts.ToArray());
+    }
+
+    [Theory]
+    [InlineData(2)] // Project swapped, scene still original.
+    [InlineData(3)] // Scene swapped, no terminal receipt; still not active.
+    public async Task LostNativeAcknowledgmentPreservesArmedRevisionAndNeverReplays(int index)
+    {
+        await using var rig = await Rig.CreateAsync(publishFixture: true);
+        var native = Assert.IsType<NativePublicationFixture>(rig.Observation);
+        native.FailAfterPhysicalIndex = index;
+        await Assert.ThrowsAsync<IOException>(() => rig.Journal.PublishOriginalOnceAsync(rig.Actor, rig.Capability,
+            rig.Observation, rig.Intent, native.Payload, rig.Token));
+        var actual = await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token);
+        Assert.Equal(index, actual!.ArmedEffect);
+        Assert.Equal(2L + index * 2, actual.Revision);
+        Assert.Equal(index, actual.Receipts.Length);
+        Assert.False(actual.Cursor.Terminal);
+        Assert.Equal("old C# project", File.ReadAllText(native.Backup(2)));
+        if (index == 2) Assert.Equal("old scene", File.ReadAllText(native.Target(3)));
+        else Assert.Equal("old scene", File.ReadAllText(native.Backup(3)));
+        Assert.Equal(index + 1, native.EffectOrder.Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Journal.PublishOriginalOnceAsync(rig.Actor,
+            rig.Capability, rig.Observation, rig.Intent, native.Payload, rig.Token));
+        Assert.Equal(index + 1, native.EffectOrder.Count);
+        // A later local application open can observe same operation metadata,
+        // but does not revive its old actor/claim or assume that hashes are receipts.
+        var reopened = new FileHomeCoreStateStore(Path.Combine(rig.Root, "home.json"));
+        var profiles = new HomeLocalProfileIdentity(reopened, new OperatingSystemPrincipalSource());
+        var actor = await profiles.GetCurrentAsync(rig.Token) ?? throw new InvalidOperationException();
+        var permissions = Rig.Permissions(reopened);
+        var broker = Rig.BrokerFor(profiles, permissions, actor, rig.Intent);
+        var recovery = new HomeGamesHudAttachmentJournal(reopened, profiles, broker, permissions, rig.Clock);
+        var retained = await recovery.ReadAsync(rig.Intent.OperationId, actor, rig.Token);
+        Assert.Equal(actual.ArmedEffect, retained!.ArmedEffect);
+        Assert.False(retained.Cursor.Terminal);
+    }
+
+    [Fact]
+    public async Task RuntimePreflightRefusalDoesNotArmAnyJournal()
+    {
+        await using var rig = await Rig.CreateAsync(publishFixture: true);
+        var native = Assert.IsType<NativePublicationFixture>(rig.Observation);
+        native.RefuseRuntime = true;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Journal.PublishOriginalOnceAsync(rig.Actor,
+            rig.Capability, rig.Observation, rig.Intent, native.Payload, rig.Token));
+        Assert.Null(await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token));
+        Assert.Empty(native.EffectOrder);
+        Assert.False(File.Exists(native.Target(0)));
+        Assert.Equal("old C# project", File.ReadAllText(native.Target(2)));
+    }
+
     private sealed class Observer : IHomePersistedWriteObserver
     {
         internal Exception? FailNext;
@@ -90,7 +160,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         public Task OnPersistedWriteAsync(string recordId, long revision, CancellationToken token)
         {
             if (!recordId.StartsWith(HomeGamesHudAttachmentJournal.RecordType + ":", StringComparison.Ordinal)) return Task.CompletedTask;
-            Assert.Equal(1L, revision);
+            if (revision != 1) return Task.CompletedTask;
             BindsPublished++;
             var fault = Interlocked.Exchange(ref FailNext, null);
             return fault is null ? Task.CompletedTask : Task.FromException(fault);
@@ -130,7 +200,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
             return new(new ResourceAuthorizationService(profiles, [new ExactFixtureAcl(actor, resource, original)]), permissions);
         }
 
-        internal static async Task<Rig> CreateAsync()
+        internal static async Task<Rig> CreateAsync(bool publishFixture = false)
         {
             var rig = new Rig();
             var now = DateTimeOffset.UtcNow;
@@ -140,13 +210,20 @@ public sealed class HomeGamesHudAttachmentJournalTests
                 Sha('e'), Sha('f'), Sha('0'), now.AddMinutes(2),
                 GamesHudAttachmentRecoveryShape.ClosedFootprint("Game.csproj", "scenes/main.tscn",
                     Sha('1'), Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e')).ToImmutableArray());
+            if (publishFixture)
+                rig.Intent = rig.Intent with { Effects = GamesHudAttachmentRecoveryShape.ClosedFootprint(
+                    "Game.csproj", "scenes/main.tscn", Digest(NativePublicationFixture.Reviewed[0]), Digest(NativePublicationFixture.Reviewed[1]),
+                    Digest("old C# project"), Digest(NativePublicationFixture.Reviewed[2]), Digest("old scene"),
+                    Digest(NativePublicationFixture.Reviewed[3])).ToImmutableArray() };
             Directory.CreateDirectory(rig.Root);
             var state = new FileHomeCoreStateStore(Path.Combine(rig.Root, "home.json"), rig.Observer);
             var profiles = new HomeLocalProfileIdentity(state, new OperatingSystemPrincipalSource());
             rig.Actor = await profiles.GetCurrentAsync(rig.Token) ?? throw new InvalidOperationException("No actual fixture actor.");
             var permission = Permissions(state);
             var scope = HomeGamesHudAttachmentJournal.Scope(rig.Intent);
-            rig.Observation = new FixtureObservation(scope);
+            rig.Observation = publishFixture
+                ? new NativePublicationFixture(scope, rig.Intent, Path.Combine(rig.Root, "fixture-game"))
+                : new FixtureObservation(scope);
             var broker = BrokerFor(profiles, permission, rig.Actor, rig.Intent, rig.Observation);
             var args = HomeGamesHudAttachmentJournal.Arguments(rig.Intent);
             var submitted = await broker.AuthorizeOriginalWriteForActorAsync(rig.Actor, rig.Observation, "games",
@@ -170,6 +247,67 @@ public sealed class HomeGamesHudAttachmentJournalTests
         }
     }
 
+    // Controllable actual file effects for the durable protocol. This fixture's
+    // resolver is intentionally not the product Files/installed-signing owner.
+    private sealed class NativePublicationFixture : IHomeOriginalGamesHudReview, IHomeGamesHudNativeEffectOwner
+    {
+        internal static readonly string[] Reviewed = ["owned companion", "owned manifest", "new C# project", "new scene"];
+        private readonly HomeGamesHudAttachmentIntent _intent;
+        private readonly string _root;
+        internal readonly List<int> EffectOrder = [];
+        internal readonly string[] Payload = (string[])Reviewed.Clone();
+        internal bool RefuseRuntime;
+        internal int FailAfterPhysicalIndex = -1;
+        public ResourceScope OriginalScope { get; }
+        public IHomeGamesHudNativeEffectOwner NativeEffectOwner => this;
+
+        internal NativePublicationFixture(ResourceScope scope, HomeGamesHudAttachmentIntent intent, string root)
+        {
+            OriginalScope = scope; _intent = intent; _root = root;
+            Directory.CreateDirectory(Path.Combine(root, "Hud"));
+            Directory.CreateDirectory(Path.Combine(root, "scenes"));
+            File.WriteAllText(Target(2), "old C# project");
+            File.WriteAllText(Target(3), "old scene");
+        }
+
+        internal string Target(int index) => Path.Combine(_root, _intent.Effects[index].Path);
+        internal string Backup(int index) => Target(index) + ".exact-before";
+
+        public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token)
+            => RefuseRuntime ? Task.FromException(new UnauthorizedAccessException("Fixture runtime unavailable.")) : Task.CompletedTask;
+
+        public Task<GamesHudRecoveryProgress> InspectOriginalProgressAsync(
+            GamesHudRecoveryJournalCursor cursor, CancellationToken token)
+            => Task.FromResult(InspectOwnedPublicationProgress(_intent.Effects, cursor));
+
+        public GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> effects,
+            GamesHudRecoveryJournalCursor cursor) => GamesHudAttachmentRecoveryShape.Inspect(effects, cursor,
+                effects.Select((effect, index) => File.Exists(Target(index))
+                    ? new GamesHudRecoveryObservedFile(effect.Path, GamesHudRecoveryObservedKind.Regular, Digest(File.ReadAllText(Target(index))))
+                    : new GamesHudRecoveryObservedFile(effect.Path, GamesHudRecoveryObservedKind.Absent, null)).ToArray());
+
+        public async Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(
+            HomeGamesHudEffectPermit permit, string reviewedText, CancellationToken token)
+        {
+            var current = Target(permit.Index);
+            var stage = current + ".fixture-stage";
+            using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.Write(Encoding.UTF8.GetBytes(reviewedText));
+                stream.Flush(flushToDisk: true);
+            }
+            var result = await permit.CommitOnceAsync(this, permit.Effect.Path, Digest(reviewedText), () =>
+            {
+                if (permit.Effect.BeforeSha256 is null) File.Move(stage, current, overwrite: false);
+                else File.Replace(stage, current, Backup(permit.Index));
+                EffectOrder.Add(permit.Index);
+                return new HomeGamesHudEffectReceipt(permit.Index, permit.Effect.Path, Digest(File.ReadAllText(current)), Sha('c'));
+            }, token);
+            if (permit.Index == FailAfterPhysicalIndex) throw new IOException("Fixture lost the native receipt after the actual file effect.");
+            return result;
+        }
+    }
+
     private sealed record FixtureObservation(ResourceScope OriginalScope) : IOriginalCanonicalWriteContext;
 
     private sealed class ExactFixtureAcl(AuthenticatedResourceActor original, ResourceScope resource,
@@ -188,5 +326,6 @@ public sealed class HomeGamesHudAttachmentJournalTests
             => new(allowed, "CONTROLLED_HUD_JOURNAL_FIXTURE", actor.ActorId, scope.Revision, actor.OrganisationId);
     }
 
+    private static string Digest(string source) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
     private static string Sha(char digit) => new(digit, 64);
 }
