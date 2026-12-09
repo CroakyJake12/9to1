@@ -2801,8 +2801,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             RootFolderReviewFixtureResolver? rootBindingReview = null,
             IHomePersistedWriteObserver? persistedObserver = null,
             RootFolderReviewFixtureResolver? rootWorkspaceReview = null,
-            HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[]? rootActivationChannels = null)
-                }
+            HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[]? rootActivationChannels = null,
             OriginalLargeSectionReviewFixtureResolver? largeSectionReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");

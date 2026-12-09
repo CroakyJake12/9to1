@@ -71,8 +71,8 @@ public sealed partial class App
         _windowsManualRunPolicy = new();
         if (OperatingSystem.IsLinux())
         {
-                _desktopLinuxRootChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _desktopLinuxRootRegistration);
-                _desktopLinuxLargeSourceWriteChannels = [new(() => _desktopLinuxLargeSourceWriter)];
+            _desktopLinuxRootChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _desktopLinuxRootRegistration);
+            _desktopLinuxLargeSourceWriteChannels = [new(() => _desktopLinuxLargeSourceWriter)];
         }
         if (!WindowsColdProjectRequested) return;
         _windowsColdProjectResolver = new(() => _windowsColdProjects
@@ -220,8 +220,8 @@ public sealed partial class App
             Capture<FilesDeveloperOriginalFolderSetupProducer>(actual => _windowsDeveloperSteps = actual);
             if (OperatingSystem.IsLinux())
             {
-                    Capture<HomeDeveloperNativeRootRegistration>(actual => _desktopLinuxRootRegistration = actual);
-                    Capture<HomeDeveloperLargeSourceWriteReview>(actual => _desktopLinuxLargeSourceWriter = actual);
+                Capture<HomeDeveloperNativeRootRegistration>(actual => _desktopLinuxRootRegistration = actual);
+                Capture<HomeDeveloperLargeSourceWriteReview>(actual => _desktopLinuxLargeSourceWriter = actual);
             }
             if (WindowsColdProjectRequested)
             {
