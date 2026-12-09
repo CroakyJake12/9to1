@@ -105,6 +105,11 @@ public sealed class HomeGamesHudAttachmentJournalTests
         var refreshed = await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token);
         Assert.Equal(terminal.Revision, refreshed!.Revision);
         Assert.Equal(terminal.Receipts.ToArray(), refreshed.Receipts.ToArray());
+        var proof = await rig.Broker.ReadCompletedGamesHudForPlayAsync(rig.Store, rig.Profiles, rig.Actor,
+            rig.Intent.OperationId, rig.Token);
+        Assert.Equal("Logic/InputLoop.cs", proof.Checkpoint.Intent.RootActionScript);
+        Assert.Equal(Digest("new scene"), proof.Checkpoint.Intent.Effects[3].AfterSha256);
+        Assert.Equal(terminal.Receipts.ToArray(), proof.Checkpoint.Receipts.ToArray());
     }
 
     [Theory]
@@ -122,6 +127,8 @@ public sealed class HomeGamesHudAttachmentJournalTests
         Assert.Equal(2L + index * 2, actual.Revision);
         Assert.Equal(index, actual.Receipts.Length);
         Assert.False(actual.Cursor.Terminal);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Broker.ReadCompletedGamesHudForPlayAsync(
+            rig.Store, rig.Profiles, rig.Actor, rig.Intent.OperationId, rig.Token));
         Assert.Equal("old C# project", File.ReadAllText(native.Backup(2)));
         if (index == 2) Assert.Equal("old scene", File.ReadAllText(native.Target(3)));
         else Assert.Equal("old scene", File.ReadAllText(native.Backup(3)));
@@ -187,6 +194,9 @@ public sealed class HomeGamesHudAttachmentJournalTests
         internal HomeResourceExecutionCapability Capability = null!;
         internal IOriginalCanonicalWriteContext Observation = null!;
         internal HomeGamesHudAttachmentJournal Journal = null!;
+        internal FileHomeCoreStateStore Store = null!;
+        internal HomeLocalProfileIdentity Profiles = null!;
+        internal HomeResourceOperationBroker Broker = null!;
         internal BoundedClock Clock = null!;
         internal readonly Observer Observer = new();
 
@@ -214,10 +224,14 @@ public sealed class HomeGamesHudAttachmentJournalTests
                 GamesHudAttachmentRecoveryShape.ClosedFootprint("Game.csproj", "scenes/main.tscn",
                     Sha('1'), Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e')).ToImmutableArray());
             if (publishFixture)
-                rig.Intent = rig.Intent with { Effects = GamesHudAttachmentRecoveryShape.ClosedFootprint(
-                    "Game.csproj", "scenes/main.tscn", Digest(NativePublicationFixture.Reviewed[0]), Digest(NativePublicationFixture.Reviewed[1]),
-                    Digest("old C# project"), Digest(NativePublicationFixture.Reviewed[2]), Digest("old scene"),
-                    Digest(NativePublicationFixture.Reviewed[3])).ToImmutableArray() };
+                rig.Intent = rig.Intent with
+                {
+                    RootActionScript = "Logic/InputLoop.cs", RootActionScriptSha256 = Digest("explicit reviewed typed game action"),
+                    Effects = GamesHudAttachmentRecoveryShape.ClosedFootprint(
+                        "Game.csproj", "scenes/main.tscn", Digest(NativePublicationFixture.Reviewed[0]), Digest(NativePublicationFixture.Reviewed[1]),
+                        Digest("old C# project"), Digest(NativePublicationFixture.Reviewed[2]), Digest("old scene"),
+                        Digest(NativePublicationFixture.Reviewed[3])).ToImmutableArray()
+                };
             Directory.CreateDirectory(rig.Root);
             var state = new FileHomeCoreStateStore(Path.Combine(rig.Root, "home.json"), rig.Observer);
             var profiles = new HomeLocalProfileIdentity(state, new OperatingSystemPrincipalSource());
@@ -239,6 +253,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
             Assert.Equal(HomeResourceClaimDisposition.Claimed, (await broker.ClaimExecutionObservedAsync(rig.Capability, "games",
                 HomeGamesHudAttachmentJournal.Action, [scope], args, rig.Token)).Disposition);
             rig.Journal = new(state, profiles, broker, permission, rig.Clock);
+            rig.Store = state; rig.Profiles = profiles; rig.Broker = broker;
             return rig;
         }
 
