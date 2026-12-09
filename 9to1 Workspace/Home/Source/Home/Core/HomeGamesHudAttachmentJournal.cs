@@ -132,7 +132,9 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
             // after this point, never guess whether the effect happened.
             var armed = actual with { ArmedEffect = index, Revision = actual.Revision + 1 };
             await AdvanceOriginalAsync(attested, actual, armed, token).ConfigureAwait(false);
-            var permit = new HomeGamesHudEffectPermit(broker, store, profiles, attested, clock, native, intent, index);
+            var armedGuard = new ProgressGuard(this, actor, attested, RecordId(actor.ProfileId, intent.OperationId),
+                intent.ExpiresAtUtc, JsonSerializer.SerializeToUtf8Bytes(armed));
+            var permit = new HomeGamesHudEffectPermit(broker, store, profiles, attested, clock, native, intent, index, armedGuard);
             var receipt = await native.PublishOriginalHudEffectAsync(permit, payload[index], token).ConfigureAwait(false);
             if (!HomeGamesHudEffectPermit.ValidReceipt(receipt, index, intent.Effects[index]))
                 throw new IOException("The native effect could not be confirmed. Preserve the armed HUD operation.");

@@ -30,10 +30,10 @@ public sealed class HomeGamesHudEffectPermit
 {
     internal HomeGamesHudEffectPermit(HomeResourceOperationBroker broker, FileHomeCoreStateStore store,
         HomeLocalProfileIdentity profiles, HomeClaimedResourceAttestation attestation, TimeProvider clock,
-        IHomeGamesHudNativeEffectOwner owner, HomeGamesHudAttachmentIntent intent, int index)
+        IHomeGamesHudNativeEffectOwner owner, HomeGamesHudAttachmentIntent intent, int index, IHomeStateCommitActorGuard armedGuard)
     {
         _broker = broker; _store = store; _profiles = profiles; _attestation = attestation;
-        _owner = owner; _clock = clock; Intent = intent; Index = index;
+        _owner = owner; _clock = clock; _armedGuard = armedGuard; Intent = intent; Index = index;
     }
 
     private readonly HomeResourceOperationBroker _broker;
@@ -42,6 +42,7 @@ public sealed class HomeGamesHudEffectPermit
     private readonly HomeClaimedResourceAttestation _attestation;
     private readonly IHomeGamesHudNativeEffectOwner _owner;
     private readonly TimeProvider _clock;
+    private readonly IHomeStateCommitActorGuard _armedGuard;
     private int _used;
     public HomeGamesHudAttachmentIntent Intent { get; }
     public int Index { get; }
@@ -62,7 +63,7 @@ public sealed class HomeGamesHudEffectPermit
         DemandStaging(owner, path, digest);
         if (Interlocked.Exchange(ref _used, 1) != 0)
             throw new UnauthorizedAccessException("The exact HUD effect already entered its native boundary.");
-        await using var entry = await _broker.AcquireClaimedResourceLeaseAsync(_store, _profiles, [_attestation], token)
+        await using var entry = await _store.AcquireLocalOperationLeaseCoreAsync(_profiles, _attestation.Actor, _armedGuard, token)
             .ConfigureAwait(false) ?? throw new UnauthorizedAccessException("The individual Home approval changed before this HUD effect.");
         token.ThrowIfCancellationRequested();
         if (_clock.GetUtcNow() >= Intent.ExpiresAtUtc)
