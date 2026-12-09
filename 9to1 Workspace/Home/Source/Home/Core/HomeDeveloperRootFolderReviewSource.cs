@@ -29,6 +29,9 @@ internal sealed class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSe
         public ResourceScope OriginalScope { get; } = new(Kind, step.StepId.ToString("N"),
             preparation.Intent.Digest(), ResourceAccess.Write);
         internal int ReviewAttempted;
+        internal int ClaimAttempted;
+        internal HomePermissionAuthorization? Submitted;
+        internal JsonElement Arguments;
     }
 
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
@@ -93,7 +96,86 @@ internal sealed class HomeDeveloperRootFolderReviewSource(HomeDeveloperProjectSe
             $"Record only the Files project folder for {intent.ProjectName}, selected at {intent.OriginalExistingProjectRoot}. "
                 + "Do not read or change project files, bind the directory, or save a Build workspace.",
             null, "dev:record-root-folder:" + intent.SetupId.ToString("N"), token));
-        return await actual.Original.Track(originalReview).ConfigureAwait(false);
+        var submitted = await actual.Original.Track(originalReview).ConfigureAwait(false);
+        actual.Arguments = arguments;
+        Volatile.Write(ref actual.Submitted, submitted);
+        return submitted;
+    }
+
+    // The trusted first-step owner will hold this exact claim through its entry
+    // and raw Files outcome. No general capability or operation delegate escapes.
+    internal sealed class ApprovedFolderStep(HomeResourceOperationBroker broker,
+        HomeClaimedResourceAttestation attestation) : IAsyncDisposable
+    {
+        private readonly object _gate = new();
+        private Task? _close;
+
+        // This source cannot attest a successful effect. Its only current close
+        // records that no Files step started; it must never handle an uncertain write.
+        public ValueTask DisposeAsync()
+        {
+            lock (_gate) return new(_close ??= CloseWithoutEffectsAsync());
+        }
+
+        private async Task CloseWithoutEffectsAsync()
+        {
+            var outcome = await broker.CompleteExecutionAsync(attestation.Capability,
+                new(HomePermissionRequestState.Cancelled, "DEV_ROOT_FOLDER_NOT_STARTED",
+                    "The approved root-folder step closed without any Files operation.", []),
+                CancellationToken.None).ConfigureAwait(false);
+            if (!outcome.Succeeded) throw new InvalidOperationException("The exact root-folder no-effect completion was refused: " + outcome.Code);
+        }
+    }
+
+    internal async Task<ApprovedFolderStep?> ClaimOriginalHumanApprovalAsync(Context actual, CancellationToken token)
+    {
+        if (!IsIssuedOriginalWrite(actual, actual.Actor, Action, actual.OriginalScope))
+            throw new UnauthorizedAccessException("The same original root-folder context is required.");
+        var submitted = Volatile.Read(ref actual.Submitted)
+            ?? throw new UnauthorizedAccessException("This exact root-folder review was not submitted.");
+        var current = await Observe(() => broker.GetAuthorizationAsync(submitted.RequestId, token)).ConfigureAwait(false);
+        if (current.RequestId != submitted.RequestId)
+            throw new UnauthorizedAccessException("The Home approval is not this exact root-folder request.");
+        if (current.State == HomePermissionRequestState.Denied && current.Code == "HOME_PERMISSION_DENIED") return null;
+        if (current.State != HomePermissionRequestState.Approved || !current.IsAllowed)
+            throw new UnauthorizedAccessException("An explicit current Home Accept is required for the folder record.");
+        await journal.ValidateRecordedRootFolderReviewAsync(actual.Preparation, actual.Original, actual.Step, token)
+            .ConfigureAwait(false);
+        if (Interlocked.Exchange(ref actual.ClaimAttempted, 1) != 0)
+            throw new InvalidOperationException("The original root-folder approval was already consumed or attempted.");
+
+        HomeResourceExecutionCapability? capability = null;
+        try
+        {
+            capability = await Observe(() => broker.BeginExecutionCapabilityAsync(submitted.RequestId,
+                actual.Arguments, token)).ConfigureAwait(false)
+                ?? throw new UnauthorizedAccessException("No exact original Home folder capability was issued.");
+            var claimed = await Observe(() => broker.ClaimExecutionObservedAsync(capability, "dev", Action,
+                [actual.OriginalScope], actual.Arguments, token)).ConfigureAwait(false);
+            var attested = broker.CaptureClaimedAttestation(capability);
+            if (claimed.Disposition != HomeResourceClaimDisposition.Claimed || claimed.Actor != actual.Actor ||
+                attested is null || attested.Actor != actual.Actor || attested.Policy != TryGet("dev", Action))
+                throw new UnauthorizedAccessException("The original Home approval was not individually and exactly claimed.");
+            return new ApprovedFolderStep(broker, attested);
+        }
+        catch (Exception cause)
+        {
+            if (capability is null) throw;
+            try
+            {
+                var outcome = capability.IsUncompletedClaim(broker)
+                    ? await Observe(() => broker.CompleteExecutionAsync(capability,
+                        new(HomePermissionRequestState.Failed, "DEV_ROOT_FOLDER_CLAIM_REFUSED",
+                            "The exact Home folder claim could not be validated; no Files operation started.", []),
+                        CancellationToken.None)).ConfigureAwait(false)
+                    : await Observe(() => broker.AbortUnclaimedExecutionAsync(capability, CancellationToken.None)).ConfigureAwait(false);
+                if (!outcome.Succeeded) throw new InvalidOperationException("The root-folder claim cleanup was refused: " + outcome.Code);
+            }
+            catch (Exception cleanup) { throw new AggregateException("The exact folder claim and independent cleanup failed.", cause, cleanup); }
+            throw;
+        }
+
+        Task<T> Observe<T>(Func<Task<T>> source) => actual.Original.Track(actual.Original.Invoke(source));
     }
 
     private static ResourceAccessDecision Decision(AuthenticatedResourceActor actor, ResourceScope scope, bool allowed) =>

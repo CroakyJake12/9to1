@@ -224,8 +224,10 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                     scope.Revision, actor.OrganisationId));
     }
 
-    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
-    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration()
+    [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(bool approveFolderStep)
     {
         var deferred = new RootFolderReviewFixtureResolver();
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
@@ -317,8 +319,21 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(HomeDeveloperRootFolderReviewSource.Action, pendingRequest.Scope.ActionName);
         Assert.True(pendingRequest.Policy.RequiresPerActionApproval);
         Assert.Equal(context.OriginalScope, Assert.Single(pendingRequest.Impact.ResourceBinding!.Scopes));
-        Assert.True((await rig.Home.Permissions.DecideAsync(requested.RequestId, HomeApprovalChoice.Decline,
+        Assert.True((await rig.Home.Permissions.DecideAsync(requested.RequestId,
+            approveFolderStep ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
             cancellationToken: token)).Succeeded);
+        var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
+        if (approveFolderStep)
+        {
+            Assert.NotNull(approved);
+            await approved.DisposeAsync();
+            Assert.Equal(HomePermissionRequestState.Cancelled,
+                (await rig.Home.Broker.GetAuthorizationAsync(requested.RequestId, token)).State);
+        }
+        else Assert.Null(approved);
+        var afterDecision = Assert.IsType<DeveloperProjectSetupCheckpoint>(
+            await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+        Assert.Equal(JsonSerializer.Serialize(checkpoint), JsonSerializer.Serialize(afterDecision));
         Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
