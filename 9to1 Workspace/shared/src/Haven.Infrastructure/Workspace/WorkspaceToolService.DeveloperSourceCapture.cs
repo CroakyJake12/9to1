@@ -665,7 +665,7 @@ public sealed partial class WorkspaceToolService
                 }
             }
 
-            public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token)
+            public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts, CancellationToken token)
                 => owner.Start(capture.Physical, () =>
                 {
                     token.ThrowIfCancellationRequested();
@@ -673,6 +673,21 @@ public sealed partial class WorkspaceToolService
                     {
                         DemandCurrentPrelude();
                         DemandCapturedHudInputs(intent);
+                        var project = intent.Effects[2];
+                        var scene = intent.Effects[3];
+                        var currentProject = ReadOriginalBoundedText(capture.Held.Single(file => file.RelativePath == project.Path),
+                            project.BeforeSha256!, 65536);
+                        var currentScene = ReadOriginalBoundedText(capture.Held.Single(file => file.RelativePath == scene.Path),
+                            scene.BeforeSha256!, GodotSceneDocument.MaximumSourceBytes + 3);
+                        var document = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, currentScene);
+                        var proposed = GamesHudExistingProjectEdit.Prepare(document,
+                            new GamesSavedHudPlayDeclaration(intent.HudAsset, intent.HudSha256, intent.CompiledRegistration,
+                                GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256),
+                            project.Path, currentProject, intent.RootActionScript!, GamesSavedHudPlayDeclaration.CompanionSha256,
+                            GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, intent.OperationId);
+                        if (!proposed.Effects.SequenceEqual(intent.Effects)
+                            || proposed.ProjectText != exactTexts[2] || proposed.SceneText != exactTexts[3])
+                            throw new UnauthorizedAccessException("The Home review is not the exact owned HUD project and scene transformation.");
                     }
                     using var verified = CaptureReviewedDistribution(intent);
                     verified.DemandCurrent();

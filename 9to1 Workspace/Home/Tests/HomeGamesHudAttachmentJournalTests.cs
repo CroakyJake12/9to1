@@ -276,7 +276,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
         internal string Target(int index) => Path.Combine(_root, _intent.Effects[index].Path);
         internal string Backup(int index) => Target(index) + ".exact-before";
 
-        public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token)
+        public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts, CancellationToken token)
             => RefuseRuntime ? Task.FromException(new UnauthorizedAccessException("Fixture runtime unavailable.")) : Task.CompletedTask;
 
         public Task<GamesHudRecoveryProgress> InspectOriginalProgressAsync(

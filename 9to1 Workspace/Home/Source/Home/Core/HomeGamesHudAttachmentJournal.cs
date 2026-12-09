@@ -124,7 +124,7 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
             throw new UnauthorizedAccessException("The exact original Home review is not current.");
         var native = review.NativeEffectOwner
             ?? throw new UnauthorizedAccessException("The held native HUD effect owner is unavailable.");
-        await native.ValidateOriginalHudRuntimeAsync(intent, token).ConfigureAwait(false);
+        await native.ValidateOriginalHudRuntimeAsync(intent, payload, token).ConfigureAwait(false);
         // A missing signed installed dependency is a clean refusal before any
         // journal, file, staging or activation effect.
         var actual = await BindOriginalOnceAsync(actor, capability, context, intent, token).ConfigureAwait(false);

@@ -17,7 +17,7 @@ public interface IHomeOriginalGamesHudReview : IOriginalCanonicalWriteContext
 
 public interface IHomeGamesHudNativeEffectOwner
 {
-    Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, CancellationToken token);
+    Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts, CancellationToken token);
     GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> footprint,
         GamesHudRecoveryJournalCursor cursor);
     Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit, string reviewedText,
