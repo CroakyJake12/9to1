@@ -185,27 +185,34 @@ public sealed class GamesLevelDocumentTests
         Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
     }
 
-    [AvaloniaFact]
-    public async Task Published_HUD_rebinds_only_the_same_clean_scene_tab_without_reopening_or_navigating()
+    [AvaloniaTheory]
+    [InlineData("clean")]
+    [InlineData("hidden")]
+    [InlineData("dirty")]
+    [InlineData("other destination")]
+    [InlineData("new disk bytes")]
+    public async Task Published_HUD_rebinds_only_the_same_clean_scene_tab_without_reopening_or_navigating(string situation)
     {
         var token = TestContext.Current.CancellationToken;
-        foreach (var situation in new[] { "clean", "hidden", "dirty", "other destination", "new disk bytes" })
+        using var rig = new Rig();
+        using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
         {
-            using var rig = new Rig();
-            using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
-            {
-                using var managerMount = new Mount(manager);
-                await manager.InitializeAsync(token);
-                await manager.OpenProjectAsync(rig.Project, token);
-            }
+            using var managerMount = new Mount(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(rig.Project, token);
+        }
 
-            const string relative = "levels/main.tscn";
-            var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, relative));
-            var navigation = new List<string>();
-            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
-                levelDocument: route, navigate: (address, _) => { navigation.Add(address); return true; });
-            var otherTabControl = new TextBox { Text = "Other tab" };
-            using var mount = new Mount(page, otherTabControl);
+        const string relative = "levels/main.tscn";
+        var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, relative));
+        var navigation = new List<string>();
+        var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            levelDocument: route, navigate: (address, _) => { navigation.Add(address); return true; });
+        Exception? testFailure = null;
+        // Keep the actual native page mounted through its ordinary close path.
+        var otherTabControl = new TextBox { Text = "Other tab" };
+        using var mount = new Mount(page, otherTabControl);
+        try
+        {
             await page.InitializeAsync(token);
             // Source is a lazily mounted pane, not a Contents control. Acquire
             // the actual editor through its normal destination before starting.
@@ -275,6 +282,44 @@ public sealed class GamesLevelDocumentTests
             Assert.Equal(refreshed ? savedText : situation == "dirty" ? Rig.SceneText + "\n; local draft\n" : Rig.SceneText,
                 sameEditor.Text);
             Assert.Empty(navigation);
+            if (situation == "dirty")
+            {
+                Assert.False(page.PrepareToClose());
+                page.PersistDraftNow();
+                var journal = Assert.Single(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json"));
+                Assert.Contains("; local draft", await File.ReadAllTextAsync(journal, token));
+                // Reload is the ordinary two-step conflict recovery. After
+                // preserving the verified draft, reapply it to the new disk base.
+                await page.ActAsync("reload");
+                Assert.True(page.HasDirtySource);
+                await page.ActAsync("reload");
+                Assert.Equal(savedText, sameEditor.Text);
+                sameEditor.Text = savedText + "\n; local draft\n";
+                await page.ActAsync("save");
+                Assert.Equal(savedText + "\n; local draft\n", await File.ReadAllTextAsync(path, token));
+            }
+        }
+        catch (Exception error) { testFailure = error; throw; }
+        finally
+        {
+            try
+            {
+                // On an earlier assertion failure delay disposal until the
+                // disposable page has used ordinary explicit reload/discard.
+                // A cleanup failure must not hide the original assertion.
+                if (page.HasDirtySource)
+                {
+                    await page.ActAsync("reload");
+                    if (page.HasDirtySource) await page.ActAsync("reload");
+                }
+                await page.StopEngineAuthoringAsync();
+                Assert.True(page.PrepareToClose());
+                page.Dispose();
+            }
+            catch (Exception cleanup) when (testFailure is not null)
+            {
+                throw new AggregateException("The scene verification and its normal close both failed.", testFailure, cleanup);
+            }
         }
     }
 
