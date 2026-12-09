@@ -21,6 +21,37 @@ public sealed class GodotSceneDocumentTests
         "speed = 7.500 ; exported property\r\nenabled = true\r\nlabel = \"hello; world\"\r\n" +
         "metadata/unknown = {\n\"keep\": PackedStringArray(\"a\", \"b\")\n}\n";
 
+    private const string LeafDeclaration = "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\r\nposition = Vector2(48, -24)\r\n";
+    private const string PlainScene = "[gd_scene format=3]\r\n"
+        + "[node name=\"World\" type=\"Node2D\"]\r\n" + LeafDeclaration
+        + "; retained comment\r\n[node name=\"Other\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Plain_leaf_removal_changes_only_its_declaration_and_requires_exact_draft()
+    {
+        var scene = Parse(PlainScene);
+        var leaf = scene.GetNode("Crate").Identity;
+        Assert.True(scene.CanDeleteSceneLeaf("Crate"));
+        Assert.False(scene.CanDeleteSceneLeaf("."));
+        var changed = scene.DeleteSceneLeaf(PlainScene, leaf);
+        Assert.Equal(PlainScene.Replace(LeafDeclaration, ""), changed);
+        Assert.Equal(new[] { ".", "Other" }, Parse(changed).Nodes.Select(node => node.NodePath));
+        Assert.Throws<IOException>(() => scene.DeleteSceneLeaf(PlainScene + "\n", leaf));
+    }
+
+    [Theory]
+    [InlineData("[node name=\"Nested\" type=\"Node2D\" parent=\"Crate\"]\n")]
+    [InlineData("[connection signal=\"ready\" from=\"Other\" to=\"Crate\" method=\"a\"]\n")]
+    [InlineData("metadata/target = [NodePath(\"../Crate\")]\n")]
+    [InlineData("metadata/target = \"../Crate\"\n")]
+    public void Leaf_removal_refuses_children_and_ambiguous_scene_references(string suffix)
+    {
+        var text = PlainScene + suffix;
+        var scene = Parse(text);
+        Assert.False(scene.CanDeleteSceneLeaf("Crate"));
+        Assert.Throws<InvalidDataException>(() => scene.DeleteSceneLeaf(text, scene.GetNode("Crate").Identity));
+    }
+
     [Fact]
     public void Actual_nodes_basis_resources_and_parent_transform_are_read_without_normalising_source()
     {

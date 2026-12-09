@@ -587,6 +587,7 @@ internal sealed partial class GamesWorkspacePage
             case "history-undo": UndoScene(); break;
             case "history-redo": RedoScene(); break;
             case "duplicate-entity": DuplicateSelectedEntity(); break;
+            case "delete-scene-leaf": DeleteSelectedSceneLeaf(); break;
             case "hierarchy-add": ShowComponentDialog(); break;
             case "component-dialog-close": CloseComponentDialog(); break;
             case "component-add-ui":
@@ -879,6 +880,19 @@ internal sealed partial class GamesWorkspacePage
         var name = duplicate.NodePath[(duplicate.NodePath.LastIndexOf('/') + 1)..];
         Label("status", "Duplicated " + selected.Name + " as " + name
             + ". Save scene to publish it to the same project file.");
+    }
+
+    private void DeleteSelectedSceneLeaf()
+    {
+        var node = DemandEditableSceneNode();
+        var text = Input("source").Text ?? "";
+        var next = _sceneDocument!.DeleteSceneLeaf(text, node.Identity);
+        PushUndo(text);
+        Input("source").Text = next;
+        _selectedSceneNode = node.Parent;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Removed " + node.Name + " from the scene draft. Undo restores it. Save scene publishes the change.");
     }
 
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)

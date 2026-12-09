@@ -220,7 +220,7 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
-        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuEmpty;
+        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuDelete, _hierarchyMenuEmpty;
 
     /// <summary>One contextual command's outline icon, drawn from the same
     /// canonical catalog as the toolbar and the hierarchy rows. Without it the
@@ -356,9 +356,12 @@ internal sealed partial class GamesWorkspacePage
             catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ObjectDisposedException)
             { Label("status", "The node path could not be copied: " + error.Message); }
         };
+        var delete = new HavenMenuItem { Header = "Delete from scene", IsVisible = false };
+        delete.Click += async (_, _) => await ActAsync("delete-scene-leaf");
+        _hierarchyMenuDelete = delete;
         _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
         _hierarchyMenuSource = source; _hierarchyMenuDuplicate = duplicate; _hierarchyMenuCopy = copy;
-        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, copy };
+        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, copy, delete };
         CompactMenu(menu);
         menu.Resources["CuiPopupShadowMargin"] = default(Thickness);
         menu.Resources["CuiPopupShadow"] = default(BoxShadows);
@@ -377,7 +380,8 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_hierarchyMenuAdd is not { } add || _hierarchyMenuEmpty is not { } empty
             || _hierarchyMenuBranch is not { } branch || _hierarchyMenuSource is not { } source
-            || _hierarchyMenuDuplicate is not { } duplicate || _hierarchyMenuCopy is not { } copy) return;
+            || _hierarchyMenuDuplicate is not { } duplicate || _hierarchyMenuCopy is not { } copy
+            || _hierarchyMenuDelete is not { } delete) return;
         var selected = SelectedSceneNode();
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
             && IsSceneSource && _sceneDocument is not null;
@@ -398,6 +402,8 @@ internal sealed partial class GamesWorkspacePage
             ? _sceneDocument.DuplicateBlocker(selected!.NodePath) : null;
         duplicate.IsEnabled = editable && duplicateBlocker is null;
         ToolTip.SetTip(duplicate, duplicateBlocker ?? "Duplicate this entity and its child hierarchy in the scene draft");
+        delete.IsVisible = editable && _sceneDocument!.CanDeleteSceneLeaf(selected!.NodePath);
+        delete.IsEnabled = delete.IsVisible;
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
         // The canonical glyphs are resolved here as well as at construction: the
