@@ -34,7 +34,7 @@ namespace Haven.Desktop.Tests;
 /// UI acceptance. Windows and deterministic interruption during anonymous staging remain separate
 /// allocation requirements: no such pause/cleanup-fault seam is exposed by these production APIs.
 /// </summary>
-public sealed class FilesDeveloperOriginalSourcePublicationTests
+public sealed partial class FilesDeveloperOriginalSourcePublicationTests
 {
     [Fact]
     public void Native_permission_settings_construct_with_valid_lengths()
@@ -2803,7 +2803,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             IHomePersistedWriteObserver? persistedObserver = null,
             RootFolderReviewFixtureResolver? rootWorkspaceReview = null,
             HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[]? rootActivationChannels = null,
-            OriginalLargeSectionReviewFixtureResolver? largeSectionReview = null)
+            OriginalLargeSectionReviewFixtureResolver? largeSectionReview = null,
+            HomeDeveloperGitEnrollmentChannel? gitEnrollment = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2865,6 +2866,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 {
                     resolvers.Add(largeSectionReview);
                     policies.Add(largeSectionReview);
+                }
+                if (gitEnrollment is not null)
+                {
+                    resolvers.Add(gitEnrollment);
+                    policies.Add(gitEnrollment);
                 }
                 var homeStatePath = Path.Combine(homeRoot, "state.json");
                 var homeState = persistedObserver is null ? new FileHomeCoreStateStore(homeStatePath)

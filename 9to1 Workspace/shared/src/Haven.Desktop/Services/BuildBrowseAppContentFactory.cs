@@ -165,6 +165,9 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var approvals = _services.GetService<HomeNativeApprovalWindowOwner>();
             if (approvals is not null && _approvalHost is not null) session.AttachSourceReviewPresenter(PresentOriginalReviewAsync);
+            if (OperatingSystem.IsLinux() && approvals is not null && _approvalHost is not null &&
+                _services.GetService<HomeDeveloperGitEnrollmentReview>() is { } gitEnrollment)
+                session.AttachGitEnrollment(gitEnrollment, ObserveOriginalGitEnrollmentDecisionAsync);
             var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync,
                 allowNativeLargeRegistration: approvals is not null && _approvalHost is not null);
             session.AttachManualEntryAgent(async (root, ct) =>
@@ -195,6 +198,22 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     PrepareProjectDestinationAsync(filesRoute, owner, target, create, ct),
                     DispatcherPriority.Normal, ct).GetTask().Unwrap());
             return session;
+
+            async Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
+            {
+                var actual = await Dispatcher.UIThread.InvokeAsync<Task<HomeNativeApprovalDecisionObservation>>(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    lifetime.Token.ThrowIfCancellationRequested();
+                    if (!approvals!.IsBoundToOriginalComposition(_home))
+                        throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                    return approvals.OpenAndObserveDecisionOriginalAsync(requestId, token);
+                }, DispatcherPriority.Normal, token).GetTask().ConfigureAwait(false);
+                var decision = await actual.ConfigureAwait(false);
+                if (decision.RequestId != requestId)
+                    throw new UnauthorizedAccessException("Home observed a different project approval.");
+                return decision.DecisionRecorded;
+            }
 
             Task PresentOriginalReviewAsync(string requestId, CancellationToken token) =>
                 Dispatcher.UIThread.InvokeAsync<Task>(() =>

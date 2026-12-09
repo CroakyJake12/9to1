@@ -1,11 +1,14 @@
 namespace HavenOS.Apps.Dev;
 
+public sealed record DeveloperGitEnrollmentEditResult(DeveloperResolvedProject Project,
+    DeveloperDraftRecoveryScope Scope, long RecoveryGeneration, long? CleanSessionGeneration, bool MigratedRecovery);
+
 public sealed partial class FileDeveloperWorkspaceStore
 {
     /// <summary>Persist only the reviewed Build repository binding with the original
     /// metadata/recovery owner. The host callback must retain scoped custody of the
     /// reviewed Files root and Git observation until atomic publication.</summary>
-    public async Task<DeveloperOperationResult<DeveloperResolvedProject>> SaveReviewedGitEnrollmentAsync(
+    public async Task<DeveloperOperationResult<DeveloperGitEnrollmentEditResult>> SaveReviewedGitEnrollmentAsync(
         DeveloperResolvedProject project, DeveloperGitEnrollmentReview reviewed,
         DeveloperDraftRecoveryScope actualManualScope, long expectedRecoveryGeneration,
         Func<CancellationToken, Task<byte[]>> readRequiredOriginalProtectedKey,
@@ -18,7 +21,9 @@ public sealed partial class FileDeveloperWorkspaceStore
         var original = await SaveReviewedProjectMetadataAsync(project, new ReviewedGitEnrollment(reviewed),
             actualManualScope, expectedRecoveryGeneration, readRequiredOriginalProtectedKey,
             ct => revalidateOriginalEnrollment(reviewed, ct), token, finalOriginalPublication).ConfigureAwait(false);
-        return new(original.RequestId, original.Value?.Project, original.Error);
+        return new(original.RequestId, original.Value is { } saved
+            ? new(saved.Project, saved.Scope, saved.RecoveryGeneration, saved.CleanSessionGeneration, saved.MigratedRecovery)
+            : null, original.Error);
     }
 
     private sealed class ReviewedGitEnrollment(DeveloperGitEnrollmentReview review) : ReviewedProjectMetadata

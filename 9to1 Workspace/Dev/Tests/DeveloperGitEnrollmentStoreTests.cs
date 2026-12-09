@@ -38,13 +38,34 @@ public sealed class DeveloperGitEnrollmentStoreTests
             Assert.False(denied.Succeeded);
             Assert.Empty((await store.GetAsync(persisted.WorkspaceId)).Value!.SourceControlBindings);
 
+            var noPublication = await store.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
+                _ => throw new InvalidOperationException("No draft key is required."), (_, _) => Task.CompletedTask,
+                (_, _) => Task.CompletedTask); // No exact held publication callback was entered.
+            Assert.False(noPublication.Succeeded);
+            Assert.Empty((await store.GetAsync(persisted.WorkspaceId)).Value!.SourceControlBindings);
+
+            var doc = Path.Combine(store.OriginalWorkspaceMetadataDirectory, persisted.WorkspaceId.ToString("N") + ".json");
+            string? external = null;
+            var stale = await store.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
+                _ => throw new InvalidOperationException("No draft key is required."), (_, _) => Task.CompletedTask,
+                async (rename, ct) =>
+                {
+                    // Exercise the actual last-moment CAS, not merely a stale saved DTO.
+                    external = (await File.ReadAllTextAsync(doc, ct)) + Environment.NewLine;
+                    await File.WriteAllTextAsync(doc, external, ct);
+                    rename();
+                });
+            Assert.False(stale.Succeeded);
+            Assert.Equal(external, await File.ReadAllTextAsync(doc));
+            Assert.Empty((await store.GetAsync(persisted.WorkspaceId)).Value!.SourceControlBindings);
+
             var called = 0;
             var result = await store.SaveReviewedGitEnrollmentAsync(project, review, scope, 0,
                 _ => throw new InvalidOperationException("No draft key is required."),
                 (same, _) => { called++; Assert.Equal(review, same); return Task.CompletedTask; }, FixtureFinalPublication);
             Assert.True(result.Succeeded, result.Error?.Message);
             Assert.True(called >= 2);
-            var actual = Assert.IsType<DeveloperResolvedProject>(result.Value);
+            var actual = Assert.IsType<DeveloperGitEnrollmentEditResult>(result.Value).Project;
             var bound = Assert.Single(actual.Workspace.SourceControlBindings);
             Assert.Equal(root.RootId, bound.RootId);
             Assert.Equal(review.NativeRepositoryId, bound.CanonicalRepositoryId);

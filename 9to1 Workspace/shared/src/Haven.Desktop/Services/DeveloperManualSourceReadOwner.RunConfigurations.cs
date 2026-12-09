@@ -9,7 +9,7 @@ namespace Haven.Desktop.Services;
 public sealed record DeveloperRunConfigurationEditObservation(DeveloperOperationResult<DeveloperRunConfigurationEditResult>? OriginalStoreResult,
     IReadOnlyList<Exception> OriginalErrors);
 
-internal sealed record DeveloperGitEnrollmentObservation(DeveloperOperationResult<DeveloperResolvedProject>? OriginalStoreResult,
+internal sealed record DeveloperGitEnrollmentObservation(DeveloperOperationResult<DeveloperGitEnrollmentEditResult>? OriginalStoreResult,
     IReadOnlyList<Exception> OriginalErrors);
 
 public sealed record DeveloperBuildStageEditObservation(DeveloperOperationResult<DeveloperBuildStageEditResult>? OriginalStoreResult,
@@ -44,7 +44,7 @@ public sealed partial class DeveloperManualSourceReadOwner
         FileDeveloperWorkspaceStore store, FilesDeveloperOriginalCurrentProjectExecutionBridge? execution,
         IProviderSecretStore keys, IAppPaths paths, DeveloperResolvedProject project,
         DeveloperManualProjectProcessOwner gitOwner, HomeDeveloperGitEnrollmentReview homeReview,
-        long expectedRecoveryGeneration, Func<string, CancellationToken, Task> presentMetadataReview,
+        long expectedRecoveryGeneration, Func<string, CancellationToken, Task<bool>> presentMetadataReview,
         Action<Action> originalCallerCallback, CancellationToken token)
     {
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
@@ -77,7 +77,7 @@ public sealed partial class DeveloperManualSourceReadOwner
     {
         ArgumentNullException.ThrowIfNull(gitOwner);
         ArgumentNullException.ThrowIfNull(scopedApproval);
-        var result = await SaveReviewedMetadataAsync<DeveloperResolvedProject>(store, execution, keys, paths, project,
+        var result = await SaveReviewedMetadataAsync<DeveloperGitEnrollmentEditResult>(store, execution, keys, paths, project,
             new GitEnrollmentDeclaration(reviewed, scopedApproval), expectedRecoveryGeneration, originalCallerCallback, token,
             async current =>
             {
@@ -113,10 +113,10 @@ public sealed partial class DeveloperManualSourceReadOwner
             store.SaveReviewedBuildStageAsync(project, value, scope, expectedGeneration, readKey, revalidate, token);
     }
 
-    private sealed class GitEnrollmentDeclaration(DeveloperGitEnrollmentReview value, HomeDeveloperGitEnrollmentReview.OriginalCommit receipt) : MetadataDeclaration<DeveloperResolvedProject>
+    private sealed class GitEnrollmentDeclaration(DeveloperGitEnrollmentReview value, HomeDeveloperGitEnrollmentReview.OriginalCommit receipt) : MetadataDeclaration<DeveloperGitEnrollmentEditResult>
     {
         internal override bool IsCurrent(DeveloperResolvedProject project) => value.Matches(project);
-        internal override Task<DeveloperOperationResult<DeveloperResolvedProject>> SaveAsync(FileDeveloperWorkspaceStore store,
+        internal override Task<DeveloperOperationResult<DeveloperGitEnrollmentEditResult>> SaveAsync(FileDeveloperWorkspaceStore store,
             DeveloperResolvedProject project, DeveloperDraftRecoveryScope scope, long expectedGeneration,
             Func<CancellationToken, Task<byte[]>> readKey, Func<CancellationToken, Task> revalidate, CancellationToken token) =>
             store.SaveReviewedGitEnrollmentAsync(project, value, scope, expectedGeneration, readKey, (_, ct) => revalidate(ct), (rename, ct) => receipt.PublishFinalAsync(value, rename, ct), token);

@@ -546,6 +546,12 @@
           <Text Text="Project and source control" FontSize="18" FontRole="SectionTitle" />
           <Text text="{Binding ProjectSummary}" text-wrapping="Wrap" accessible-name="Existing project and task" foreground="{Resource CuiTextSoftBrush}" />
           <Text text="{Binding ProjectSourceSummary}" text-wrapping="Wrap" accessible-name="Last captured saved source" foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding OffersOriginalGitEnrollment}">
+            <Text text="Connect this project to the Git worktree already in its folder. This won’t touch project files or switch branches." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="6">
+              <Button id="dev-git-connect" action="dev.git-connect" content="Connect Git" Interactive="{Binding CanEnrollOriginalGit}" />
+            </Container>
+          </Container>
           <Text text="Git shows saved files. Unsaved editor changes are kept separately." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="6">
             <Button id="dev-git-status" action="dev.git-status" content="Git status" Interactive="{Binding CanInspectGit}" />

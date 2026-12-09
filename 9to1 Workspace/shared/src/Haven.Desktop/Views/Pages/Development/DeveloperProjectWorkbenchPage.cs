@@ -423,6 +423,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetCuiChildrenValue(path, out value)) return true;
             if (TryGetCuiTextEditingValue(path, out value)) return true;
             if (TryGetLineEndingValue(path, out value)) return true;
+            if (TryGetGitEnrollmentValue(path, out value)) return true;
             if (TryGetGitInspectionValue(path, out value)) return true;
             if (TryGetCuiAnalysisValue(path, out value)) return true;
             if (TryGetCuiPreviewValue(path, out value)) return true;
@@ -625,6 +626,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (IsLargeSourceCommand(command)) return IsLargeSourceActionAvailable(command);
             if (HasLargeSectionDraft && command is ("dev.open-source" or "dev.select-source-tab" or "dev.open-build-problem" or
                 "dev.open-file-navigation-result" or "dev.open-search-match" or "dev.open-project-entry")) return false;
+            if (command == "dev.git-connect") return CanEnrollOriginalGit();
             if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return CanInspectManualGit();
             if (command == "dev.check-line-endings") return CanInspectLineEndings();
             if (command == "dev.use-lf-endings") return CanUseLineEndings(DeveloperTextLineEndingTarget.Lf);
@@ -749,6 +751,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.run-selected-target") return RunSelectedTargetAsync(cancellationToken);
         if (command == "dev.stop-manual-run") return StopManualRun();
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
+        if (command == "dev.git-connect") return ConnectOriginalGitAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
         if (command == "dev.select-cui-property") return SelectCuiProperty(parameter);
         if (command is "dev.begin-cui-layout-remove" or "dev.cancel-cui-layout-remove")

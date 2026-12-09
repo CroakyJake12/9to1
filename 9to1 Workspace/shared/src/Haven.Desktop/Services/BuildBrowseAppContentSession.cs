@@ -1,3 +1,4 @@
+using HavenOS.Home.Core;
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using Avalonia.Controls;
@@ -44,6 +45,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private readonly CancellationToken _token;
     private Func<string, CancellationToken, Task<DeveloperProjectReference>>? _manualEntryAgent;
     private Func<string, CancellationToken, Task>? _presentSourceReview;
+    private (HomeDeveloperGitEnrollmentReview Owner, Func<string, CancellationToken, Task<bool>> Present)? _gitEnrollment;
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
@@ -136,6 +138,13 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _templateEntryAgent = register; _templateOpenAgent = open;
             _prepareProjectDestination = prepareProjectDestination;
         }
+    }
+
+    internal void AttachGitEnrollment(HomeDeveloperGitEnrollmentReview owner, Func<string, CancellationToken, Task<bool>> present)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(present);
+        lock (_gate) _gitEnrollment = (owner, present);
     }
 
     internal void AttachSourceReviewPresenter(Func<string, CancellationToken, Task> presenter)
@@ -543,6 +552,9 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
+        if (documentPath is null && _gitEnrollment is { } enrollment)
+            await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
+                next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (documentPath is not null)
@@ -575,6 +587,21 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
 #endif
         PublishWorkbench(page, address, openGeneration, token, restoredExplorer);
         return page;
+    }
+
+    private void PublishOriginalGitEnrollmentAddress(DeveloperProjectWorkbenchPage page, DeveloperProjectReference before,
+        DeveloperProjectReference after)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandAlive();
+        Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+        if (!ReferenceEquals(_page, page) || !IsPublicationCurrent || after.WorkspaceId != before.WorkspaceId ||
+            after.ProjectId != before.ProjectId || after.RootId != before.RootId ||
+            before.RepositoryBindingId is not null || after.RepositoryBindingId is null)
+            throw new UnauthorizedAccessException("The original Build project tab retired before its Git link appeared.");
+        var next = BuildBrowseAppContentAddress.ForManual(after);
+        lock (_gate) _address = next;
+        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
     }
 
     internal Task OpenExistingManualTemplateProjectAsync(DeveloperProjectReference reference,

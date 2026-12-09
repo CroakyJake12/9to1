@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Haven.Application;
@@ -17,6 +18,7 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
     public const string ScopeKind = "dev.project.git-binding";
     public string ResourceKind => ScopeKind;
     private readonly ConcurrentDictionary<IDeveloperOriginalGitEnrollmentEvidence, Context> _reviews = new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<IDeveloperOriginalGitEnrollmentEvidence, object> _started = new();
 
     private sealed record Context(AuthenticatedResourceActor Actor, IDeveloperOriginalGitEnrollmentEvidence Evidence,
         IDeveloperProjectOriginalReadSelection Selection, ResourceScope OriginalScope, JsonElement Arguments)
@@ -72,7 +74,7 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
     }
 
     public async Task<bool> ReviewAndPublishAsync(IDeveloperOriginalGitEnrollmentEvidence evidence,
-        IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task> presentReview,
+        IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task<bool>> presentReview,
         Func<OriginalCommit, CancellationToken, Task> publishOriginal, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(evidence);
@@ -97,7 +99,7 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
         var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(args))).ToLowerInvariant();
         var scope = new ResourceScope(ScopeKind, root.Id, digest, ResourceAccess.Write);
         var context = new Context(actor, evidence, selection, scope, args);
-        if (!_reviews.TryAdd(evidence, context))
+        if (!_started.TryAdd(evidence, new object()) || !_reviews.TryAdd(evidence, context))
             throw new UnauthorizedAccessException("The exact local Git enrollment review already started.");
 
         string? requestId = null;
@@ -109,7 +111,7 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
             requestId = submitted.RequestId;
             if (submitted.State != HomePermissionRequestState.PendingApproval)
                 throw new UnauthorizedAccessException("Linking Git needs its own one-time approval.");
-            await presentReview(requestId, token).ConfigureAwait(false);
+            if (!await presentReview(requestId, token).ConfigureAwait(false)) return false;
             var choice = await broker.GetAuthorizationAsync(requestId, token).ConfigureAwait(false);
             if (choice.State == HomePermissionRequestState.Denied) return false;
             if (choice.State != HomePermissionRequestState.Approved || !choice.IsAllowed)
