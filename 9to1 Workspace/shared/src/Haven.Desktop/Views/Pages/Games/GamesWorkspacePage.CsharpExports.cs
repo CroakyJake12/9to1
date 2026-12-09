@@ -52,14 +52,19 @@ internal sealed partial class GamesWorkspacePage
                     continue;
                 try
                 {
-                    var witness = owner.RetainAttachedCsharpRead(project.Root, file, token);
-                    evidence.Own(witness);
-                    var saved = await witness.ReadSavedAsync(token);
-                    foreach (var node in group)
+                    IGodotAttachedScriptReadWitness? witness = owner.RetainAttachedCsharpRead(project.Root, file, token);
+                    try
                     {
-                        try { evidence.Admit(node, saved); }
-                        catch (InvalidDataException) { /* No proof for this node. Existing geometry refusal stays active. */ }
+                        var saved = await witness.ReadSavedAsync(token);
+                        var proposed = evidence.Count;
+                        foreach (var node in group)
+                        {
+                            try { evidence.Admit(node, saved); }
+                            catch (InvalidDataException) { /* No proof for this node. Keep the existing exact refusal. */ }
+                        }
+                        if (evidence.Count != proposed) { evidence.Own(witness); witness = null; }
                     }
+                    finally { witness?.Dispose(); }
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
                 { /* No substitution of default geometry if a saved script cannot be witnessed. */ }

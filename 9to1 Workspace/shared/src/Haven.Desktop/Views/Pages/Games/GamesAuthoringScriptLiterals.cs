@@ -16,7 +16,8 @@ internal sealed class GamesAuthoringScriptLiterals(GodotSceneDocument document) 
     private bool _closed;
 
     internal void Own(IGodotAttachedScriptReadWitness witness) => _witnesses.Add(witness);
-    internal bool HasValues => _admitted.Count != 0;
+    internal int Count => _admitted.Count;
+    internal bool HasValues => Count != 0;
 
     internal void Admit(GodotSceneDocumentNode node, GodotSourceSnapshot script)
     {
