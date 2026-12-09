@@ -73,6 +73,13 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         }, token);
     }
 
+    internal bool UsesInstalledRelease => _feed.IsInstalledRelease;
+    internal void DemandOwnedBuildFeedCurrent() => _feed.DemandCurrent();
+
+    internal Task<CsharpPackageSeedResult> PrepareIsolatedReleaseBuildAsync(GamesCsharpPackageCache seeder,
+        string dotnet, ProcessStartInfo start, string scratch, IProgress<string>? progress, CancellationToken token)
+        => _feed.PrepareReleaseBuildAsync(seeder, dotnet, start, scratch, progress, token);
+
     internal void ConfigureOwnedBuild(ProcessStartInfo start, string projectRoot, string relativeProjectFile)
     {
         if (Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)) != _project

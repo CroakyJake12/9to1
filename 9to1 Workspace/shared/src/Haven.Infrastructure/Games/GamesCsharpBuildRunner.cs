@@ -207,6 +207,7 @@ public sealed class GamesCsharpBuildRunner
         var startInfo = Prepare(dotnet, projectRoot, projectFile, ownedHud is null ? engineExecutable : null);
         token.ThrowIfCancellationRequested();
         await Builds.WaitAsync(token).ConfigureAwait(false);
+        DirectoryInfo? hudScratch = null;
         try
         {
             // NuGet resolves the project's SDK before it restores the project, so
@@ -214,9 +215,17 @@ public sealed class GamesCsharpBuildRunner
             // when the engine distribution ships that exact SDK beside itself.
             // The distribution's own packages fill the same cache this build
             // restores into, without editing the project's sources.
-            var preparation = await _packages.SeedAsync(dotnet, engineExecutable,
-                FindTargetFramework(dotnet) ?? "", progress, token).ConfigureAwait(false);
             ownedHud?.ConfigureOwnedBuild(startInfo, projectRoot, projectFile);
+            CsharpPackageSeedResult preparation;
+            if (ownedHud is { UsesInstalledRelease: true })
+            {
+                hudScratch = Directory.CreateTempSubdirectory("9to1-games-hud-build-");
+                preparation = await ownedHud.PrepareIsolatedReleaseBuildAsync(_packages, dotnet, startInfo,
+                    hudScratch.FullName, progress, token).ConfigureAwait(false);
+                ownedHud.DemandOwnedBuildFeedCurrent();
+            }
+            else preparation = await _packages.SeedAsync(dotnet, engineExecutable,
+                FindTargetFramework(dotnet) ?? "", progress, token).ConfigureAwait(false);
             using var process = new Process { StartInfo = startInfo };
             if (!process.Start()) throw new IOException("The .NET SDK did not start the project build.");
             var output = new StringBuilder();
@@ -256,6 +265,11 @@ public sealed class GamesCsharpBuildRunner
             lock (outputGate)
                 return new(process.ExitCode, preparation.Output + output.ToString(), truncated);
         }
-        finally { Builds.Release(); }
+        finally
+        {
+            try { hudScratch?.Delete(recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            finally { Builds.Release(); }
+        }
     }
 }

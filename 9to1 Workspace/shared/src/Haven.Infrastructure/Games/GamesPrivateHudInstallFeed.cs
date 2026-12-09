@@ -113,6 +113,29 @@ internal sealed class GamesPrivateHudInstallFeed : IDisposable
         DemandFolder();
     }
 
+    internal bool IsInstalledRelease => ReleaseEvidence is not null;
+
+    internal async Task<CsharpPackageSeedResult> PrepareReleaseBuildAsync(GamesCsharpPackageCache seeder,
+        string dotnet, ProcessStartInfo start, string scratch, IProgress<string>? progress, CancellationToken token)
+    {
+        if (!IsInstalledRelease) throw new InvalidOperationException("Installed HUD feed required.");
+        DemandCurrent();
+        var cache = Path.Combine(scratch, "packages");
+        var result = await seeder.SeedFromFeedAsync(dotnet, _absolutePath, cache, "net10.0", progress, token).ConfigureAwait(false);
+        if (!result.Ready)
+            throw new InvalidDataException("The installed Games HUD could not prepare its C# dependencies. " + result.Output);
+        DemandCurrent();
+        start.Environment["NUGET_PACKAGES"] = cache;
+        start.Environment["DOTNET_CLI_HOME"] = Path.Combine(scratch, "home");
+        start.Environment["NUGET_HTTP_CACHE_PATH"] = Path.Combine(scratch, "http");
+        start.Environment["NUGET_PLUGINS_CACHE_PATH"] = Path.Combine(scratch, "plugins");
+        start.ArgumentList.Add("-p:RestoreForce=true");
+        start.ArgumentList.Add("-p:ImportDirectoryBuildProps=false");
+        start.ArgumentList.Add("-p:ImportDirectoryBuildTargets=false");
+        start.ArgumentList.Add("-p:ImportDirectoryPackagesProps=false");
+        return result;
+    }
+
     internal void ApplyToBuild(ProcessStartInfo start)
     {
         DemandCurrent();
