@@ -8,7 +8,11 @@ import logging
 import threading
 import time
 
-from agent_concurrency import validate_profile_settings as validate_agent_concurrency_settings
+from agent_concurrency import (
+    plan_agent_concurrency,
+    policy_from_settings,
+    validate_profile_settings as validate_agent_concurrency_settings,
+)
 from engine_profiles import EngineBusy
 from jobs import Scheduler
 from pressure import HostSampler
@@ -370,12 +374,65 @@ class Controller:
                 return True
             return self._queue_recovery(mid, error)
 
-    def capacity(self, mid):
-        row = self.cache.get(mid, {})
+    def _capacity_ceiling(self, mid, row):
         # Native Inkling's observed slot count is the admission limit. Other
         # model adapters retain their existing cap until separately qualified.
-        ceiling = 64 if mid == "inkling-2-mini-strata-sq-10" and row.get("state") == "loaded" else 12
-        return max(1, min(ceiling, int(row.get("capacity") or row.get("slots") or 1)))
+        return 64 if mid == "inkling-2-mini-strata-sq-10" and row.get("state") == "loaded" else 12
+
+    def _agent_concurrency_plan(self, mid, settings):
+        """Derive confirmed agent slots for a profile at load time from its persisted policy.
+
+        Returns None for legacy profiles without agent-concurrency keys (existing capacity
+        rules apply untouched). For policy-bearing profiles the confirmed plan comes from the
+        shared planner over the service's last polled GPU observations for this model's
+        devices, minus the profile's measured resident weights/headroom, at its measured KV
+        cost. Raises Fault(422) with the planner's reason when admission is refused: the load
+        never starts and the context floor is never shrunk to fit.
+        """
+        merged = {}
+        try:
+            for entry in self.profiles(mid):
+                if entry.get("id") == "current":
+                    merged.update(entry.get("settings") or {})
+                    break
+        except Exception:
+            merged = {}
+        merged.update(settings or {})
+        try:
+            policy = policy_from_settings(merged)
+        except ValueError as exc:
+            raise Fault(422, f"Agent concurrency policy is invalid: {exc}")
+        if policy is None:
+            return None
+        row = self.cache.get(mid, {})
+        devices = []
+        weights = merged.get("agent_weight_resident_bytes") or 0
+        headroom = merged.get("agent_headroom_bytes") or 0
+        for gpu in (getattr(self, "resources", {}) or {}).get("gpus", []) or []:
+            if gpu.get("free_mib") is None or not model_uses_gpu(row, gpu):
+                continue
+            devices.append({
+                "device_id": gpu.get("uuid") or gpu.get("name"),
+                "available_bytes": int(gpu["free_mib"]) * 1024 * 1024,
+                "resident_weight_bytes": int(weights),
+                "headroom_bytes": int(headroom),
+            })
+        return plan_agent_concurrency(
+            policy, devices, merged.get("agent_kv_bytes_per_token"),
+            backend_slot_cap=self._capacity_ceiling(mid, row))
+
+    def capacity(self, mid):
+        row = self.cache.get(mid, {})
+        legacy = max(1, min(self._capacity_ceiling(mid, row),
+                            int(row.get("capacity") or row.get("slots") or 1)))
+        # Live admission consumes the confirmed plan derived at load time: the scheduler
+        # dispatch check in jobs.py compares active runs against this value. A stored
+        # confirmed count of 0 fails closed (work queues) instead of dispatching.
+        confirmed = (self._prefs(mid) or {}).get("agent_concurrency_confirmed") or {}
+        slots = confirmed.get("confirmed_slots")
+        if type(slots) is int and slots >= 0:
+            return min(legacy, slots)
+        return legacy
 
     def profiles(self, mid):
         row = self.model(mid)
@@ -535,6 +592,7 @@ class Controller:
                 return self.model(mid)
             if automatic and pref.get("manual"):
                 raise Fault(409, "Manually suspended")
+            agent_plan = None
             if action in ("load", "resume", "switch", "recover"):
                 if profile is None:
                     profile = pref.get("profile", "current")
@@ -544,6 +602,12 @@ class Controller:
                 self._register(mid)
                 overrides = {} if profile == "current" else entries[profile]["settings"]
                 self.engines.validate_settings(mid, overrides)
+                agent_plan = self._agent_concurrency_plan(mid, overrides)
+                if agent_plan is not None and not agent_plan["admitted"]:
+                    raise Fault(
+                        422,
+                        "Agent concurrency admission refused for this profile: " + agent_plan["reason"],
+                    )
                 if self.training_windows.reserved(mid, requested=overrides):
                     raise Fault(409, "The requested profile intersects a training resource window")
                 if row["state"] == "loaded" and profile == row["active_profile_id"]:
@@ -555,6 +619,7 @@ class Controller:
                     return self.model(mid)
             else:
                 overrides = {}
+                agent_plan = None
             marker = {
                 "load": "loading",
                 "unload": "unloading",
@@ -589,6 +654,18 @@ class Controller:
                     # held; a newer Suspend can still latch the new transition below.
                     pref.pop("pending_suspend", None)
                 pref.update(manual=False, pressure=False, want=True)
+            if action in ("load", "resume", "switch", "recover"):
+                if agent_plan is not None:
+                    pref["agent_concurrency_confirmed"] = {
+                        "confirmed_slots": agent_plan["confirmed_slots"],
+                        "guaranteed_context_tokens_per_worker": agent_plan["guaranteed_context_tokens_per_worker"],
+                        "limiting_factor": agent_plan["limiting_factor"],
+                        "admitted_device_ids": agent_plan["admitted_device_ids"],
+                        "reason": agent_plan["reason"],
+                        "profile_id": profile,
+                    }
+                else:
+                    pref.pop("agent_concurrency_confirmed", None)
             self.state.set("model:" + mid, pref)
             self.state.audit(
                 "model." + action,

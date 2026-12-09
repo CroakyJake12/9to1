@@ -153,10 +153,17 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   pattern, DI registration of both owners + enabled profile). Deliberately
   not faked with a filesystem-scanning source, which would treat paths as
   permission.
-- **Python service admission**: the Python planner validates persisted profile
-  settings and is available to schedulers, but live swarm/engine admission in
-  `eng/dulche/service` does not yet consume it for slot decisions; Basalt has
-  no engine spec in the Python service.
+- **Python service admission**: follow-up consumed the planner in the live path:
+  `Controller._agent_concurrency_plan` derives confirmed slots at load time from
+  the persisted profile policy (merged effective settings), the service's last
+  polled GPU observations for the model's devices, and the profile's measured
+  KV/weight/headroom inputs; `change()` refuses policy-bearing loads with
+  Fault(422) before any transition starts when admission is refused, stores
+  `agent_concurrency_confirmed` on the model prefs, and `capacity()` (the
+  scheduler dispatch check in jobs.py) returns min(legacy, confirmed) — 0
+  fails closed. Legacy profiles without policy keys are untouched. Remaining:
+  Basalt has no engine spec in the Python service, and device observations are
+  the poll cache (≤ poll interval old), not a fresh probe at load.
 - **Collaborative UI/persistence**: `ChatSessionService.SendCollaborativeAsync`
   now consumes the coordinator on the canonical chat path (see above), but no
   Spaces/Assistants screen calls it yet; Teams roster editing, leader absence,
@@ -191,3 +198,15 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
 - `Dulche.Runtime.Tests` filtered (Basalt | InferenceEngine | InferenceCalibration
   | Collaborative | SpeedOptimisation): **91 passed, 0 failed** after the
   coordinator move to `Haven.Application`.
+
+
+## Follow-up verification (Python live admission)
+
+- `test_agent_concurrency_admission` (real Controller + fake engine): **3 passed**
+  — impossible floor (minimum 4 workers, budget admits 3 at the guaranteed
+  context) refuses load with 422 before any transition and never shrinks
+  context; missing measured KV cost refuses policy-bearing loads; feasible
+  profile confirms 3 slots (requests-per-endpoint limiting) consumed by
+  `capacity()`, and switching to a legacy profile clears the confirmed plan.
+- `test_agent_concurrency`: **6 passed**. Existing `test_controller_transition_admission`
+  + `test_inference_management`: **41 passed**, no regressions.

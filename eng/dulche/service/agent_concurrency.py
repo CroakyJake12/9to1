@@ -20,8 +20,15 @@ KEY_MIN_WORKERS = "agent_minimum_workers"
 KEY_MIN_CONTEXT = "agent_minimum_context_tokens"
 KEY_CONTEXT = "agent_context_tokens"
 KEY_REQUESTS_PER_ENDPOINT = "requests_per_endpoint"
+# Measured planner inputs a profile must supply for guaranteed admission (from calibration /
+# benchmark receipts for the exact artifact+hardware). Admission refuses without them rather
+# than inventing a KV cost or weight residency from a model name.
+KEY_KV_BYTES_PER_TOKEN = "agent_kv_bytes_per_token"
+KEY_WEIGHT_RESIDENT_BYTES = "agent_weight_resident_bytes"
+KEY_HEADROOM_BYTES = "agent_headroom_bytes"
 CONCURRENCY_KEYS = frozenset(
-    {KEY_MODE, KEY_MAX_WORKERS, KEY_MIN_WORKERS, KEY_MIN_CONTEXT, KEY_CONTEXT, KEY_REQUESTS_PER_ENDPOINT}
+    {KEY_MODE, KEY_MAX_WORKERS, KEY_MIN_WORKERS, KEY_MIN_CONTEXT, KEY_CONTEXT, KEY_REQUESTS_PER_ENDPOINT,
+     KEY_KV_BYTES_PER_TOKEN, KEY_WEIGHT_RESIDENT_BYTES, KEY_HEADROOM_BYTES}
 )
 
 
@@ -57,6 +64,13 @@ def validate_policy(policy):
     requests = policy.get("requests_per_endpoint")
     if requests is not None and (not _is_int(requests) or requests < 1 or requests > MAX_WORKERS):
         return f"Requests per endpoint must be between 1 and {MAX_WORKERS} when set."
+    kv = policy.get("kv_bytes_per_token")
+    if kv is not None and (not _is_int(kv) or kv <= 0):
+        return "Measured KV bytes/token must be a positive whole number when supplied."
+    for key, label in (("weight_resident_bytes", "Weight resident bytes"), ("headroom_bytes", "Headroom bytes")):
+        value = policy.get(key)
+        if value is not None and (not _is_int(value) or value < 0):
+            return f"{label} must be a nonnegative whole number when supplied."
     return None
 
 
@@ -73,6 +87,9 @@ def policy_from_settings(settings):
         "minimum_workers": settings.get(KEY_MIN_WORKERS),
         "context_tokens_per_worker": settings.get(KEY_CONTEXT),
         "requests_per_endpoint": settings.get(KEY_REQUESTS_PER_ENDPOINT),
+        "kv_bytes_per_token": settings.get(KEY_KV_BYTES_PER_TOKEN),
+        "weight_resident_bytes": settings.get(KEY_WEIGHT_RESIDENT_BYTES),
+        "headroom_bytes": settings.get(KEY_HEADROOM_BYTES),
     }
     error = validate_policy(policy)
     if error:
