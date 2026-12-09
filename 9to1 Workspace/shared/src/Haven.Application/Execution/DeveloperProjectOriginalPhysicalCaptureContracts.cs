@@ -1,3 +1,5 @@
+using Haven.Application.Games;
+
 namespace Haven.Application;
 
 /// <summary>Private coupling of the configured Files selection issuer and kernel owner. These
@@ -75,6 +77,11 @@ public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, Unavaila
 public interface IDeveloperProjectOriginalGamesHudPrelude : IAsyncDisposable
 {
     void DemandCurrentPrelude();
+    /// <summary>Compare only the original four native targets against the
+    /// retained ordered effect record. No contents, write or phase token
+    /// leaves this lease. A matching unrecorded effect remains diagnostic.</summary>
+    GamesHudRecoveryProgress InspectOwnedProgress(IReadOnlyList<GamesHudRecoveryFileEffect> exactFootprint,
+        GamesHudRecoveryJournalCursor recorded) => GamesHudRecoveryProgress.Hold;
 }
 
 public interface IDeveloperProjectOriginalPhysicalCaptureSource

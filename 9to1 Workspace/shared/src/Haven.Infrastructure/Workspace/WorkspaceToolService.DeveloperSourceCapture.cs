@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Haven.Application;
+using Haven.Application.Games;
 using Microsoft.Win32.SafeHandles;
 
 namespace Haven.Infrastructure;
@@ -524,22 +525,102 @@ public sealed partial class WorkspaceToolService
             {
                 lock (owner._gate)
                 {
-                    if (owner._retiring || !owner._hudPreludes.Contains(this) || _root is null || _hud is null
-                        || !owner.IsIssuedOriginalCapture(capture, capture.Physical, capture.Logical))
-                        throw new UnauthorizedAccessException("The original registered HUD observation retired.");
-                    var project = capture.OriginalExistingProjectRoot;
+                    var project = DemandHeldParents();
+                    DemandAbsent(_root!, "GameCuiHud.cs");
+                    DemandAbsent(_hud!, "9to1-game-hud-runtime.sha256");
+                    DemandLinuxDescriptorPath(_hud!, Path.Combine(project, "Hud"));
                     owner.DemandCurrent(capture.Physical);
-                    DemandLinuxDescriptorPath(_root, project);
-                    DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
-                    using var currentParent = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
-                    if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity)
-                        || !ReadLinuxIdentity(_hud).SameFile(_hudIdentity)
-                        || !ReadLinuxIdentity(currentParent).SameFile(_hudIdentity))
-                        throw new UnauthorizedAccessException("The same held Games Hud parent is no longer selected.");
-                    DemandAbsent(_root, "GameCuiHud.cs");
-                    DemandAbsent(_hud, "9to1-game-hud-runtime.sha256");
-                    DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
-                    owner.DemandCurrent(capture.Physical);
+                }
+            }
+
+            private string DemandHeldParents()
+            {
+                if (owner._retiring || !owner._hudPreludes.Contains(this) || _root is null || _hud is null
+                    || !owner.IsIssuedOriginalCapture(capture, capture.Physical, capture.Logical))
+                    throw new UnauthorizedAccessException("The original registered HUD observation retired.");
+                var project = capture.OriginalExistingProjectRoot;
+                owner.DemandCurrent(capture.Physical);
+                DemandLinuxDescriptorPath(_root, project);
+                DemandLinuxDescriptorPath(_hud, Path.Combine(project, "Hud"));
+                using var currentParent = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity)
+                    || !ReadLinuxIdentity(_hud).SameFile(_hudIdentity)
+                    || !ReadLinuxIdentity(currentParent).SameFile(_hudIdentity))
+                    throw new UnauthorizedAccessException("The same held Games Hud parent is no longer selected.");
+                return project;
+            }
+
+            public GamesHudRecoveryProgress InspectOwnedProgress(IReadOnlyList<GamesHudRecoveryFileEffect> exactFootprint,
+                GamesHudRecoveryJournalCursor recorded)
+            {
+                lock (owner._gate)
+                {
+                    try
+                    {
+                        var project = DemandHeldParents();
+                        var effects = exactFootprint?.ToArray();
+                        if (effects is not [var companion, var manifest, var csproj, var scene]
+                            || companion is null || manifest is null || csproj is null || scene is null
+                            || companion.AfterSha256 != GamesSavedHudPlayDeclaration.CompanionSha256
+                            || manifest.AfterSha256 != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256
+                            || !CapturedFile(csproj) || !CapturedFile(scene))
+                            return GamesHudRecoveryProgress.Hold;
+                        var before = effects.Select(effect => new GamesHudRecoveryObservedFile(effect.Path,
+                            effect.BeforeSha256 is null ? GamesHudRecoveryObservedKind.Absent : GamesHudRecoveryObservedKind.Regular,
+                            effect.BeforeSha256)).ToArray();
+                        if (GamesHudAttachmentRecoveryShape.Inspect(effects, new(0, false), before)
+                            != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+                            return GamesHudRecoveryProgress.Hold;
+                        // Two exact stable observations. A missing original source
+                        // is Unavailable, not permission to create/repair it.
+                        var first = Observe();
+                        var second = Observe();
+                        if (!first.SequenceEqual(second)) return GamesHudRecoveryProgress.Hold;
+                        DemandHeldParents();
+                        return GamesHudAttachmentRecoveryShape.Inspect(effects, recorded,
+                            first.Select(item => item.Observation).ToArray());
+
+                        bool CapturedFile(GamesHudRecoveryFileEffect effect) => effect.BeforeSha256 is not null
+                            && capture.OriginalFiles.Count(file => file.RelativePath == effect.Path
+                                && file.ContentSha256 == effect.BeforeSha256) == 1;
+
+                        (GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity)[] Observe() =>
+                        [
+                            Read(_root!, companion.Path, companion.Path, project, 65536, absentAllowed: true),
+                            Read(_hud!, "9to1-game-hud-runtime.sha256", manifest.Path, project, 8192, absentAllowed: true),
+                            Read(_root!, csproj.Path, csproj.Path, project, 66560, absentAllowed: false),
+                            Read(_root!, scene.Path, scene.Path, project, GodotSceneDocument.MaximumSourceBytes + 3, absentAllowed: false)
+                        ];
+                    }
+                    catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidDataException
+                        or System.ComponentModel.Win32Exception or NotSupportedException)
+                    { return GamesHudRecoveryProgress.Hold; }
+                }
+            }
+
+            private static (GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity) Read(SafeFileHandle parent,
+                string relativeToHeld, string effectPath, string project, int limit, bool absentAllowed)
+            {
+                SafeFileHandle file;
+                try { file = OpenLinuxAt(parent, relativeToHeld, LinuxCloseOnExec | 0x800UL); }
+                catch (FileNotFoundException)
+                {
+                    return (new(effectPath, absentAllowed ? GamesHudRecoveryObservedKind.Absent
+                        : GamesHudRecoveryObservedKind.Unavailable, null), null);
+                }
+                using (file)
+                {
+                    var initial = ReadLinuxIdentity(file);
+                    if (!initial.IsRegular || initial.Links != 1 || initial.Size == 0 || initial.Size > (ulong)limit)
+                        return (new(effectPath, GamesHudRecoveryObservedKind.Unavailable, null), null);
+                    using var stream = new FileStream(file, FileAccess.Read);
+                    var body = new byte[checked((int)initial.Size)];
+                    stream.ReadExactly(body);
+                    if (stream.ReadByte() != -1 || !initial.SameReadVersion(ReadLinuxIdentity(file)))
+                        throw new IOException("The saved HUD effect changed during native observation.");
+                    DemandLinuxDescriptorPath(file, Path.Combine(project, effectPath));
+                    return (new(effectPath, GamesHudRecoveryObservedKind.Regular,
+                        Convert.ToHexStringLower(SHA256.HashData(body))), initial);
                 }
             }
 
