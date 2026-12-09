@@ -38,6 +38,21 @@ public interface IGodotProjectFileOperations
     Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default);
 }
 
+/// <summary>A retained original saved C# file; never a compiler, an execution
+/// permission or authority to edit the script.</summary>
+public interface IGodotAttachedScriptReadWitness : IDisposable
+{
+    Task<GodotSourceSnapshot> ReadSavedAsync(CancellationToken token = default);
+    void DemandCurrent();
+}
+
+public interface IGodotAttachedScriptReadOwner
+{
+    bool SupportsAttachedCsharpReadWitness { get; }
+    IGodotAttachedScriptReadWitness RetainAttachedCsharpRead(string root, GodotProjectFile exactFile,
+        CancellationToken token = default);
+}
+
 /// <summary>A bounded one-shot copy of an existing, selected regular project asset.</summary>
 public interface IGodotProjectAssetCopySession : IAsyncDisposable
 {

@@ -111,7 +111,11 @@ internal sealed partial class GamesWorkspacePage
         if (!WantsEngineAuthoring || _sceneDocument?.SourceSha256 != document.SourceSha256
             || _sceneDocument.ProjectRoot != document.ProjectRoot || _sceneDocument.SceneRelativePath != document.SceneRelativePath)
             throw new InvalidOperationException("The scene changed while its authoring assets were loading.");
-        var initial = BuildEngineAuthoringProjection(document, sceneId, textures);
+        using var runtimeOnly = await ReadAuthoringScriptLiteralsAsync(document, token);
+        DemandUnchangedSource(sourceRevision);
+        if (!WantsEngineAuthoring || !ReferenceEquals(_sceneDocument, document)) return;
+        runtimeOnly?.DemandCurrent();
+        var initial = BuildEngineAuthoringProjection(document, sceneId, textures, runtimeOnly);
         _authoringNotice = string.Join(" ", missing.Concat(initial.Warnings).Take(8));
         if (initial.State is null) return;
 
@@ -175,7 +179,7 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private GamesAuthoringProjectionResult BuildEngineAuthoringProjection(GodotSceneDocument document,
-        string sceneId, IReadOnlyDictionary<string, string> textures)
+        string sceneId, IReadOnlyDictionary<string, string> textures, GamesAuthoringScriptLiterals? runtimeOnly)
     {
         var view = _activeView == "ui" ? GodotAuthoringView.Ui : GodotAuthoringView.TwoD;
         var tool = _sceneViewport.Tool switch
@@ -188,7 +192,7 @@ internal sealed partial class GamesWorkspacePage
         };
         var canvas = _sceneViewport.HudCanvasSize;
         var result = GamesAuthoringProjection.Build(document, view, sceneId, checked(++_authoringSequence), _sourceRevision,
-            new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures);
+            new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures, runtimeOnly);
         var key = document.ProjectRoot + "\0" + document.SceneRelativePath;
         if (_authoringCameraSceneKey != key) { _authoringCameraSceneKey = key; _authoringCamera = new(new(0, 0)); }
         return result.State is { } state && view == GodotAuthoringView.TwoD
@@ -222,9 +226,10 @@ internal sealed partial class GamesWorkspacePage
     {
         var bridge = _authoringBridge;
         if (bridge is null || !WantsEngineAuthoring || _authoringSceneId is null) return;
-        var key = EnginePublicationKey();
-        if (key == _authoringPublishedKey) return;
         var document = _sceneDocument!;
+        var key = EnginePublicationKey();
+        var mayHaveScriptLiterals = document.Nodes.Any(IsAuthoringScriptLiteralCandidate);
+        if (!mayHaveScriptLiterals && key == _authoringPublishedKey) return;
         // A drop can reference a PNG the renderer was not started with. Admit it into the
         // same private session instead of retiring a working preview with an admission error.
         if (!await AdmitEngineAuthoringTexturesAsync(bridge, document, token)) return;
@@ -232,15 +237,23 @@ internal sealed partial class GamesWorkspacePage
             || _sceneDocument is not { } current || current.ProjectRoot != document.ProjectRoot
             || current.SceneRelativePath != document.SceneRelativePath || current.SourceSha256 != document.SourceSha256)
             return;
+        var revision = _sourceRevision;
+        using var runtimeOnly = mayHaveScriptLiterals ? await ReadAuthoringScriptLiteralsAsync(current, token) : null;
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring || _authoringSceneId is null
+            || !ReferenceEquals(_sceneDocument, current) || _sourceRevision != revision)
+            return;
+        runtimeOnly?.DemandCurrent();
         key = EnginePublicationKey();
+        if (runtimeOnly?.PublicationStamp() is { Length: > 0 } stamp) key += "\0saved-script:" + stamp;
         if (key == _authoringPublishedKey) return;
-        var projection = BuildEngineAuthoringProjection(current, _authoringSceneId, _authoringTextures);
+        var projection = BuildEngineAuthoringProjection(current, _authoringSceneId, _authoringTextures, runtimeOnly);
         if (projection.State is null)
         {
             _authoringNotice = string.Join(" ", projection.Warnings);
             throw new InvalidDataException(_authoringNotice);
         }
         var state = projection.State;
+        runtimeOnly?.DemandCurrent();
         _authoringPublication = null;
         await bridge.PublishAsync(state, token);
         if (!ReferenceEquals(_authoringBridge, bridge) || !WantsEngineAuthoring) return;

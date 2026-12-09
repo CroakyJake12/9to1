@@ -9,7 +9,7 @@ namespace Haven.Infrastructure.Games;
 
 /// <summary>Bounded local project access. The engine owns its scenes, resources and
 /// generated cache; Games owns the 9to1 manifest that identifies the project.</summary>
-public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectSceneCopy, IGodotProjectAssetCopy, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
+public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectFileRelocation, IGodotProjectSceneCopy, IGodotProjectAssetCopy, IGodotAttachedScriptReadOwner, IGodotProjectBootstrap, IGodotProjectManifestWriter, IGodotSourceWriteCapacity, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder
 {
     public const int MaximumSourceBytes = 2 * 1024 * 1024;
     // CreateSourceAsync writes UTF-8 without a BOM, so all existing capacity is text payload.
@@ -219,6 +219,76 @@ public sealed class LocalGodotProjectWorkspace : IGodotProjectWorkspace, IGodotP
             source.Dispose();
             parent.Dispose();
             return ValueTask.CompletedTask;
+        }
+    }
+
+    public bool SupportsAttachedCsharpReadWitness => OperatingSystem.IsLinux()
+        && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64;
+
+    public IGodotAttachedScriptReadWitness RetainAttachedCsharpRead(string root, GodotProjectFile exactFile,
+        CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!SupportsAttachedCsharpReadWitness || exactFile.Kind != GodotFileKind.Script || !exactFile.CanEdit
+            || !Path.GetExtension(exactFile.RelativePath).Equals(".cs", StringComparison.OrdinalIgnoreCase)
+            || GodotDiagnostics.SafeProjectRelativePath(exactFile.RelativePath) != exactFile.RelativePath)
+            throw new InvalidDataException("Select a saved attached C# script in this local project.");
+        _ = Resolve(root, "project.godot");
+        var path = Resolve(root, exactFile.RelativePath);
+        var directory = Path.GetDirectoryName(path)!;
+        var parent = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(directory, mutable: false);
+        SafeFileHandle? handle = null;
+        try
+        {
+            handle = LinuxOriginalDownloadPaths.OpenRead(parent, Path.GetFileName(path));
+            var identity = LinuxOriginalDownloadPaths.ReadIdentity(handle);
+            // The registered row admits the exact path, not stale display size.
+            // The live retained descriptor witnesses the saved file from here.
+            if (!identity.IsRegular || identity.Links != 1 || identity.Size > 256UL * 1024)
+                throw new IOException("The saved script is unavailable or too large to inspect here.");
+            var retained = new AttachedCsharpReadWitness(parent, handle, path, directory, exactFile.RelativePath, identity);
+            retained.DemandCurrent();
+            return retained;
+        }
+        catch { handle?.Dispose(); parent.Dispose(); throw; }
+    }
+
+    private sealed class AttachedCsharpReadWitness(SafeFileHandle parent, SafeFileHandle handle,
+        string path, string directory, string relative, LinuxOriginalDownloadIdentity identity) : IGodotAttachedScriptReadWitness
+    {
+        private bool _closed;
+        public void DemandCurrent()
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            LinuxOriginalDownloadPaths.DemandPath(parent, directory, directory: true);
+            LinuxOriginalDownloadPaths.DemandPath(handle, path, directory: false);
+            if (!identity.SameReadVersion(LinuxOriginalDownloadPaths.ReadIdentity(handle)))
+                throw new IOException("The saved attached script changed. Recheck its properties before changing the scene.");
+        }
+
+        public async Task<GodotSourceSnapshot> ReadSavedAsync(CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            DemandCurrent();
+            var bytes = new byte[checked((int)identity.Size)];
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                var read = await RandomAccess.ReadAsync(handle, bytes.AsMemory(offset), offset, token).ConfigureAwait(false);
+                if (read <= 0) throw new IOException("The saved script ended during inspection.");
+                offset += read;
+            }
+            DemandCurrent();
+            return Decode(relative, bytes);
+        }
+
+        public void Dispose()
+        {
+            if (_closed) return;
+            _closed = true;
+            handle.Dispose();
+            parent.Dispose();
         }
     }
 

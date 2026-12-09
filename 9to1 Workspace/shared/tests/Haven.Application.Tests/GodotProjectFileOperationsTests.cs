@@ -94,6 +94,36 @@ public sealed class GodotProjectFileOperationsTests
     }
 
     [Fact]
+    public async Task Attached_CSharp_witness_refuses_same_bytes_on_a_replacement_inode()
+    {
+        if (!IsLinux) return;
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(rig.Project, "Player.cs");
+        const string code = "public partial class Player { }\n";
+        File.WriteAllText(path, code, new UTF8Encoding(true));
+        var file = Assert.Single((await rig.Workspace.OpenAsync(rig.Project, token)).Files, row => row.RelativePath == "Player.cs");
+        using var original = rig.Workspace.RetainAttachedCsharpRead(rig.Project, file, token);
+        var saved = await original.ReadSavedAsync(token);
+        Assert.True(saved.Utf8Bom);
+        Assert.Equal(code, saved.Text);
+        Assert.Equal(await rig.Workspace.ReadAsync(rig.Project, "Player.cs", token), saved);
+        File.Move(path, path + ".old");
+        File.WriteAllText(path, code, new UTF8Encoding(true));
+        Assert.Throws<UnauthorizedAccessException>(() => original.DemandCurrent());
+        using var replacement = rig.Workspace.RetainAttachedCsharpRead(rig.Project, file, token);
+        Assert.Equal(saved, await replacement.ReadSavedAsync(token));
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Seek(5, SeekOrigin.End);
+            stream.Seek(-7, SeekOrigin.Current);
+            stream.WriteByte((byte)'!');
+            stream.Flush(flushToDisk: true);
+        }
+        await Assert.ThrowsAsync<IOException>(() => replacement.ReadSavedAsync(token));
+    }
+
+    [Fact]
     public async Task Import_copies_exact_asset_bytes_and_never_replaces_a_collision_or_original()
     {
         using var rig = new Rig();

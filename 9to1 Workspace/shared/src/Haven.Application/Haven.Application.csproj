@@ -8,6 +8,14 @@
   <PropertyGroup>
     <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- Constrain Common's minimum analyzer dependency without adding analyzer,
+         build or runtime assets to Haven's editor/parser dependency graph. Do
+         not hide the version from dependent project restores. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" IncludeAssets="none"
+                      PrivateAssets="analyzers;build;buildMultitargeting;buildTransitive;contentFiles" />
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="..\Haven.Core\Haven.Core.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../../../../framework/CUI/AI/NineToOne.Cui.AI.csproj" /></ItemGroup>
 </Project>

@@ -294,16 +294,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         var leafAction = action is "rename-scene-leaf" or "delete-scene-leaf" ? CapturePlainSceneLeafAction() : null;
         var sceneCopy = action == "copy-saved-scene" ? CaptureSavedSceneCopy() : null;
         var assetCopy = action == "copy-project-asset" ? CaptureProjectAssetCopy() : null;
+        var exportAction = action is "inspect-csharp-exports" or "apply-csharp-export" ? CaptureCsharpExportAction(action) : null;
         var sceneCreation = action == "create-scene" ? CaptureSceneCreation() : null;
         var graphAttachment = CaptureGraphAttachmentAction(action);
         var graphAction = graphAttachment is null && action.StartsWith("graph-", StringComparison.Ordinal) ? CaptureGraphAction(action) : null;
         var projectTask = CaptureProjectTaskAction(action);
         _busy = true; Present();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy); start.SetResult(); return _action;
+        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction); start.SetResult(); return _action;
     }
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
-        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy)
+        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction)
     {
         var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
         var mountedRevision = _sourceRevision;
@@ -319,6 +320,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (graphAction is not null) { await ActGraphAsync(graphAction, token); return; }
             switch (action)
             {
+                case "inspect-csharp-exports": case "apply-csharp-export":
+                    await ActCsharpExportsAsync(action, exportAction, token); break;
                 case "copy-project-asset":
                     await CopyProjectAssetAsync(assetCopy, token); break;
                 case "copy-saved-scene":
@@ -1338,6 +1341,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _embeddedHost.Dispose();
         _graphCanvas.SetGraph(null, null, new());
         DisposeProjectTaskPresentation();
+        ReleaseCsharpExportInspection();
         _disposed = true; _draftTimer.Stop(); _lifetime.Cancel(); _lifetime.Dispose(); _loader.Dispose();
     }
 }

@@ -100,7 +100,8 @@ internal static class GamesAuthoringProjection
 
     public static GamesAuthoringProjectionResult Build(GodotSceneDocument document, GodotAuthoringView view,
         string sceneId, long sequence, long revision, GodotAuthoringVector canvas, string? selectedNodeId,
-        GodotAuthoringTool tool, GodotAuthoringTheme theme, IReadOnlyDictionary<string, string> admittedTextureIdsByRelativePath)
+        GodotAuthoringTool tool, GodotAuthoringTheme theme, IReadOnlyDictionary<string, string> admittedTextureIdsByRelativePath,
+        GamesAuthoringScriptLiterals? provenRuntimeOnly = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(theme);
@@ -182,7 +183,7 @@ internal static class GamesAuthoringProjection
                     mapped.Add(source.NodePath, new(source.NodePath, source.Parent, kind) { Name = source.Name, Editable = false });
                     continue;
                 }
-                DemandSupportedProperties(source, kind);
+                DemandSupportedProperties(document, source, kind, provenRuntimeOnly);
                 var projected = new GodotAuthoringNode(source.NodePath, source.Parent, kind)
                 {
                     Name = source.Name, Visible = Boolean(source, "visible", true),
@@ -354,7 +355,8 @@ internal static class GamesAuthoringProjection
         throw Failure(node, "the " + node.Type + " type is not in the renderer's declarative type set.");
     }
 
-    private static void DemandSupportedProperties(GodotSceneDocumentNode node, GodotAuthoringNodeKind kind)
+    private static void DemandSupportedProperties(GodotSceneDocument document, GodotSceneDocumentNode node,
+        GodotAuthoringNodeKind kind, GamesAuthoringScriptLiterals? provenRuntimeOnly)
     {
         var control = kind is not (GodotAuthoringNodeKind.Node or GodotAuthoringNodeKind.CanvasLayer
             or GodotAuthoringNodeKind.Node2D or GodotAuthoringNodeKind.Sprite2D or GodotAuthoringNodeKind.CollisionShape2D);
@@ -370,6 +372,9 @@ internal static class GamesAuthoringProjection
                 || node.Type == "CollisionShape2D" && CollisionShapeFields.Contains(name)
                 || kind is GodotAuthoringNodeKind.Label or GodotAuthoringNodeKind.Button or GodotAuthoringNodeKind.TextEdit && name == "text"
                 || node.Type is { } passive && PassiveCanvasTypes.Contains(passive) && PassivePhysicsFields.Contains(name)) continue;
+            // Only explicitly qualified, source-proven typed script values are
+            // safely omitted. Keep all actual geometry and resource refusals.
+            if (provenRuntimeOnly?.Covers(document, node, property) == true) continue;
             throw Failure(node, "property '" + name + "' is not projected; refusing to substitute its default geometry or appearance.");
         }
         if (Boolean(node, "show_behind_parent", false) || Boolean(node, "y_sort_enabled", false)

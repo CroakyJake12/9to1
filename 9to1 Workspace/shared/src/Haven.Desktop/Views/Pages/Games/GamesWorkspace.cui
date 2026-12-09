@@ -339,6 +339,17 @@
                       <Input id="games-attachment-script" Type="Select" AccessibleName="Existing C# project script for the selected object" HorizontalAlignment="Stretch" MinHeight="28" />
                       <Button id="games-attach-script" Content="Attach C# script" FontSize="11" Padding="8 3" MinHeight="26" HorizontalAlignment="Left" Tooltip="Attach to the selected object in the scene draft. Use Save scene to publish." />
                       <Text id="games-attachment-script-note" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.CanInspectCsharpExports}" id="games-csharp-export-inspector">
+                        <Button id="games-inspect-csharp-exports" Content="Inspect script properties" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" HorizontalAlignment="Left" Tooltip="Read literal properties from the attached saved C# script without running it" />
+                        <Text id="games-csharp-export-note" TextWrapping="Wrap" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding Games.HasCsharpExportValues}" id="games-csharp-export-values">
+                          <Input id="games-csharp-export-choice" Type="Select" AccessibleName="C# script property" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
+                          <Input id="games-csharp-export-boolean" Type="Select" IsVisible="{Binding Games.CsharpBooleanExport}" AccessibleName="C# property On or Off" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
+                          <Input id="games-csharp-export-integer" Type="Number" IsVisible="{Binding Games.CsharpIntegerExport}" AccessibleName="C# whole-number property value" Minimum="-2147483648" Maximum="2147483647" Increment="1" FontSize="12" MinHeight="26" />
+                          <Input id="games-csharp-export-text" Type="Text" IsVisible="{Binding Games.CsharpStringExport}" AccessibleName="C# text property value" FontSize="12" MinHeight="26" />
+                          <Button id="games-apply-csharp-export" Content="Apply to scene" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" HorizontalAlignment="Left" Tooltip="Update the scene draft. Use Save scene to publish." />
+                        </Container>
+                      </Container>
                     </Container>
                     <Container Type="Wrap" CellGap="6" id="games-auto-594">
                       <Button id="games-entity-source" Content="Open script or source" Chromeless="True" FontSize="11" Padding="6 3" MinHeight="24" />

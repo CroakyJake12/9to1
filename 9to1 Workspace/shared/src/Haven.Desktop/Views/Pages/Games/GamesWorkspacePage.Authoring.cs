@@ -205,6 +205,7 @@ internal sealed partial class GamesWorkspacePage
         _embeddedHostBorder.Child = _embeddedHost;
         Mount("play-host", _embeddedHostBorder);
         MountUiAuthoringControls();
+        MountCsharpExportControls();
     }
 
     /// <summary>The editor's own list density, applied at the list scope so an
@@ -1335,6 +1336,7 @@ internal sealed partial class GamesWorkspacePage
         var editable = ready && IsSceneSource && selected?.IsEditable == true;
         PresentUiStyle(selected, newIdentity, editable);
         PresentScriptAttachment(selected);
+        PresentCsharpExportInspector();
         var hasProperties = Select("component-property").Items.Count > 0;
         _bindings.Set("Games.TransformInspector", !IsPreview && _activeView != "ui" && selected is not null);
         _bindings.Set("Games.HudInspector", !IsPreview && _activeView == "ui" && selected?.Control is not null);

@@ -98,6 +98,46 @@ public sealed class GodotSceneDocumentTests
         Assert.False(scene.CanChangePlainSceneLeaf("CrateFixture"));
     }
 
+    private const string ExportScene = "[gd_scene format=3]\r\n"
+        + "[ext_resource type=\"Script\" path=\"res://Player.cs\" id=\"1\"]\r\n"
+        + "[node name=\"World\" type=\"Node2D\"]\r\nscript = ExtResource(\"1\")\r\n";
+    private const string ExportScript = """
+        using Godot;
+        public partial class Player : global::Godot.Node2D
+        {
+            [global::Godot.Export] public bool Enabled { get; set; } = true;
+            [global::Godot.Export] public int Points { get; set; } = 10;
+            [global::Godot.Export] public string Label { get; set; } = "Start";
+            public static bool StaticValue { get; set; } = true;
+            [global::Godot.Export] public int Computed { get; set; } = Calculation();
+            [Export] public int Ambiguous { get; set; } = 10;
+            private static int Calculation() => 7;
+        }
+        """;
+
+    private static GodotSourceSnapshot ExportSnapshot(string source, string path = "Player.cs") => new(
+        path, source, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant(), false);
+
+    [Fact]
+    public void CSharp_export_candidate_reads_only_plain_literals_and_updates_exact_scene_draft()
+    {
+        var scene = Parse(ExportScene);
+        var node = scene.GetNode(".").Identity;
+        var script = ExportSnapshot(ExportScript);
+        var exports = scene.InspectLocalCsharpExportLiterals(ExportScene, node, script);
+        Assert.Equal(new[] { "Enabled", "Points", "Label" }, exports.Select(item => item.Name));
+        var withPoints = scene.ApplyLocalCsharpExportLiteral(ExportScene, node, script, "Points", -15);
+        Assert.Equal(ExportScene + "Points = -15\r\n", withPoints);
+        var withChanged = Parse(withPoints).ApplyLocalCsharpExportLiteral(withPoints, node, script, "Points", 21);
+        Assert.Equal(ExportScene + "Points = 21\r\n", withChanged);
+        Assert.Throws<InvalidDataException>(() => scene.ApplyLocalCsharpExportLiteral(ExportScene, node, script, "Points", 21.5));
+        Assert.Throws<InvalidDataException>(() => scene.InspectLocalCsharpExportLiterals(ExportScene, node,
+            ExportSnapshot(ExportScript, "Other.cs")));
+        Assert.Throws<IOException>(() => scene.InspectLocalCsharpExportLiterals(ExportScene, node, script with { Sha256 = "bad" }));
+        var bound = ExportScene + "Points = NodePath(\"Other\")\r\n";
+        Assert.DoesNotContain(Parse(bound).InspectLocalCsharpExportLiterals(bound, node, script), item => item.Name == "Points");
+    }
+
     [Fact]
     public void Actual_nodes_basis_resources_and_parent_transform_are_read_without_normalising_source()
     {
