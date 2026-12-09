@@ -27,7 +27,8 @@ public sealed record HomeGamesHudAttachmentIntent(Guid OperationId, Guid FilesSt
 
 public sealed record HomeGamesHudAttachmentCheckpoint(HomeGamesHudAttachmentIntent Intent,
     AuthenticatedResourceActor OriginalActor, string OriginalRequestId, string IntentSha256,
-    long Revision, GamesHudRecoveryJournalCursor Cursor);
+    long Revision, GamesHudRecoveryJournalCursor Cursor,
+    int? ArmedEffect = null, ImmutableArray<HomeGamesHudEffectReceipt> Receipts = default);
 
 /// <summary>
 /// Home-owned durable bind/read only. There is no Files publication, CUI
@@ -84,7 +85,7 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
 
         var recordId = RecordId(actor.ProfileId, intent.OperationId);
         var checkpoint = new HomeGamesHudAttachmentCheckpoint(intent, actor, capability.RequestId,
-            scope.Revision, 1, new(0, false));
+            scope.Revision, 1, new(0, false), null, []);
         var record = new HomeCoreStateRecord(recordId, RecordType, 1, HomeDataScope.DeviceLocal,
             HomeRecordAuthority.LocalCanonical, 1, JsonSerializer.SerializeToElement(checkpoint));
         var result = await store.WriteGuardedAsync(record, 0, actor,
@@ -96,6 +97,89 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
             throw new InvalidDataException("The acknowledged HUD journal differs from the original review.");
         await DemandActorAsync(actor, token).ConfigureAwait(false);
         return acknowledged;
+    }
+
+    internal async Task<HomeGamesHudAttachmentCheckpoint> PublishOriginalOnceAsync(
+        AuthenticatedResourceActor actor, HomeResourceExecutionCapability capability,
+        IOriginalCanonicalWriteContext context, HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts,
+        CancellationToken token)
+    {
+        DemandSameHost();
+        ValidateIntent(intent);
+        if (context is not IHomeOriginalGamesHudReview review || exactTexts is null || exactTexts.Count != 4)
+            throw new UnauthorizedAccessException("The configured Files HUD publication owner is unavailable.");
+        var payload = exactTexts.ToArray();
+        for (var index = 0; index < payload.Length; index++)
+        {
+            var text = payload[index];
+            if (text is null || text.Length is 0 or > GodotSceneDocument.MaximumSourceBytes || text.Contains('\0')
+                || Convert.ToHexStringLower(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(text)))
+                    != intent.Effects[index].AfterSha256)
+                throw new InvalidDataException("The supplied HUD replacement bytes differ from the individual review.");
+        }
+        var actual = await BindOriginalOnceAsync(actor, capability, context, intent, token).ConfigureAwait(false);
+        var attested = broker.CaptureClaimedAttestation(capability)
+            ?? throw new UnauthorizedAccessException("The original Home claim changed after HUD journal binding.");
+        var native = review.NativeEffectOwner
+            ?? throw new UnauthorizedAccessException("The held native HUD effect owner is unavailable.");
+        for (var index = 0; index < payload.Length; index++)
+        {
+            var originalCursor = new GamesHudRecoveryJournalCursor(index, false);
+            if (await review.InspectOriginalProgressAsync(originalCursor, token).ConfigureAwait(false)
+                != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+                throw new IOException("The exact HUD file preimage diverged. Preserve the operation for inspection.");
+            // Persist intent before a native side effect. If anything fails
+            // after this point, never guess whether the effect happened.
+            var armed = actual with { ArmedEffect = index, Revision = actual.Revision + 1 };
+            await AdvanceOriginalAsync(attested, actual, armed, token).ConfigureAwait(false);
+            var permit = new HomeGamesHudEffectPermit(broker, store, profiles, attested, clock, native, intent, index);
+            var receipt = await native.PublishOriginalHudEffectAsync(permit, payload[index], token).ConfigureAwait(false);
+            if (!HomeGamesHudEffectPermit.ValidReceipt(receipt, index, intent.Effects[index]))
+                throw new IOException("The native effect could not be confirmed. Preserve the armed HUD operation.");
+            var nextCursor = new GamesHudRecoveryJournalCursor(index + 1, index + 1 == payload.Length);
+            var observed = await review.InspectOriginalProgressAsync(nextCursor, token).ConfigureAwait(false);
+            if (observed != (nextCursor.Terminal ? GamesHudRecoveryProgress.MatchesTerminalRecord
+                : GamesHudRecoveryProgress.MatchesRecordedPrefix))
+                throw new IOException("The retained HUD file receipt diverged. Preserve the armed operation for inspection.");
+            var next = armed with
+            {
+                ArmedEffect = null, Revision = armed.Revision + 1, Cursor = nextCursor,
+                Receipts = armed.Receipts.Add(receipt)
+            };
+            await AdvanceOriginalAsync(attested, armed, next, token).ConfigureAwait(false);
+            actual = next;
+        }
+        return actual;
+    }
+
+    private async Task AdvanceOriginalAsync(HomeClaimedResourceAttestation original, HomeGamesHudAttachmentCheckpoint before,
+        HomeGamesHudAttachmentCheckpoint after, CancellationToken token)
+    {
+        var actor = original.Actor;
+        var id = RecordId(actor.ProfileId, before.Intent.OperationId);
+        var expected = JsonSerializer.SerializeToUtf8Bytes(before);
+        var record = new HomeCoreStateRecord(id, RecordType, 1, HomeDataScope.DeviceLocal,
+            HomeRecordAuthority.LocalCanonical, after.Revision, JsonSerializer.SerializeToElement(after));
+        var outcome = await store.WriteGuardedAsync(record, before.Revision, actor,
+            new ProgressGuard(this, actor, original, id, before.Intent.ExpiresAtUtc, expected), token).ConfigureAwait(false);
+        if (!outcome.IsSuccess || !JsonSerializer.SerializeToUtf8Bytes(after).AsSpan().SequenceEqual(
+            JsonSerializer.SerializeToUtf8Bytes(Decode(outcome.State!.Records.Single(row => row.RecordId == id)))))
+            throw new IOException("The HUD journal acknowledgment is uncertain. Inspect the same operation; do not replay.");
+    }
+
+    private sealed class ProgressGuard(HomeGamesHudAttachmentJournal owner, AuthenticatedResourceActor actor,
+        HomeClaimedResourceAttestation original, string id, DateTimeOffset expires, byte[] expected) : IHomeStateCommitActorGuard
+    {
+        public async ValueTask<bool> CheckAsync(HomeCoreStoredState state, AuthenticatedResourceActor actual,
+            HomeStateCommitPhase phase, CancellationToken token)
+        {
+            if (actual != actor || owner.CurrentTime() >= expires) return false;
+            var prior = state.Records.SingleOrDefault(row => row.RecordId == id);
+            if (prior is null || !JsonSerializer.SerializeToUtf8Bytes(Decode(prior)).AsSpan().SequenceEqual(expected))
+                return false;
+            return await owner.CheckActorInStateAsync(state, actor, phase, token).ConfigureAwait(false)
+                && owner.CurrentTime() < expires && owner.CheckOriginalInState(original, actor, state);
+        }
     }
 
     /// <summary>Same local profile can inspect after restart; returns metadata only.
@@ -175,14 +259,22 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
     private static HomeGamesHudAttachmentCheckpoint Decode(HomeCoreStateRecord record)
     {
         if (record.RecordType != RecordType || record.SchemaVersion != 1 || record.Scope != HomeDataScope.DeviceLocal
-            || record.Authority != HomeRecordAuthority.LocalCanonical || record.Revision != 1)
+            || record.Authority != HomeRecordAuthority.LocalCanonical || record.Revision is < 1 or > 9)
             throw new InvalidDataException("Unknown or damaged HUD journal record. Preserve it for recovery.");
         var checkpoint = record.Payload.Deserialize<HomeGamesHudAttachmentCheckpoint>(StrictJson);
-        if (checkpoint is null || checkpoint.OriginalActor is null || checkpoint.Cursor != new GamesHudRecoveryJournalCursor(0, false)
+        if (checkpoint is null || checkpoint.OriginalActor is null || checkpoint.Cursor is null
             || checkpoint.Revision != record.Revision || checkpoint.OriginalRequestId is not { Length: 32 }
             || !Guid.TryParseExact(checkpoint.OriginalRequestId, "N", out _) || checkpoint.Intent is null)
             throw new InvalidDataException("The HUD journal does not have a valid original bind.");
         ValidateIntent(checkpoint.Intent);
+        var count = checkpoint.Cursor.DurableRecordedEffects;
+        if (checkpoint.Receipts.IsDefault) checkpoint = checkpoint with { Receipts = [] };
+        if (count is < 0 or > 4 || checkpoint.Receipts.Length != count
+            || checkpoint.Cursor.Terminal != (count == 4) || checkpoint.ArmedEffect is { } armed && (armed != count || count == 4)
+            || checkpoint.Revision != 1 + count * 2 + (checkpoint.ArmedEffect.HasValue ? 1 : 0)
+            || checkpoint.Receipts.Where((receipt, index) =>
+                !HomeGamesHudEffectPermit.ValidReceipt(receipt, index, checkpoint.Intent.Effects[index])).Any())
+            throw new InvalidDataException("The HUD effect journal has an invalid durable prefix. Preserve it for recovery.");
         if (checkpoint.IntentSha256 != Hash(Arguments(checkpoint.Intent))
             || record.RecordId != RecordId(checkpoint.OriginalActor.ProfileId, checkpoint.Intent.OperationId))
             throw new InvalidDataException("The HUD journal changed. Preserve it and consult the original review.");

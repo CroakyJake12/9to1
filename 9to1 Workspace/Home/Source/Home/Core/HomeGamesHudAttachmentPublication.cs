@@ -1,0 +1,93 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Haven.Application;
+using Haven.Application.Games;
+
+namespace HavenOS.Home.Core;
+
+// These owners are obtained only from the original exact context accepted by
+// the configured Resources broker. Interfaces alone cannot mint a permit.
+public interface IHomeOriginalGamesHudReview : IOriginalCanonicalWriteContext
+{
+    IHomeGamesHudNativeEffectOwner NativeEffectOwner { get; }
+    Task<GamesHudRecoveryProgress> InspectOriginalProgressAsync(GamesHudRecoveryJournalCursor cursor, CancellationToken token);
+}
+
+public interface IHomeGamesHudNativeEffectOwner
+{
+    Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit, string reviewedText,
+        CancellationToken token);
+}
+
+public sealed record HomeGamesHudEffectReceipt(int Index, string Path, string AfterSha256, string NativeIdentity);
+
+/// <summary>A single private finite native action under the actual claimed Home
+/// lease. Only the exact native owner retained by the original Files review can
+/// enter; an active grant never escapes this callback. No retries.</summary>
+public sealed class HomeGamesHudEffectPermit
+{
+    internal HomeGamesHudEffectPermit(HomeResourceOperationBroker broker, FileHomeCoreStateStore store,
+        HomeLocalProfileIdentity profiles, HomeClaimedResourceAttestation attestation, TimeProvider clock,
+        IHomeGamesHudNativeEffectOwner owner, HomeGamesHudAttachmentIntent intent, int index)
+    {
+        _broker = broker; _store = store; _profiles = profiles; _attestation = attestation;
+        _owner = owner; _clock = clock; Intent = intent; Index = index;
+    }
+
+    private readonly HomeResourceOperationBroker _broker;
+    private readonly FileHomeCoreStateStore _store;
+    private readonly HomeLocalProfileIdentity _profiles;
+    private readonly HomeClaimedResourceAttestation _attestation;
+    private readonly IHomeGamesHudNativeEffectOwner _owner;
+    private readonly TimeProvider _clock;
+    private int _used;
+    public HomeGamesHudAttachmentIntent Intent { get; }
+    public int Index { get; }
+    public GamesHudRecoveryFileEffect Effect => Intent.Effects[Index];
+
+    public void DemandStaging(IHomeGamesHudNativeEffectOwner owner, string path, string digest)
+    {
+        if (!ReferenceEquals(owner, _owner) || path != Effect.Path || digest != Effect.AfterSha256
+            || Volatile.Read(ref _used) != 0 || _clock.GetUtcNow() >= Intent.ExpiresAtUtc
+            || !ReferenceEquals(_broker.CaptureClaimedAttestation(_attestation.Capability), _attestation))
+            throw new UnauthorizedAccessException("This is not the exact current reviewed HUD effect.");
+    }
+
+    public async Task<HomeGamesHudEffectReceipt> CommitOnceAsync(IHomeGamesHudNativeEffectOwner owner, string path,
+        string digest, Func<HomeGamesHudEffectReceipt> commit, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        DemandStaging(owner, path, digest);
+        if (Interlocked.Exchange(ref _used, 1) != 0)
+            throw new UnauthorizedAccessException("The exact HUD effect already entered its native boundary.");
+        await using var entry = await _broker.AcquireClaimedResourceLeaseAsync(_store, _profiles, [_attestation], token)
+            .ConfigureAwait(false) ?? throw new UnauthorizedAccessException("The individual Home approval changed before this HUD effect.");
+        token.ThrowIfCancellationRequested();
+        if (_clock.GetUtcNow() >= Intent.ExpiresAtUtc)
+            throw new UnauthorizedAccessException("The HUD review expired before this native effect.");
+        var result = commit(); // synchronous through native swap, identity readback and durable flush
+        if (!ValidReceipt(result, Index, Effect))
+            throw new IOException("The native HUD receipt does not match the reviewed effect; inspect rather than retry.");
+        return result;
+    }
+
+    internal static bool ValidReceipt(HomeGamesHudEffectReceipt? result, int index, GamesHudRecoveryFileEffect effect)
+        => result is { NativeIdentity: { Length: 64 } } && result.Index == index && result.Path == effect.Path
+            && result.AfterSha256 == effect.AfterSha256
+            && result.NativeIdentity.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+}
+
+public sealed partial class HomeResourceOperationBroker
+{
+    /// <summary>Submit only an already individually claimed exact original
+    /// review and its exact replacement bytes; this is not a grant or setup.
+    /// Until complete, any ambiguous result preserves an armed journal for
+    /// inspection. It never automatically repeats a native file effect.</summary>
+    public Task<HomeGamesHudAttachmentCheckpoint> PublishReviewedGamesHudAsync(FileHomeCoreStateStore store,
+        HomeLocalProfileIdentity profiles, HomeResourceExecutionCapability capability, AuthenticatedResourceActor actor,
+        IOriginalCanonicalWriteContext context, HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts,
+        CancellationToken token) => new HomeGamesHudAttachmentJournal(store, profiles, this, permissions, TimeProvider.System)
+            .PublishOriginalOnceAsync(actor, capability, context, intent, exactTexts, token);
+}
