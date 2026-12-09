@@ -111,7 +111,7 @@ public sealed partial class WorkspaceToolService
         DemandLinuxDescriptorPath(named, path);
         if (!bytes.AsSpan().SequenceEqual(readback))
             throw new IOException("Complete exact workspace readback differs; preserve the staged record.");
-        return new(workspaceId, Convert.ToHexString(SHA256.HashData(readback)).ToLowerInvariant(), VerifyFreshAsync);
+        return new(workspaceId, Convert.ToHexString(SHA256.HashData(readback)).ToLowerInvariant(), VerifyFreshAsync, HoldFreshAsync);
 
         async Task VerifyFreshAsync(CancellationToken ct)
         {
@@ -135,6 +135,74 @@ public sealed partial class WorkspaceToolService
                 throw new IOException("The exact current hidden workspace bytes changed.");
         }
 
+        async Task<OriginalRootWorkspaceActivationHold> HoldFreshAsync(CancellationToken ct)
+        {
+            OriginalLinuxPathLease? pinnedRoot = null;
+            SafeFileHandle? pinnedParent = null, pinnedLock = null, pinnedFile = null;
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                pinnedRoot = new OriginalLinuxPathLease(ancestor);
+                pinnedParent = pinnedRoot.OpenDirectory(directory, flushable: true);
+                if (!ReadLinuxIdentity(pinnedParent).SameFile(parentIdentity))
+                    throw new IOException("The original Build metadata directory changed.");
+                pinnedLock = OpenLinuxAt(pinnedParent, id + ".lock", 2UL | LinuxCloseOnExec | LinuxNonBlocking);
+                if (!ReadLinuxIdentity(pinnedLock).SameFile(mutexIdentity) || LinuxMetadataFlock(LinuxDescriptor(pinnedLock), 2 | 4) != 0)
+                    throw new IOException("The same original Dev workspace lock is not available.");
+                pinnedFile = OpenLinuxAt(pinnedParent, leaf, LinuxCloseOnExec | LinuxNonBlocking);
+                CheckCommitted(ReadLinuxIdentity(pinnedFile));
+                using (var borrow = new SafeFileHandle(pinnedFile.DangerousGetHandle(), ownsHandle: false))
+                using (var stream = new FileStream(borrow, FileAccess.Read, 16 * 1024, isAsync: false))
+                {
+                    var actual = new byte[bytes.Length];
+                    await stream.ReadExactlyAsync(actual.AsMemory(), ct).ConfigureAwait(false);
+                    if (stream.Length != bytes.Length || !actual.AsSpan().SequenceEqual(bytes))
+                        throw new IOException("The original hidden Build metadata changed before publication.");
+                }
+                var retainedRoot = pinnedRoot;
+                var retainedParent = pinnedParent;
+                var retainedLock = pinnedLock;
+                var retainedFile = pinnedFile;
+                var result = new OriginalRootWorkspaceActivationHold(bytes.AsMemory(), Current, Close);
+                if (!result.HoldsCurrent())
+                    throw new IOException("The original hidden Build metadata and saved path are no longer exact.");
+                pinnedRoot = null; pinnedParent = null; pinnedLock = null; pinnedFile = null;
+                return result;
+
+                bool Current()
+                {
+                    retainedRoot.DemandCurrent();
+                    DemandLinuxDescriptorPath(retainedParent, directory);
+                    using var currentParent = retainedRoot.OpenDirectory(directory);
+                    if (!ReadLinuxIdentity(currentParent).SameFile(parentIdentity)) return false;
+                    using var currentLock = OpenLinuxAt(retainedParent, id + ".lock", LinuxPath | LinuxCloseOnExec);
+                    if (!ReadLinuxIdentity(currentLock).SameFile(mutexIdentity)) return false;
+                    using var currentFile = OpenLinuxAt(retainedParent, leaf, LinuxPath | LinuxCloseOnExec);
+                    DemandLinuxDescriptorPath(currentFile, path);
+                    CheckCommitted(ReadLinuxIdentity(currentFile));
+                    CheckCommitted(ReadLinuxIdentity(retainedFile));
+                    try
+                    {
+                        using var active = OpenLinuxAt(retainedParent, id + ".json", LinuxPath | LinuxCloseOnExec);
+                        return false;
+                    }
+                    catch (FileNotFoundException) { return true; }
+                }
+
+                void Close()
+                {
+                    retainedFile.Dispose();
+                    retainedLock.Dispose();
+                    retainedParent.Dispose();
+                    retainedRoot.Dispose();
+                }
+            }
+            finally
+            {
+                pinnedFile?.Dispose(); pinnedLock?.Dispose(); pinnedParent?.Dispose(); pinnedRoot?.Dispose();
+            }
+        }
+
         void CheckCommitted(LinuxIdentity value)
         {
             if (!value.IsRegular || value.Links != 1 || value.Size != (ulong)bytes.Length ||
@@ -143,5 +211,27 @@ public sealed partial class WorkspaceToolService
         }
     }
 
-    internal sealed record OriginalRootWorkspaceNativeStage(Guid WorkspaceId, string DocumentSha256, Func<CancellationToken, Task> VerifyFreshAsync);
+    internal sealed record OriginalRootWorkspaceNativeStage(Guid WorkspaceId, string DocumentSha256,
+        Func<CancellationToken, Task> VerifyFreshAsync, Func<CancellationToken, Task<OriginalRootWorkspaceActivationHold>> HoldFreshAsync);
+
+    internal sealed class OriginalRootWorkspaceActivationHold(ReadOnlyMemory<byte> document, Func<bool> current, Action close) : IAsyncDisposable
+    {
+        private int _closed;
+        internal ReadOnlyMemory<byte> ExactDocument => Volatile.Read(ref _closed) == 0 ? document :
+            throw new ObjectDisposedException(nameof(OriginalRootWorkspaceActivationHold));
+
+        internal bool HoldsCurrent()
+        {
+            if (Volatile.Read(ref _closed) != 0) return false;
+            try { return current(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or ObjectDisposedException)
+            { return false; }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) == 0) close();
+            return ValueTask.CompletedTask;
+        }
+    }
 }
