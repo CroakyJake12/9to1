@@ -25,6 +25,12 @@ public sealed class DeveloperLargeSourceSectionStageTests
         Assert.Equal(Hash(desired), receipt.AfterSha256);
         Assert.True(stage.ToArray().AsSpan().SequenceEqual(desired));
         Assert.True(source.MaxRead <= 65_536);
+        using var preview = new BoundedSource(originalBytes);
+        Assert.Equal(receipt, await DeveloperLargeSourceSectionStage.PreviewAsync(preview, originalBytes.Length,
+            Encoding.UTF8.GetByteCount(prefix), before, after, CancellationToken.None));
+        Assert.Equal(Hash(originalBytes), Hash(Encoding.UTF8.GetBytes(prefix + before + suffix)));
+        Assert.True(preview.MaxRead <= 65_536);
+
     }
 
     [Fact]

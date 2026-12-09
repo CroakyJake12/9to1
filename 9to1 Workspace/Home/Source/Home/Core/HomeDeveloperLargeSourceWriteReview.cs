@@ -14,6 +14,7 @@ public sealed class HomeOriginalLargeSourceWriteEntry
     private readonly HomeClaimedResourceAttestation _claim;
     private readonly DeveloperExactFileReadBinding _exact;
     private readonly DeveloperLargeSourceSectionReview _review;
+    private int _commitReserved;
     private int _commitEntered;
     internal HomeOriginalLargeSourceWriteEntry(HomeDeveloperLargeSourceWriteReview owner,
         HomeClaimedResourceAttestation claim, DeveloperExactFileReadBinding exact, DeveloperLargeSourceSectionReview review) =>
@@ -29,9 +30,13 @@ public sealed class HomeOriginalLargeSourceWriteEntry
     {
         ArgumentNullException.ThrowIfNull(finiteNativeSwap);
         if (!ReferenceEquals(exact, _exact) || !ReferenceEquals(review, _review) ||
-            Interlocked.CompareExchange(ref _commitEntered, 1, 0) != 0)
+            Interlocked.CompareExchange(ref _commitReserved, 1, 0) != 0)
             throw new UnauthorizedAccessException("Only the exact reviewed original large-source swap may start once.");
-        return _owner.RunFinalAsync(this, _claim, exact, review, finiteNativeSwap, token);
+        return _owner.RunFinalAsync(this, _claim, exact, review, () =>
+        {
+            Volatile.Write(ref _commitEntered, 1);
+            return finiteNativeSwap();
+        }, token);
     }
 }
 
