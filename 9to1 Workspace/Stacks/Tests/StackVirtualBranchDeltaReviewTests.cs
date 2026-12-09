@@ -118,6 +118,88 @@ public sealed class StackVirtualBranchDeltaReviewTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
     }
 
+    [LinuxDraftFact]
+    public async Task Opened_storage_preimage_rejects_borrowed_only_foreign_and_competing_original_without_publishing()
+    {
+        var root = Environment.GetEnvironmentVariable("STACKS_BORROWED_TEST_ROOT") ?? Path.GetTempPath();
+        var directory = Path.Combine(root, "9to1-authoring-baseline-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new JsonFileStackProjectStore(directory);
+            var original = new StackEngine(store);
+            var main = await original.CreateProjectAsync(new("Exact original authoring preimage", StackStorageMode.Files, directory), Owner);
+            var selected = await original.CreateBranchAsync(main.ProjectId, "Selected", Owner);
+            var sibling = await original.CreateBranchAsync(main.ProjectId, "Sibling", Owner);
+            await original.ApplyChangeAsync(selected.Id, Text(ExactPath, "selected branch baseline"), Owner);
+            await original.CreateCommitAsync(selected.Id, "Own the exact file", Owner);
+
+            // Borrowing from the same store does not open a second engine's original authoring state.
+            var borrowedOnly = new StackEngine(store);
+            var borrowedDraft = await FreezeAsync(borrowedOnly);
+            var unchanged = Snapshot(directory);
+            _ = await borrowedOnly.CompareBorrowedBranchDeltaAsync(borrowedDraft, Owner);
+            await RefuseAsync(borrowedOnly, borrowedDraft, Owner, StackFailureCode.RevisionConflict, "must be opened and current");
+            await RefuseAsync(original, borrowedDraft, Owner, StackFailureCode.RevisionConflict, "another project owner or actor");
+            Assert.Equal(unchanged, Snapshot(directory));
+
+            var first = await FreezeAsync(original);
+            Assert.Equal(await original.CompareBorrowedBranchDeltaAsync(first, Owner),
+                await original.CheckOpenedOriginalBranchWriteBaselineAsync(first, Owner));
+            var foreign = Owner with { ActorId = "not-the-selected-actor" };
+            await RefuseAsync(original, first, foreign, StackFailureCode.RevisionConflict, "another project owner or actor");
+            var viewOnly = Owner with { Capabilities = new HashSet<StackCapability> { StackCapability.ViewSource } };
+            await RefuseAsync(original, first, viewOnly, StackFailureCode.PermissionDenied, "not permitted to Contribute");
+            Assert.Equal(unchanged, Snapshot(directory));
+
+            // A genuine competing writer changes a sibling working row, leaving exact
+            // selected bytes/head/sequence unchanged but invalidating the old raw pair.
+            var competing = new StackEngine(new JsonFileStackProjectStore(directory));
+            await competing.OpenProjectAsync();
+            await competing.ApplyChangeAsync(sibling.Id, Text(OtherPath, "independent accepted working delta"), Owner);
+            var newBorrow = await FreezeAsync(original);
+            Assert.Equal(first.BaselineSha256, newBorrow.BaselineSha256);
+            Assert.Equal(first.RevisionId, newBorrow.RevisionId);
+            Assert.Equal(first.RevisionSequence, newBorrow.RevisionSequence);
+            unchanged = Snapshot(directory);
+            await RefuseAsync(original, first, Owner, StackFailureCode.RevisionConflict, null);
+            _ = await original.CompareBorrowedBranchDeltaAsync(newBorrow, Owner);
+            await RefuseAsync(original, newBorrow, Owner, StackFailureCode.RevisionConflict, "opened Stacks authoring baseline changed");
+            Assert.Equal(unchanged, Snapshot(directory));
+
+            await original.OpenProjectAsync();
+            _ = await original.CheckOpenedOriginalBranchWriteBaselineAsync(newBorrow, Owner);
+            Assert.Equal(unchanged, Snapshot(directory));
+
+            // A disposable interrupted-journal input proves fail-closed behavior,
+            // not successful or interrupted publication by this non-writing method.
+            var partial = Path.Combine(directory, JsonFileStackProjectStore.OriginalJournalRelativePath, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(partial);
+            unchanged = Snapshot(directory);
+            await RefuseAsync(original, newBorrow, Owner, StackFailureCode.RecoveryStateUncertain, "did not settle");
+            Assert.True(Directory.Exists(partial));
+            Assert.Equal(unchanged, Snapshot(directory));
+            Assert.False(File.Exists(Path.Combine(directory, ExactPath)));
+
+            async Task<StackVirtualTextDraft> FreezeAsync(StackEngine engine)
+            {
+                var observed = await engine.ObserveBorrowedPersistedSourceAsync(main.ProjectId, selected.Id, Owner);
+                var file = Assert.IsType<StackResource>(observed.CopyEffectiveFile(ExactPath));
+                return await engine.CompareBorrowedVirtualTextDraftAsync(observed, ExactPath, Hash(file.Content),
+                    Bytes("new exact draft"), Owner);
+            }
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+    }
+
+    private static async Task RefuseAsync(StackEngine engine, StackVirtualTextDraft draft, StackActor actor,
+        StackFailureCode code, string? text)
+    {
+        var rejected = await Assert.ThrowsAsync<StackFailureException>(
+            () => engine.CheckOpenedOriginalBranchWriteBaselineAsync(draft, actor));
+        Assert.Equal(code, rejected.Code);
+        if (text is not null) Assert.Contains(text, rejected.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
     private static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value));
     private static StackMutation Text(string path, string value) => new(StackMutationKind.Upsert, path, new StackResource(Bytes(value)));

@@ -10,13 +10,18 @@ public sealed partial class JsonFileStackProjectStore
     /// It does not expose projected writable metadata or journal/publish any files.</summary>
     internal Task<StackVirtualBranchDeltaReview> CompareBorrowedBranchWorkingProjectionAsync(
         IStackOriginalSourceRevision current, IStackOriginalSourceRevision observed,
-        StackManifest proposed, StackVirtualTextDraft draft, StackMutation expected, CancellationToken token)
+        StackManifest proposed, StackVirtualTextDraft draft, StackMutation expected,
+        IStackOriginalSourceRevision? openedOriginal, CancellationToken token)
     {
         if (current is not OriginalRevision fresh || observed is not OriginalRevision exact ||
             !ReferenceEquals(fresh.Owner, this) || !ReferenceEquals(exact.Owner, this) ||
             fresh.ProjectId != draft.ProjectId || exact.ProjectId != draft.ProjectId ||
             fresh.Borrowed is not { } fence || exact.Borrowed != fence)
             throw OriginalConflict("The branch projection is not bound to the same original borrowed source.");
+        var owned = openedOriginal as OriginalRevision;
+        if (openedOriginal is not null && (owned is null || !ReferenceEquals(owned.Owner, this) ||
+            owned.ProjectId != draft.ProjectId || owned.Borrowed is not null))
+            throw OriginalConflict("The authoring baseline did not come from this original Stacks source.");
         ValidateManifest(proposed);
         var typedNext = Node(Serialize(proposed));
         var rootsNext = Node(SerializeRoots(proposed));
@@ -31,6 +36,8 @@ public sealed partial class JsonFileStackProjectStore
             var raw = await ReadOriginalPairAsync(token).ConfigureAwait(false);
             if (fresh.Consumed || exact.Consumed || !raw.Matches(fresh.Raw) || !raw.Matches(exact.Raw))
                 throw OriginalConflict("The paired source changed before branch-delta comparison.");
+            if (owned is not null && (owned.Consumed || !raw.Matches(owned.Raw)))
+                throw OriginalConflict("The opened Stacks authoring baseline changed. Reopen it before reviewing this draft.");
             var unmodified = Node(raw.Manifest);
             var projected = ApplyKnownDelta(unmodified, fresh.KnownManifest, typedNext);
             var rawWorking = WorkingChanges(unmodified, draft.DomainId);
@@ -61,6 +68,13 @@ public sealed partial class JsonFileStackProjectStore
                 throw OriginalConflict("The projected edit would change something outside the exact branch/file working row.");
             var projectedManifest = Bytes(projected);
             DemandBound(projectedManifest);
+            if (owned is not null)
+            {
+                // Whole-pair preimage on this fence, not just matching the head or selected file.
+                var last = await ReadOriginalPairAsync(token).ConfigureAwait(false);
+                if (!last.Matches(raw))
+                    throw OriginalConflict("The paired source changed during the authoring baseline check.");
+            }
             return new StackVirtualBranchDeltaReview(draft.ProjectId, draft.DomainId, draft.RevisionId,
                 draft.RevisionSequence, draft.Path, draft.BaselineSha256, draft.DraftSha256,
                 raw.ManifestHash, Convert.ToHexString(SHA256.HashData(projectedManifest)), raw.RootsHash,

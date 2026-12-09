@@ -12,8 +12,19 @@ public sealed partial class StackEngine
 {
     /// <summary>Composes the one canonical working edit on a detached original snapshot and proves
     /// its exact branch/file footprint without writing, reserving a write, or reconciling ancestors.</summary>
-    public async Task<StackVirtualBranchDeltaReview> CompareBorrowedBranchDeltaAsync(StackVirtualTextDraft draft,
+    public Task<StackVirtualBranchDeltaReview> CompareBorrowedBranchDeltaAsync(StackVirtualTextDraft draft,
         StackActor actor, CancellationToken cancellationToken = default)
+        => CompareBranchDeltaAsync(draft, actor, requireOpenedOriginal: false, cancellationToken);
+
+    /// <summary>Checks the already opened original Stacks storage baseline for this exact draft.
+    /// Does not open or refresh an owner session, mint Home/Files authority, reserve a subsequent
+    /// write, expose projected metadata bytes, or publish anything.</summary>
+    public Task<StackVirtualBranchDeltaReview> CheckOpenedOriginalBranchWriteBaselineAsync(
+        StackVirtualTextDraft draft, StackActor actor, CancellationToken cancellationToken = default)
+        => CompareBranchDeltaAsync(draft, actor, requireOpenedOriginal: true, cancellationToken);
+
+    private async Task<StackVirtualBranchDeltaReview> CompareBranchDeltaAsync(StackVirtualTextDraft draft,
+        StackActor actor, bool requireOpenedOriginal, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
         await RevalidateBorrowedVirtualTextDraftAsync(draft, actor, cancellationToken).ConfigureAwait(false);
@@ -24,6 +35,14 @@ public sealed partial class StackEngine
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            IStackOriginalSourceRevision? openedOriginal = null;
+            if (requireOpenedOriginal)
+            {
+                if (_originalSourceNeedsReopen || _originalSourceRevision is null || _manifest?.ProjectId != draft.ProjectId)
+                    throw Failure(StackFailureCode.RevisionConflict,
+                        "The original Stacks authoring source must be opened and current before checking this draft.", draft.Path);
+                openedOriginal = _originalSourceRevision;
+            }
             var loaded = await original.LoadBorrowedOriginalAsync(cancellationToken).ConfigureAwait(false);
             await original.ValidateBorrowedOriginalRevisionPairAsync(loaded.Revision, draft.Source.Receipt, cancellationToken)
                 .ConfigureAwait(false);
@@ -53,7 +72,7 @@ public sealed partial class StackEngine
                 throw Failure(StackFailureCode.RevisionConflict, "The draft would change more than its exact selected source.", draft.Path);
 
             var footprint = await original.CompareBorrowedBranchWorkingProjectionAsync(loaded.Revision, draft.Source.Receipt,
-                detached, draft, mutation, cancellationToken).ConfigureAwait(false);
+                detached, draft, mutation, openedOriginal, cancellationToken).ConfigureAwait(false);
             Demand(actor, StackCapability.ViewSource, draft.Path);
             Demand(actor, StackCapability.Contribute, draft.Path);
             cancellationToken.ThrowIfCancellationRequested();
