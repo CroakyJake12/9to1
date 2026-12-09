@@ -60,6 +60,8 @@ public sealed partial class GodotSceneDocument
         // instances, connections, scripts, path-looking strings and all unknown
         // metadata, rather than guessing what runtime references may exist.
         if (Nodes.Any(other => other.Type is not ("Node" or "Node2D" or "Node3D"))) return false;
+        var root = _nodeSections[Nodes.Single(other => other.Parent is null).NodePath];
+        var levelMetadata = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in _sections)
         {
             if (part.Kind == "gd_scene")
@@ -68,9 +70,18 @@ public sealed partial class GodotSceneDocument
                     return false;
                 continue;
             }
-            if (part.Kind != "node" || part.Attributes.Keys.Any(key => key is not ("name" or "type" or "parent"))
-                || part.Properties.Any(property => !IsReferenceFreeLeafDeletionProperty(property)))
+            if (part.Kind != "node" || part.Attributes.Keys.Any(key => key is not ("name" or "type" or "parent")))
                 return false;
+            foreach (var property in part.Properties)
+            {
+                if (IsReferenceFreeLeafDeletionProperty(property)) continue;
+                // These exact scalar declarations are written by the ordinary
+                // in-world scene creator on its actual root. Do not broaden
+                // this exception to other metadata, legacy names, child nodes,
+                // alternate values, duplicate declarations or expressions.
+                if (!ReferenceEquals(part, root) || !IsExactDefaultRootMetadata(property)
+                    || !levelMetadata.Add(property.Name)) return false;
+            }
         }
         var section = _nodeSections[path];
         // Preserve standalone trivia and refuse selected inline comments.
@@ -84,6 +95,16 @@ public sealed partial class GodotSceneDocument
         }
         return true;
     }
+
+    private static bool IsExactDefaultRootMetadata(GodotSceneDocumentProperty property) =>
+        property.IsEditable && (property.Name switch
+        {
+            GodotLevelStyle.LevelProperty => property.Kind == GodotSceneValueKind.Boolean
+                && property.Boolean == true && property.RawValue == "true",
+            GodotLevelStyle.LightingProperty => property.Kind == GodotSceneValueKind.String
+                && property.Text == GodotLevelStyle.InWorldValue && property.RawValue == Quoted(GodotLevelStyle.InWorldValue),
+            _ => false
+        });
 
     private static bool IsReferenceFreeLeafDeletionProperty(GodotSceneDocumentProperty property) =>
         property.IsEditable && (property.Name switch

@@ -66,6 +66,38 @@ public sealed class GodotSceneDocumentTests
         Assert.Equal(PlainScene, scene.RenameSceneLeaf(PlainScene, identity, "Crate").Text);
     }
 
+    private const string CreatedWorldScene = "[gd_scene format=3]\n\n"
+        + "[node name=\"World\" type=\"Node2D\"]\n"
+        + "metadata/_9to1_level = true\n"
+        + "metadata/_9to1_lighting_style = \"in_world\"\n\n"
+        + "[node name=\"CrateFixture\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Default_created_scene_can_rename_and_delete_its_plain_leaf_without_touching_metadata()
+    {
+        var scene = Parse(CreatedWorldScene);
+        var entity = scene.GetNode("CrateFixture").Identity;
+        Assert.True(scene.CanChangePlainSceneLeaf("CrateFixture"));
+        Assert.False(scene.CanChangePlainSceneLeaf("."));
+        var renamed = scene.RenameSceneLeaf(CreatedWorldScene, entity, "CrateNew");
+        Assert.Equal(CreatedWorldScene.Replace("CrateFixture", "CrateNew"), renamed.Text);
+        Assert.Equal(CreatedWorldScene[..CreatedWorldScene.IndexOf("[node name=\"CrateFixture\"", StringComparison.Ordinal)],
+            scene.DeleteSceneLeaf(CreatedWorldScene, entity));
+    }
+
+    [Theory]
+    [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = false")]
+    [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = \"lit\"")]
+    [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = NodePath(\"CrateFixture\")")]
+    [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = true\nmetadata/_9to1_level = true")]
+    [InlineData("metadata/_9to1_level = true", "metadata/target = \"CrateFixture\"")]
+    [InlineData("parent=\".\"]\n", "parent=\".\"]\nmetadata/_9to1_level = true\n")]
+    public void Known_root_metadata_exception_does_not_bypass_reference_safety(string original, string changed)
+    {
+        var scene = Parse(CreatedWorldScene.Replace(original, changed));
+        Assert.False(scene.CanChangePlainSceneLeaf("CrateFixture"));
+    }
+
     [Fact]
     public void Actual_nodes_basis_resources_and_parent_transform_are_read_without_normalising_source()
     {

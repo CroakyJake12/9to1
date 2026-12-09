@@ -434,6 +434,9 @@ internal sealed partial class GamesWorkspacePage
                 input, new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                     Spacing = 8, Children = { cancel, apply } }
             } } };
+        // Native child windows do not inherit the routed owner's theme
+        // resources. Use the same canonical CUI surface as its other popups.
+        using var themeSurface = dialog.Bind(Window.BackgroundProperty, this.GetResourceObservable("CuiPopupSurfaceBrush"));
         string? answer = null;
         apply.Click += (_, _) => { answer = input.Text?.Trim() ?? ""; dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
