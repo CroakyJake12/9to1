@@ -12,7 +12,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Create_appends_once_and_matching_retry_returns_the_same_durable_record()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         IStudyTopicRepository topics = fixture.Repository;
         var id = Guid.NewGuid();
@@ -34,7 +34,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Create_retry_cannot_reparent_or_overwrite_a_saved_topic_moved_after_an_uncertain_acknowledgement()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         IStudyTopicRepository topics = fixture.Repository;
         var id = Guid.NewGuid();
@@ -76,7 +76,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Create_retry_refuses_a_same_subject_record_with_new_evidence_without_mutating_it()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         IStudyTopicRepository topics = fixture.Repository;
         var createdAt = fixture.Topic.CreatedAt.AddHours(1);
@@ -93,7 +93,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Rename_preserves_evidence_section_order_and_identity_saved_after_the_editor_snapshot()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         var original = fixture.Topic;
         var gate = new HeldOpen(fixture.Database);
@@ -133,7 +133,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Rename_cannot_overwrite_a_name_saved_by_another_owner_after_capture()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         var original = fixture.Topic;
         var gate = new HeldOpen(fixture.Database);
@@ -163,7 +163,7 @@ public sealed class StudyTopicRepositoryTests
     [InlineData(HavenMode.Chat, false)]
     public async Task Topic_mutations_require_an_existing_unarchived_Study_subject(HavenMode currentMode, bool archived)
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         await fixture.Repository.UpsertAsync(fixture.Subject with { Mode = currentMode, IsArchived = archived }, token);
         IStudyTopicRepository names = fixture.Repository;
@@ -178,7 +178,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Rename_requires_exact_subject_topic_and_case_sensitive_expected_name_and_never_recreates_deleted_topics()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         var original = fixture.Topic;
         var other = fixture.Subject with { Id = Guid.NewGuid(), Name = "Other subject" };
@@ -202,7 +202,7 @@ public sealed class StudyTopicRepositoryTests
     [Fact]
     public async Task Cancelled_rename_leaves_the_actual_row_unchanged()
     {
-        var token = TestContext.Current.CancellationToken;
+        var token = CancellationToken.None;
         using var fixture = await Fixture.CreateAsync(token);
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
         cancelled.Cancel();
