@@ -115,6 +115,28 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
                 "phase": "running", "finished": threading.Event(), "admitted": True,
             }
 
+    def apply_draining(self, fn, *session_ids):
+        """Run an apply on a thread; once its drain marker is visible (admission blocked),
+        finish the seeded sessions naturally and return the recorded attempt."""
+        result = {}
+
+        def run():
+            try:
+                result["attempt"] = fn()
+            except BaseException as exc:  # surfaced on the test thread below
+                result["error"] = exc
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        wait(lambda: "agent_draining" in self.ctx._prefs("q") or not thread.is_alive())
+        for run_id in session_ids:
+            self.ctx.jobs.active.pop(run_id, None)
+        thread.join(15)
+        self.assertFalse(thread.is_alive())
+        if "error" in result:
+            raise result["error"]
+        return result["attempt"]
+
     def test_impossible_floor_refuses_load_instead_of_shrinking_context(self):
         # Best (only) device: 8GiB free - 1GiB weights - 512MiB reserve = 6.5GiB admits 3
         # workers at 260_000*8192 ~= 2.13GB/slot, below the minimum of 4 -> load refused.
@@ -262,7 +284,11 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.assertEqual(refused["id"], refused_again["retry_of"])
 
         self.observe_gpu(32)
-        retried = self.ctx.retry_agent_apply("q", refused_again["id"])
+        # Switching profiles with run-1 active drains it under the previous allocation first.
+        retried = self.apply_draining(
+            lambda: self.ctx.retry_agent_apply(
+                "q", refused_again["id"], drain_timeout_seconds=10),
+            "run-1")
         self.assertEqual(refused_again["id"], retried["retry_of"])
         self.assertEqual("succeeded", retried["state"])
         # 32GiB - 1GiB weights - 512MiB reserve at 260_000*8192 ~= 2.13GB/slot admits
@@ -270,7 +296,7 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.assertEqual(8, retried["confirmed_slots"])
         self.assertEqual(8192, retried["guaranteed_context_tokens_per_worker"])
         self.assertEqual(
-            [("run-1", "confirmed")],
+            [("run-1", "drained")],
             [(s["run_id"], s["outcome"]) for s in retried["sessions"]])
         confirmed = self.ctx._prefs("q")["agent_concurrency_confirmed"]
         self.assertEqual(impossible, confirmed["profile_id"])
@@ -285,10 +311,16 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.seed_sessions("run-1", "run-2")
 
         feasible = self.save_feasible_profile(name="restore-feasible")
-        attempt = self.ctx.apply_agent_concurrency("q", feasible)
+        attempt = self.apply_draining(
+            lambda: self.ctx.apply_agent_concurrency(
+                "q", feasible, drain_timeout_seconds=10),
+            "run-1", "run-2")
         self.assertEqual("succeeded", attempt["state"])
         self.assertEqual("current", attempt["previous"]["profile_id"])
         self.assertIsNone(attempt["previous"]["confirmed"])
+        self.assertEqual(
+            [("run-1", "drained"), ("run-2", "drained")],
+            [(s["run_id"], s["outcome"]) for s in attempt["sessions"]])
         wait(lambda: self.ctx.model("q")["state"] == "loaded")
         self.assertEqual(3, self.ctx.capacity("q"))
 
@@ -297,9 +329,7 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.assertEqual(attempt["id"], restored["restore_of"])
         self.assertEqual("current", restored["profile_id"])
         self.assertIsNone(restored["requested"])
-        self.assertEqual(
-            [("run-1", "confirmed"), ("run-2", "confirmed")],
-            [(s["run_id"], s["outcome"]) for s in restored["sessions"]])
+        self.assertEqual([], restored["sessions"])  # sessions already drained in the apply above
         wait(lambda: self.ctx.model("q")["state"] == "loaded")
         self.assertNotIn("agent_concurrency_confirmed", self.ctx._prefs("q"))
         self.assertEqual(8, self.ctx.capacity("q"))
@@ -310,16 +340,95 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
     def test_apply_legacy_profile_clears_confirmed_allocation(self):
         self.load_feasible()
         self.seed_sessions("run-1")
-        attempt = self.ctx.apply_agent_concurrency("q", "current")
+        attempt = self.apply_draining(
+            lambda: self.ctx.apply_agent_concurrency(
+                "q", "current", drain_timeout_seconds=10),
+            "run-1")
         self.assertEqual("succeeded-legacy", attempt["state"])
         self.assertIsNone(attempt["requested"])
         self.assertIsNone(attempt["confirmed_slots"])
         self.assertEqual(
-            [("run-1", "confirmed", None)],
+            [("run-1", "drained", 3)],
             [(s["run_id"], s["outcome"], s["confirmed_slots"]) for s in attempt["sessions"]])
         self.assertNotIn("agent_concurrency_confirmed", self.ctx._prefs("q"))
         wait(lambda: self.ctx.model("q")["state"] == "loaded")
         self.assertEqual(8, self.ctx.capacity("q"))
+
+    def test_apply_drain_blocks_admission_then_swaps_after_sessions_finish(self):
+        feasible = self.load_feasible()
+        self.seed_sessions("run-1", "run-2")
+        target = self.save_profile(dynamic_settings(
+            agent_maximum_workers=4, agent_minimum_workers=2,
+            agent_minimum_context_tokens=4096, agent_kv_bytes_per_token=4096,
+            requests_per_endpoint=2), name="drain-target")
+
+        result = {}
+
+        def run():
+            result["attempt"] = self.ctx.apply_agent_concurrency(
+                "q", target, drain_timeout_seconds=10)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        wait(lambda: "agent_draining" in self.ctx._prefs("q"))
+        # Mid-drain: admission blocked, previous allocation/profile still authoritative.
+        self.assertEqual(0, self.ctx.capacity("q"))
+        self.assertEqual(feasible, self.ctx._prefs("q")["agent_concurrency_confirmed"]["profile_id"])
+        self.assertEqual(feasible, self.ctx.model("q")["active_profile_id"])
+        status = self.ctx.agent_apply_status("q")
+        self.assertEqual(target, status["draining"]["profile_id"])
+        self.assertEqual(0, status["capacity"])
+        self.assertTrue(self.eng.loaded)
+
+        # Sessions finish naturally one by one; the swap waits for the last.
+        self.ctx.jobs.active.pop("run-1", None)
+        self.assertTrue(thread.is_alive())
+        self.ctx.jobs.active.pop("run-2", None)
+        thread.join(15)
+        self.assertFalse(thread.is_alive())
+
+        attempt = result["attempt"]
+        self.assertEqual("succeeded", attempt["state"])
+        self.assertTrue(attempt["drain"]["required"])
+        self.assertTrue(attempt["drain"]["drained"])
+        self.assertEqual(
+            [("run-1", "drained", 3), ("run-2", "drained", 3)],
+            [(s["run_id"], s["outcome"], s["confirmed_slots"]) for s in attempt["sessions"]])
+        wait(lambda: self.ctx.model("q")["state"] == "loaded")
+        self.assertEqual(target, self.ctx.model("q")["active_profile_id"])
+        self.assertEqual(2, self.ctx._prefs("q")["agent_concurrency_confirmed"]["confirmed_slots"])
+        self.assertNotIn("agent_draining", self.ctx._prefs("q"))
+        self.assertEqual(2, self.ctx.capacity("q"))
+
+    def test_apply_drain_timeout_refuses_and_retains_previous_allocation(self):
+        feasible = self.load_feasible()
+        self.seed_sessions("run-1")
+        target = self.save_profile(dynamic_settings(
+            agent_maximum_workers=4, agent_minimum_workers=2,
+            agent_minimum_context_tokens=4096, agent_kv_bytes_per_token=4096,
+            requests_per_endpoint=2), name="drain-timeout-target")
+
+        with self.assertRaises(Fault) as caught:
+            self.ctx.apply_agent_concurrency("q", target, drain_timeout_seconds=-1)
+        self.assertEqual(400, caught.exception.status)
+
+        attempt = self.ctx.apply_agent_concurrency(
+            "q", target, drain_timeout_seconds=0.3)
+        self.assertEqual("refused", attempt["state"])
+        self.assertFalse(attempt["admitted"])
+        self.assertEqual("drain-timeout", attempt["limiting_factor"])
+        self.assertIn("Drain timed out", attempt["reason"])
+        self.assertTrue(attempt["drain"]["required"])
+        self.assertFalse(attempt["drain"]["drained"])
+        self.assertEqual(
+            [("run-1", "refused_retained", 3)],
+            [(s["run_id"], s["outcome"], s["confirmed_slots"]) for s in attempt["sessions"]])
+        # Previous allocation and active profile retained; marker cleared; admission restored.
+        confirmed = self.ctx._prefs("q")["agent_concurrency_confirmed"]
+        self.assertEqual(feasible, confirmed["profile_id"])
+        self.assertEqual(feasible, self.ctx.model("q")["active_profile_id"])
+        self.assertNotIn("agent_draining", self.ctx._prefs("q"))
+        self.assertEqual(3, self.ctx.capacity("q"))
 
     def test_apply_attempts_are_bounded_and_unknown_profile_refuses(self):
         impossible = self.save_profile(dynamic_settings(), name="bounded-impossible")

@@ -187,11 +187,13 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   `GET .../agent-preview` -> `preview_agent_concurrency`, requested vs
   confirmed, never loads or saves) and the per-session apply flow now shipped
   (below) cover preview + apply + retry/restore with confirmed-allocation
-  readback (`agent_apply_status`). Remaining: a true drain transaction for
-  reloads — applying a *different* profile still uses the existing load/switch
-  transition, whose established behaviour stops this model's running work;
-  in-place re-apply on the already-active profile updates the confirmed
-  allocation and lets active sessions drain naturally under `capacity()`.
+  readback (`agent_apply_status`), including the drain transaction for
+  reloads shipped below: switching a loaded model with active sessions marks
+  it draining (`capacity()` = 0, queued work preserved), waits for sessions
+  to finish naturally up to `drain_timeout_seconds`, then swaps; drained
+  sessions are recorded under the previous allocation and a timeout refuses
+  with the previous allocation retained. In-place re-apply on the
+  already-active profile still updates the confirmed allocation directly.
 
 ## Next steps (approved checkpoint)
 
@@ -482,3 +484,25 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   assignment refused). Combined collaborative+supervisor **8/8**; full
   tool-loop suite **32/32**. Remaining: multi-step graph sequencing over
   assignments and a Spaces/UI caller for `ExecuteAssignmentAsync`.
+
+## Follow-up verification (drain transaction for profile reloads)
+
+- Python apply flow (`controller.apply_agent_concurrency`, daemon
+  `drain_timeout_seconds` body field): prepare → drain → commit under a
+  dedicated apply lock. Switching a loaded model with active sessions sets
+  `agent_draining` (capacity() returns 0 — no new dispatch, queued work
+  preserved), polls without holding the state lock until sessions finish
+  naturally or the timeout (default 30s, validated 0–120) expires, then
+  commits through the existing load/switch transition. Drained sessions are
+  recorded `drained` under the previous allocation; timeout refuses with
+  `limiting_factor=drain-timeout`, marker cleared and previous allocation/
+  profile retained (rollback is simply never committing). Expired markers
+  (apply died mid-drain) stop blocking admission after timeout + 60s.
+  Attempts carry a `drain` block (required/drained/timeout/waited), and
+  `agent_apply_status` exposes the live marker.
+- Tests (`test_agent_concurrency_admission`, real Controller): **14/14** —
+  mid-drain admission blocked at the previous allocation/profile, swap only
+  after the last session finishes (sessions recorded drained, new plan
+  confirmed), drain timeout refuses with previous allocation retained and
+  marker cleared, invalid timeout 400; retry/restore/legacy switch paths
+  updated to drain semantics. Adjacent suites **47/47**.
