@@ -298,6 +298,13 @@ class Handler(BaseHTTPRequestHandler):
                 if ctx.phase == "upgrading":
                     ctx.phase = "ready"
                 return self.send_json(200, {"phase": ctx.phase})
+        if route == ["basalt", "installation"]:
+            # Owner-socket only (never the external gateway): full-digest
+            # registration of the pinned Basalt installation, or its status.
+            if get:
+                return self.send_json(200, ctx.basalt_installation_status())
+            if not get:
+                return self.send_json(201, ctx.register_basalt_installation(body))
         if get and route == ["status"]:
             return self.send_json(200, ctx.status())
         if get and route == ["logs"]:
@@ -315,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, ctx.gpu_connections.view() if get else ctx.gpu_connections.update(body))
         if get and route == ["inference", "capabilities"]:
             return self.send_json(200, ctx.inference.capabilities())
+        if get and route == ["inference", "topology"]:
+            return self.send_json(200, ctx.endpoint_topology())
         if get and len(route) == 3 and route[:2] == ["inference", "operations"]:
             return self.send_json(200, ctx.inference.operation(route[2]))
         if get and route == ["resources"]:

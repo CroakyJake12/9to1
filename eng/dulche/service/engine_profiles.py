@@ -15,6 +15,7 @@ INKLING = "inkling-2-mini-strata-sq-10"
 INKLING_POOL = "inkling-2-mini-pooled-5080-v100"
 V100 = "qwen3.8-27b-v100"
 CPU = "qwen3.8-27b-cpu"
+BASALT = "qwen4-35b-a3b-basalt-nvfp4"
 GPU_RTX = "RTX 5080"
 GPU_V100 = "Tesla V100"
 GPU_POOL = "RTX 5080 + Tesla V100"
@@ -289,6 +290,196 @@ def prepare_inkling(state_dir):
     profile = Path(state_dir) / "inkling-owned.json"
     atomic_json(profile, runtime)
     return source, profile, control, interpreter, runtime
+
+
+# --- Basalt verified installation (Blackwell RTX 5080 only) -----------------
+# Pinned identity from candidate calibration
+# (eng/dulche/basalt-qualification/candidate-calibration-20261209.json,
+# itself measured 2026-12-09 against the source-built donor v0.7.2 at
+# submodule c696074aa). Basalt is a Blackwell (sm_120) backend: it is never
+# offered for the Volta V100, which keeps its own llama.cpp/Strata path.
+BASALT_ALIAS = "Qwen4-35B-A3B"
+BASALT_PACK_NAME = "Qwen4-35B-A3B-NVFP4.basalt"
+BASALT_PACK_SHA256 = "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0"
+BASALT_PACK_BYTES = 34384266513
+BASALT_SERVER_SHA256 = "79f7d7d5078d0fe10f1b35692e2b4c28f86d7dca8e3feb2a16852a752c22fa84"
+BASALT_SERVER_BYTES = 191543336
+BASALT_DONOR_VERSION = "0.7.2"
+BASALT_DONOR_REVISION = "c696074aa19b348df8efcdf2ce5da31f3a61293e"
+BASALT_GPU_UUID = "GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2"
+BASALT_GPU_PCI = "0000:01:00.0"
+BASALT_PORT = 18762
+# Owner floor: every worker guarantees >=65536 tokens; never shrunk.
+BASALT_CONTEXT_TOKENS = 65536
+BASALT_SLOTS = 8
+BASALT_KV_TYPE = "int8"
+BASALT_QUANTIZATION = "NVFP4"
+BASALT_ENGINE_LABEL = "Thunder / Basalt"
+# Measured admission inputs for the canonical planner (calibration receipts).
+BASALT_KV_BYTES_PER_TOKEN = 12902
+BASALT_WEIGHT_RESIDENT_BYTES = 2415919104
+BASALT_HEADROOM_BYTES = 1244659712
+# RAM needed to launch beside the desktop: 10.73 GiB ple table is locked in
+# RAM plus the mmap-backed expert pages the donor streams; require ample
+# headroom rather than swapping the resident workload.
+BASALT_MIN_AVAILABLE_MIB = 20 * 1024
+BASALT_MAX_LAUNCH_TEMP_C = 75
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _fingerprint(path):
+    import stat
+
+    st = Path(path).lstat()
+    if not stat.S_ISREG(st.st_mode):
+        raise EngineError("Verified artifact must be a regular file: " + str(path))
+    return dict(device=st.st_dev, inode=st.st_ino, size=st.st_size,
+                mtime_ns=st.st_mtime_ns, ctime_ns=st.st_ctime_ns)
+
+
+def _basalt_receipt_path(pack):
+    return Path(str(pack) + ".verified.json")
+
+
+def register_basalt_installation(engine_root, server_root, pack, cuda_lib_dir=None):
+    """Register the exact pinned Basalt installation after full digest proof.
+
+    Hashes both artifacts now (the pack is multi-GiB; this is an explicit,
+    owner-initiated operation), then records a private fingerprint receipt
+    beside the pack and a private pointer in the engine state root. Loads
+    re-check the fingerprint and the server digest; anything else is refused.
+    Returns the verified installation dict. Never downloads or substitutes.
+    """
+    root = Path(server_root).resolve()
+    pack = Path(pack).resolve()
+    server = root / "bin" / "basalt"
+    if pack.name != BASALT_PACK_NAME or pack.is_symlink() or not pack.is_file():
+        raise EngineError("The exact pinned Basalt pack artifact is required")
+    if pack.stat().st_size != BASALT_PACK_BYTES:
+        raise EngineError("Basalt pack size does not match the pinned artifact")
+    if (
+        root.is_symlink()
+        or not server.is_file()
+        or server.is_symlink()
+        or server.stat().st_size != BASALT_SERVER_BYTES
+        or not (root / "serve" / "server.py").is_file()
+        or not (root / "serve" / "handler.py").is_file()
+    ):
+        raise EngineError("The pinned Basalt donor tree (bin/basalt + serve/) is required")
+    if cuda_lib_dir is not None:
+        cuda_lib_dir = Path(cuda_lib_dir).resolve()
+        if not cuda_lib_dir.is_dir():
+            raise EngineError("Basalt CUDA library directory is missing")
+    if _sha256_file(server) != BASALT_SERVER_SHA256:
+        raise EngineError("Basalt server binary digest does not match the pinned source build")
+    if _sha256_file(pack) != BASALT_PACK_SHA256:
+        raise EngineError("Basalt pack digest does not match the pinned NVFP4 artifact")
+    receipt = {
+        "sha256": BASALT_PACK_SHA256,
+        "size": BASALT_PACK_BYTES,
+        "fingerprint": _fingerprint(pack),
+        "path": str(pack),
+        "model_id": BASALT,
+        "server_sha256": BASALT_SERVER_SHA256,
+        "server_bytes": BASALT_SERVER_BYTES,
+        "server_fingerprint": _fingerprint(server),
+        "server_root": str(root),
+        "donor_version": BASALT_DONOR_VERSION,
+        "donor_revision": BASALT_DONOR_REVISION,
+    }
+    atomic_json(_basalt_receipt_path(pack), receipt)
+    pointer = {
+        "server_root": str(root),
+        "pack": str(pack),
+        "cuda_lib_dir": str(cuda_lib_dir) if cuda_lib_dir else None,
+    }
+    atomic_json(Path(engine_root) / "basalt-source.json", pointer)
+    return find_basalt_installation(engine_root)
+
+
+def find_basalt_installation(engine_root):
+    """Resolve the registered Basalt installation, fail-closed on any drift.
+
+    The pointer and the pack receipt must be private owned regular files;
+    pack and server fingerprints must match the receipt, sizes must match
+    the pinned constants, and the server binary identity is re-proven by
+    digest at launch time (see engines._launch Basalt branch).
+    """
+    import stat
+
+    pointer_path = Path(engine_root) / "basalt-source.json"
+    if pointer_path.is_symlink() or not pointer_path.is_file() or pointer_path.stat().st_uid != os.getuid():
+        raise EngineError("The Basalt verified installation has not been registered")
+    pointer = load_json(pointer_path)
+    root = Path(pointer.get("server_root", "")).resolve()
+    pack = Path(pointer.get("pack", "")).resolve()
+    server = root / "bin" / "basalt"
+    receipt_path = _basalt_receipt_path(pack)
+    if (
+        pack.name != BASALT_PACK_NAME
+        or pack.is_symlink()
+        or not pack.is_file()
+        or receipt_path.is_symlink()
+        or not receipt_path.is_file()
+        or receipt_path.stat().st_uid != os.getuid()
+        or receipt_path.stat().st_mode & 0o077
+        or not server.is_file()
+        or not (root / "serve" / "server.py").is_file()
+    ):
+        raise EngineError("Basalt verified installation receipt or artifacts are invalid")
+    receipt = load_json(receipt_path)
+    if (
+        receipt.get("sha256") != BASALT_PACK_SHA256
+        or receipt.get("size") != BASALT_PACK_BYTES
+        or receipt.get("path") != str(pack)
+        or receipt.get("model_id") != BASALT
+        or receipt.get("server_sha256") != BASALT_SERVER_SHA256
+        or receipt.get("server_root") != str(root)
+        or receipt.get("fingerprint") != _fingerprint(pack)
+        or receipt.get("server_fingerprint") != _fingerprint(server)
+        or Path(server).stat().st_size != BASALT_SERVER_BYTES
+    ):
+        raise EngineError("Basalt verified installation fingerprints changed; refusing to load")
+    cuda_lib_dir = pointer.get("cuda_lib_dir")
+    return {
+        "server_root": root,
+        "server_bin": server,
+        "pack": pack,
+        "cuda_lib_dir": Path(cuda_lib_dir) if cuda_lib_dir else None,
+        "pack_sha256": BASALT_PACK_SHA256,
+        "server_sha256": BASALT_SERVER_SHA256,
+    }
+
+
+def basalt_candidate_settings():
+    """The persisted profile settings for the qualified candidate (65536x8).
+
+    Agent-concurrency keys carry the measured planner inputs; the engine
+    profile itself is protected (context/slots/precision are not overrides).
+    """
+    return {
+        "context": BASALT_CONTEXT_TOKENS,
+        "gpu": GPU_RTX,
+        "engine": BASALT_ENGINE_LABEL,
+        "quantization": BASALT_QUANTIZATION,
+        "profile": "verified",
+        "agent_concurrency_mode": "dynamic",
+        "agent_maximum_workers": 12,
+        "agent_minimum_workers": 1,
+        "agent_minimum_context_tokens": BASALT_CONTEXT_TOKENS,
+        "agent_context_tokens": BASALT_CONTEXT_TOKENS,
+        "requests_per_endpoint": BASALT_SLOTS,
+        "agent_kv_bytes_per_token": BASALT_KV_BYTES_PER_TOKEN,
+        "agent_weight_resident_bytes": BASALT_WEIGHT_RESIDENT_BYTES,
+        "agent_headroom_bytes": BASALT_HEADROOM_BYTES,
+    }
 
 
 def dense_files():

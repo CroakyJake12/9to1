@@ -18,6 +18,18 @@ import time
 from engine_placement import model_placements
 from engine_readiness import ReadinessReceipts
 from engine_profiles import (
+    BASALT,
+    BASALT_ALIAS,
+    BASALT_CONTEXT_TOKENS,
+    BASALT_DONOR_VERSION,
+    BASALT_ENGINE_LABEL,
+    BASALT_GPU_UUID,
+    BASALT_KV_TYPE,
+    BASALT_MAX_LAUNCH_TEMP_C,
+    BASALT_MIN_AVAILABLE_MIB,
+    BASALT_PORT,
+    BASALT_QUANTIZATION,
+    BASALT_SLOTS,
     CPU,
     GPU_RTX,
     GPU_V100,
@@ -29,8 +41,11 @@ from engine_profiles import (
     EngineError,
     EngineHTTPError,
     EngineBusy,
+    _sha256_file,
     atomic_json,
+    basalt_candidate_settings,
     dense_files,
+    find_basalt_installation,
     find_native_profile,
     load_json,
     prepare_native,
@@ -43,6 +58,12 @@ from engine_profiles import (
 def _pool_chat_payload(model_id, payload):
     """Use the same pooled chat framing for counting and generation."""
     data = dict(payload)
+    if model_id == BASALT:
+        # The donor serves exactly one model under its alias; translate the
+        # Dulche model id at this adapter boundary (identity is still proven
+        # by the owned process + /props on observation, never by this field).
+        data["model"] = BASALT_ALIAS
+        return data
     if model_id != INKLING_POOL:
         return data
     template = data.get("chat_template_kwargs")
@@ -287,7 +308,7 @@ class EngineManager:
 
     def adapter_capability(self, model_id):
         """Only the qualified local llama.cpp launch accepts request-local GGUF adapters."""
-        if self._managed_serving().handles(model_id) or model_id in (PRIMARY, V100, INKLING, INKLING_POOL):
+        if self._managed_serving().handles(model_id) or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
             return {"supported": False, "reason": "This managed engine does not support attaching GGUF LoRA adapters"}
         spec = self._spec(model_id)
         current = self.status(model_id)
@@ -302,7 +323,7 @@ class EngineManager:
         paths = manager.adapter_paths(model_id)
         if not paths:
             return []
-        if device != "CPU" or model_id in (PRIMARY, V100, INKLING, INKLING_POOL):
+        if device != "CPU" or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
             raise EngineError("The selected device profile cannot load these LoRA adapters")
         if (not isinstance(paths, list) or len(paths) > 16
                 or any(not isinstance(path, str) or not Path(path).is_absolute() for path in paths)
@@ -343,7 +364,7 @@ class EngineManager:
             not isinstance(model_id, str)
             or not model_id
             or len(model_id) > 250
-            or model_id in (CPU, PRIMARY, V100, INKLING, INKLING_POOL)
+            or model_id in (CPU, PRIMARY, V100, INKLING, INKLING_POOL, BASALT)
         ):
             raise EngineError("Invalid local model registration ID")
         real = read_signature(path)
@@ -385,6 +406,27 @@ class EngineManager:
         if model_id == INKLING_POOL:
             from pooled_engine import specification
             return specification(self.root, self._record(model_id))
+        if model_id == BASALT:
+            installation = find_basalt_installation(self.root)
+            return dict(
+                id=BASALT,
+                name="Qwen4-35B-A3B NVFP4 · Basalt",
+                engine=BASALT_ENGINE_LABEL,
+                gpu=GPU_RTX,
+                context=BASALT_CONTEXT_TOKENS,
+                slots=BASALT_SLOTS,
+                quantization=BASALT_QUANTIZATION,
+                format="basalt",
+                kv_type=BASALT_KV_TYPE,
+                source=str(installation["server_root"]),
+                path=str(installation["pack"]),
+                server_bin=str(installation["server_bin"]),
+                artifact_sha256=installation["pack_sha256"],
+                artifact_bytes=installation["pack"].stat().st_size,
+                server_sha256=installation["server_sha256"],
+                donor_version=BASALT_DONOR_VERSION,
+                port=BASALT_PORT,
+            )
         if model_id == INKLING:
             path, cfg = find_inkling_profile(self.root)
             args = cfg["args"]
@@ -444,6 +486,8 @@ class EngineManager:
         )
 
     def _name(self, model_id):
+        if model_id == BASALT:
+            return f"dulche-basalt-{self.tag}.service"
         if model_id == INKLING_POOL:
             return f"dulche-pool-{self.tag}.service"
         if model_id == INKLING:
@@ -475,6 +519,15 @@ class EngineManager:
                 from pooled_engine import owns, private_json
                 return ((Path("/proc") / str(pid)).stat().st_uid == os.getuid()
                         and owns(self, unit, private_json(self._record(INKLING_POOL)), args, exe))
+            if spec["id"] == BASALT:
+                return (
+                    (Path("/proc") / str(pid)).stat().st_uid == os.getuid()
+                    and exe == Path(spec["server_bin"]).resolve()
+                    and "serve" in args
+                    and "--config" in args
+                    and args[args.index("--config") + 1]
+                    == str(self.root / "basalt-owned.json")
+                )
             if spec["id"] in (PRIMARY, INKLING):
                 return (
                     exe.name == "python3.12"
@@ -541,6 +594,8 @@ class EngineManager:
                 )
             if mid == V100:
                 return port, None, "astra-v100-service", pid
+            if mid == BASALT:
+                return port, None, "dulche-basalt", pid
             if mid not in (PRIMARY, V100, INKLING) and rec.get("key"):
                 return port, rec["key"], "dulche", pid
         if include_external and mid == PRIMARY:
@@ -589,7 +644,12 @@ class EngineManager:
                 not native_unloaded
                 and (not cpu_sleep or type(sleeping) is bool)
                 and health.get("status") == "ok"
-                and ((mid not in (PRIMARY, V100, INKLING)) or health.get("model") == mid)
+                and ((mid not in (PRIMARY, V100, INKLING, BASALT)) or health.get("model") == mid)
+                and (mid != BASALT or (
+                    health.get("model") == BASALT_ALIAS
+                    and health.get("service") == "basalt"
+                    and health.get("loaded") is True
+                ))
             )
             actual.update(
                 state="unloaded"
@@ -622,7 +682,19 @@ class EngineManager:
             if mid == V100 and match:
                 actual["context"] = health["context_per_slot"]
                 actual["slots"] = actual["capacity"] = health["slots"]
-            if mid not in (PRIMARY, V100, INKLING):
+            if mid == BASALT and match:
+                # Donor-reported truth: slot count and per-worker context must
+                # equal the qualified candidate, or the load is not ready.
+                props = _payload(port, path="/props", key=key)
+                settings = props.get("default_generation_settings") if isinstance(props, dict) else None
+                if (
+                    not isinstance(props, dict)
+                    or props.get("total_slots") != BASALT_SLOTS
+                    or not isinstance(settings, dict)
+                    or settings.get("n_ctx") != BASALT_CONTEXT_TOKENS
+                ):
+                    actual.update(state="loading", detail="Waiting for donor-verified Basalt slot count and per-worker context")
+            if mid not in (PRIMARY, V100, INKLING, BASALT):
                 actual["context"] = rec.get("context", 32768)
         elif parked:
             actual.update(
@@ -651,9 +723,9 @@ class EngineManager:
             actual["detail"] = (
                 "V100 VM, thermal telemetry and privileged passthrough must be restored before load."
             )
-        if mid not in (PRIMARY, V100, INKLING):
+        if mid not in (PRIMARY, V100, INKLING, BASALT):
             actual["context"] = rec.get("context", actual["context"])
-        if mid not in (PRIMARY, V100, INKLING, INKLING_POOL):
+        if mid not in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
             actual["gpu"] = rec.get("gpu", "CPU")
             actual["gpu_options"] = (
                 ["CPU", GPU_V100] if mid.startswith("local-") else ["CPU"]
@@ -679,7 +751,7 @@ class EngineManager:
             "quantization": spec["quantization"],
             "engine": actual["engine"],
         }
-        if mid not in (PRIMARY, V100, INKLING):
+        if mid not in (PRIMARY, V100, INKLING, BASALT):
             actual["settings"]["threads"] = rec.get("threads", spec.get("threads", 4))
             if actual["gpu"] == GPU_V100:
                 actual["settings"]["kv_type"] = rec.get("kv_type", "q8_0")
@@ -723,7 +795,7 @@ class EngineManager:
         result = []
         exe, cpu = dense_files()
         managed = self._managed_serving()
-        ids = [PRIMARY, V100, CPU, INKLING, INKLING_POOL, *self._registered(), *managed.ids()]
+        ids = [PRIMARY, V100, CPU, INKLING, INKLING_POOL, BASALT, *self._registered(), *managed.ids()]
         for mid in dict.fromkeys(ids):
             try:
                 if managed.handles(mid):
@@ -798,6 +870,12 @@ class EngineManager:
 
     def _settings(self, spec, settings):
         settings = dict(settings or {})
+        # Agent-concurrency keys are consumed by the controller planner, not
+        # by engine launch; accept and ignore them here instead of rejecting
+        # policy-bearing profiles at the engine boundary.
+        from agent_concurrency import CONCURRENCY_KEYS
+
+        settings = {k: v for k, v in settings.items() if k not in CONCURRENCY_KEYS}
         unknown = set(settings) - {
             "context",
             "context_length",
@@ -870,7 +948,7 @@ class EngineManager:
         threads = settings.get("threads", spec.get("threads", 4))
         if type(ctx) is not int or type(threads) is not int:
             raise EngineError("Context and CPU thread count must be integers")
-        if spec["id"] in (PRIMARY, V100, INKLING):
+        if spec["id"] in (PRIMARY, V100, INKLING, BASALT):
             if ctx != spec["context"] or "threads" in settings:
                 raise EngineError(
                     "This verified device profile preserves its existing context and thread allocation"
@@ -1003,7 +1081,7 @@ class EngineManager:
             "quantization": spec["quantization"],
             "profile": (settings or {}).get("profile", "experimental" if model_id == INKLING_POOL else "verified").casefold(),
         }
-        if model_id not in (PRIMARY, V100, INKLING):
+        if model_id not in (PRIMARY, V100, INKLING, BASALT):
             result["threads"] = threads
             result["gpu"] = (settings or {}).get("gpu", spec["gpu"])
             if result["gpu"] == GPU_V100:
@@ -1072,7 +1150,7 @@ class EngineManager:
                     requested.get("profile", "experimental" if model_id == INKLING_POOL else "verified").lower(),
                     requested,
                 )
-            deadline = time.monotonic() + (300 if model_id in (PRIMARY, INKLING, INKLING_POOL) else 150)
+            deadline = time.monotonic() + (300 if model_id in (PRIMARY, INKLING, INKLING_POOL, BASALT) else 150)
             while time.monotonic() < deadline:
                 current, _, unit = self._observe(spec)
                 if current["state"] == "loaded":
@@ -1152,7 +1230,7 @@ class EngineManager:
                         raise EngineBusy(
                             "Suspend the model currently using the V100 before switching"
                         )
-        if mid in (PRIMARY, V100, INKLING):
+        if mid in (PRIMARY, V100, INKLING, BASALT):
             atomic_json(self._record(mid), {"port": spec["port"], "profile": profile})
         if mid == V100:
             if (
@@ -1191,7 +1269,111 @@ class EngineManager:
         if mid == INKLING_POOL:
             from pooled_engine import launch
             return launch(self, spec, ctx, threads, profile, props, _command, _unit)
-        if mid in (PRIMARY, INKLING):
+        if mid == BASALT:
+            # Exclusive GPU custody for the qualified Blackwell candidate:
+            # physical flock (held by load()) + device claim (_admit_devices
+            # above) + fresh identity/thermal probe + no competing Dulche
+            # inference unit on this GPU + free loopback port + RAM floor.
+            # Any doubt refuses before a process starts; nothing is hidden.
+            installation = find_basalt_installation(self.root)
+            if _sha256_file(installation["server_bin"]) != installation["server_sha256"]:
+                raise EngineError("Basalt server binary digest changed since registration; refusing to load")
+            probe = _command(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=index,uuid,memory.total,temperature.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                timeout=10,
+                check=False,
+            )
+            gpu_index = None
+            for line in probe.stdout.splitlines():
+                fields = [v.strip() for v in line.split(",")]
+                if len(fields) == 4 and fields[1] == BASALT_GPU_UUID:
+                    if not fields[3].isdigit() or int(fields[3]) >= BASALT_MAX_LAUNCH_TEMP_C:
+                        raise EngineBusy(
+                            "Basalt launch refused: RTX 5080 temperature observation is invalid or at/above the launch limit"
+                        )
+                    gpu_index = fields[0]
+                    break
+            if gpu_index is None:
+                raise EngineBusy("Basalt launch refused: the qualified RTX 5080 (pinned UUID) is not observable")
+            active = _command(
+                [
+                    "systemctl", "--user", "list-units",
+                    "--state=active,activating", "--no-legend", "--plain",
+                    "dulche-primary-*.service", "dulche-inkling-*.service",
+                    "dulche-basalt-*.service", "dulche-pool-*.service",
+                ],
+                check=False,
+            ).stdout.strip()
+            if active:
+                raise EngineBusy(
+                    "A different Dulche instance already owns the RTX 5080 or its startup; Basalt custody is exclusive"
+                )
+            if mem["MemAvailable"] // 1024 < BASALT_MIN_AVAILABLE_MIB:
+                raise EngineBusy(
+                    "Basalt loading requires at least 20 GiB available host RAM beside the resident workload"
+                )
+            with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    sock.bind(("127.0.0.1", BASALT_PORT))
+                except OSError as exc:
+                    raise EngineBusy(
+                        f"Basalt port {BASALT_PORT} is occupied by another service"
+                    ) from exc
+            config = {
+                "version": 2,
+                "models": [{
+                    "model": str(installation["pack"]),
+                    "alias": BASALT_ALIAS,
+                    "gpu": "0",
+                    "kv": BASALT_KV_TYPE,
+                    "max-context": BASALT_CONTEXT_TOKENS,
+                    "max-running": BASALT_SLOTS,
+                    "ple-io": "ram",
+                }],
+                # Candidate calibration arm (measured, reproducible=false);
+                # greedy outputs are not claimed bitwise-identical either way.
+                "engine": {"reproducible": False},
+                "server": {"host": "127.0.0.1", "port": BASALT_PORT},
+            }
+            owned_config = self.root / "basalt-owned.json"
+            atomic_json(owned_config, config)
+            atomic_json(
+                self._record(mid),
+                {
+                    "port": BASALT_PORT,
+                    "profile": profile,
+                    "gpu": GPU_RTX,
+                    "context": BASALT_CONTEXT_TOKENS,
+                    "slots": BASALT_SLOTS,
+                    "path": str(installation["pack"]),
+                    "server_bin": str(installation["server_bin"]),
+                    "config": str(owned_config),
+                },
+            )
+            home = self.root / "basalt-home"
+            home.mkdir(parents=True, exist_ok=True, mode=0o700)
+            env = [
+                f"--setenv=CUDA_VISIBLE_DEVICES={gpu_index}",
+                f"--setenv=HOME={home}",
+                "--setenv=PYTHONUNBUFFERED=1",
+            ]
+            if installation["cuda_lib_dir"] is not None:
+                env.append(f"--setenv=LD_LIBRARY_PATH={installation['cuda_lib_dir']}")
+            command = props + [
+                "-p",
+                f"WorkingDirectory={installation['server_bin'].parent}",
+                *env,
+                str(installation["server_bin"]),
+                "serve",
+                "--config",
+                str(owned_config),
+            ]
+        elif mid in (PRIMARY, INKLING):
             guard_unit = "dulche-v100-thermal.service"
             guard_state = load_json(Path.home() / "strata-run/thermal_guard_status.json")
             rtx = guard_state["devices"]["rtx5080"]
@@ -1454,7 +1636,7 @@ class EngineManager:
             spec, unit, load_json(recipe) if recipe.exists() else {}
         ):
             raise EngineError("Cannot prove engine process ownership for unload")
-        before = _gpu_allocations() if model_id in (PRIMARY, INKLING) else []
+        before = _gpu_allocations() if model_id in (PRIMARY, INKLING, BASALT) else []
         owned = sum(mib for pid, _, mib in before if pid in pids)
         guest_before = _v100_guard() if current.get("gpu") == GPU_V100 else {}
         _command(["systemctl", "--user", "stop", self._name(model_id)], timeout=45)
@@ -1468,7 +1650,7 @@ class EngineManager:
             )
         remaining = (
             sum(mib for pid, _, mib in _gpu_allocations() if pid in pids)
-            if model_id in (PRIMARY, INKLING)
+            if model_id in (PRIMARY, INKLING, BASALT)
             else 0
         )
         if current.get("gpu") == GPU_V100:

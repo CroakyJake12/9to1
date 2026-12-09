@@ -13,7 +13,7 @@ from agent_concurrency import (
     policy_from_settings,
     validate_profile_settings as validate_agent_concurrency_settings,
 )
-from engine_profiles import EngineBusy
+from engine_profiles import EngineBusy, find_basalt_installation, register_basalt_installation as _register_basalt_installation
 from jobs import Scheduler
 from pressure import HostSampler
 from state import State, Fault, identity
@@ -204,7 +204,7 @@ class Controller:
                 and (not startup_wait.get("exhausted") or row["state"] == "loaded")
                 and mid not in self.errors and not recovery.get("exhausted")
                 and (not opts.get("swarm_residency") or row["state"] == "loaded")
-                and (not row.get("format") or str(row["format"]).lower() == "gguf")
+                and (not row.get("format") or str(row["format"]).lower() in ("gguf", "basalt"))
             )
             row["last_operation"] = opts.get("last_operation")
             row["active_profile_id"] = opts.get("active_profile", row["profile_id"])
@@ -280,7 +280,7 @@ class Controller:
             if (row["state"] not in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering")
                     and not (row["state"] == "waiting_for_resources" and startup_wait)):
                 raise Fault(409, "Model unavailable: " + str(row["state"]))
-            if row.get("format") and str(row["format"]).lower() != "gguf":
+            if row.get("format") and str(row["format"]).lower() not in ("gguf", "basalt"):
                 raise Fault(422, "No installed serving adapter for " + str(row["format"]))
             return row
 
@@ -376,8 +376,12 @@ class Controller:
             return self._queue_recovery(mid, error)
 
     def _capacity_ceiling(self, mid, row):
-        # Native Inkling's observed slot count is the admission limit. Other
-        # model adapters retain their existing cap until separately qualified.
+        # Native Inkling's observed slot count is the admission limit. Basalt's
+        # donor-reported slot cap is the measured backend limit (8 slots at
+        # the 65536-per-worker floor). Other model adapters retain their
+        # existing cap until separately qualified.
+        if mid == "qwen4-35b-a3b-basalt-nvfp4":
+            return 8
         return 64 if mid == "inkling-2-mini-strata-sq-10" and row.get("state") == "loaded" else 12
 
     def _agent_concurrency_plan(self, mid, settings):
@@ -931,6 +935,94 @@ class Controller:
                 raise
             self.ensure_model(model_id)
             return self.engines.count_prompt(model_id, messages, options)
+
+    def endpoint_topology(self):
+        """Truthful per-endpoint topology: separate serving endpoints first.
+
+        Each model row is its own endpoint on its own physical device(s);
+        confirmed agent slots come from that endpoint's stored admission
+        plan. No pooled claim is made unless a row's own engine reports a
+        pooled placement. A V100 endpoint whose guest telemetry is absent
+        from current resources is reported blocked, never ready.
+        """
+        with self.lock:
+            resources = getattr(self, "resources", {}) or {}
+            gpu_names = [str(g.get("name")) for g in resources.get("gpus", []) or []]
+            endpoints = []
+            for mid, row in sorted(self.cache.items()):
+                devices = list(row.get("physical_devices") or [])
+                gpu = row.get("gpu")
+                if gpu and not devices:
+                    devices.append(gpu)
+                confirmed = (self._prefs(mid) or {}).get("agent_concurrency_confirmed") or {}
+                blocked = None
+                if "v100" in devices and not any("V100" in name for name in gpu_names):
+                    blocked = (
+                        "V100 guest telemetry is not observable in current resources; "
+                        "native sensor unavailable, no compute admitted"
+                    )
+                endpoints.append({
+                    "model_id": mid,
+                    "engine": row.get("engine"),
+                    "state": row.get("state"),
+                    "physical_devices": devices,
+                    "context_tokens_per_worker": row.get("context"),
+                    "slots": row.get("slots"),
+                    "capacity": self.capacity(mid),
+                    "confirmed_slots": confirmed.get("confirmed_slots"),
+                    "guaranteed_context_tokens_per_worker": confirmed.get(
+                        "guaranteed_context_tokens_per_worker"),
+                    "limiting_factor": confirmed.get("limiting_factor"),
+                    "blocked": blocked,
+                })
+            return {"endpoints": endpoints, "gpus": resources.get("gpus", [])}
+
+    def register_basalt_installation(self, body):
+        """Register the exact pinned Basalt installation after full digest proof.
+
+        Owner-socket management operation: hashes the server binary and pack
+        now, writes the private fingerprint receipt + pointer, and refreshes
+        the model cache so the Basalt row appears. Refuses (422) on any
+        digest/size/identity mismatch; never substitutes another artifact.
+        """
+        if not isinstance(body, dict) or not body.get("server_root") or not body.get("pack"):
+            raise Fault(400, "Basalt registration requires server_root and pack")
+        try:
+            installation = _register_basalt_installation(
+                self.engines.root,
+                body.get("server_root"),
+                body.get("pack"),
+                body.get("cuda_lib_dir"),
+            )
+        except EngineError as exc:
+            raise Fault(422, str(exc))
+        self.refresh()
+        self.state.audit("model.basalt_registered", "qwen4-35b-a3b-basalt-nvfp4", {
+            "server_root": str(installation["server_root"]),
+            "pack_sha256": installation["pack_sha256"],
+        })
+        return {
+            "id": "qwen4-35b-a3b-basalt-nvfp4",
+            "server_root": str(installation["server_root"]),
+            "pack": str(installation["pack"]),
+            "pack_sha256": installation["pack_sha256"],
+            "server_sha256": installation["server_sha256"],
+            "context_tokens_per_worker": 65536,
+            "slots": 8,
+        }
+
+    def basalt_installation_status(self):
+        try:
+            installation = find_basalt_installation(self.engines.root)
+        except EngineError as exc:
+            return {"registered": False, "detail": str(exc)}
+        return {
+            "registered": True,
+            "server_root": str(installation["server_root"]),
+            "pack": str(installation["pack"]),
+            "pack_sha256": installation["pack_sha256"],
+            "server_sha256": installation["server_sha256"],
+        }
 
     def _register(self, mid):
         if not mid.startswith("local-"):

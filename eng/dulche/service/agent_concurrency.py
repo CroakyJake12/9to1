@@ -213,3 +213,37 @@ def plan_agent_concurrency(policy, devices, kv_bytes_per_token, backend_slot_cap
         "admitted_device_ids": admitted_ids,
         "kv_budget_bytes": kv_budget,
     }
+
+
+def plan_endpoints(endpoints):
+    """Plan independent endpoints (backend-independent dual-GPU scheduling).
+
+    Each endpoint is an independently admitted serving instance on its own
+    device(s): ``{endpoint_id, policy, kv_bytes_per_token, backend_slot_cap,
+    devices, pooled_device_ids?}``. Plans are derived per endpoint from that
+    endpoint's own device observations only — devices are never summed
+    across endpoints, and one endpoint's refusal never changes another's
+    confirmed allocation. Combined confirmed capacity is the sum of the
+    per-endpoint confirmations (scheduling capacity, not pooled memory).
+    Mixed-generation shared-model pooling is only ever planned when an
+    endpoint explicitly names pooled devices it demonstrably supports.
+    """
+    plans = {}
+    for endpoint in endpoints or []:
+        endpoint_id = endpoint.get("endpoint_id")
+        plans[endpoint_id] = {
+            "endpoint_id": endpoint_id,
+            **plan_agent_concurrency(
+                endpoint.get("policy") or {},
+                endpoint.get("devices") or [],
+                endpoint.get("kv_bytes_per_token"),
+                backend_slot_cap=endpoint.get("backend_slot_cap"),
+                pooled_device_ids=endpoint.get("pooled_device_ids"),
+            ),
+        }
+    return {
+        "endpoints": plans,
+        "combined_confirmed_slots": sum(
+            plan["confirmed_slots"] for plan in plans.values()),
+        "all_admitted": all(plan["admitted"] for plan in plans.values()),
+    }
