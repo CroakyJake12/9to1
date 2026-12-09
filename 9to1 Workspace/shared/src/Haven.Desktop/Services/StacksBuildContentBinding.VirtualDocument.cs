@@ -202,7 +202,7 @@ internal sealed partial class StacksBuildContentBinding
 
         private void AddBranchEditBindings(CuiViewModel model, PendingDocument admitted, string content)
         {
-            var offer = admitted.Authoring is not null && admitted.Original.StackSelection.DomainKind != StackDomainKind.Main;
+            var offer = admitted.Authoring is not null && admitted.Original.StackSelection.HasOwnedWorkingEditCandidate;
             model.Set("OfferBranchEdit", offer);
             model.Set("BranchEditing", false);
             model.Set("BranchReading", true);

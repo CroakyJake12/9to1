@@ -20,14 +20,16 @@ public sealed class StackBorrowedSourceSelection
     private readonly Func<bool> _selectionCurrent;
     private readonly Func<CancellationToken, Task<StackBorrowedSourceBytes>> _read;
 
-    internal StackBorrowedSourceSelection(StackBorrowedSourceIdentity identity, string projectName, string domainName, StackDomainKind domainKind, CancellationToken originalRevocation,
+    internal StackBorrowedSourceSelection(StackBorrowedSourceIdentity identity, string projectName, string domainName, StackDomainKind domainKind, bool hasOwnedWorkingEditCandidate, CancellationToken originalRevocation,
         Func<CancellationToken, Task> validate, Func<CancellationToken, Task<StackBorrowedSourceBytes>> read, Func<bool> selectionCurrent)
-    { Identity = identity; ProjectName = projectName; DomainName = domainName; DomainKind = domainKind; OriginalRevocation = originalRevocation; _validate = validate; _read = read; _selectionCurrent = selectionCurrent; }
+    { Identity = identity; ProjectName = projectName; DomainName = domainName; DomainKind = domainKind; HasOwnedWorkingEditCandidate = hasOwnedWorkingEditCandidate; OriginalRevocation = originalRevocation; _validate = validate; _read = read; _selectionCurrent = selectionCurrent; }
 
     public StackBorrowedSourceIdentity Identity { get; }
     public string ProjectName { get; }
     public string DomainName { get; }
     public StackDomainKind DomainKind { get; }
+    /// <summary>Presentation hint from the exact displayed Stacks branch; not write permission.</summary>
+    public bool HasOwnedWorkingEditCandidate { get; }
     public CancellationToken OriginalRevocation { get; }
 
     /// <summary>Fresh original-source observation before presenting or admitting an independent
@@ -60,13 +62,21 @@ public sealed partial class StackCuiWorkspace
             StringComparer.Ordinal.Equals(tab.SelectedPath, path) && observed.ContainsEffectiveFile(path);
         var identity = new StackBorrowedSourceIdentity(Guid.NewGuid(), observed.ProjectId, observed.DomainId,
             observed.RevisionId, observed.RevisionSequence, path);
+        // The editor affordance must not imply a writable inherited, deleted or
+        // pending-renamed path. The independently opened writer rechecks this and
+        // all locks/conflicts against the original pair before offering Home WRITE.
+        var ownsTextPath = domain.Kind != StackDomainKind.Main && domain.ParentId.HasValue && !domain.IsDeleted &&
+            !domain.WorkingChanges.Any(change => change.Kind is StackMutationKind.Rename or StackMutationKind.Delete &&
+                (StringComparer.OrdinalIgnoreCase.Equals(path, change.Path) || StringComparer.OrdinalIgnoreCase.Equals(path, change.RenameTo))) &&
+            domain.LocalChanges.Concat(domain.WorkingChanges).Any(change => StringComparer.OrdinalIgnoreCase.Equals(path, change.Path) ||
+                change.Kind == StackMutationKind.Rename && StringComparer.OrdinalIgnoreCase.Equals(path, change.RenameTo));
         return AdmitBorrowedSource(async (effective, demand) =>
         {
             await ValidateAsync(tab.Source, observed, demand, effective);
             if (!SameSelection())
                 throw new UnauthorizedAccessException("The selected Stacks file is absent or changed.");
             effective.ThrowIfCancellationRequested();
-            return new StackBorrowedSourceSelection(identity, projectName, domain.Name, domain.Kind, _borrowedAuthority,
+            return new StackBorrowedSourceSelection(identity, projectName, domain.Name, domain.Kind, ownsTextPath, _borrowedAuthority,
                 checkToken => ValidateBorrowedSelectionAsync(tab.Source, observed, identity, checkToken),
                 readToken => ReadBorrowedSourceAsync(tab.Source, observed, identity, readToken), SameSelection);
         }, token);
