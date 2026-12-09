@@ -41,7 +41,8 @@ internal sealed class HomeDeveloperRootPublicationReviewSource(
         internal JsonElement Arguments { get; } = arguments;
     }
 
-    public string ResourceKind => "dev.project.existing-root.publication";
+    internal const string Kind = "dev.project.existing-root.publication";
+    public string ResourceKind => Kind;
 
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) => appId == "dev" && actionId == Action
         ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, RequiresPerActionApproval: true)

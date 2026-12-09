@@ -32,7 +32,7 @@ internal sealed class HomeDeveloperRootOnlyStageCoordinator
         _workspace = new(preparation, homeStore, profile, permissions, broker, () => store);
     }
 
-    internal IOriginalCanonicalWriteResolver FolderReview => _folder;
+    internal IOriginalCanonicalWriteResolver FolderReview => _folder.OriginalReviews;
     internal IOriginalCanonicalWriteResolver BindingReview => _binding;
     internal IOriginalCanonicalWriteResolver WorkspaceReview => _workspace;
 
