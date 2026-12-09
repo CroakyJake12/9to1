@@ -131,6 +131,10 @@
                   </Container>
                 </Container>
                 <Text id="dulche-agent-concurrency-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Saved agent concurrency" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="dulche-profile-agent-preview" Content="Preview agent concurrency" AccessibleName="Preview agent concurrency admission for the selected profile" />
+                </Container>
+                <Text id="dulche-agent-preview-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency preview" />
                 <Text id="dulche-profile-name-label" Text="New profile name" FontSize="12" TextWrapping="Wrap" />
                 <Container Type="Wrap" CellGap="8">
                   <Input id="dulche-profile-name" Type="Text" Width="210" PlaceholderText="Name this profile" AccessibleName="Profile name" />

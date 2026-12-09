@@ -112,7 +112,7 @@ internal sealed partial class HomeDulchePanel
         var job = intent.Selected("jobs")?.Id;
         var agent = intent.Selected("agents")?.Id;
         var profile = intent.Selected("profiles")?.Id;
-        if ((command is "profile-select" or "profile-rename" or "profile-save") &&
+        if ((command is "profile-select" or "profile-rename" or "profile-save" or "profile-agent-preview") &&
             (model is null || intent.LoadedProfiles != model.Id || _loadedProfiles != model.Id || profile is null || _generating || HasActiveInferenceOperation))
             throw new InvalidOperationException("Read the current model's profiles before applying a profile change.");
         string modelPath() => $"models/{Esc(model?.Id)}";
@@ -195,6 +195,12 @@ internal sealed partial class HomeDulchePanel
             case "cancel":
             case "resume":
                 await _client.PostAsync($"catalog/jobs/{Esc(job)}/{command}", new { }, token);
+                break;
+            case "profile-agent-preview":
+                // Read-only apply preview (s4.C.b.i.12): the service derives the confirmed
+                // plan from current observations; nothing is saved or loaded by previewing.
+                var preview = await _client.GetAsync($"{modelPath()}/profiles/{Esc(profile)}/agent-preview", token);
+                Text("agent-preview-status", DescribeAgentConcurrencyPreview(preview));
                 break;
             case "profile-select":
             case "profile-rename":
@@ -520,6 +526,24 @@ internal sealed partial class HomeDulchePanel
     /// removes any concurrency keys (legacy single worker). Partial input is refused with an
     /// actionable message instead of silently dropping values; nothing is saved on error because
     /// the caller throws before posting.</summary>
+    private static string DescribeAgentConcurrencyPreview(JsonNode? preview)
+    {
+        if (preview is null) return "Agent concurrency preview unavailable: the service returned no preview.";
+        var reason = Value(preview, "reason");
+        var requested = preview["requested"] as JsonObject;
+        if (requested is null)
+            return "Preview: " + (reason.Length > 0 ? reason : "no agent-concurrency policy to preview.");
+        var admitted = preview["admitted"] is JsonValue flag && flag.TryGetValue<bool>(out var ok) && ok;
+        var slots = Value(preview, "confirmed_slots");
+        var guaranteed = Value(preview, "guaranteed_context_tokens_per_worker");
+        var limiting = Value(preview, "limiting_factor");
+        var mode = Value(requested, "mode");
+        var maximum = Value(requested, "maximum_workers");
+        return admitted
+            ? $"Preview (requested mode {mode}, maximum {maximum} workers): confirmed {slots} slot(s) at {guaranteed} guaranteed tokens per worker, limited by {limiting}. {reason}"
+            : $"Preview refused (requested mode {mode}, maximum {maximum} workers): {reason} Nothing was saved or loaded, and the context floor will not be shrunk.";
+    }
+
     private static void ApplyAgentConcurrencySettings(JsonObject props, CommandIntent intent)
     {
         var mode = intent.Text("profile-agent-mode")?.Trim().ToLowerInvariant() ?? "";

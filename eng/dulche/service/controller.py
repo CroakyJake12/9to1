@@ -421,6 +421,43 @@ class Controller:
             policy, devices, merged.get("agent_kv_bytes_per_token"),
             backend_slot_cap=self._capacity_ceiling(mid, row))
 
+    def preview_agent_concurrency(self, mid, profile):
+        """Read-only apply preview (s4.C.b.i.12): requested policy vs the confirmed plan the
+        planner would admit right now from current observations. Never mutates state and
+        never loads a model; a refusal is reported, not raised, so the editor can show the
+        reason before the owner saves/applies anything."""
+        entries = {entry["id"]: entry for entry in self.profiles(mid)}
+        if profile not in entries:
+            raise Fault(404, "Unknown performance profile")
+        settings = {} if profile == "current" else entries[profile]["settings"]
+        try:
+            plan = self._agent_concurrency_plan(mid, settings)
+        except Fault as exc:
+            return {
+                "profile_id": profile,
+                "requested": None,
+                "admitted": False,
+                "confirmed_slots": 0,
+                "guaranteed_context_tokens_per_worker": 0,
+                "limiting_factor": "policy-validation",
+                "reason": str(exc),
+                "admitted_device_ids": [],
+                "kv_budget_bytes": 0,
+            }
+        if plan is None:
+            return {
+                "profile_id": profile,
+                "requested": None,
+                "admitted": True,
+                "confirmed_slots": None,
+                "guaranteed_context_tokens_per_worker": None,
+                "limiting_factor": "legacy",
+                "reason": "No agent-concurrency policy in this profile; legacy capacity applies unchanged.",
+                "admitted_device_ids": [],
+                "kv_budget_bytes": 0,
+            }
+        return {"profile_id": profile, **plan}
+
     def capacity(self, mid):
         row = self.cache.get(mid, {})
         legacy = max(1, min(self._capacity_ceiling(mid, row),

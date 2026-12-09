@@ -182,7 +182,7 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
             (ReportedContext(data) is { } context ? $"\nConfigured context: {context:N0} tokens. Full-context capacity requires a separate measured run." : "\nConfigured context not reported."));
         Text("recovery", DescribeRecovery(data));
         var profileAvailable = _connected && !_operating && !_generating && !_runStopUnconfirmed && !HasActiveInferenceOperation && Model is not null && _loadedProfiles == Model.Id;
-        foreach (var action in new[] { "profile-select", "profile-save", "profile-rename" })
+        foreach (var action in new[] { "profile-select", "profile-save", "profile-rename", "profile-agent-preview" })
             State(_controls[action], "IsEnabled", profileAvailable && Select("profiles").SelectedItem is Item);
         foreach (var control in new[] { "profiles", "profile-settings", "profile-device", "profile-context", "profile-name", "profile-agent-mode", "profile-agent-maximum", "profile-agent-minimum-workers", "profile-agent-minimum-context", "profile-agent-context", "profile-requests-per-endpoint" })
             State(_controls[control], "IsEnabled", profileAvailable);

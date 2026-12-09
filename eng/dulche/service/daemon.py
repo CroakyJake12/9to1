@@ -415,6 +415,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"items": ctx.profiles(route[1])})
                 if not get and len(route) == 3:
                     return self.send_json(201, ctx.edit_profile(route[1], body))
+                if get and len(route) == 5 and route[4] == "agent-preview":
+                    return self.send_json(
+                        200, ctx.preview_agent_concurrency(route[1], route[3])
+                    )
                 if not get and len(route) == 5 and route[4] in ("select", "rename"):
                     return self.send_json(
                         200, ctx.edit_profile(route[1], body, route[3], route[4])

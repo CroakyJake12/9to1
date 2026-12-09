@@ -127,6 +127,35 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.assertNotIn("agent_concurrency_confirmed", self.ctx._prefs("q"))
         self.assertEqual(8, self.ctx.capacity("q"))
 
+    def test_preview_shows_requested_vs_confirmed_without_loading(self):
+        self.observe_gpu(32)
+        profile = self.save_profile(dynamic_settings(
+            agent_maximum_workers=4, agent_minimum_workers=2,
+            agent_minimum_context_tokens=4096, agent_kv_bytes_per_token=4096,
+            requests_per_endpoint=3), name="preview-feasible")
+        preview = self.ctx.preview_agent_concurrency("q", profile)
+        self.assertTrue(preview["admitted"])
+        self.assertEqual(3, preview["confirmed_slots"])
+        self.assertEqual(4096, preview["guaranteed_context_tokens_per_worker"])
+        self.assertEqual("dynamic", preview["requested"]["mode"])
+        self.assertEqual(4, preview["requested"]["maximum_workers"])
+        self.assertFalse(self.eng.loaded)  # preview never loads
+
+    def test_preview_reports_impossible_floor_refusal_without_loading(self):
+        self.observe_gpu(8)
+        profile = self.save_profile(dynamic_settings(), name="preview-impossible")
+        preview = self.ctx.preview_agent_concurrency("q", profile)
+        self.assertFalse(preview["admitted"])
+        self.assertEqual(0, preview["confirmed_slots"])
+        self.assertIn("refusing instead of shrinking", preview["reason"])
+        self.assertFalse(self.eng.loaded)
+
+    def test_preview_legacy_profile_reports_no_policy(self):
+        preview = self.ctx.preview_agent_concurrency("q", "current")
+        self.assertIsNone(preview["requested"])
+        self.assertEqual("legacy", preview["limiting_factor"])
+        self.assertIn("legacy capacity", preview["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,16 +164,21 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   fails closed. Legacy profiles without policy keys are untouched. Remaining:
   Basalt has no engine spec in the Python service, and device observations are
   the poll cache (≤ poll interval old), not a fresh probe at load.
-- **Collaborative UI/persistence**: `ChatSessionService.SendCollaborativeAsync`
-  now consumes the coordinator on the canonical chat path (see above), but no
-  Spaces/Assistants screen calls it yet; Teams roster editing, leader absence,
-  relevance classification heuristics, tool execution inside collaborative
-  turns, and procedure-graph supervisor wiring (s4.C.a.ii.6.e/f) remain future
-  integration work. Atlas V7.7.2 was not available to design against.
+- **Collaborative UI/persistence**: the Spaces surface now calls the
+  collaborative path (see above: toolbar "Send to team" -> page dispatch ->
+  controller -> backend admission -> executor -> `SendCollaborativeAsync`).
+  Remaining: no production roster factory/store feeds `ChatSpacePage` yet
+  (Teams roster editing, leader absence), relevance classification heuristics,
+  tool execution inside collaborative turns, and procedure-graph supervisor
+  wiring (s4.C.a.ii.6.e/f) remain future integration work. Atlas V7.7.2 was
+  not available to design against.
 - **Profile apply/preview/recovery (s4.C.b.i.4–6, s4.C.b.i.12 full flow)**:
-  the CUI fields persist requested values through the existing profile save;
-  per-session application state, preview/drain UX and confirmed-allocation
-  readback in Model Hub remain to be built on this policy layer.
+  the CUI fields persist requested values through the existing profile save,
+  and the read-only preview now shipped (`Preview agent concurrency` button ->
+  `GET .../agent-preview` -> Python `preview_agent_concurrency`, requested vs
+  confirmed with limiting factor, never loads or saves) covers the preview
+  half. Remaining: per-session application state, drain/apply transactions
+  and confirmed-allocation readback in the full Model Hub flow.
 
 ## Next steps (approved checkpoint)
 
@@ -184,8 +189,9 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
    Basalt preference activate in the live managed runtime.
 3. Run `eng/dulche/basalt-benchmark` Strata-vs-Basalt comparisons; promote via
    measured calibration profiles only, with rollback.
-4. Wire a Spaces/Assistants screen onto `ChatSessionService.SendCollaborativeAsync`
-   and the Python swarm admission path; add Model Hub application-state flow.
+4. Feed the ChatSpacePage roster factory from a persistent Teams store, add
+   Model Hub per-session application-state flow, and wire the procedure-graph
+   supervisor (s4.C.a.ii.6.e/f) onto collaborative turns.
 
 
 ## Follow-up verification (wiring pass)
@@ -210,3 +216,18 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   `capacity()`, and switching to a legacy profile clears the confirmed plan.
 - `test_agent_concurrency`: **6 passed**. Existing `test_controller_transition_admission`
   + `test_inference_management`: **41 passed**, no regressions.
+
+## Follow-up verification (Spaces collaborative surface + preview)
+
+- `HavenOS.Spaces.Tests` filtered `Collaborative`: **26 passed** — controller
+  directed turn forwards the trimmed draft/model/direction and refreshes
+  attributed messages; foreign-conversation turn refused before the backend
+  with draft retained; backend admission refuses mismatched conversation,
+  stale branch and safety lock (`chat.collaborative-send`) before the executor.
+- `Haven.Desktop` build (net10.0): **succeeded** with page dispatch, executor
+  and preview wiring.
+- `Haven.Desktop.Tests` filtered `HomeDulche`: **70 passed** (panel/drafts/
+  preview button construction intact).
+- Python `test_agent_concurrency` + `test_agent_concurrency_admission`:
+  **12 passed** — including preview requested-vs-confirmed, impossible-floor
+  refusal reported without loading, and legacy-profile preview.
