@@ -33,7 +33,7 @@ public sealed partial class DurableDriveProvider
                 token.ThrowIfCancellationRequested();
                 DemandExactOriginalDeveloperFolder(held.Snapshot, planned, expected);
             }, originalScope);
-            var product = new OriginalFolderBindingPin(this, held, originalTask, originalResult, expected.ItemId,
+            var product = new OriginalFolderBindingPin(this, held, planned.StoreId, originalTask, originalResult, expected.ItemId,
                 expected.ResultRevisionId!.Value, originalScope, retainOriginalTask);
             raw = null;
             return product;
@@ -56,17 +56,18 @@ public sealed partial class DurableDriveProvider
         private readonly VersionedJsonStateStore<State>.ExistingReadLease _raw;
         private readonly Task<FilesResult<FilesOperation>> _task;
         private readonly FilesResult<FilesOperation> _outcome;
+        private readonly Guid _storeId;
         private readonly HostedItemId _folder;
         private readonly FilesRevisionId _revision;
         private readonly Action<Action> _scope;
         private readonly Action<Task> _retain;
         private Task? _close;
 
-        internal OriginalFolderBindingPin(DurableDriveProvider owner, VersionedJsonStateStore<State>.ExistingReadLease raw,
+        internal OriginalFolderBindingPin(DurableDriveProvider owner, VersionedJsonStateStore<State>.ExistingReadLease raw, Guid storeId,
             Task<FilesResult<FilesOperation>> task, FilesResult<FilesOperation> outcome, HostedItemId folder,
             FilesRevisionId revision, Action<Action> scope, Action<Task> retain)
-            => (_owner, _raw, _task, _outcome, _folder, _revision, _scope, _retain)
-                = (owner, raw, task, outcome, folder, revision, scope, retain);
+            => (_owner, _raw, _storeId, _task, _outcome, _folder, _revision, _scope, _retain)
+                = (owner, raw, storeId, task, outcome, folder, revision, scope, retain);
 
         public bool IsHeldFor(DurableDriveProvider originalOwner, Task<FilesResult<FilesOperation>> originalTask,
             FilesResult<FilesOperation> originalOutcome, HostedItemId originalFolder, FilesRevisionId originalRevision)
@@ -75,6 +76,11 @@ public sealed partial class DurableDriveProvider
                 ReferenceEquals(_task, originalTask) && ReferenceEquals(_outcome, originalOutcome) &&
                 _folder == originalFolder && _revision == originalRevision;
         }
+
+        internal bool IsHeldForStore(DurableDriveProvider owner, Guid storeId, FilesOperationId folderOperation,
+            HostedItemId folder, FilesRevisionId revision) =>
+            storeId == _storeId && _outcome.Value?.Id == folderOperation &&
+            IsHeldFor(owner, _task, _outcome, folder, revision);
 
         public ValueTask DisposeAsync()
         {

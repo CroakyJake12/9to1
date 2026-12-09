@@ -9,7 +9,11 @@ public sealed record FilesWorkspaceDirectoryBinding(Guid AccountId, HostedItemId
 /// </summary>
 public sealed partial class FilesWorkspaceDirectoryResolver
 {
-    public sealed record BindingState(IReadOnlyList<FilesWorkspaceDirectoryBinding> Bindings);
+    public sealed record BindingState(IReadOnlyList<FilesWorkspaceDirectoryBinding> Bindings)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<RootOnlyStagedDirectoryBinding>? RootOnlyStagedBindings { get; init; }
+    }
     private readonly VersionedJsonStateStore<BindingState> _store;
     private readonly Func<Guid, IFilesProvider?> _providers;
     private readonly Func<Guid, IFilesProvider?>? _profileProviders;
@@ -57,10 +61,10 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         var conflict = false;
         await _store.UpdateAsync(state =>
         {
-            if (state.Bindings.Any(item => (item.AccountId != authenticatedAccountId || item.ProfileId != profileId) &&
+            if (ConflictsWithStagedRoot(state, canonicalFolderId, owningAppId, directory) || state.Bindings.Any(item => (item.AccountId != authenticatedAccountId || item.ProfileId != profileId) &&
                 string.Equals(item.DirectoryPath, directory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
             { conflict = true; return state; }
-            return new([.. state.Bindings.Where(item => item.AccountId != authenticatedAccountId || item.ProfileId != profileId || item.OwningAppId != owningAppId), binding]);
+            return state with { Bindings = [.. state.Bindings.Where(item => item.AccountId != authenticatedAccountId || item.ProfileId != profileId || item.OwningAppId != owningAppId), binding] };
         }, cancellationToken).ConfigureAwait(false);
         if (conflict) return Failure<FilesWorkspaceDirectoryBinding>(FilesErrorCode.PermissionDenied, "A materialised directory is already bound to another account or local profile authority.", principalId);
         return FilesResult<FilesWorkspaceDirectoryBinding>.Success(binding);

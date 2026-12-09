@@ -38,11 +38,11 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         await Observe(() => _store.UpdateAsync(state =>
         {
             // No substitute app/folder/path binding and no silent replay of a recorded setup step.
-            if (state.Bindings.Any(value => value.OwningAppId == app || value.FolderId == originalFolderId ||
+            if (ConflictsWithStagedRoot(state, originalFolderId, app, directory) || state.Bindings.Any(value => value.OwningAppId == app || value.FolderId == originalFolderId ||
                 string.Equals(Path.GetFullPath(value.DirectoryPath), directory,
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
                 throw new IOException("This original app/folder/path is already registered; inspect its retained outcome without repeating setup.");
-            return new BindingState([.. state.Bindings, binding]);
+            return state with { Bindings = [.. state.Bindings, binding] };
         }, ValidateFinal, cancellationToken)).ConfigureAwait(false);
         return FilesResult<FilesWorkspaceDirectoryBinding>.Success(binding);
 

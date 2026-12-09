@@ -25,7 +25,8 @@ public sealed partial class FilesWorkspaceDirectoryResolver
             var app = "dev.project." + projectId.ToString("N");
             if (!ReferenceEquals(_profileProviders?.Invoke(originalProfile), provider))
                 throw new UnauthorizedAccessException("The configured Files registration provider changed.");
-            if (state.Bindings.Any(binding => binding.OwningAppId == app || binding.FolderId.Value == projectFolderId ||
+            if (ConflictsWithStagedRoot(state, new HostedItemId(projectFolderId), app, actualRoot) ||
+                state.Bindings.Any(binding => binding.OwningAppId == app || binding.FolderId.Value == projectFolderId ||
                 StringComparer.Ordinal.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(binding.DirectoryPath)), actualRoot)))
                 throw new UnauthorizedAccessException("The existing project root, folder or project is already registered.");
         }, originalScope);

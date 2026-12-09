@@ -8,6 +8,7 @@ internal static class Program
 		{
 			await FilesDomainContractTests.RunAllAsync().ConfigureAwait(false);
 			await OriginalExistingStateStoreTests.RunAllAsync().ConfigureAwait(false);
+            await OriginalRootBindingStageTests.RunAllAsync().ConfigureAwait(false);
             await OriginalAttachmentStateReadTests.RunAllAsync().ConfigureAwait(false);
             await OriginalArtifactSnapshotTests.RunAllAsync().ConfigureAwait(false);
             await OriginalArtifactDirectoryTests.RunAllAsync().ConfigureAwait(false);
