@@ -14,7 +14,8 @@ public sealed record HomeGamesHudAttachmentIntent(Guid OperationId, Guid FilesSt
     string RegisteredProjectRevision, string PhysicalRootBindingSha256, string HudAsset, string HudSha256,
     string CompiledRegistration, string ManagedAssemblySha256, string ManagedBuildReceiptSha256,
     string PackageSha256, string PackageSignerPublicKeySha256, string PackageSignatureSha256,
-    DateTimeOffset ExpiresAtUtc, ImmutableArray<GamesHudRecoveryFileEffect> Effects)
+    DateTimeOffset ExpiresAtUtc, ImmutableArray<GamesHudRecoveryFileEffect> Effects,
+    string? RootActionScript = null, string? RootActionScriptSha256 = null)
 {
     public const string HomeAction = "games.hud.attach";
     public const string RequiredResourceKind = "games.hud-attachment";
@@ -253,6 +254,9 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
             || intent.CompiledRegistration is not { Length: > 0 and <= 64 }
             || !intent.CompiledRegistration.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
             || intent.ExpiresAtUtc == default || !AssetPath(intent.HudAsset)
+            || (intent.RootActionScript is null) != (intent.RootActionScriptSha256 is null)
+            || intent.RootActionScript is { } script && (script.Length > 200 || !script.EndsWith(".cs", StringComparison.Ordinal)
+                || GodotDiagnostics.SafeProjectRelativePath(script) != script || !IsSha(intent.RootActionScriptSha256))
             || !new[] { intent.PhysicalRootBindingSha256, intent.HudSha256, intent.ManagedAssemblySha256,
                 intent.ManagedBuildReceiptSha256, intent.PackageSha256, intent.PackageSignerPublicKeySha256,
                 intent.PackageSignatureSha256 }.All(IsSha) || intent.Effects.IsDefault || intent.Effects.Length != 4)

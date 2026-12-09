@@ -96,6 +96,15 @@ public sealed class HomeGamesHudAttachmentActionPolicySource : IHomeActionPolicy
                 RequiresPerActionApproval: true) : null;
 }
 
+/// <summary>In-process observation of the actual terminal Home journal. It is
+/// not a path selection or engine launch grant; the original Files owner must
+/// independently match its currently registered native root and exact inputs.</summary>
+public sealed class HomeCompletedGamesHudReview
+{
+    internal HomeCompletedGamesHudReview(HomeGamesHudAttachmentCheckpoint checkpoint) => Checkpoint = checkpoint;
+    public HomeGamesHudAttachmentCheckpoint Checkpoint { get; }
+}
+
 public sealed partial class HomeResourceOperationBroker
 {
     /// <summary>Submit only an already individually claimed exact original
@@ -107,6 +116,16 @@ public sealed partial class HomeResourceOperationBroker
         IOriginalCanonicalWriteContext context, HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts,
         CancellationToken token) => new HomeGamesHudAttachmentJournal(store, profiles, this, permissions, TimeProvider.System)
             .PublishOriginalOnceAsync(actor, capability, context, intent, exactTexts, token);
+
+    public async Task<HomeCompletedGamesHudReview> ReadCompletedGamesHudForPlayAsync(FileHomeCoreStateStore store,
+        HomeLocalProfileIdentity profiles, AuthenticatedResourceActor actor, Guid operationId, CancellationToken token)
+    {
+        var checkpoint = await ReadReviewedGamesHudAsync(store, profiles, actor, operationId, token).ConfigureAwait(false);
+        if (checkpoint is not { Cursor.Terminal: true, ArmedEffect: null } || checkpoint.Receipts.Length != 4
+            || checkpoint.Intent.RootActionScript is null || checkpoint.Intent.RootActionScriptSha256 is null)
+            throw new UnauthorizedAccessException("This HUD setup did not complete. Open its original review before Play.");
+        return new(checkpoint);
+    }
 
     public Task<HomeGamesHudAttachmentCheckpoint?> ReadReviewedGamesHudAsync(FileHomeCoreStateStore store,
         HomeLocalProfileIdentity profiles, AuthenticatedResourceActor actor, Guid operationId, CancellationToken token)

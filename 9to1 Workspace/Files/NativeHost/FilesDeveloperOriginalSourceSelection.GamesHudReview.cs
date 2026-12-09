@@ -9,6 +9,29 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
 {
     private GamesHudWriteScopeResolver? _hudWriteScopeResolver;
 
+    /// <summary>Join a terminal Home observation to the SAME genuine configured
+    /// Files registration and native directory. This reads no project bytes
+    /// and issues no separate read, edit or engine permission.</summary>
+    public Task DemandOriginalCompletedGamesHudProjectAsync(IDeveloperProjectOriginalReadSelection value,
+        AuthenticatedResourceActor actor, HomeCompletedGamesHudReview completed, string root, CancellationToken token)
+        => Start(async sources =>
+        {
+            ArgumentNullException.ThrowIfNull(completed);
+            var selection = Require(value);
+            var intent = completed.Checkpoint.Intent;
+            if (completed.Checkpoint.OriginalActor.ActorId != actor.ActorId
+                || completed.Checkpoint.OriginalActor.ProfileId != actor.ProfileId
+                || selection.Registered is not { } registered || !HasOriginalRegisteredReadTrustIdentity(selection, registered)
+                || selection.Workspace.Configuration.StoreId != intent.FilesStoreId || registered.ProjectId != intent.ProjectId
+                || registered.ProjectRevision.ToString(CultureInfo.InvariantCulture) != intent.RegisteredProjectRevision
+                || !string.Equals(selection.Scope.Revision, intent.PhysicalRootBindingSha256, StringComparison.OrdinalIgnoreCase)
+                || root != registered.RegisteredProjectRoot || root != selection.Root.OriginalProjectRoot)
+                throw new UnauthorizedAccessException("The saved HUD setup belongs to a different registered game or native project folder.");
+            await RevalidateBody(selection, actor, sources, token).ConfigureAwait(false);
+            return true;
+        });
+
+
     /// <summary>Creates the sole exact Games HUD review resolver for this registered
     /// Files source. Composition is explicit; this does not register an app action,
     /// make a read into a write, claim Home approval, or publish a project file.</summary>

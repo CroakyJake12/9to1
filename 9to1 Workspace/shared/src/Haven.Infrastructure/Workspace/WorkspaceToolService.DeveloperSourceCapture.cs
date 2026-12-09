@@ -843,8 +843,9 @@ public sealed partial class WorkspaceToolService
                     .ReadHudRootScript();
                 var heldScript = capture.Held.SingleOrDefault(file => file.RelativePath == rootScript);
                 var scriptDigest = capture.OriginalFiles.SingleOrDefault(file => file.RelativePath == rootScript)?.ContentSha256;
-                if (heldScript is null || scriptDigest is null)
-                    throw new UnauthorizedAccessException("The actual same-root C# action source must be retained from the original review.");
+                if (heldScript is null || scriptDigest is null || rootScript != intent.RootActionScript
+                    || scriptDigest != intent.RootActionScriptSha256)
+                    throw new UnauthorizedAccessException("The actual same-root C# action source must be retained by the individual HUD review.");
                 var currentScript = Read(_root!, rootScript, rootScript,
                     capture.OriginalExistingProjectRoot, 65536, absentAllowed: false);
                 if (currentScript.Identity is not { } scriptIdentity || !heldScript.Identity.SameReadVersion(scriptIdentity)
