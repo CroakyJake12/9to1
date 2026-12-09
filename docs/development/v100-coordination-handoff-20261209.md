@@ -9,9 +9,12 @@ exception was used or is requested.
 ## Verified live state at handoff (this lane, read-only)
 
 - PCI `0000:05:00.0` Tesla V100-PCIE-16GB is bound to `vfio-pci`.
-- QEMU lab VM `nvdriver-lab` is running (PID 597127 at assignment; still the
-  same VM at verification) with the V100 passed through. This lane did not
-  interact with it.
+- QEMU lab VM `nvdriver-lab` was running (PID 597127) at assignment and at
+  this lane's early verification, with the V100 passed through. At the
+  lane's final check (later same evening) no QEMU process was present; the
+  V100 remained bound to `vfio-pci` and the monitor remained active. This
+  lane did not interact with, signal or stop the VM at any point — the
+  change of state is recorded for the owner to attribute, not claimed.
 - User monitor `9to1-v100-native-monitor` is running and reporting
   "native sensor unavailable; no compute admitted".
 - Lab qualification record (`~/.local/state/9to1-nvdriver-lab/QUALIFICATION.md`,
