@@ -56,7 +56,7 @@ internal sealed class GamesInstalledHudReleaseEvidence
         return new(package, Sha(appDistributionPublicKey), Sha(releaseSignature));
     }
 
-    private static byte[] SignatureMessage(string package) => Encoding.ASCII.GetBytes(
+    internal static byte[] SignatureMessage(string package) => Encoding.ASCII.GetBytes(
         "9to1.games.hud.installed-runtime.v1\nlinux-x64\nnet10.0\n" +
         $"package={package}\nclosure={ClosureSha}\nruntime-manifest={RuntimeManifestSha}\n" +
         $"runtime-source={RuntimeSource}\n" +
