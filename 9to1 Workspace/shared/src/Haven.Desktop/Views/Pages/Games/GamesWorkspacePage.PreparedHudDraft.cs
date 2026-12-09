@@ -73,7 +73,7 @@ internal sealed partial class GamesWorkspacePage
             || !GamesSavedHudPlayDeclaration.HasCanonicalOptIn(draft)) return;
         var review = _appliedHudReview;
         if (review is null || !ReferenceEquals(_source, saved) || !ReferenceEquals(review.Scene, saved)
-            || Project().Root != review.Capture.ProjectRoot || _source.RelativePath != review.Capture.ScenePath)
+            || Project().Root != review.Capture.ProjectRoot || saved.RelativePath != review.Capture.ScenePath)
             throw new InvalidDataException("Review this saved HUD attachment again before saving the scene.");
         var proposed = GodotSceneDocument.Parse(Project().Root, saved.RelativePath, draft).ReadCanonicalSavedHud();
         var reviewed = GodotSceneDocument.Parse(Project().Root, saved.RelativePath, review.Capture.Draft).ReadCanonicalSavedHud();
