@@ -44,3 +44,18 @@ public interface IDeveloperExactFileChunkSource
     Task<byte[]> ReadOriginalExactFileChunkAsync(DeveloperExactFileReadBinding binding,
         IDeveloperProjectOriginalReadAdmission contentAdmission, long offset, int length, CancellationToken token);
 }
+
+public sealed record DeveloperLargeSourceSectionEdit(long Offset, string OriginalSection, string ReplacementSection);
+
+/// <summary>A review of one precise range in the same retained original file.
+/// A caller-created record or hash is not a native witness or permission.</summary>
+public sealed record DeveloperLargeSourceSectionReview(long OriginalBytes, long ReplacementBytes, string OriginalSha256,
+    string ReplacementSha256, DeveloperLargeSourceSectionEdit Edit);
+
+public interface IDeveloperLargeSourceSectionReviewSource
+{
+    Task<DeveloperLargeSourceSectionReview> PrepareOriginalLargeSourceReviewAsync(DeveloperExactFileReadBinding exact,
+        IDeveloperProjectOriginalReadAdmission exactContentRead, DeveloperLargeSourceSectionEdit edit, CancellationToken token);
+    bool IsIssuedOriginalLargeSourceReview(DeveloperExactFileReadBinding exact,
+        IDeveloperProjectOriginalReadAdmission exactContentRead, DeveloperLargeSourceSectionReview review);
+}

@@ -42,6 +42,19 @@ public sealed partial class WorkspaceToolService
                     throw new IOException("The selected file changed during its content read.");
                 return output;
             }
+            internal Stream OpenOriginalLargeSourceStream(DeveloperCaptureSource source, IDeveloperProjectOriginalReadAdmission content)
+            {
+                if (!HasOriginalVersion()) throw new IOException("The original selected file changed before review.");
+                var opened = OpenLinuxAt(root.Physical.Project, relativePath, LinuxCloseOnExec | LinuxNonBlocking);
+                try
+                {
+                    DemandLinuxDescriptorPath(opened, full);
+                    if (!version.SameReadVersion(ReadLinuxIdentity(opened)))
+                        throw new IOException("The descriptor no longer points to the same reviewed file version.");
+                    return new ExactLargeContentStream(source, this, content, opened);
+                }
+                catch { opened.Dispose(); throw; }
+            }
             public void Retire() => metadata.Dispose();
         }
 
