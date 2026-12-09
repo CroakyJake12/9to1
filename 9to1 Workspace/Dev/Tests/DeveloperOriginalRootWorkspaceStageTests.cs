@@ -90,6 +90,26 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             { OriginalOutcomeDigest = Convert.ToHexString(SHA256.HashData(alternateBytes)).ToLowerInvariant() };
             var alternateDone = done with { Observations = done.Observations.SetItem(3, alternateReceipt) };
             Assert.Throws<InvalidDataException>(() => store.EncodeOriginalRootWorkspaceForActivation(alternateDone, alternateBytes));
+            var reader = new ControlledPublication();
+            var cold = new FileDeveloperWorkspaceStore(directory, () => reader);
+            Assert.False((await cold.GetAsync(intent.WorkspaceId, token)).Succeeded);
+            Assert.Empty((await cold.ListAsync(token)).Value!);
+            var marker = new DeveloperRootPublication(intent.SetupId, intent.WorkspaceId, intent.ProjectId, intent.RootId,
+                profile, intent.OriginalFilesStoreId, intent.ProjectFolderId, root, nativeHash, intent.Digest(),
+                done.Observations[2].OriginalOutcomeDigest!, stage.DocumentSha256,
+                Convert.ToHexString(SHA256.HashData(active)).ToLowerInvariant());
+            reader.Marker = marker with { OrdinaryWorkspaceSha256 = nativeHash };
+            Assert.False((await cold.GetAsync(intent.WorkspaceId, token)).Succeeded);
+            reader.Marker = marker;
+            var reopened = (await cold.GetAsync(intent.WorkspaceId, token)).Value!;
+            Assert.Equal(intent.WorkspaceId, reopened.WorkspaceId);
+            Assert.Equal(intent.ProjectId, Assert.Single(reopened.Projects).ProjectId);
+            Assert.Equal(root, Assert.Single(reopened.Roots).Location);
+            Assert.Equal(intent.WorkspaceId, Assert.Single((await cold.ListAsync(token)).Value!).WorkspaceId);
+            reader.Marker = null;
+            Assert.False((await cold.GetAsync(intent.WorkspaceId, token)).Succeeded);
+            Assert.Empty((await cold.ListAsync(token)).Value!);
+
 
             Assert.False((await store.GetAsync(intent.WorkspaceId, token)).Succeeded);
             Assert.Empty((await store.ListAsync(token)).Value!);
@@ -101,5 +121,13 @@ public sealed class DeveloperOriginalRootWorkspaceStageTests
             Assert.Empty(Directory.GetFileSystemEntries(root));
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+    private sealed class ControlledPublication : IDeveloperRootPublicationReader
+    {
+        internal DeveloperRootPublication? Marker { get; set; }
+        public Task<DeveloperRootPublication?> ReadWorkspacePublicationAsync(Guid workspaceId, CancellationToken token)
+            => Task.FromResult(Marker?.WorkspaceId == workspaceId ? Marker : null);
+        public Task<DeveloperRootPublication?> ReadProjectPublicationAsync(Guid projectId, CancellationToken token)
+            => Task.FromResult(Marker?.ProjectId == projectId ? Marker : null);
     }
 }

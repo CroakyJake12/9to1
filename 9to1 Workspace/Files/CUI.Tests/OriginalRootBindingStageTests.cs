@@ -1,3 +1,7 @@
+using Haven.Application;
+using System.Security.Cryptography;
+using System.Text.Json;
+
 namespace HavenOS.Files.CUI.Tests;
 
 internal static class OriginalRootBindingStageTests
@@ -67,6 +71,23 @@ internal static class OriginalRootBindingStageTests
                 () => throw new InvalidOperationException("The mapping owner must not initialize an existing envelope.")).ReadExistingAsync(token);
             Check.Equal(row, persisted.RootOnlyStagedBindings!.Single());
             Check.Equal("ordinary-control", persisted.Bindings.Single().OwningAppId);
+            var disposition = new ControlledPublication();
+            var cold = new FilesWorkspaceDirectoryResolver(maps, _ => null, id => id == profile ? drive : null,
+                () => disposition, store);
+            var appId = "dev.project." + row.ProjectId.ToString("N");
+            Check.False((await cold.ResolveProfileAsync(profile, appId, token)).IsSuccess);
+            Check.False((await cold.ResolveFolderAsync(Guid.Empty, profile, row.Folder, token)).IsSuccess);
+            var marker = new DeveloperRootPublication(row.SetupId, Guid.NewGuid(), row.ProjectId, Guid.NewGuid(), row.ProfileId,
+                store, row.Folder.Value, row.CanonicalRoot, row.NativeRootSha256, new string('a', 64),
+                Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(row))).ToLowerInvariant(),
+                new string('c', 64), new string('d', 64));
+            disposition.Marker = marker with { FilesStoreId = Guid.NewGuid() };
+            Check.False((await cold.ResolveProfileAsync(profile, appId, token)).IsSuccess);
+            disposition.Marker = marker;
+            Check.Equal(root, (await cold.ResolveProfileAsync(profile, appId, token)).Value!.DirectoryPath);
+            Check.Equal(row.Folder, (await cold.ResolveFolderAsync(Guid.Empty, profile, row.Folder, token)).Value!.FolderId);
+            Check.False((await cold.ResolveProfileAsync(Guid.NewGuid(), appId, token)).IsSuccess);
+
             await resolver.CloseAndDrainOriginalRootBindingUpdatesAsync();
 
             FilesOperation NewFolder(HostedItemId? destination, FilesRevisionId? expected)
@@ -77,5 +98,13 @@ internal static class OriginalRootBindingStageTests
             }
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+    private sealed class ControlledPublication : IDeveloperRootPublicationReader
+    {
+        internal DeveloperRootPublication? Marker { get; set; }
+        public Task<DeveloperRootPublication?> ReadWorkspacePublicationAsync(Guid workspaceId, CancellationToken token)
+            => Task.FromResult(Marker?.WorkspaceId == workspaceId ? Marker : null);
+        public Task<DeveloperRootPublication?> ReadProjectPublicationAsync(Guid projectId, CancellationToken token)
+            => Task.FromResult(Marker?.ProjectId == projectId ? Marker : null);
     }
 }
