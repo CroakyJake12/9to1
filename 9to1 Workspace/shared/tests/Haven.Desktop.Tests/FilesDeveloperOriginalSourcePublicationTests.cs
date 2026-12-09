@@ -206,11 +206,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
 
     // Deferred genuine Home resolver only in this isolated fixture. Policy lookup
     // does not broaden any installed Home action or use an injected successful decision.
-    private sealed class RootFolderReviewFixtureResolver : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
+    private sealed class RootFolderReviewFixtureResolver(bool bindsDirectory = false) : IOriginalCanonicalWriteResolver, IHomeActionPolicySource
     {
-        internal HomeDeveloperRootFolderReviewSource? Owner { get; set; }
-        public string ResourceKind => HomeDeveloperRootFolderReviewSource.Kind;
-        public HomePermissionActionPolicy? TryGet(string appId, string actionId) => Owner?.TryGet(appId, actionId);
+        internal IOriginalCanonicalWriteResolver? Owner { get; set; }
+        public string ResourceKind => bindsDirectory ? HomeDeveloperRootBindingReviewSource.Kind : HomeDeveloperRootFolderReviewSource.Kind;
+        public HomePermissionActionPolicy? TryGet(string appId, string actionId) => (Owner as IHomeActionPolicySource)?.TryGet(appId, actionId);
         public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
             ResourceScope scope, CancellationToken token) => Owner?.EvaluateAsync(actor, actionId, scope, token)
                 ?? ValueTask.FromResult(new ResourceAccessDecision(false, "UNAVAILABLE", actor.ActorId,
@@ -225,15 +225,18 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Theory(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, null)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, null)]
     public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration(
-        bool approveFolderStep, bool stopAfterAdmission)
+        bool approveFolderStep, bool stopAfterAdmission, bool? approveDirectoryBinding)
     {
         var deferred = new RootFolderReviewFixtureResolver();
+        var deferredBinding = new RootFolderReviewFixtureResolver(bindsDirectory: true);
         await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true,
-            enableActualProjectSetup: true, rootFolderReview: deferred);
+            enableActualProjectSetup: true, rootFolderReview: deferred, rootBindingReview: deferredBinding);
         var token = rig.Token;
         var directory = Directory.CreateDirectory(Path.Combine(Directory.GetParent(rig.ProjectRoot)!.FullName, "unregistered-project")).FullName;
         for (var index = 0; index < 104; index++)
@@ -385,11 +388,55 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
         else Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Declined>(
             await driver.FinishOriginalAsync(pending, token));
+        if (approveFolderStep && !stopAfterAdmission)
+        {
+            var bindingReview = new HomeDeveloperRootBindingReviewSource(preparator, rig.Home.StateStore, rig.Home.Profiles,
+                rig.Home.Broker, rig.Home.Permissions);
+            deferredBinding.Owner = bindingReview;
+            var bind = await bindingReview.PrepareOriginalAsync(actualAttempt, token);
+            Assert.Equal(ready.Intent.Steps.Single(step => step.Kind == DeveloperProjectSetupStepKind.BindRootOnlyProjectFolder)
+                .StepId.ToString("N"), bind.OriginalScope.Id);
+            Assert.False((await bindingReview.EvaluateAsync(actor, HomeDeveloperRootBindingReviewSource.Action,
+                bind.OriginalScope, token)).Allowed);
+            var bindRequest = await bindingReview.RequestOriginalReviewAsync(bind, token);
+            Assert.Equal(HomePermissionRequestState.PendingApproval, bindRequest.State);
+            var state = (await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests
+                .Single(x => x.RequestId == bindRequest.RequestId);
+            Assert.Equal(HomeDeveloperRootBindingReviewSource.Action, state.Scope.ActionName);
+            Assert.Equal(bind.OriginalScope, Assert.Single(state.Impact.ResourceBinding!.Scopes));
+            Assert.NotEqual(requestId, bindRequest.RequestId);
+            if (approveDirectoryBinding is null)
+            {
+                var rootFolder = new HostedItemId(ready.Intent.ProjectFolderId);
+                var committed = (await workspace.Provider.GetAsync(rootFolder, token)).Value!;
+                var now = DateTimeOffset.UtcNow;
+                var changed = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, rootFolder, null, null,
+                    "Rename", committed.CurrentRevisionId, null, FilesOperationState.Pending, now, now, null, null);
+                Assert.True((await workspace.Provider.MutateAsync(changed, "Later folder name", token)).IsSuccess);
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+                    await bindingReview.EvaluateOriginalWriteAsync(bind, actor, HomeDeveloperRootBindingReviewSource.Action,
+                        bind.OriginalScope, token));
+            }
+            Assert.True((await rig.Home.Permissions.DecideAsync(bindRequest.RequestId,
+                approveDirectoryBinding == true ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
+                cancellationToken: token)).Succeeded);
+            var bindingClaim = await bindingReview.ClaimApprovedReviewAsync(bind, token);
+            if (approveDirectoryBinding == true)
+            {
+                Assert.NotNull(bindingClaim);
+                await bindingClaim.DisposeAsync();
+                Assert.Equal(HomePermissionRequestState.Cancelled,
+                    (await rig.Home.Broker.GetAuthorizationAsync(bindRequest.RequestId, token)).State);
+            }
+            else Assert.Null(bindingClaim);
+            Assert.False((await workspace.Directories.ResolveProfileAsync(Guid.Parse(actor.ProfileId),
+                "dev.project." + ready.Intent.ProjectId.ToString("N"), token)).IsSuccess);
+        }
         var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
         Assert.Equal(approveFolderStep && !stopAfterAdmission, item.IsSuccess);
         if (approveFolderStep && !stopAfterAdmission)
         {
-            Assert.Equal(ready.Intent.ProjectName, item.Value!.Name);
+            Assert.Equal(approveDirectoryBinding is null ? "Later folder name" : ready.Intent.ProjectName, item.Value!.Name);
             Assert.Equal(new HostedItemId(ready.Intent.OriginalDestinationFolderId), item.Value.ParentId);
         }
         var afterDecision = Assert.IsType<DeveloperProjectSetupCheckpoint>(
@@ -2356,7 +2403,8 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
             bool canonicalSavedProject = false, bool registerSavedProject = true, bool bindSavedStore = true,
             string? manualRunCommand = null, bool enableActualProjectSetup = false,
             Func<string, CancellationToken, Task>? presentManualReview = null,
-            RootFolderReviewFixtureResolver? rootFolderReview = null)
+            RootFolderReviewFixtureResolver? rootFolderReview = null,
+            RootFolderReviewFixtureResolver? rootBindingReview = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This fixture requires the genuine Linux Home/Files native owners.");
             if (enableActualProjectSetup && (!canonicalSavedProject || !bindSavedStore))
@@ -2397,6 +2445,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 {
                     resolvers.Add(rootFolderReview);
                     policies.Add(rootFolderReview);
+                }
+                if (rootBindingReview is not null)
+                {
+                    resolvers.Add(rootBindingReview);
+                    policies.Add(rootBindingReview);
                 }
                 rig._registration = CloudflareLocalDomainRegistration.CreateOriginal(
                     new FileHomeCoreStateStore(Path.Combine(homeRoot, "state.json")), new OperatingSystemPrincipalSource(), new Paths(rig._root),

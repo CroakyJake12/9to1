@@ -6,6 +6,10 @@ namespace HavenOS.Home.Core;
 
 public sealed partial class HomeDeveloperProjectSetupJournal
 {
+    internal bool IsBoundToRootOnlyHome(FileHomeCoreStateStore sameStore, HomeLocalProfileIdentity sameProfiles) =>
+        ReferenceEquals(store, sameStore) && ReferenceEquals(_profileAuthority, sameProfiles) &&
+        sameProfiles.IsBoundToStore(sameStore);
+
     private HomeDeveloperRootOnlyRegistrationReview? _rootOnlyReadinessOwner;
     private readonly Dictionary<Guid, RootOnlyReviewPreparation> _rootOnlyReviewPreparations = [];
 
