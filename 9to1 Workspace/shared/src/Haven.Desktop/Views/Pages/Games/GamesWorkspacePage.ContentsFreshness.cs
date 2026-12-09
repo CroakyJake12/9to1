@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Infrastructure.Games;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -72,6 +73,81 @@ internal sealed partial class GamesWorkspacePage
     private bool IsRetainedContents() => _initialized && !_disposed && !_retiring
         && _levelDocument is null && _codeDocument is null && _pictureDocument is null
         && _activeView == "assets";
+
+    private GodotProjectSnapshot? _hudContentsProofProject;
+    private readonly HashSet<string> _verifiedHudContentsArtifacts = new(StringComparer.Ordinal);
+    private long _hudContentsProofVersion;
+
+    private bool IsGeneratedContentsFile(GodotProjectFile file) => IsGeneratedProjectFile(file)
+        || _project is { } project && ReferenceEquals(_hudContentsProofProject, project)
+            && (_observeListingVersion?.Invoke(project.Root) ?? 0) == _hudContentsProofVersion
+            && _verifiedHudContentsArtifacts.Contains(file.RelativePath);
+
+    private void ScheduleHudGeneratedContents(GodotProjectSnapshot project)
+    {
+        var version = _observeListingVersion?.Invoke(project.Root) ?? 0;
+        if (ReferenceEquals(project, _hudContentsProofProject) && _hudContentsProofVersion == version) return;
+        _hudContentsProofProject = project;
+        _hudContentsProofVersion = version;
+        _verifiedHudContentsArtifacts.Clear();
+        var qualify = _qualifyCompletedHud;
+        if (qualify is null || project.Truncated || _disposed || _retiring ||
+            !project.Files.Any(file => file.RelativePath == GamesHudGeneratedContents.RuntimeManifest))
+            return;
+
+        var parents = project.Files.Where(file => GamesHudGeneratedContents.IsPotentialScenePreimage(file.RelativePath))
+            .Select(file => Parent(file.RelativePath)).ToHashSet(StringComparer.Ordinal);
+        // Classification is optional; unusually large ambiguous candidate sets
+        // stay visible. Never scan an arbitrary project or change its listing.
+        var scenes = project.Files.Where(file => file.Kind == GodotFileKind.Scene && file.CanEdit
+            && file.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+            && parents.Contains(Parent(file.RelativePath))).Take(17).ToArray();
+        if (scenes.Length is 0 or > 16) return;
+        var token = _lifetime.Token;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            var verified = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                if (!OwnsSnapshot()) return;
+                await _authorize(token);
+                foreach (var file in scenes)
+                {
+                    if (!OwnsSnapshot()) return;
+                    try
+                    {
+                        var saved = await _workspace.ReadAsync(project.Root, file.RelativePath, token);
+                        if (!GamesSavedHudPlayDeclaration.HasCanonicalOptIn(saved.Text)
+                            || GodotSceneDocument.Parse(project.Root, saved.RelativePath, saved.Text)
+                                .ReadCanonicalSavedHud().SetupOperationId is not { } operation)
+                            continue;
+                        var prefix = Parent(saved.RelativePath);
+                        var scenePreimage = prefix + $".9to1-games-hud-{operation:N}-3";
+                        if (!project.Files.Any(item => item.RelativePath == scenePreimage)) continue;
+                        var completed = await qualify(project.Root, saved, operation, token);
+                        verified.UnionWith(await GamesHudGeneratedContents.ObserveAsync(project.Root, completed, token));
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                        or InvalidDataException or InvalidOperationException or NotSupportedException
+                        or System.ComponentModel.Win32Exception) { }
+                }
+                if (verified.Count == 0 || !OwnsSnapshot()) return;
+                await _authorize(token);
+                if (!OwnsSnapshot()) return;
+                _verifiedHudContentsArtifacts.UnionWith(verified);
+                PresentFiles();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or InvalidOperationException or InvalidDataException) { }
+
+            bool OwnsSnapshot() => !_disposed && !_retiring && !token.IsCancellationRequested
+                && ReferenceEquals(project, _project) && ReferenceEquals(project, _hudContentsProofProject)
+                && _hudContentsProofVersion == version && (_observeListingVersion?.Invoke(project.Root) ?? 0) == version;
+        }, DispatcherPriority.Background);
+
+        static string Parent(string path) => path[..(path.LastIndexOf('/') + 1)];
+    }
 
     private bool HasListingChange(string root) => (_observeListingVersion?.Invoke(root) ?? 0)
         > (_contentsListingVersion is { } listing && string.Equals(listing.Root, root,
