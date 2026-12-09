@@ -95,6 +95,9 @@ public sealed class HomeGamesHudAttachmentJournalTests
         Assert.Equal(9L, terminal.Revision);
         Assert.True(terminal.Cursor.Terminal);
         Assert.Equal(4, terminal.Receipts.Length);
+        Assert.Null(terminal.Receipts[0].PreservedPreimageIdentity);
+        Assert.NotNull(terminal.Receipts[2].PreservedPreimageIdentity);
+        Assert.NotNull(terminal.Receipts[3].PreservedPreimageIdentity);
         Assert.Null(terminal.ArmedEffect);
         Assert.Equal(new[] { 0, 1, 2, 3 }, native.EffectOrder);
         Assert.Equal("old C# project", File.ReadAllText(native.Backup(2)));
@@ -301,7 +304,8 @@ public sealed class HomeGamesHudAttachmentJournalTests
                 if (permit.Effect.BeforeSha256 is null) File.Move(stage, current, overwrite: false);
                 else File.Replace(stage, current, Backup(permit.Index));
                 EffectOrder.Add(permit.Index);
-                return new HomeGamesHudEffectReceipt(permit.Index, permit.Effect.Path, Digest(File.ReadAllText(current)), Sha('c'));
+                return new HomeGamesHudEffectReceipt(permit.Index, permit.Effect.Path, Digest(File.ReadAllText(current)), Sha('c'),
+                    permit.Effect.BeforeSha256 is null ? null : Sha('d'));
             }, token);
             if (permit.Index == FailAfterPhysicalIndex) throw new IOException("Fixture lost the native receipt after the actual file effect.");
             return result;

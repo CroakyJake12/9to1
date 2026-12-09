@@ -792,6 +792,7 @@ public sealed partial class WorkspaceToolService
                             var published = Read(parent, leaf, effect.Path, project, bytes.Length, absentAllowed: false);
                             if (published.Identity is not { } actual || !actual.SameFile(stageIdentity) || published.Observation.Sha256 != digest)
                                 throw new IOException("The published HUD file is not the flushed original stage; hold the journal.");
+                            string? preserved = null;
                             if (beforeIdentity is { } replaced)
                             {
                                 var backup = Read(parent, staging, Path.GetRelativePath(project, Path.Combine(parentPath, staging)),
@@ -799,12 +800,12 @@ public sealed partial class WorkspaceToolService
                                 if (backup.Identity is not { } previous || !previous.SameFile(replaced)
                                     || backup.Observation.Sha256 != effect.BeforeSha256)
                                     throw new IOException("The displaced HUD file differs from the reviewed preimage; preserve both inodes and the armed journal.");
+                                preserved = Fingerprint(previous);
                             }
                             if (!_publishedHud.TryAdd(permit.Index, actual))
                                 throw new IOException("The native effect was already recorded in this exact owner. Preserve the armed journal.");
-                            var identity = JsonSerializer.SerializeToUtf8Bytes(actual);
                             return new HomeGamesHudEffectReceipt(permit.Index, effect.Path, digest,
-                                Convert.ToHexStringLower(SHA256.HashData(identity)));
+                                Fingerprint(actual), preserved);
                         }
                     }, token).ConfigureAwait(false);
                     return receipt;
@@ -815,6 +816,9 @@ public sealed partial class WorkspaceToolService
                             throw new UnauthorizedAccessException("The original HUD transaction's exact durable prefix changed; no new effect was authorised.");
                         DemandCapturedHudInputs(permit.Intent);
                     }
+
+                    static string Fingerprint(LinuxIdentity identity)
+                        => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(identity)));
 
                     static Exception NativeFailure(string step) =>
                         new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), step);

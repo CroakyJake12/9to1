@@ -24,7 +24,8 @@ public interface IHomeGamesHudNativeEffectOwner
         CancellationToken token);
 }
 
-public sealed record HomeGamesHudEffectReceipt(int Index, string Path, string AfterSha256, string NativeIdentity);
+public sealed record HomeGamesHudEffectReceipt(int Index, string Path, string AfterSha256, string NativeIdentity,
+    string? PreservedPreimageIdentity = null);
 
 /// <summary>A single private finite native action under the actual claimed Home
 /// lease. Only the exact native owner retained by the original Files review can
@@ -79,9 +80,12 @@ public sealed class HomeGamesHudEffectPermit
     }
 
     internal static bool ValidReceipt(HomeGamesHudEffectReceipt? result, int index, GamesHudRecoveryFileEffect effect)
-        => result is { NativeIdentity: { Length: 64 } } && result.Index == index && result.Path == effect.Path
-            && result.AfterSha256 == effect.AfterSha256
-            && result.NativeIdentity.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+        => result is not null && result.Index == index && result.Path == effect.Path
+            && result.AfterSha256 == effect.AfterSha256 && ValidIdentity(result.NativeIdentity)
+            && (effect.BeforeSha256 is null ? result.PreservedPreimageIdentity is null : ValidIdentity(result.PreservedPreimageIdentity));
+
+    private static bool ValidIdentity(string? value) => value is { Length: 64 }
+        && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 }
 
 public sealed class HomeGamesHudAttachmentActionPolicySource : IHomeActionPolicySource
