@@ -63,7 +63,7 @@ public sealed class StackVirtualBranchDeltaReviewTests
             Assert.Equal(before, Snapshot(directory));
 
             Assert.Equal(approved, await writer.PublishReviewedOwnedBranchWorkingEditAsync(draft, approved, Owner, Check));
-            Assert.Equal(3, checks); // Admission, actual journal start, actual source publication.
+            Assert.Equal(4, checks); // Admission, journal start, pre-staging, final actual publication.
             var manifest = Path.Combine(directory, JsonFileStackProjectStore.ManifestRelativePath);
             var roots = Path.Combine(directory, JsonFileStackProjectStore.RootsRelativePath);
             Assert.Equal(approved.ProjectedManifestSha256, Hash(await File.ReadAllBytesAsync(manifest)));

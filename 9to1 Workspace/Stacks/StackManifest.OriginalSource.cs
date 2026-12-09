@@ -186,7 +186,14 @@ public sealed partial class JsonFileStackProjectStore
             if (!actual.Roots.AsSpan().SequenceEqual(next.Roots))
                 await PublishOriginalFileAsync(journal, "roots.after.json", RootsPath, next.Roots, cancellationToken).ConfigureAwait(false);
             if (!actual.Manifest.AsSpan().SequenceEqual(next.Manifest))
-                await PublishOriginalFileAsync(journal, "manifest.after.json", ManifestPath, next.Manifest, cancellationToken).ConfigureAwait(false);
+                await PublishOriginalFileAsync(journal, "manifest.after.json", ManifestPath, next.Manifest, cancellationToken,
+                    demandOwnedWrite is null ? null : async commitToken =>
+                    {
+                        await demandOwnedWrite(commitToken).ConfigureAwait(false);
+                        ValidateManagedLayout();
+                        if (!(await ReadOriginalPairAsync(commitToken).ConfigureAwait(false)).Matches(actual))
+                            throw OriginalConflict("The source changed before the approved Stacks branch edit reached publication.");
+                    }).ConfigureAwait(false);
             var observed = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
             if (!observed.Matches(next)) throw OriginalRecovery("The actual publication differs from its retained output. Source recovery is required.");
             await WriteOriginalNewAsync(Path.Combine(journal, "completed.json"), JsonSerializer.SerializeToUtf8Bytes(intent), cancellationToken).ConfigureAwait(false);
@@ -326,12 +333,14 @@ public sealed partial class JsonFileStackProjectStore
         if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures.Count > 1) throw new AggregateException("Stacks retains original file publication and physical close failures.", failures);
     }
-    private async Task PublishOriginalFileAsync(string journal, string leaf, string destination, byte[] bytes, CancellationToken token)
+    private async Task PublishOriginalFileAsync(string journal, string leaf, string destination, byte[] bytes, CancellationToken token,
+        Func<CancellationToken, ValueTask>? demandAtPublication = null)
     {
         var retainedOutput = Path.Combine(journal, leaf);
         await WriteOriginalNewAsync(retainedOutput, bytes, token).ConfigureAwait(false);
         var publication = Path.Combine(journal, leaf + ".publish");
         await WriteOriginalNewAsync(publication, bytes, token).ConfigureAwait(false);
+        if (demandAtPublication is not null) await demandAtPublication(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested(); File.Move(publication, destination, overwrite: true);
     }
     private async Task<T> WithinOriginalFenceAsync<T>(Func<Task<T>> body, CancellationToken token)
