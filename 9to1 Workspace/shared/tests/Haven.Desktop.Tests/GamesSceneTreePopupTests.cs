@@ -94,6 +94,32 @@ public sealed class GamesSceneTreePopupTests
     }
 
     [AvaloniaFact]
+    public void Switching_away_hides_a_pinned_tree_without_rewriting_its_preference()
+    {
+        var (window, dock, host, header, anchor) = Build();
+        var dismissals = 0;
+        using var popup = new GamesSceneTreePopup(host, header, anchor, () => true, _ => { },
+            dismissed: () => dismissals++);
+        popup.Show("right", 240);
+        Assert.True(popup.IsOpen);
+        anchor.IsVisible = false;
+        Assert.False(popup.IsOpen);
+        Assert.Contains(host, dock.Children);
+        Assert.Equal(0, dismissals);
+        anchor.IsVisible = true;
+        Assert.True(popup.IsOpen);
+        Assert.Same(host, popup.Host);
+        var surface = (Grid)window.Content!;
+        surface.Children.Remove(anchor);
+        Assert.False(popup.IsOpen);
+        surface.Children.Add(anchor);
+        Assert.True(popup.IsOpen);
+        Assert.Equal(0, dismissals);
+        popup.Dismiss();
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Escape_dismisses_and_reports_an_unpinned_tree_but_keeps_a_pinned_one()
     {
         var (window, _, host, header, anchor) = Build();

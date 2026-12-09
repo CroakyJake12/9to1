@@ -57,7 +57,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private PixelPoint _dragOrigin;
     private double _dragStartX, _dragStartY;
     private double _width = 240;
-    private bool _open, _dismissing, _disposed;
+    private bool _requested, _open, _dismissing, _disposed;
 
     /// <summary>The authored hierarchy host this presentation moves. It is the same instance
     /// the docked layout shows, so selection, search and rows are shared, not duplicated.</summary>
@@ -109,6 +109,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.AddHandler(InputElement.PointerReleasedEvent, _headerPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         _header.PointerCaptureLost += OnHeaderCaptureLost;
         _anchor.SizeChanged += OnAnchorSizeChanged;
+        _anchor.IsEffectivelyVisibleChanged += OnAnchorVisibilityChanged;
+        _anchor.AttachedToVisualTree += OnAnchorAttached;
+        _anchor.DetachedFromVisualTree += OnAnchorDetached;
         _header.Cursor = new Cursor(StandardCursorType.SizeAll);
     }
 
@@ -129,7 +132,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
         if (_disposed) return;
         Side = string.Equals(side, "right", StringComparison.Ordinal) ? "right" : "left";
         _width = Math.Clamp(width, 210, 420);
-        if (!_open) Open();
+        _requested = true;
+        if (!AnchorCanShow) return;
+        if (!_open) Open(focus: true);
         else
         {
             // The page can present before this control is attached. Attach the owner-window
@@ -138,6 +143,25 @@ internal sealed class GamesSceneTreePopup : IDisposable
             Place();
             TryOpen();
         }
+    }
+
+    private bool AnchorCanShow => _anchor.IsEffectivelyVisible && _anchor.IsAttachedToVisualTree()
+        && TopLevel.GetTopLevel(_anchor) is not null;
+
+    private void OnAnchorVisibilityChanged(object? sender, EventArgs e)
+    {
+        if (!AnchorCanShow) DismissCore(restoreFocus: false);
+        else ResumeAnchor();
+    }
+
+    private void OnAnchorAttached(object? sender, VisualTreeAttachmentEventArgs e) => ResumeAnchor();
+    private void OnAnchorDetached(object? sender, VisualTreeAttachmentEventArgs e) => DismissCore(restoreFocus: false);
+
+    private void ResumeAnchor()
+    {
+        // The shell may keep an inactive editor alive or detach its content.
+        // Restore only a still-requested tree and never steal tab-switch focus.
+        if (_requested && !_open && !_disposed && AnchorCanShow) Open(focus: false);
     }
 
     /// <summary>Open the real surface once the anchor is in a window. Presenting before the
@@ -172,7 +196,11 @@ internal sealed class GamesSceneTreePopup : IDisposable
     /// <summary>Close the floating tree and restore the SAME authored host to its grid cell.
     /// The page calls this when authoring ends or the owner hides the pane; it never rewrites
     /// the owner's launcher preference.</summary>
-    public void Dismiss() => DismissCore(restoreFocus: true);
+    public void Dismiss()
+    {
+        _requested = false;
+        DismissCore(restoreFocus: AnchorCanShow);
+    }
 
     private bool DismissCore(bool restoreFocus)
     {
@@ -193,6 +221,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
 
     private void DismissFromOwner(bool restoreFocus)
     {
+        _requested = false;
         if (!DismissCore(restoreFocus)) return;
         // A genuine outside click or Escape closed the panel: turn its launcher off so the next
         // ordinary presentation does not immediately reopen what the owner just dismissed.
@@ -216,7 +245,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         return !_frame.IsVisualAncestorOf(source) && !ReferenceEquals(source, _frame);
     }
 
-    private void Open()
+    private void Open(bool focus)
     {
         // The authored panel lives in a CUI cell (a Border) in the real page and in a Grid in
         // the focused tests. Detach from the actual visual slot first: setting the popup
@@ -230,6 +259,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
         AttachOwnerHandler();
         Place();
         TryOpen();
+        if (!focus) return;
         // Keyboard navigation starts in the tree's own search field, so opening the panel is
         // immediately usable by typing and Escape still reaches this host.
         Dispatcher.UIThread.Post(() =>
@@ -478,6 +508,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
         _header.RemoveHandler(InputElement.PointerReleasedEvent, _headerPointerReleased);
         _header.PointerCaptureLost -= OnHeaderCaptureLost;
         _anchor.SizeChanged -= OnAnchorSizeChanged;
+        _anchor.IsEffectivelyVisibleChanged -= OnAnchorVisibilityChanged;
+        _anchor.AttachedToVisualTree -= OnAnchorAttached;
+        _anchor.DetachedFromVisualTree -= OnAnchorDetached;
         _popup.Child = null;
     }
 }
