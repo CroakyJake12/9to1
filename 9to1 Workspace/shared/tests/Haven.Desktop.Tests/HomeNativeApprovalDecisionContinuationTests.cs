@@ -33,7 +33,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
     {
         await using var rig = await Rig.CreateAsync();
         var hud = await rig.RequestAsync(forHud: true);
-        await rig.Owner.OpenOriginalAsync(hud.RequestId, rig.Token);
+        var hudDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(hud.RequestId, rig.Token);
         var window = await rig.AwaitVisibleOriginalPromptAsync(hud.RequestId);
         var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).ToArray();
         var buttons = window.GetVisualDescendants().OfType<Button>().Where(item => item.IsEffectivelyVisible).ToArray();
@@ -47,6 +47,11 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         Assert.Contains(buttons, item => item.Name == "approval-accept" && Equals(item.Content, "Accept once"));
         Assert.Contains(buttons, item => item.Name == "approval-decline");
         Assert.DoesNotContain(buttons, item => item.Name is "approval-trust" or "approval-warning" or "approval-block");
+
+        rig.Click("approval-decline");
+        Assert.Equal(hud.RequestId, (await hudDecision.WaitAsync(rig.Token)).RequestId);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Permissions.GetAuthorizationAsync(hud.RequestId, rig.Token)).State);
 
         // The same shared window must still show normal options on a different action.
         var ordinary = await rig.RequestAsync();
