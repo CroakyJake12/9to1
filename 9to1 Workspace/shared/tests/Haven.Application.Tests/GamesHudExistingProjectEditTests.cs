@@ -34,7 +34,7 @@ public sealed class GamesHudExistingProjectEditTests
         var scene = GodotSceneDocument.Parse("/tmp/9to1-existing-hud-test", "scenes/Main.tscn", Scene);
         var proposed = Plan(scene, Project, "Logic/InputLoop.cs");
         Assert.Equal(4, proposed.Effects.Count);
-        Assert.Equal(["GameCuiHud.cs", "Hud/9to1-game-hud-runtime.sha256", "Arcade.csproj", "scenes/Main.tscn"],
+        Assert.Equal(new[] { "GameCuiHud.cs", "Hud/9to1-game-hud-runtime.sha256", "Arcade.csproj", "scenes/Main.tscn" },
             proposed.Effects.Select(effect => effect.Path));
         Assert.Null(proposed.Effects[0].BeforeSha256);
         Assert.NotEqual(proposed.Effects[3].BeforeSha256, proposed.Effects[3].AfterSha256);
