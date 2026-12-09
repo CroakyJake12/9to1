@@ -29,7 +29,9 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         public string OriginalRegistrationStatePath => registration.StatePath;
         public string OriginalRegistrationStateJson => registration.StateJson;
         public string OriginalSelectedRegistrationJson { get; } = RegisteredSerialize(registration.Binding);
-        public string? ExpectedWorkspaceDocumentSha256 => null;
+        public DeveloperRootPublication? OriginalRootPublication => registration.RootPublication;
+        public string? ExactSelectedStagedRootRowJson => registration.ExactStagedRootRowJson;
+        public string? ExpectedWorkspaceDocumentSha256 => OriginalRootPublication?.WorkspaceStageSha256;
         public string? ExpectedRegisteredRootFingerprint => null;
         public string ExactSelectedProjectJson { get; } = RegisteredSerialize(project.Project);
         public string ExactSelectedRootJson { get; } = RegisteredSerialize(project.Root);
@@ -109,7 +111,8 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             workspace.Configuration, workspace.Actor.ActorId, workspace.Actor.ProfileId, directoryIdentity,
             descriptor.ExactProjectReferenceJson,
             descriptor.OriginalRegistrationStatePath, descriptor.OriginalRegistrationStateJson,
-            descriptor.OriginalSelectedRegistrationJson, descriptor.ExactSelectedProjectJson,
+            descriptor.OriginalSelectedRegistrationJson, descriptor.OriginalRootPublication, descriptor.ExactSelectedStagedRootRowJson,
+            descriptor.ExactSelectedProjectJson,
             descriptor.ExactSelectedRootJson, descriptor.ExactSelectedRepositoryJson
         }, RegisteredJson))).ToLowerInvariant();
 
@@ -132,7 +135,9 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             throw new UnauthorizedAccessException("The SAME saved store or registered project actor changed.");
         var current = await ObserveRegisteredProjectAsync(selection.Workspace, descriptor.ProjectId, sources, token).ConfigureAwait(false);
         if (current.Binding != descriptor.Registration.Binding || current.StatePath != descriptor.OriginalRegistrationStatePath ||
-            current.StateJson != descriptor.OriginalRegistrationStateJson)
+            current.StateJson != descriptor.OriginalRegistrationStateJson ||
+            current.RootPublication != descriptor.OriginalRootPublication ||
+            current.ExactStagedRootRowJson != descriptor.ExactSelectedStagedRootRowJson)
             throw new UnauthorizedAccessException("The actual saved project's Files registration changed.");
     }
 

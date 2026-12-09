@@ -237,7 +237,12 @@ public sealed partial class WorkspaceToolService
             Invoke(work, () =>
             {
                 token.ThrowIfCancellationRequested();
-                if (OperatingSystem.IsWindows()) { CaptureWindowsDescriptors(read); return true; }
+                if (OperatingSystem.IsWindows())
+                {
+                    if (descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: not null })
+                        throw new PlatformNotSupportedException("This retained root registration requires its original Linux owner.");
+                    CaptureWindowsDescriptors(read); return true;
+                }
                 if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
                     throw new PlatformNotSupportedException("Current project reconciliation requires supported Linux64 descriptor primitives.");
                 RequireLinuxExports();
@@ -252,7 +257,10 @@ public sealed partial class WorkspaceToolService
                 read.RegistrationPath = descriptor.OriginalRegistrationStatePath; read.WorkingPath = descriptor.RegisteredProjectRoot;
                 read.MetadataRoot = new OriginalLinuxPathLease(ancestor);
                 using (var parent = read.MetadataRoot.OpenDirectory(directory)) DemandUid(parent, read.OriginalUid);
-                read.MetadataPath = Path.Combine(directory, descriptor.WorkspaceId.ToString("N") + ".json");
+                var marker = (descriptor as IDeveloperOriginalRegisteredProjectSnapshotDescriptor)?.OriginalRootPublication;
+                var workspaceLeaf = marker is null ? descriptor.WorkspaceId.ToString("N") + ".json" :
+                    "." + descriptor.WorkspaceId.ToString("N") + ".root-pending";
+                read.MetadataPath = Path.Combine(directory, workspaceLeaf);
                 read.MetadataHandle = read.MetadataRoot.OpenRead(read.MetadataPath); DemandUid(read.MetadataHandle, read.OriginalUid);
                 read.MetadataIdentity = ReadLinuxIdentity(read.MetadataHandle);
                 read.FilesRoot = new OriginalLinuxPathLease(descriptor.ConfiguredFilesRoot);
@@ -271,9 +279,14 @@ public sealed partial class WorkspaceToolService
                 using var expectedState = JsonDocument.Parse(descriptor.OriginalRegistrationStateJson);
                 using var selected = JsonDocument.Parse(descriptor.OriginalSelectedRegistrationJson);
                 if (!registrationDocument.RootElement.TryGetProperty("schemaVersion", out var version) || version.GetInt32() != 1 ||
-                    !registrationDocument.RootElement.TryGetProperty("state", out var state) || !JsonElement.DeepEquals(state, expectedState.RootElement) ||
-                    !state.GetProperty("bindings").EnumerateArray().Any(value => JsonElement.DeepEquals(value, selected.RootElement)))
-                    throw new UnauthorizedAccessException("The actual descriptor-backed registration state/selected project differ from current Files observations.");
+                    !registrationDocument.RootElement.TryGetProperty("state", out var state) || !JsonElement.DeepEquals(state, expectedState.RootElement))
+                    throw new UnauthorizedAccessException("The actual descriptor-backed registration state differs from current Files observations.");
+                if (descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: { } marker } snapshot)
+                {
+                    DemandPublishedRoot(read, marker, snapshot, state, Digest(metadata));
+                }
+                else if (!state.GetProperty("bindings").EnumerateArray().Any(value => JsonElement.DeepEquals(value, selected.RootElement)))
+                    throw new UnauthorizedAccessException("The actual descriptor-backed selected project differs from current Files observations.");
                 DemandDocument(document.RootElement, descriptor);
                 read.Document = Encoding.UTF8.GetString(metadata); read.DocumentSha = Digest(metadata); read.RegistrationSha = Digest(registration);
                 if (read.WindowsSid is not null) read.Fingerprint = WindowsFingerprint(read, selected.RootElement);
@@ -376,6 +389,30 @@ public sealed partial class WorkspaceToolService
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
             Throw(errors); return result ?? throw new InvalidDataException("No actual current project bytes were read.");
         }
+        private static void DemandPublishedRoot(Read read, DeveloperRootPublication marker,
+            IDeveloperOriginalRegisteredProjectSnapshotDescriptor snapshot, JsonElement state, string actualMetadataSha)
+        {
+            if (read.WindowsSid is not null || !marker.IsWellFormed() || marker.WorkspaceId != snapshot.WorkspaceId ||
+                marker.ProjectId != snapshot.ProjectId || marker.RootId != snapshot.RootId ||
+                !Guid.TryParse(snapshot.OriginalActor.ProfileId, out var profile) || marker.ProfileId != profile ||
+                marker.CanonicalRoot != snapshot.RegisteredProjectRoot || marker.WorkspaceStageSha256 != actualMetadataSha ||
+                snapshot.ExactSelectedStagedRootRowJson is not { } expectedRow || snapshot.RepositoryBindingId is not null)
+                throw new UnauthorizedAccessException("The published root marker is not for this exact current source.");
+            using var expected = JsonDocument.Parse(expectedRow);
+            var actual = state.GetProperty("rootOnlyStagedBindings").EnumerateArray()
+                .Where(row => row.GetProperty("setupId").GetGuid() == marker.SetupId).Take(2).ToArray();
+            if (actual.Length != 1 || !JsonElement.DeepEquals(actual[0], expected.RootElement))
+                throw new UnauthorizedAccessException("The actual published Files stage row was changed or substituted.");
+            DemandPublishedRootIdentity(read, marker);
+        }
+
+        private static void DemandPublishedRootIdentity(Read read, DeveloperRootPublication marker)
+        {
+            var stable = TryReadLinuxDirectoryTrustIdentity(read.WorkingRoot!);
+            if (stable is null || Digest(Encoding.UTF8.GetBytes(stable)) != marker.NativeRootSha256)
+                throw new UnauthorizedAccessException("The published project is not the same physical directory.");
+        }
+
         private static void DemandDocument(JsonElement envelope, IDeveloperOriginalRegisteredProjectDescriptor descriptor)
         {
             if (envelope.GetProperty("schemaVersion").GetInt32() != 1)
@@ -451,6 +488,8 @@ public sealed partial class WorkspaceToolService
                     !registration.IsRegular || registration.Links != 1 || !read.RegistrationIdentity.SameReadVersion(registration) ||
                     !root.IsDirectory || !read.WorkingIdentity.SameFile(root))
                     throw new IOException("The actual saved document/registration/root descriptor pin changed.");
+                if (read.Descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: { } marker })
+                    DemandPublishedRootIdentity(read, marker);
             }
         }
         private void Demand(Read read)

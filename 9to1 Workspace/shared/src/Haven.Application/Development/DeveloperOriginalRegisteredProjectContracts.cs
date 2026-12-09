@@ -30,6 +30,8 @@ public interface IDeveloperOriginalRegisteredProjectSnapshotDescriptor : IDevelo
     string ExactSelectedProjectJson { get; }
     string ExactSelectedRootJson { get; }
     string? ExactSelectedRepositoryJson { get; }
+    DeveloperRootPublication? OriginalRootPublication => null;
+    string? ExactSelectedStagedRootRowJson => null;
 }
 
 public interface IDeveloperOriginalRegisteredProjectSelectionSource : IDeveloperProjectOriginalReadSelectionSource
