@@ -31,12 +31,12 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             var request = await rig.RequestAsync(forHud: true);
             var waiting = GamesExistingHudOperation.WaitForExactHudApprovalAsync(rig.Owner, request.RequestId,
                 rig.Actor, DateTimeOffset.UtcNow.AddMinutes(1), _ => Task.CompletedTask, rig.Token);
-            await rig.Owner.OpenOriginalAsync(request.RequestId, rig.Token);
+            var window = await rig.AwaitVisibleOriginalPromptAsync(request.RequestId);
             Assert.False(waiting.IsCompleted);
             Assert.Equal(HomePermissionRequestState.PendingApproval,
                 (await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token)).State);
             if (action == "close")
-                Assert.IsType<Window>(rig.Owner.OriginalWindow).Close();
+                window.Close();
             else
                 rig.Click(action);
 
@@ -619,6 +619,49 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
             return request;
         }
+        // Wait for the same retained open and canonical mount ACK, not a second
+        // OpenOriginalAsync (which would add a focus callback unlike the HUD route).
+        // Only observe real task custody; never supply a task, decision or receipt.
+        internal async Task<Window> AwaitVisibleOriginalPromptAsync(string requestId)
+        {
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var gate = typeof(HomeNativeApprovalWindowOwner).GetField("_sync", flags)!.GetValue(Owner)!;
+            Task? open = null;
+            while (open is null)
+            {
+                Token.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    if (typeof(HomeNativeApprovalWindowOwner).GetField("_current", flags)!.GetValue(Owner) is { } review)
+                        open = Assert.IsAssignableFrom<Task>(review.GetType().GetField("Open", flags)!.GetValue(review));
+                }
+                if (open is null)
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { },
+                        Avalonia.Threading.DispatcherPriority.Background, Token);
+            }
+            await open.WaitAsync(Token);
+            var window = Assert.IsType<Window>(Owner.OriginalWindow);
+            var surface = Assert.IsType<HomeApprovalCuiSurface>(Owner.OriginalSurface);
+            Assert.True(window.IsVisible);
+            Assert.Same(surface, window.Content);
+            window.UpdateLayout();
+            var frameField = typeof(HomeApprovalCuiSurface).GetField("_originalPromptDisplay", flags)!;
+            Task? mount = null;
+            while (mount is null)
+            {
+                Token.ThrowIfCancellationRequested();
+                if (frameField.GetValue(surface) is { } frame)
+                    mount = Assert.IsAssignableFrom<Task>(frame.GetType().GetField("Original", flags)!.GetValue(frame));
+                else
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { },
+                        Avalonia.Threading.DispatcherPriority.Background, Token);
+            }
+            await mount.WaitAsync(Token);
+            Assert.Contains((await Permissions.GetSnapshotAsync(cancellationToken: Token)).RecentAuditEvents,
+                item => item.RequestId == requestId && item.ResultCode == "HOME_PROMPT_DISPLAY_ACKNOWLEDGED");
+            return window;
+        }
+
         internal void Click(string name)
         {
             var surface = Assert.IsType<HomeApprovalCuiSurface>(Owner.OriginalSurface);
