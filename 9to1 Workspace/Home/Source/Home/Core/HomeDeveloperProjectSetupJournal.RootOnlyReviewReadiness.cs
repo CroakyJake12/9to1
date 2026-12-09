@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text.Json;
 using Haven.Application;
 
 namespace HavenOS.Home.Core;
@@ -7,8 +9,8 @@ public sealed partial class HomeDeveloperProjectSetupJournal
     private HomeDeveloperRootOnlyRegistrationReview? _rootOnlyReadinessOwner;
     private readonly Dictionary<Guid, RootOnlyReviewPreparation> _rootOnlyReviewPreparations = [];
 
-    // Inert, in-process readiness only. It cannot be supplied to AdmitOriginalStepAsync,
-    // persisted as a completed journal record, or used to publish a request or effect.
+    // Inert, in-process readiness only. It cannot be supplied to AdmitOriginalStepAsync
+    // or used to publish a request or effect. A separate operation can record it as not started.
     internal sealed class RootOnlyReviewPreparation(HomeDeveloperProjectSetupJournal owner,
         HomeDeveloperRootOnlyRegistrationReview.Binding binding)
     {
@@ -76,6 +78,70 @@ public sealed partial class HomeDeveloperProjectSetupJournal
         DemandIssuedRootOnlyPreparation(preparation);
         return true;
     });
+
+    /// <summary>Records the once-issued attempt before any effects exist. The existing
+    /// ReadCheckpointAsync can recover this historical metadata; neither method issues a
+    /// Prepared, approval, step admission or retry. An uncertain write is never replayed.</summary>
+    internal Task<DeveloperProjectSetupCheckpoint> RecordOriginalRootOnlyAttemptAsync(
+        RootOnlyReviewPreparation preparation, CloudflareOriginalTaskLedger enclosingOriginal,
+        CancellationToken token) => Run(async original =>
+    {
+        DemandIssuedRootOnlyPreparation(preparation);
+        var binding = preparation.Binding;
+        var review = DemandRootOnlyReadinessOwner(binding);
+        var intent = preparation.Intent;
+        if (intent.Mode != DeveloperProjectSetupMode.RegisterExistingRootOnly)
+            throw new UnauthorizedAccessException("Only the original root-only setup may enter this journal path.");
+
+        // Reserve before entering the original write, even if the write later returns an
+        // uncertain result. Across journal lifetimes the original record ID is reserved
+        // by create-only storage and can only be inspected, never re-prepared.
+        lock (_gate)
+            if (!_rootOnlyDurableAttempts.Add(intent.SetupId))
+                throw new InvalidOperationException("This root setup was already recorded or attempted. Inspect the same setup ID.");
+
+        await Await(original, () => review.ValidateOriginalAsync(enclosingOriginal, binding, token)).ConfigureAwait(false);
+        await RequireActorAsync(original, intent.OriginalActor, token).ConfigureAwait(false);
+        var id = RecordId(intent.OriginalActor, intent.SetupId);
+        var checkpoint = new DeveloperProjectSetupCheckpoint(intent, 1, intent.Steps.Select(step =>
+            new DeveloperProjectSetupStepObservation(step.StepId, DeveloperProjectSetupStepState.NotStarted,
+                null, null, null)).ToImmutableArray());
+        var payload = JsonSerializer.SerializeToElement(checkpoint);
+        if (!DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(payload))
+            throw new InvalidDataException("The recorded attempt must use the exact root-only checkpoint schema.");
+        var record = new HomeCoreStateRecord(id, RecordType, 1, HomeDataScope.DeviceLocal,
+            HomeRecordAuthority.LocalCanonical, checkpoint.Revision, payload);
+        var write = await Await(original, () => store.WriteGuardedAsync(record, 0, intent.OriginalActor,
+            new RootOnlyAttemptGuard(this, original, preparation, id), token)).ConfigureAwait(false);
+        if (!write.IsSuccess) throw new StorageFailure(write.Failure!);
+        var acknowledged = Decode(write.State!.Records.Single(value => value.RecordId == id));
+        if (JsonSerializer.Serialize(acknowledged) != payload.GetRawText())
+            throw new InvalidDataException("The acknowledged root-only attempt differs from the exact no-start checkpoint.");
+
+        // The write records history, not continuing identity authority. Re-observation
+        // failure after it must leave the exact historical record for inspection.
+        await Await(original, () => review.ValidateOriginalAsync(enclosingOriginal, binding, token)).ConfigureAwait(false);
+        await RequireActorAsync(original, intent.OriginalActor, token).ConfigureAwait(false);
+        return acknowledged;
+    });
+
+    private readonly HashSet<Guid> _rootOnlyDurableAttempts = [];
+
+    private sealed class RootOnlyAttemptGuard(HomeDeveloperProjectSetupJournal owner, Original original,
+        RootOnlyReviewPreparation preparation, string id) : IHomeStateCommitActorGuard
+    {
+        public async ValueTask<bool> CheckAsync(HomeCoreStoredState state, AuthenticatedResourceActor expectedActor,
+            HomeStateCommitPhase phase, CancellationToken token)
+        {
+            var actor = preparation.Intent.OriginalActor;
+            if (actor != expectedActor || state.Records.Any(record => record.RecordId == id)) return false;
+            owner.Acquire(original, () => { owner.DemandIssuedRootOnlyPreparation(preparation); return true; });
+            // Do not enter Files or attempt to mint an effect while Home holds the store gate.
+            if (!await owner.Await(original, () => owner._profileAuthority.CheckAsync(state, actor, phase, token).AsTask())
+                    .ConfigureAwait(false)) return false;
+            return owner.Acquire(original, () => { owner.DemandIssuedRootOnlyPreparation(preparation); return true; });
+        }
+    }
 
     private HomeDeveloperRootOnlyRegistrationReview DemandRootOnlyReadinessOwner(
         HomeDeveloperRootOnlyRegistrationReview.Binding binding)

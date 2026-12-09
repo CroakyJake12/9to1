@@ -205,7 +205,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Equal(reason, Assert.IsType<DeveloperProjectDirectoryMetadataResult.Refused>(result).Reason);
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
-    public async Task Oversized_existing_project_prepares_genuine_root_only_Home_review_without_any_registration()
+    public async Task Oversized_existing_project_records_recoverable_root_only_attempt_without_any_registration()
     {
         await using var rig = await Rig.CreateAsync(canonicalSavedProject: true, enableActualProjectSetup: true);
         var token = rig.Token;
@@ -244,6 +244,29 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         var ready = await rig.Keep(journal.PrepareOriginalRootOnlyReviewReadinessAsync(binding, original, token));
         await rig.Keep(journal.ValidateOriginalRootOnlyReviewReadinessAsync(ready, original, token));
         Assert.Same(observed.Intent, ready.Intent);
+        Assert.Null(await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+        var checkpoint = await rig.Keep(journal.RecordOriginalRootOnlyAttemptAsync(ready, original, token));
+        Assert.Equal(1L, checkpoint.Revision);
+        Assert.Equal(ready.Intent.Digest(), checkpoint.Intent.Digest());
+        Assert.Equal(observed.NativeRootIdentity, checkpoint.Intent.OriginalRootIdentity);
+        Assert.Equal(ready.Intent.Steps.Select(step => step.StepId), checkpoint.Observations.Select(step => step.StepId));
+        Assert.All(checkpoint.Observations, step =>
+        {
+            Assert.Equal(DeveloperProjectSetupStepState.NotStarted, step.State);
+            Assert.Null(step.OriginalReceiptReference);
+            Assert.Null(step.OriginalOutcomeDigest);
+            Assert.Null(step.ErrorCode);
+        });
+        // New journal owner has no original readiness or execution state. It can only
+        // recover exact saved metadata, not reconstitute a live review or an effect.
+        var reopened = new HomeDeveloperProjectSetupJournal(rig.Home.StateStore, rig.Home.Profiles, rig.Selections);
+        try
+        {
+            var restored = Assert.IsType<DeveloperProjectSetupCheckpoint>(
+                await reopened.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
+            Assert.Equal(JsonSerializer.Serialize(checkpoint), JsonSerializer.Serialize(restored));
+        }
+        finally { await reopened.CloseAndDrainAsync(); }
         Assert.All(original.OriginalTasks, task => Assert.True(task.IsCompletedSuccessfully));
         Assert.False((await rig.SavedStore.GetAsync(ready.Intent.WorkspaceId, token)).Succeeded);
         Assert.Equal(names, Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
