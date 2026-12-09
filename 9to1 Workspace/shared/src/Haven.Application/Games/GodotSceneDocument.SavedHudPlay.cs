@@ -67,10 +67,10 @@ public sealed partial class GodotSceneDocument
             return rows[0].RawValue;
         }
 
-        if (Require("script") != "ExtResource(\"9to1_cui_hud\")"
+        if (ReferenceId(Require("script"), "ExtResource") != "9to1_cui_hud"
             || _sections.Where(section => section.Kind == "node").Count(section =>
                 section.Properties.Any(property => property.Name == "script"
-                    && property.RawValue == "ExtResource(\"9to1_cui_hud\")")) != 1)
+                    && ReferenceId(property.RawValue, "ExtResource") == "9to1_cui_hud")) != 1)
             throw new InvalidDataException("The saved CUI HUD must use its one declared Games runtime.");
         var asset = Literal(Require("HudAsset"));
         var digest = Literal(Require("HudAssetSha256"));
