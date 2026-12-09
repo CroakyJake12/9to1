@@ -126,7 +126,15 @@ public sealed class BasaltManagedInferenceEngineFactory : IInferenceEngineAdapte
                         ? strataHardware.OriginalHardwareObservation : null;
                 var kv = _profile.KvBytesPerToken
                     ?? (heldModel is IBasaltOriginalKvEstimateSource kvSource ? kvSource.OriginalKvBytesPerToken : null);
-                return BasaltConcurrencyPolicy.Compute(requirements, hardware, kv, _profile.MaxRunningCap);
+                var planned = BasaltConcurrencyPolicy.Compute(requirements, hardware, kv, _profile.MaxRunningCap,
+                    policy: _profile.ConcurrencyPolicy, requestsPerEndpointCap: _profile.RequestsPerEndpointCap);
+                // Fail closed: a refused guaranteed plan never launches a server claiming
+                // slots the measured budget cannot support. The dispatcher may still try the
+                // next compatible engine in Automatic mode; manual Basalt never substitutes.
+                if (!planned.Admitted || planned.Slots < 1)
+                    throw new InferenceEngineException(new(DulcheErrorCode.OutOfMemory,
+                        "Basalt agent concurrency admission refused: " + planned.Reason, sameModel.StableKey, false));
+                return planned;
             });
 
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

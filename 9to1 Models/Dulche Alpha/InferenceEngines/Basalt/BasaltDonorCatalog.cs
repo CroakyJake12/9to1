@@ -94,6 +94,12 @@ public static class BasaltDonorCatalog
 public sealed record BasaltCandidateProfile(bool Enabled, string Version, string SourceCommit,
     int MaxRunningCap = 8, long? KvBytesPerToken = null, TimeSpan? StartupTimeout = null)
 {
+    /// <summary>Owner-requested backend-independent agent concurrency for this profile. Null keeps
+    /// the legacy desired-cap admission; when set, the shared planner must guarantee the context
+    /// floor or the factory refuses (zero slots) instead of launching an unsupported allocation.</summary>
+    public AgentConcurrencyPolicy? ConcurrencyPolicy { get; init; }
+    /// <summary>Separate requests-per-endpoint cap (s4.C.b.i.12), distinct from agent concurrency.</summary>
+    public int? RequestsPerEndpointCap { get; init; }
     public static BasaltCandidateProfile Inactive { get; } =
         new(false, BasaltDonorPin.Version, BasaltDonorPin.Commit);
 

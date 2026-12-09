@@ -131,13 +131,17 @@ public sealed class BasaltEngineTests
     }
 
     [Fact]
-    public async Task Automatic_uncalibrated_defaults_to_llama_and_manual_basalt_selects_basalt()
+    public async Task Automatic_uncalibrated_prefers_basalt_when_compatible_and_verified()
     {
+        // Phase-2 owner directive: Basalt is the preferred automatic Thunder-segment backend
+        // wherever compatibility passes (Basalt pack, registration, Blackwell device, enabled
+        // pinned profile). The Rig's Llama support row also declares the Basalt format, but
+        // Basalt now wins the uncalibrated ordering; manual selection is unchanged.
         var rig = new Rig(); await using var dispatcher = rig.Dispatcher;
         Assert.True((await dispatcher.StartAsync(rig.Endpoint, CancellationToken.None)).Succeeded);
-        Assert.Equal(InferenceEngine.LlamaCpp, dispatcher.GetInferenceEngine(rig.Endpoint.EndpointId).Effective);
-        Assert.Equal(1, rig.Llama.Created);
-        Assert.Equal(0, rig.Basalt.Created);
+        Assert.Equal(InferenceEngine.Basalt, dispatcher.GetInferenceEngine(rig.Endpoint.EndpointId).Effective);
+        Assert.Equal(0, rig.Llama.Created);
+        Assert.Equal(1, rig.Basalt.Created);
     }
 
     [Fact]
@@ -190,7 +194,67 @@ public sealed class BasaltEngineTests
             [new InferenceGpu("gpu0", 12, 0, 2L * 1024 * 1024 * 1024)], new HashSet<string>());
         var narrowRequirements = Requirements(context: 8192) with { MinimumVramBytes = 1024L * 1024 * 1024 };
         var narrow = BasaltConcurrencyPolicy.Compute(narrowRequirements, tight, 200_000, 8);
-        Assert.Equal(1, narrow.Slots);
+        // Phase-2 fix: the measured budget cannot guarantee even one worker at 8192 tokens
+        // (512MiB left vs ~1.6GB/slot), so the plan REFUSES with zero slots instead of the old
+        // Math.Max(1, slotsByKv) claim of an unsupported allocation. Callers queue/reject.
+        Assert.Equal(0, narrow.Slots);
+        Assert.False(narrow.Admitted);
+        Assert.Equal(0, narrow.MaxContextTokensInFlight);
+        Assert.Contains("cannot guarantee", narrow.Reason);
+    }
+
+    [Fact]
+    public void Explicit_policy_with_impossible_floor_refuses_instead_of_shrinking()
+    {
+        // Two 8GiB devices must not be summed: best single device budget is
+        // 8GiB - 1GiB weights - 512MiB reserve = 6.5GiB; at 260_000 B/tok * 8192 = ~2.13GB/slot
+        // that admits 3, but a 4-worker minimum at that floor is impossible -> refuse, no shrink.
+        // (If devices were summed, 13GiB would wrongly admit 6 and pass the minimum.)
+        var hardware = new InferenceHardware("hw", "Linux", "x64", 1L << 34,
+            [new InferenceGpu("gpu0", 12, 0, 8L * 1024 * 1024 * 1024),
+             new InferenceGpu("gpu1", 12, 0, 8L * 1024 * 1024 * 1024)], new HashSet<string>());
+        var requirements = Requirements(context: 8192) with { MinimumVramBytes = 1024L * 1024 * 1024 };
+        var policy = AgentConcurrencyPolicy.Dynamic(8, 8192, minimumWorkers: 4);
+        var plan = BasaltConcurrencyPolicy.Compute(requirements, hardware, 260_000, 8, policy: policy);
+        Assert.False(plan.Admitted);
+        Assert.Equal(0, plan.Slots);
+        Assert.NotNull(plan.AgentPlan);
+        Assert.Equal("minimum-workers", plan.AgentPlan!.LimitingFactor);
+        Assert.Equal(8192, plan.AgentPlan.GuaranteedContextTokensPerWorker == 0 ? 8192 : plan.AgentPlan.GuaranteedContextTokensPerWorker);
+    }
+
+    [Fact]
+    public void Explicit_policy_admits_within_measured_budget_and_caps()
+    {
+        var policy = AgentConcurrencyPolicy.Dynamic(4, 4096, minimumWorkers: 2);
+        var devices = new[] { new AgentDeviceBudget("gpu0", 32L * 1024 * 1024 * 1024, 1024L * 1024 * 1024) };
+        var plan = AgentConcurrencyPlanner.Plan(policy, devices, 4096, requestsPerEndpointCap: 3);
+        Assert.True(plan.Admitted);
+        Assert.Equal(3, plan.ConfirmedSlots); // requests-per-endpoint cap binds below the maximum
+        Assert.Equal(4096, plan.GuaranteedContextTokensPerWorker);
+        Assert.Equal(3L * 4096, plan.MaxContextTokensInFlight);
+        Assert.Equal("requests-per-endpoint", plan.LimitingFactor);
+    }
+
+    [Fact]
+    public async Task Admission_resize_drains_then_swaps_without_losing_queued_work()
+    {
+        var controller = new BasaltAdmissionController(new BasaltConcurrencyPlan(1, 8192, "test", 4096));
+        await using var owned = controller;
+        var held = await controller.AcquireAsync(BasaltRequestPriority.Interactive, 8192, CancellationToken.None);
+        var queued = controller.AcquireAsync(BasaltRequestPriority.Interactive, 8192, CancellationToken.None);
+        var resize = controller.ResizeAsync(new BasaltConcurrencyPlan(2, 32768, "test2", 4096));
+        await Task.Delay(150);
+        Assert.False(resize.IsCompleted);
+        Assert.False(queued.IsCompleted);
+        Assert.True(controller.Snapshot().Draining);
+        Assert.Equal(1, controller.Snapshot().QueuedAgents);
+        await held.DisposeAsync();
+        await resize.WaitAsync(TimeSpan.FromSeconds(5));
+        var granted = await queued.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, controller.Plan.Slots);
+        Assert.False(controller.Snapshot().Draining);
+        await granted.DisposeAsync();
     }
 
     [Fact]

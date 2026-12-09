@@ -5,9 +5,22 @@ namespace Dulche.Runtime;
 public enum BasaltRequestPriority { Interactive = 0, Background = 1 }
 
 /// <summary>Measured admission plan for one owned Basalt server. Every number in the reason
-/// is an input or a computed bound; nothing here claims a speed measurement.</summary>
+/// is an input or a computed bound; nothing here claims a speed measurement. When
+/// <see cref="Admitted"/> is false, <see cref="Slots"/> is 0: the measured budget could not
+/// guarantee even one worker at the required context, and callers must refuse/queue instead
+/// of launching a server that claims an unsupported allocation.</summary>
 public sealed record BasaltConcurrencyPlan(int Slots, long MaxContextTokensInFlight,
-    string Reason, long? KvBytesPerToken = null);
+    string Reason, long? KvBytesPerToken = null)
+{
+    /// <summary>Whether this plan was actually admitted. False plans have zero slots.</summary>
+    public bool Admitted { get; init; } = true;
+    /// <summary>True only when a measured KV budget guaranteed the per-worker context floor.</summary>
+    public bool GuaranteedFloorVerified { get; init; }
+    /// <summary>Slots the owner/request asked for, before measured-budget caps.</summary>
+    public int RequestedSlots { get; init; }
+    /// <summary>The backend-independent confirmed plan, when one was computed.</summary>
+    public AgentConcurrencyPlan? AgentPlan { get; init; }
+}
 
 public static class BasaltConcurrencyPolicy
 {
@@ -22,19 +35,55 @@ public static class BasaltConcurrencyPolicy
     /// </summary>
     public static BasaltConcurrencyPlan Compute(InferenceModelRequirements requirements,
         InferenceHardware? hardware, long? kvBytesPerToken, int desiredMaxRunning,
-        string? topology = null)
+        string? topology = null, AgentConcurrencyPolicy? policy = null,
+        int? requestsPerEndpointCap = null)
     {
         ArgumentNullException.ThrowIfNull(requirements);
         var desired = Math.Clamp(desiredMaxRunning, 1, 64);
         var context = Math.Max(1, requirements.ContextTokens);
-        BasaltConcurrencyPlan Single(string reason)
-            => new(1, context, reason, kvBytesPerToken);
+        // Legacy conservative single slot: used only when no explicit guaranteed policy was
+        // supplied and no measured KV budget exists to contradict it. GuaranteedFloorVerified
+        // stays false — this claims one backend-validated request slot, not a KV guarantee.
+        BasaltConcurrencyPlan Single(string reason, bool admitted = true)
+            => new(admitted ? 1 : 0, admitted ? context : 0, reason, kvBytesPerToken)
+                { RequestedSlots = desired };
+        BasaltConcurrencyPlan Refused(string reason)
+            => new(0, 0, reason, kvBytesPerToken) { Admitted = false, RequestedSlots = desired };
 
         var catalogSlots = BasaltDonorCatalog.TryGet(requirements.Architecture, requirements.Family, out var profile)
             ? (profile.Id is "ERNIE-5.5-Flash" or "GLM-5.3-Flash" ? 1 : 64)
             : 64;
         desired = Math.Min(desired, catalogSlots);
+
+        // Strict guaranteed path: an explicit owner policy is planned through the shared
+        // backend-independent planner against the best single admitted Blackwell device
+        // (centralized topology — devices are never summed). Any refusal is a zero-slot plan.
+        if (policy is not null)
+        {
+            var effective = policy with
+            {
+                MaximumWorkers = Math.Min(policy.MaximumWorkers, catalogSlots),
+                RequestedContextTokensPerWorker = policy.RequestedContextTokensPerWorker ?? context,
+            };
+            var blackwellDevices = hardware?.Gpus
+                .Where(gpu => BasaltDonorCatalog.IsMainCompute(gpu.ComputeMajor, gpu.ComputeMinor))
+                .Select(gpu => new AgentDeviceBudget(gpu.Identity, Math.Max(0, gpu.AvailableVramBytes),
+                    Math.Max(0, requirements.MinimumVramBytes)))
+                .ToArray() ?? [];
+            var agentPlan = AgentConcurrencyPlanner.Plan(effective, blackwellDevices, kvBytesPerToken,
+                requestsPerEndpointCap, backendSlotCap: catalogSlots);
+            return new(agentPlan.ConfirmedSlots, agentPlan.MaxContextTokensInFlight,
+                agentPlan.Reason + (topology is null ? "" : $" topology={topology}"), kvBytesPerToken)
+            {
+                Admitted = agentPlan.Admitted,
+                GuaranteedFloorVerified = agentPlan.Admitted,
+                RequestedSlots = desired,
+                AgentPlan = agentPlan,
+            };
+        }
+
         if (desired == 1)
+            // Even a catalog/desired single slot must fit a measured KV budget when one exists.
             return Single($"desired/catalog slot cap is 1 (catalog cap {catalogSlots}).");
         if (hardware is null)
             return Single("No observed hardware binding; conservative single slot until a measured profile exists.");
@@ -43,23 +92,32 @@ public static class BasaltConcurrencyPolicy
             return Single("No observed Blackwell sm_120/sm_121 device; conservative single slot.");
         if (kvBytesPerToken is null or <= 0)
             return Single("No producer-measured KV bytes/token; conservative single slot (no invented KV cost).");
-        var freeVram = blackwell.Aggregate(0L, (total, gpu) =>
-            gpu.AvailableVramBytes > 0 && total > long.MaxValue - gpu.AvailableVramBytes
-                ? long.MaxValue : total + Math.Max(0, gpu.AvailableVramBytes));
+        // Centralized topology: budget from the single best admitted Blackwell device only.
+        // Summing unrelated devices' VRAM would claim memory no one slot can use.
+        var freeVram = blackwell.Max(gpu => Math.Max(0, gpu.AvailableVramBytes));
         var kvBudget = Math.Max(0, freeVram - Math.Max(0, requirements.MinimumVramBytes) - ReserveBytes);
         decimal perSlot;
         try { perSlot = (decimal)kvBytesPerToken.Value * context; }
         catch (OverflowException) { return Single("KV budget arithmetic overflowed; conservative single slot."); }
         var slotsByKv = perSlot == 0 ? desired : (int)Math.Min(desired, Math.Max(0, (decimal)kvBudget / perSlot));
-        var slots = Math.Max(1, slotsByKv);
-        return new(slots, (long)slots * context,
-            $"slots={slots} (desired {desired}, catalog cap {catalogSlots}, "
-            + $"KV budget {kvBudget} bytes after weights+512MiB reserve, "
+        if (slotsByKv < 1)
+            return Refused(
+                $"Measured KV budget {kvBudget} bytes on the best admitted Blackwell device cannot guarantee "
+                + $"even one worker at {context} context tokens (needs ~{perSlot} bytes at {kvBytesPerToken} bytes/token). "
+                + "Refusing instead of claiming an unsupported slot or shrinking context below the floor; queue the work or free memory.");
+        return new(slotsByKv, (long)slotsByKv * context,
+            $"slots={slotsByKv} (desired {desired}, catalog cap {catalogSlots}, "
+            + $"KV budget {kvBudget} bytes after weights+512MiB reserve on one admitted device, "
             + $"per-slot KV ~{perSlot} bytes at {context} context tokens, kvBytes/token={kvBytesPerToken})."
             + (topology is null ? "" : $" topology={topology}"),
-            kvBytesPerToken);
+            kvBytesPerToken)
+        { GuaranteedFloorVerified = true, RequestedSlots = desired };
     }
 }
+
+/// <summary>Live admission counters: active and queued agents are distinct from inference slots.</summary>
+public sealed record BasaltAdmissionSnapshot(int ActiveAgents, int QueuedAgents, int ActiveInteractive,
+    int ActiveBackground, int InferenceSlots, long GuaranteedContextTokensPerWorker, bool Draining);
 
 /// <summary>
 /// Bounded, fair admission in front of the owned Basalt server's slots. It enforces the
@@ -95,21 +153,91 @@ public sealed class BasaltAdmissionController : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly List<Waiter> _waiters = [];
-    private readonly BasaltConcurrencyPlan _plan;
+    private BasaltConcurrencyPlan _plan;
     private long _sequence;
     private int _activeInteractive;
     private int _activeBackground;
     private long _activeContextTokens;
     private bool _sealed;
     private Task? _close;
+    private BasaltConcurrencyPlan? _pendingPlan;
+    private TaskCompletionSource? _drainSignal;
+    private bool _resizing;
 
     public BasaltAdmissionController(BasaltConcurrencyPlan plan)
     {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
-        if (plan.Slots < 1) throw new ArgumentOutOfRangeException(nameof(plan), "At least one slot is required.");
+        if (!plan.Admitted || plan.Slots < 1)
+            throw new ArgumentOutOfRangeException(nameof(plan),
+                "An admitted plan with at least one slot is required; refusing to claim an unsupported allocation.");
     }
 
-    public BasaltConcurrencyPlan Plan => _plan;
+    public BasaltConcurrencyPlan Plan { get { lock (_gate) return _plan; } }
+
+    /// <summary>Live counters with queued agents distinct from active agents and slots (INF-002).</summary>
+    public BasaltAdmissionSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            var guaranteed = _plan.Slots > 0 ? _plan.MaxContextTokensInFlight / _plan.Slots : 0;
+            return new(_activeInteractive + _activeBackground, _waiters.Count, _activeInteractive,
+                _activeBackground, _plan.Slots, guaranteed, _resizing);
+        }
+    }
+
+    /// <summary>Safely resizes to a new admitted plan by draining: new grants pause while active
+    /// leases finish naturally (no conversation/session is destroyed), then the pending plan is
+    /// swapped atomically and queued waiters are reconsidered. Cancelling the resize restores the
+    /// current plan and resumes grants. Queued work is preserved across the resize.</summary>
+    public async Task ResizeAsync(BasaltConcurrencyPlan newPlan, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(newPlan);
+        if (!newPlan.Admitted || newPlan.Slots < 1)
+            throw new ArgumentOutOfRangeException(nameof(newPlan), "Resize requires an admitted plan with at least one slot.");
+        TaskCompletionSource signal;
+        lock (_gate)
+        {
+            if (_sealed) throw new InvalidOperationException("Basalt admission is sealed.");
+            if (_resizing) throw new InvalidOperationException("A Basalt admission resize is already in progress.");
+            _resizing = true;
+            _pendingPlan = newPlan;
+            signal = _drainSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_activeInteractive + _activeBackground == 0)
+            {
+                SwapPendingLocked();
+                return;
+            }
+        }
+        try
+        {
+            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_gate)
+            {
+                if (_resizing && _pendingPlan is not null)
+                {
+                    _resizing = false;
+                    _pendingPlan = null;
+                    _drainSignal = null;
+                    GrantLocked();
+                }
+            }
+            throw;
+        }
+    }
+
+    private void SwapPendingLocked()
+    {
+        if (_pendingPlan is { } pending) _plan = pending;
+        _pendingPlan = null;
+        _resizing = false;
+        var signal = _drainSignal;
+        _drainSignal = null;
+        signal?.TrySetResult();
+        GrantLocked();
+    }
 
     public Task<BasaltAdmissionLease> AcquireAsync(BasaltRequestPriority priority,
         int estimatedContextTokens, CancellationToken cancellationToken)
@@ -152,13 +280,18 @@ public sealed class BasaltAdmissionController : IAsyncDisposable
             if (priority == BasaltRequestPriority.Interactive) _activeInteractive--;
             else _activeBackground--;
             _activeContextTokens -= contextTokens;
+            if (_resizing && _activeInteractive + _activeBackground == 0)
+            {
+                SwapPendingLocked();
+                return;
+            }
             GrantLocked();
         }
     }
 
     private void GrantLocked()
     {
-        if (_sealed) return;
+        if (_sealed || _resizing) return;
         // Interactive waiters first (FIFO within class), then background (FIFO). A background
         // grant must leave one free slot for interactive work while a multi-slot plan has an
         // interactive waiter or an interactive request active.
@@ -194,6 +327,10 @@ public sealed class BasaltAdmissionController : IAsyncDisposable
         {
             if (_close is not null) return new(_close);
             _sealed = true;
+            _resizing = false;
+            _pendingPlan = null;
+            _drainSignal?.TrySetException(new InvalidOperationException("Basalt admission was sealed during resize."));
+            _drainSignal = null;
             stranded = _waiters.ToList();
             _waiters.Clear();
             foreach (var waiter in stranded) waiter.Granted = true;

@@ -1,0 +1,206 @@
+using Dulche.Runtime;
+using Dulche.Runtime.Agents;
+using Xunit;
+
+namespace Dulche.Runtime.Tests;
+
+/// <summary>CPU-only collaborative-conversation controls with scripted executors: same-model
+/// multi-participant attribution, directed delivery and private-scope isolation, bounded
+/// agent-to-agent rounds with no-progress stop, per-participant cancellation, visibility
+/// projection, leader assignment, and snapshot/restore identity stability.</summary>
+public sealed class CollaborativeConversationTests
+{
+    private static CollaborativeParticipant Participant(string id, string role, string memory,
+        IEnumerable<string>? tools = null, bool canMessageAgents = true)
+        => CollaborativeParticipant.Create(id, id, role, $"{role} instructions", memory, tools,
+            modelId: "shared-model", canMessageAgents: canMessageAgents);
+
+    private static CollaborativeConversation Team(AssistantAssistantChatVisibility visibility = AssistantAssistantChatVisibility.Relevant)
+        => new("team-1",
+        [
+            Participant("video-a", "video", "mem-video", ["create-video"]),
+            Participant("dev-a", "programming", "mem-dev", ["run-code", "edit-files"]),
+            Participant("quiet-a", "planning", "mem-plan"),
+        ], assistantAssistantVisibility: visibility);
+
+    [Fact]
+    public async Task Same_model_participants_reply_with_immutable_individual_attribution()
+    {
+        var team = Team();
+        var outcome = await team.RunTurnAsync("Make a launch video and the page code.", async (request, _) =>
+        {
+            await Task.Delay(10);
+            return request.ParticipantId switch
+            {
+                "video-a" => new CollaborativeReply("Video cut rendered."),
+                "dev-a" => new CollaborativeReply("Page updated."),
+                _ => null, // planning legitimately declines: no fabricated reply
+            };
+        });
+        Assert.Contains("video-a", outcome.RespondedParticipantIds);
+        Assert.Contains("dev-a", outcome.RespondedParticipantIds);
+        Assert.Contains("quiet-a", outcome.DeclinedParticipantIds);
+        var replies = team.Messages.Where(m => m.Kind == CollaborativeMessageKind.AssistantToUser).ToArray();
+        Assert.Equal(["dev-a", "video-a"], replies.Select(m => m.AuthorParticipantId).OrderBy(x => x).ToArray());
+        Assert.DoesNotContain(team.Messages, m => m.AuthorParticipantId == "team-1" || m.Content.Contains("Team:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Directed_user_message_reaches_only_the_named_participant()
+    {
+        var team = Team();
+        var seen = new List<string>();
+        await team.RunTurnAsync("@video-a only", (request, _) =>
+        {
+            seen.Add(request.ParticipantId);
+            return Task.FromResult<CollaborativeReply?>(new CollaborativeReply("done"));
+        }, directedParticipantIds: ["video-a"], directedToAllAgents: false);
+        Assert.Equal(["video-a"], seen);
+    }
+
+    [Fact]
+    public void Private_notes_never_enter_another_participants_context()
+    {
+        var team = Team();
+        team.AddPrivateNote("video-a", "client secret project codename");
+        team.PostUserMessage("status?", directedParticipantIds: ["dev-a"], directedToAllAgents: false);
+        var devContext = team.ContextFor("dev-a");
+        Assert.DoesNotContain(devContext.Context, m => m.Content.Contains("codename", StringComparison.Ordinal));
+        Assert.Empty(devContext.PrivateNotes);
+        var videoContext = team.ContextFor("video-a");
+        Assert.Contains("client secret project codename", videoContext.PrivateNotes);
+    }
+
+    [Fact]
+    public async Task Agent_to_agent_chain_is_bounded_and_told_to_stop_on_no_progress()
+    {
+        var team = Team();
+        team.AddPrivateNote("dev-a", "x");
+        var calls = 0;
+        var outcome = await team.RunTurnAsync("go", (request, _) =>
+        {
+            calls++;
+            // dev always sends the identical A2A message to video; video always repeats it back.
+            return Task.FromResult<CollaborativeReply?>(
+                new CollaborativeReply("same observation", DirectedParticipantIds: [request.ParticipantId == "dev-a" ? "video-a" : "dev-a"], Relevant: true));
+        }, directedParticipantIds: ["dev-a"], directedToAllAgents: false);
+        Assert.True(outcome.StoppedForNoProgress || calls <= 2 * team.MaximumRounds);
+        Assert.True(calls < 20, $"agent-to-agent loop was not bounded (executor calls={calls})");
+        Assert.Contains(team.Messages, m => m.Kind == CollaborativeMessageKind.AssistantToAssistant);
+    }
+
+    [Fact]
+    public async Task Cancelling_one_participant_does_not_cancel_siblings()
+    {
+        var team = Team();
+        var outcome = await team.RunTurnAsync("go", async (request, token) =>
+        {
+            await Task.Yield();
+            if (request.ParticipantId == "video-a") throw new OperationCanceledException();
+            return new CollaborativeReply("ok from " + request.ParticipantId);
+        });
+        Assert.Contains("video-a", outcome.CancelledParticipantIds);
+        Assert.Contains("dev-a", outcome.RespondedParticipantIds);
+        Assert.Contains(team.Messages, m => m.AuthorParticipantId == "dev-a");
+        Assert.DoesNotContain(team.Messages, m => m.AuthorParticipantId == "video-a" && m.Kind == CollaborativeMessageKind.AssistantToUser);
+    }
+
+    [Fact]
+    public async Task Visibility_projection_hides_only_assistant_chat_never_user_messages_or_audit()
+    {
+        var team = Team(AssistantAssistantChatVisibility.None);
+        await team.RunTurnAsync("go", (request, _) => Task.FromResult<CollaborativeReply?>(
+            request.ParticipantId == "dev-a"
+                ? new CollaborativeReply("ping", DirectedParticipantIds: ["video-a"], Relevant: true)
+                : new CollaborativeReply("answer to user")) , directedParticipantIds: ["dev-a", "video-a"], directedToAllAgents: false);
+        var visible = team.VisibleMessages();
+        Assert.DoesNotContain(visible, m => m.Kind == CollaborativeMessageKind.AssistantToAssistant);
+        Assert.Contains(visible, m => m.Kind == CollaborativeMessageKind.User);
+        Assert.Contains(team.Messages, m => m.Kind == CollaborativeMessageKind.AssistantToAssistant); // audit intact
+
+        team.SetAssistantAssistantVisibility(AssistantAssistantChatVisibility.Relevant);
+        Assert.Contains(team.VisibleMessages(), m => m.Kind == CollaborativeMessageKind.AssistantToAssistant && m.Relevant);
+        team.SetAssistantAssistantVisibility(AssistantAssistantChatVisibility.All);
+        Assert.Contains(team.VisibleMessages(), m => m.Kind == CollaborativeMessageKind.AssistantToAssistant);
+    }
+
+    [Fact]
+    public void Leader_mode_assignment_is_leader_only_and_scope_never_widens()
+    {
+        var team = new CollaborativeConversation("team-2",
+            [Participant("lead", "coordinator", "mem-lead"), Participant("worker", "video", "mem-worker", ["create-video"])],
+            CollaborativeCoordinationMode.DesignatedLeader, leaderParticipantId: "lead");
+        Assert.Throws<InvalidOperationException>(() => team.AssignTask("t1", "worker", "worker"));
+        var msg = team.AssignTask("t1", "worker", "lead");
+        Assert.Equal("lead", msg.AuthorParticipantId);
+        var snapshot = team.Snapshot();
+        var restored = CollaborativeConversation.Restore(snapshot);
+        Assert.Equal(team.ConversationId, restored.ConversationId);
+        Assert.Equal(["lead", "worker"], restored.Participants.Select(p => p.ParticipantId).OrderBy(x => x).ToArray());
+        Assert.Contains(restored.Messages, m => m.Kind == CollaborativeMessageKind.Assignment && m.TaskId == "t1");
+        Assert.Equal(CollaborativeCoordinationMode.DesignatedLeader, restored.CoordinationMode);
+    }
+
+    [Fact]
+    public async Task Tool_permissions_intersect_instead_of_widening()
+    {
+        var team = Team();
+        // Build a run request through a turn and inspect the effective grant seen by the executor.
+        IReadOnlySet<string>? seenByDev = null;
+        await team.RunTurnAsync("go", (request, _) =>
+        {
+            if (request.ParticipantId == "dev-a") seenByDev = request.EffectiveToolPermissions;
+            return Task.FromResult<CollaborativeReply?>(null);
+        }, conversationToolGrant: new HashSet<string> { "run-code" }, directedParticipantIds: ["dev-a"], directedToAllAgents: false);
+        Assert.NotNull(seenByDev);
+        Assert.Equal(["run-code"], seenByDev!.OrderBy(x => x).ToArray()); // edit-files NOT widened in
+    }
+}
+
+public sealed class InferenceSpeedOptimisationTests
+{
+    private static readonly ModelIdentity Model = new("local-engine", "Qwen4-35B-A3B", "rev-1");
+
+    private static SpeedOptimisationCandidate Candidate(string id, double tps, bool speculative = false,
+        bool exact = true, long context = 32768, string quant = "NVFP4", bool quality = true,
+        bool errorFree = true, int slots = 2, int observations = 3)
+        => new(id, InferenceEngine.Basalt, slots, speculative, exact, Model, "fp-1", "hw-1",
+            "basalt/0.7.2/test", context, quant, tps, observations, quality, errorFree);
+
+    [Fact]
+    public void Fastest_validated_stable_candidate_is_selected_with_baseline_rollback()
+    {
+        var baseline = Candidate("base", 40);
+        var result = InferenceSpeedOptimiser.Select(baseline,
+            [Candidate("fast-exact-spec", 65, speculative: true, exact: true), Candidate("slower", 30)], admittedSlotCap: 4);
+        Assert.True(result.Changed);
+        Assert.Equal("fast-exact-spec", result.Selected.ConfigurationId);
+        Assert.Equal("base", result.Baseline.ConfigurationId); // baseline retained as rollback
+    }
+
+    [Fact]
+    public void Unverified_speculation_and_quality_regressions_are_rejected()
+    {
+        var baseline = Candidate("base", 40);
+        var result = InferenceSpeedOptimiser.Select(baseline,
+            [
+                Candidate("draft-unverified", 200, speculative: true, exact: false),
+                Candidate("quality-drop", 180, quality: false),
+                Candidate("context-cut", 170, context: 16384),
+                Candidate("quant-drop", 160, quant: "Q2"),
+                Candidate("too-many-slots", 150, slots: 8),
+            ], admittedSlotCap: 4);
+        Assert.False(result.Changed);
+        Assert.Equal(baseline, result.Selected);
+        Assert.Equal(5, result.RejectedConfigurationIds.Count);
+    }
+
+    [Fact]
+    public void Candidate_not_beating_baseline_worst_rate_keeps_baseline()
+    {
+        var baseline = Candidate("base", 40);
+        var result = InferenceSpeedOptimiser.Select(baseline, [Candidate("marginal", 39)], admittedSlotCap: 4);
+        Assert.False(result.Changed);
+        Assert.Equal("base", result.Selected.ConfigurationId);
+    }
+}
