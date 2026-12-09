@@ -175,3 +175,14 @@ internal sealed class HomeDeveloperRootPublicationReviewSource(
     private static Task<T> Track<T>(HomeDeveloperRootOnlyPreparatoryOwner.Attempt original, Func<Task<T>> source) =>
         original.Original.Track(original.Original.Invoke(source));
 }
+
+public interface IOriginalDeveloperRootFilesPublicationStages
+{
+    Task<IOriginalDeveloperRootFilesPublicationHold> HoldFilesForPublicationAsync(DeveloperProjectSetupCheckpoint checkpoint,
+        CancellationToken token);
+}
+
+public interface IOriginalDeveloperRootFilesPublicationHold : IAsyncDisposable
+{
+    bool HoldsCurrent();
+}
