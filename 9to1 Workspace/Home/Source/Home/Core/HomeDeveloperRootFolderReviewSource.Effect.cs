@@ -8,6 +8,10 @@ public interface IHomeOriginalRootFolderEffectOwner : IDeveloperProjectOriginalR
     Task<object> RunOriginalRootFolderEffectAsync(IDeveloperProjectOriginalRootRegistrationSelection selection,
         DeveloperProjectOriginalRootRegistrationObservation observed, HomeOriginalRootFolderCommitEntry entry,
         CancellationToken token);
+    Task<HomeRootFolderRecoveryObservation> InspectOriginalRootFolderEffectAsync(
+        IDeveloperProjectOriginalRootRegistrationSelection selection, DeveloperProjectOriginalRootRegistrationObservation observed,
+        HomeRootFolderInspectionEntry inspection, CancellationToken token);
+
     Task<DeveloperProjectOriginalStepOutcomeObservation> VerifyOriginalRootFolderEffectAsync(
         IDeveloperProjectOriginalRootRegistrationSelection selection, Task<object> originalTask, object actualOutcome,
         CancellationToken token);

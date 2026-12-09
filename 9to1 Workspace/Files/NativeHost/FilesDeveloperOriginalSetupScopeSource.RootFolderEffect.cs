@@ -61,6 +61,31 @@ public sealed partial class FilesDeveloperOriginalSetupScopeSource : IHomeOrigin
         });
     }
 
+    Task<HomeRootFolderRecoveryObservation> IHomeOriginalRootFolderEffectOwner.InspectOriginalRootFolderEffectAsync(
+        IDeveloperProjectOriginalRootRegistrationSelection selection, DeveloperProjectOriginalRootRegistrationObservation observed,
+        HomeRootFolderInspectionEntry inspection, CancellationToken token) => Start(async sources =>
+    {
+        if (!inspection.IsCurrentFor(selection, observed))
+            throw new UnauthorizedAccessException("The original Home folder-inspection entry is not current.");
+        DemandOriginalRootFolderCommitCurrent(selection, observed);
+        var local = (RootRegistrationSelection)selection;
+        var historical = inspection.HistoricalIntent;
+        var result = await sources.Observe(() => local.Destination.Workspace.Provider.InspectOriginalDeveloperFolderAsync(
+            historical.OriginalFilesStoreId, new(historical.Steps[0].StepId), new(historical.ProjectFolderId),
+            new(historical.OriginalDestinationFolderId), new(Guid.Parse(historical.OriginalDestinationFolderRevision)),
+            historical.OriginalActor.ActorId, historical.ProjectName, sources.OriginalSynchronousScope,
+            sources.RetainOriginalTask, token)).ConfigureAwait(false);
+        DemandOriginalRootFolderCommitCurrent(selection, observed);
+        if (!inspection.IsCurrentFor(selection, observed))
+            throw new UnauthorizedAccessException("The original Home inspection retired during the durable read.");
+        return result switch
+        {
+            OriginalDeveloperFolderInspection.NotObserved => HomeRootFolderRecoveryObservation.NotObserved,
+            OriginalDeveloperFolderInspection.ExactCommitObserved => HomeRootFolderRecoveryObservation.ExactCommitObserved,
+            _ => HomeRootFolderRecoveryObservation.Conflict
+        };
+    });
+
     Task<DeveloperProjectOriginalStepOutcomeObservation> IHomeOriginalRootFolderEffectOwner.VerifyOriginalRootFolderEffectAsync(
         IDeveloperProjectOriginalRootRegistrationSelection selection, Task<object> originalTask, object actualOutcome,
         CancellationToken token) => Start(async sources =>

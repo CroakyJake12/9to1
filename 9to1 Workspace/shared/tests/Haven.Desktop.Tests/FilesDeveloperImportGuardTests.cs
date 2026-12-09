@@ -43,8 +43,9 @@ public sealed partial class FilesDeveloperImportGuardTests
     public async Task Actual_folder_commit_retains_once_selected_item_and_refuses_repeated_original_step()
     {
         await using var rig = await Rig.Create();
-        var operation = rig.Folder();
+        var operation = rig.Folder() with { BaseRevisionId = rig.Parent.CurrentRevisionId };
         var token = TestContext.Current.CancellationToken;
+        Assert.Equal(OriginalDeveloperFolderInspection.NotObserved, await InspectFromFreshOwner());
         var actual = rig.Drive.CreateOriginalDeveloperFolderAsync(operation, "project", rig.Store,
             [new(rig.Parent.Id, rig.Parent.CurrentRevisionId)], rig.Guard(true), token);
         var first = await actual;
@@ -62,6 +63,7 @@ public sealed partial class FilesDeveloperImportGuardTests
         var item = await rig.Drive.GetAsync(operation.ItemId, TestContext.Current.CancellationToken);
         Assert.Equal(operation.ItemId, item.Value!.Id);
         Assert.Equal(first.Value.ResultRevisionId, item.Value.CurrentRevisionId);
+        Assert.Equal(OriginalDeveloperFolderInspection.ExactCommitObserved, await InspectFromFreshOwner());
         var second = await rig.Drive.CreateOriginalDeveloperFolderAsync(operation, "project", rig.Store,
             [new(rig.Parent.Id, rig.Parent.CurrentRevisionId)], rig.Guard(true), TestContext.Current.CancellationToken);
         Assert.Equal(FilesErrorCode.InvalidState, second.Error!.Code);
@@ -76,6 +78,21 @@ public sealed partial class FilesDeveloperImportGuardTests
         await Assert.ThrowsAsync<InvalidDataException>(() => rig.Drive.VerifyOriginalDeveloperFolderCommitAsync(
             actual, first, invoke => invoke(), raw.Add, token));
         Assert.Equal("new name", (await rig.Drive.GetAsync(operation.ItemId, token)).Value!.Name);
+        Assert.Equal(OriginalDeveloperFolderInspection.Conflict, await InspectFromFreshOwner());
+
+        async Task<OriginalDeveloperFolderInspection> InspectFromFreshOwner()
+        {
+            var before = await File.ReadAllBytesAsync(rig.DrivePath, token);
+            var reopened = new DurableDriveProvider(rig.DrivePath, rig.Drive.Location.Id, operation.ActorId);
+            var tasks = new List<Task>();
+            var result = await reopened.InspectOriginalDeveloperFolderAsync(rig.Store, operation.Id, operation.ItemId,
+                operation.DestinationParentId!.Value, operation.BaseRevisionId!.Value, operation.ActorId, "project",
+                action => action(), tasks.Add, token);
+            Assert.Single(tasks);
+            Assert.True(tasks[0].IsCompletedSuccessfully);
+            Assert.Equal(before, await File.ReadAllBytesAsync(rig.DrivePath, token));
+            return result;
+        }
     }
 
     [Fact]

@@ -177,6 +177,16 @@ public sealed partial class HomeDeveloperProjectSetupJournal
         }
     }
 
+    internal Task ValidateOriginalRootFolderInspectionBindingAsync(
+        HomeDeveloperRootOnlyRegistrationReview.Binding binding, CloudflareOriginalTaskLedger freshOriginal,
+        CancellationToken token) => Run(async original =>
+    {
+        var review = DemandRootOnlyReadinessOwner(binding);
+        await Await(original, () => review.ValidateOriginalAsync(freshOriginal, binding, token)).ConfigureAwait(false);
+        await RequireActorAsync(original, binding.Actor, token).ConfigureAwait(false);
+        return true;
+    });
+
     private HomeDeveloperRootOnlyRegistrationReview DemandRootOnlyReadinessOwner(
         HomeDeveloperRootOnlyRegistrationReview.Binding binding)
     {
