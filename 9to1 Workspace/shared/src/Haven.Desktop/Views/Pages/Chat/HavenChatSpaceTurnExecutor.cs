@@ -60,6 +60,26 @@ public sealed class HavenChatSpaceTurnExecutor(
         }
     }
 
+    /// <summary>Collaborative text turn through the canonical chat service. Participant
+    /// execution, eligible-context construction and per-message persistence stay in
+    /// <see cref="ChatSessionService.SendCollaborativeAsync"/>; this adapter only forwards the
+    /// admitted request (the backend has already rechecked membership/branch/safety/model
+    /// policy) and applies the user's generation preferences. No per-message progress is
+    /// fabricated here: the Spaces controller refreshes from the canonical repository after
+    /// the turn, showing exactly the persisted attributed messages.</summary>
+    public Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        return _sessions.SendCollaborativeAsync(request.Conversation, collaboration, request.Prompt, request.Model,
+            _preferences.DefaultEffort,
+            directedParticipantIds: request.DirectedParticipantIds,
+            directedToAllAgents: request.DirectedToAllAgents,
+            generationOptions: _preferences.GenerationOptions,
+            cancellationToken: cancellationToken);
+    }
+
     private async Task<(string Prompt, IReadOnlyList<string>? Images)> ResolveAttachmentsAsync(
         ChatSpaceTurnRequest request,
         CancellationToken cancellationToken)

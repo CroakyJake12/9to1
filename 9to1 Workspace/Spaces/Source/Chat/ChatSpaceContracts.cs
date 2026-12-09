@@ -160,6 +160,18 @@ public sealed record ChatSpaceTurnRequest(
     Func<ChatMessage, CancellationToken, Task>? InputAccepted = null,
     Action<ChatStreamEvent>? OnStreamEvent = null);
 
+/// <summary>A text-only Multi-Agent/Team turn on the canonical conversation. Participants and
+/// routing live in <see cref="CollaborativeConversation"/> (Haven.Application); this request
+/// carries only the composer's prompt/model/direction so the backend can apply the same
+/// membership, branch, safety and model-policy admission as an ordinary send.</summary>
+public sealed record ChatSpaceCollaborativeTurnRequest(
+    Conversation Conversation,
+    string Prompt,
+    ModelDescriptor Model,
+    IReadOnlyList<string>? DirectedParticipantIds = null,
+    bool DirectedToAllAgents = true,
+    Guid? BranchId = null);
+
 /// <summary>
 /// Host adapter for the existing mature Chat turn pipeline. Implementations must retain the
 /// production capability registry, approval policy, model governance, streaming, and persistence.
@@ -167,6 +179,13 @@ public sealed record ChatSpaceTurnRequest(
 public interface IChatSpaceTurnExecutor
 {
     Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken);
+
+    /// <summary>Executes one collaborative (Multi-Agent/Team) text turn through the canonical
+    /// chat service and returns its committed outcome. Executors without collaborative support
+    /// must refuse explicitly instead of silently degrading to a single-model send.</summary>
+    Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat turn executor does not support collaborative Multi-Agent turns.");
 
     /// <summary>
     /// Backward-compatible dispatch for callers that do not need live streaming deltas.
@@ -193,6 +212,11 @@ public interface IChatSpaceBackend
     Task<MessageAttachment> ImportAttachmentAsync(Guid conversationId, Guid? branchId, string path, CancellationToken cancellationToken);
     Task RemoveAttachmentAsync(Guid conversationId, Guid? branchId, Guid attachmentId, CancellationToken cancellationToken);
     Task SendAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken);
+    /// <summary>Admits and executes one collaborative turn on the canonical conversation,
+    /// returning the committed outcome. Backends without support must refuse explicitly.</summary>
+    Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat backend does not support collaborative Multi-Agent turns.");
     /// <summary>Retains a stopped partial reply after admitting the exact persisted input on the same canonical branch.</summary>
     Task PersistStoppedPartialAsync(Guid conversationId, Guid branchId, ChatMessage acceptedInput, ChatMessage message, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat backend cannot persist stopped partial replies.");

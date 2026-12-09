@@ -59,6 +59,87 @@ public sealed partial class ChatSpaceController
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
     }
 
+    /// <summary>Sends the current composer draft as one collaborative (Multi-Agent/Team) turn
+    /// through the canonical backend. The collaboration roster/routing stays in
+    /// <see cref="CollaborativeConversation"/>; this controller applies the same composer,
+    /// safety, mutation and dual-model gates as an ordinary send, clears the draft only once
+    /// the turn is admitted, registers the turn in the existing per-conversation queue so Stop
+    /// works, and refreshes from the canonical repository so exactly the persisted attributed
+    /// messages appear. Collaborative turns are text-only: composer attachments are refused
+    /// rather than silently dropped.</summary>
+    public async Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
+        IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        if (State.Composer.IsEditing)
+            throw new InvalidOperationException("Finish editing the current message before sending a team turn.");
+        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+        if (ensured is not { } view) return null;
+        ChatSpaceCollaborativeTurnRequest? request = null;
+        TurnQueue? queue = null;
+        var conversationId = Guid.Empty;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Change(state =>
+            {
+                if (state.IsLoading || state.Conversation is null) throw new InvalidOperationException("Wait for the conversation to finish opening.");
+                if (state.IsSafetyLocked) throw new InvalidOperationException("This conversation is safety-locked. Copy and delete remain available.");
+                if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before sending.");
+                if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with a collaborative turn on this surface yet.");
+                if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
+                var composer = state.Composer;
+                if (string.IsNullOrWhiteSpace(composer.Draft)) return state;
+                if (composer.Attachments.Count > 0)
+                    throw new InvalidOperationException("Collaborative team turns are text-only right now; remove attachments or send an ordinary message.");
+                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("Choose an available model before sending.");
+                request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], composer.Draft.Trim(), model,
+                    directedParticipantIds?.ToArray(), directedToAllAgents, view.BranchId);
+                _composerVersion++;
+                return state with { Composer = composer with { Draft = string.Empty, IsSending = true },
+                    Status = new("Sending team message", ChatSpaceStatusTone.Progress, true) };
+            }, view);
+            if (request is null) return null;
+            conversationId = request.Conversation.Id;
+            lock (_gate)
+            {
+                if (_turns.ContainsKey(conversationId))
+                    throw new InvalidOperationException("Wait for the current response to finish before sending a team turn.");
+                queue = new TurnQueue { HasActiveItem = true };
+                _turns.Add(conversationId, queue);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); throw; }
+
+        using var activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_gate) queue!.ActiveCancellation = activeCancellation;
+        try
+        {
+            var outcome = await _backend.SendCollaborativeAsync(request, collaboration, null, activeCancellation.Token).ConfigureAwait(false);
+            // Retire the queue before refreshing so the loaded state is not stuck at IsSending.
+            lock (_gate) RemoveQueue(conversationId, queue!);
+            await RefreshAsync(view, "Team response complete", activeCancellation.Token).ConfigureAwait(false);
+            return outcome;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The turn may have persisted its user message before failing; never silently
+            // restore the draft for replay. Surface the failure and refresh to the truth.
+            Change(state => state with { Composer = state.Composer with { IsSending = false },
+                Status = new("Team turn failed; check the conversation before retrying. " + exception.Message, ChatSpaceStatusTone.Error, true) }, view);
+            try { await RefreshAsync(view, "Team turn failed", CancellationToken.None).ConfigureAwait(false); } catch { /* keep the failure status above */ }
+            return null;
+        }
+        finally
+        {
+            if (queue is not null) lock (_gate) RemoveQueue(conversationId, queue);
+        }
+    }
+
+
     /// <summary>Requests cancellation of the active operation in the current conversation.</summary>
     public bool StopActiveResponse()
     {

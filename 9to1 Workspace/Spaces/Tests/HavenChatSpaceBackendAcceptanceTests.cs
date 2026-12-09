@@ -242,6 +242,68 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
         Assert.Empty(rig.Deleted);
     }
 
+    private static CollaborativeConversation CollaborationFor(Rig rig) =>
+        new(rig.Conversation.Id.ToString("D"),
+            [CollaborativeParticipant.Create("coder-participant", "Coder", "programmer", "code carefully", "mem-coder", modelId: "shared-model")]);
+
+    [Fact]
+    public async Task Collaborative_send_uses_current_records_fresh_model_and_collaborative_safety()
+    {
+        var rig = new Rig();
+        var collaboration = CollaborationFor(rig);
+        var request = new ChatSpaceCollaborativeTurnRequest(rig.Conversation with { Title = "stale title" },
+            "team prompt", rig.Models[0] with { Family = "stale descriptor" },
+            DirectedParticipantIds: ["coder-participant"], DirectedToAllAgents: false, BranchId: rig.Branch.Id);
+
+        var outcome = await rig.Backend.SendCollaborativeAsync(request, collaboration, null, CancellationToken.None);
+
+        var actual = Assert.Single(rig.ExecutedCollaborative);
+        Assert.Same(rig.Conversation, actual.Conversation);
+        Assert.Same(rig.Models[0], actual.Model);
+        Assert.Equal(rig.Branch.Id, actual.BranchId);
+        Assert.Equal(["coder-participant"], actual.DirectedParticipantIds);
+        Assert.False(actual.DirectedToAllAgents);
+        Assert.Equal(2, rig.SafetyAdmissions.Count(op => op == "chat.collaborative-send")); // before + after model lookup
+        Assert.Equal(["coder-participant"], outcome.RespondedParticipantIds);
+        Assert.Empty(rig.Executed); // never silently degraded to an ordinary single-model send
+    }
+
+    [Fact]
+    public async Task Collaborative_send_refuses_mismatched_conversation_before_safety_or_executor()
+    {
+        var rig = new Rig();
+        var foreign = new CollaborativeConversation(Guid.NewGuid().ToString("D"),
+            [CollaborativeParticipant.Create("coder-participant", "Coder", "programmer", "code carefully", "mem-coder")]);
+        var request = new ChatSpaceCollaborativeTurnRequest(rig.Conversation, "team prompt", rig.Models[0], BranchId: rig.Branch.Id);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rig.Backend.SendCollaborativeAsync(request, foreign, null, CancellationToken.None));
+
+        Assert.Contains("does not name this canonical conversation", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(rig.ExecutedCollaborative);
+        Assert.Empty(rig.SafetyAdmissions);
+    }
+
+    [Fact]
+    public async Task Collaborative_send_refuses_stale_branch_and_safety_lock_before_executor()
+    {
+        var staleRig = new Rig();
+        var stale = new ChatSpaceCollaborativeTurnRequest(staleRig.Conversation, "team prompt", staleRig.Models[0],
+            BranchId: Guid.NewGuid());
+        var staleFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            staleRig.Backend.SendCollaborativeAsync(stale, CollaborationFor(staleRig), null, CancellationToken.None));
+        Assert.Contains("branch changed", staleFailure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(staleRig.ExecutedCollaborative);
+
+        var lockedRig = new Rig { Locked = true };
+        var locked = new ChatSpaceCollaborativeTurnRequest(lockedRig.Conversation, "team prompt", lockedRig.Models[0],
+            BranchId: lockedRig.Branch.Id);
+        var lockedFailure = await Assert.ThrowsAsync<ConversationSafetyLockException>(() =>
+            lockedRig.Backend.SendCollaborativeAsync(locked, CollaborationFor(lockedRig), null, CancellationToken.None));
+        Assert.Equal("chat.collaborative-send", lockedFailure.Operation);
+        Assert.Empty(lockedRig.ExecutedCollaborative);
+    }
+
     private static ChatMessage AddAcceptedInput(Rig rig)
     {
         var input = new ChatMessage(Guid.NewGuid(), rig.Conversation.Id, MessageRole.User,
@@ -263,6 +325,7 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
         internal readonly List<ChatMessage> Messages = [];
         internal readonly IConversationBranchBoundRepository BranchStore;
         internal readonly List<ChatSpaceTurnRequest> Executed = [];
+        internal readonly List<ChatSpaceCollaborativeTurnRequest> ExecutedCollaborative = [];
         internal readonly List<Guid> Deleted = [];
         internal readonly List<string> SafetyAdmissions = [];
         internal readonly HavenChatSpaceBackend Backend;
@@ -288,6 +351,11 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
                 ? Task.FromResult(new ChatSpaceModelInventory(Models, "model-a")) : throw Unexpected(method));
             var turns = StrictProxy.Create<IChatSpaceTurnExecutor>((method, args) =>
             {
+                if (method == nameof(IChatSpaceTurnExecutor.ExecuteCollaborativeAsync))
+                {
+                    ExecutedCollaborative.Add((ChatSpaceCollaborativeTurnRequest)args[0]!);
+                    return Task.FromResult(new CollaborativeTurnOutcome([], ["coder-participant"], [], [], false, 1));
+                }
                 if (method != nameof(IChatSpaceTurnExecutor.ExecuteAsync)) throw Unexpected(method);
                 Executed.Add((ChatSpaceTurnRequest)args[0]!); return Task.CompletedTask;
             });

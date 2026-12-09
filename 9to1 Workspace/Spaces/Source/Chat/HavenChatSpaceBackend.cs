@@ -288,6 +288,31 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend
         await turns.ExecuteAsync(request with { Conversation = actual.Conversation, Model = model }, progress, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Collaborative (Multi-Agent/Team) turn admission mirrors <see cref="SendAsync"/>
+    /// exactly — membership, current branch, safety, eligible model and Space model policy are
+    /// rechecked after every await — then delegates execution to the turn executor, which owns
+    /// participant execution through the canonical chat service. Collaborative turns are
+    /// text-only on this path; attachments are not part of the request contract.</summary>
+    public async Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        if (!string.Equals(collaboration.ConversationId, request.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The collaborative conversation does not name this canonical conversation; refusing to persist a turn across conversations.");
+        var actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        RequireCurrentBranch(actual, request.BranchId);
+        await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
+        var model = await RequireEligibleModelAsync(request.Model, cancellationToken).ConfigureAwait(false);
+        actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        RequireCurrentBranch(actual, request.BranchId);
+        await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
+        await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await turns.ExecuteCollaborativeAsync(request with { Conversation = actual.Conversation, Model = model },
+            collaboration, progress, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task PersistStoppedPartialAsync(Guid conversationId, Guid branchId, ChatMessage acceptedInput, ChatMessage message, CancellationToken cancellationToken)
     {
         // acceptedInput is the exact post-commit callback record from this send. Do not

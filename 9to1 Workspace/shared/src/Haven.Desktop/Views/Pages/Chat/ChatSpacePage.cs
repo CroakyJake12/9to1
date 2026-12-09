@@ -28,6 +28,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     INotifyPropertyChanged, IDisposable, IAsyncDisposable
 {
     private readonly ChatSpaceController _controller;
+    private readonly Func<Guid, CollaborativeConversation?>? _collaborativeRoster;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -42,8 +43,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     private Task? _composerClose;
 
     public ChatSpacePage(IChatSpaceBackend backend, ICuiSceneReadiness readiness, Guid? conversationId = null, IPlatformShellService? clipboard = null,
-        Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null)
+        Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
+        Func<Guid, CollaborativeConversation?>? collaborativeRoster = null)
     {
+        _collaborativeRoster = collaborativeRoster;
         _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
@@ -246,6 +249,16 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.send":
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.SendAsync(token))).ConfigureAwait(false);
                 break;
+            case "chat.send-collaborative":
+                {
+                    var collaboration = ResolveCollaborativeRoster(parameter);
+                    IReadOnlyList<string>? directed = parameter is string text && text.Trim().Length > 0
+                        ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        : null;
+                    await original.AwaitAsync(InvokeOriginalSource(() =>
+                        _controller.SendCollaborativeAsync(collaboration, directed, directed is null, token))).ConfigureAwait(false);
+                }
+                break;
             case "chat.stop":
                 if (!_controller.StopActiveResponse())
                     throw new InvalidOperationException("There is no active Chat Space response to stop.");
@@ -289,6 +302,18 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             default:
                 throw new InvalidOperationException($"Chat Space command '{command}' is not owned by this host.");
         }
+    }
+
+    /// <summary>Resolves the team roster for a collaborative send: an explicitly supplied
+    /// conversation wins, otherwise the injected roster factory builds one for the open
+    /// conversation. No factory configured is an explicit failure, never a silent ordinary send.</summary>
+    private CollaborativeConversation ResolveCollaborativeRoster(object? parameter)
+    {
+        if (parameter is CollaborativeConversation supplied) return supplied;
+        var conversationId = _controller.State.Conversation?.Id
+            ?? throw new InvalidOperationException("Open a conversation before sending to a team.");
+        return _collaborativeRoster?.Invoke(conversationId)
+            ?? throw new InvalidOperationException("No collaborative team roster is configured for this Chat Space.");
     }
 
     private string? ResolveModelName(object? parameter)
