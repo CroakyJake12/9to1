@@ -1,4 +1,5 @@
 using Haven.Application;
+using HavenOS.Home.PermissionsTrustNotifications;
 
 namespace HavenOS.Home.Core;
 

@@ -415,7 +415,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
             "dev.project.source.edit" => "Save the reviewed source edit",
             "dev.project.source.create" => "Create a project file",
-            "dev.project.setup.commit" => "Register this project in Build",
+            "dev.project.setup.commit" or "dev.project.existing-root.activate" => "Register this project in Build",
+            "dev.project.existing-root.stage-workspace" => "Prepare the Build project",
+            "dev.project.existing-root.bind" => "Link the project folder",
             "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
             _ => request is null ? "" : request.Scope.ActionName
         });

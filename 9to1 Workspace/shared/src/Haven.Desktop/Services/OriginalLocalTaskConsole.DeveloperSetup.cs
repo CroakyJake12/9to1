@@ -39,6 +39,8 @@ public static partial class OriginalLocalTaskConsole
         private HomeDeveloperProjectEditAdmissionSource? _setupEdits;
         private HomeDeveloperProjectSetupPermissionSource? _setupPermissions;
         private HomeDeveloperProjectSetupJournal? _setupJournal;
+        private HomeDeveloperNativeRootRegistration? _setupRootRegistration;
+        private HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[] _setupRootReviewChannels = [];
         private FileDeveloperWorkspaceStore? _setupWorkspaceStore;
         private readonly Dictionary<string, (Guid SetupId, Guid WorkspaceId)> _projectRegistrations = new(StringComparer.Ordinal);
 
@@ -55,6 +57,7 @@ public static partial class OriginalLocalTaskConsole
             _setupManualRunResolver = new(() => _setupManualRuns
                 ?? throw new InvalidOperationException("The SAME captured Home manual Run owner is unavailable."));
             _setupManualRunPolicy = new();
+            _setupRootReviewChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _setupRootRegistration);
         }
 
         private void ConfigureOriginalDeveloperSetupOwners(IServiceCollection services)
@@ -92,6 +95,17 @@ public static partial class OriginalLocalTaskConsole
                 provider => provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
                 provider => provider.GetRequiredService<HomeDeveloperProjectSetupPermissionSource>(),
                 provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
+            services.AddSingleton<HomeDeveloperNativeRootRegistration>(provider =>
+            {
+                var workspace = provider.GetRequiredService<FileDeveloperWorkspaceStore>();
+                var files = provider.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+                var native = provider.GetRequiredService<IWorkspaceToolService>() as WorkspaceToolService
+                    ?? throw new InvalidOperationException("The configured original native Build workspace owner is unavailable.");
+                return new(domain, provider.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
+                    provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                    provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(), files, workspace,
+                    native.CreateOriginalRootWorkspaceStageOwner(() => workspace, () => files));
+            });
         }
 
         private void CaptureOriginalDeveloperSetupOwners(DesktopOriginalWorkLifetime.Original original)
@@ -108,6 +122,7 @@ public static partial class OriginalLocalTaskConsole
             Resolve<IDeveloperProjectOriginalPhysicalCaptureSource>(original, value => _setupPhysical = value);
             Resolve<FilesDeveloperOriginalSetupScopeSource>(original, value => _setupScopes = value);
             Resolve<FilesDeveloperOriginalFolderSetupProducer>(original, value => _setupSteps = value);
+            Resolve<HomeDeveloperNativeRootRegistration>(original, value => _setupRootRegistration = value);
         }
 
 

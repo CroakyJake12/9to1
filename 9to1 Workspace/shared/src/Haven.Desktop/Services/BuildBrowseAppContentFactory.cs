@@ -165,7 +165,8 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var approvals = _services.GetService<HomeNativeApprovalWindowOwner>();
             if (approvals is not null && _approvalHost is not null) session.AttachSourceReviewPresenter(PresentOriginalReviewAsync);
-            var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync);
+            var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync,
+                allowNativeLargeRegistration: approvals is not null && _approvalHost is not null);
             session.AttachManualEntryAgent(async (root, ct) =>
             {
                 var configuration = await files.GetConfigurationAsync(ct)

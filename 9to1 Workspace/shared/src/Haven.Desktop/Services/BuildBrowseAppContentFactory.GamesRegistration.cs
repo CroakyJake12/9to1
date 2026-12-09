@@ -15,14 +15,15 @@ internal sealed partial class BuildBrowseAppContentFactory
     private readonly Dictionary<(string Profile, string Root), DeveloperManualProjectEntryAdapter> _gamesRegistrationAttempts = [];
 
     private DeveloperManualProjectEntryAdapter CreateManualEntryAdapter(
-        Func<string, CancellationToken, Task>? presentReview) => new(
+        Func<string, CancellationToken, Task>? presentReview, bool allowNativeLargeRegistration = false) => new(
         _services.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
         _services.GetRequiredService<IDeveloperProjectOriginalReadAdmissionSource>(),
         _services.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>(),
         _services.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
         _services.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
         _services.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(),
-        _services.GetRequiredService<IDeveloperWorkspaceStore>(), presentReview);
+        _services.GetRequiredService<IDeveloperWorkspaceStore>(), presentReview, originalRootOnly: null,
+        nativeLargeRegistration: allowNativeLargeRegistration ? _services.GetService<HomeDeveloperNativeRootRegistration>() : null);
 
     /// <summary>Trusted caller is the admitted Games tab with a committed saved project selection.
     /// Reuses Build's normal manual registration, including exact READ and Home setup approvals.

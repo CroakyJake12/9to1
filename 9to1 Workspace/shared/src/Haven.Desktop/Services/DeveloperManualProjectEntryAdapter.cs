@@ -43,7 +43,8 @@ public sealed class DeveloperManualProjectEntryAdapter(
     FilesDeveloperOriginalFolderSetupProducer steps,
     IDeveloperWorkspaceStore workspaces,
     Func<string, CancellationToken, Task>? presentReview = null,
-    HomeDeveloperRootOnlyPreparatoryOwner? originalRootOnly = null)
+    HomeDeveloperRootOnlyPreparatoryOwner? originalRootOnly = null,
+    HomeDeveloperNativeRootRegistration? nativeLargeRegistration = null)
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _registrationGate = new(1, 1);
@@ -211,13 +212,39 @@ public sealed class DeveloperManualProjectEntryAdapter(
                 if (limit is DeveloperOriginalLegacyManifestLimitObservation.FileCount or DeveloperOriginalLegacyManifestLimitObservation.FolderCount
                     or DeveloperOriginalLegacyManifestLimitObservation.FileBytes or DeveloperOriginalLegacyManifestLimitObservation.TotalBytes)
                 {
-                    if (originalRootOnly is null || !originalRootOnly.IsBoundToJournal(journal))
+                    if (nativeLargeRegistration is null && (originalRootOnly is null || !originalRootOnly.IsBoundToJournal(journal)))
                         throw new DeveloperManualOriginalManifestLimitException(limit);
                     await using var witnessed = await selections.CaptureOriginalExistingRootReadAsync(selection, read, token)
                         .ConfigureAwait(false);
                     var exact = await scopes.PrepareOriginalRootRegistrationSelectionAsync(destination, selection,
                         read, witnessed, Path.GetFileName(root), token).ConfigureAwait(false);
-                    var preparedRoot = await originalRootOnly.PrepareOriginalAsync(exact, token).ConfigureAwait(false);
+                    if (nativeLargeRegistration is not null && presentReview is not null)
+                    {
+                        var marker = await nativeLargeRegistration.RegisterAsync(exact, (attempt, ct) =>
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            lock (_gate)
+                            {
+                                if (_retainedRootOnlyAttempts.Count >= 128)
+                                    throw new InvalidOperationException("Original root-only intake recovery capacity is full.");
+                                _retainedRootOnlyAttempts.Add(root, attempt.SetupId);
+                            }
+                            return Task.CompletedTask;
+                        }, presentReview, token).ConfigureAwait(false);
+                        if (marker is null) throw new DeveloperManualRootRegistrationDeclinedException();
+                        var saved = await workspaces.GetAsync(marker.WorkspaceId, token).ConfigureAwait(false);
+                        if (!saved.Succeeded || saved.Value is not { } workspace ||
+                            workspace.Projects.SingleOrDefault(project => project.ProjectId == marker.ProjectId) is not { } project ||
+                            workspace.Roots.SingleOrDefault(value => value.RootId == marker.RootId)?.Location != root ||
+                            marker.CanonicalRoot != root || marker.FilesStoreId != filesStoreId)
+                            throw new InvalidDataException("The exact published Build project could not be confirmed.");
+                        await witnessed.DisposeAsync().ConfigureAwait(false);
+                        await CloseSuccessCustodyAsync(null, read).ConfigureAwait(false);
+                        read = null;
+                        return new DeveloperProjectReference(workspace.WorkspaceId, workspace.Revision, project.ProjectId,
+                            project.Revision, marker.RootId);
+                    }
+                    var preparedRoot = await originalRootOnly!.PrepareOriginalAsync(exact, token).ConfigureAwait(false);
                     lock (_gate)
                     {
                         if (_retainedRootOnlyAttempts.Count >= 128)
@@ -530,3 +557,5 @@ public sealed class DeveloperManualAttemptBlockedException : Exception
     public Guid SetupId { get; }
     public string? State { get; }
 }
+
+internal sealed class DeveloperManualRootRegistrationDeclinedException() : Exception("The new Build project was not registered.");
