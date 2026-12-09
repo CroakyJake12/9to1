@@ -75,6 +75,28 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             }
         });
 
+        // Diagnostic readback through the exact owner lease, not a substitute
+        // for Home's authenticated journal or a new publication/recovery grant.
+        // Unlike the initial write review, this permits observing an already
+        // changed, still-retained original footprint, not a different workspace.
+        public Task<GamesHudRecoveryProgress> InspectExactOwnedProgressAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actor, HomeGamesHudAttachmentCheckpoint checkpoint, CancellationToken token)
+            => _owner.Start(async sources =>
+            {
+                if (context is not Review review || checkpoint is null || review.Retired
+                    || !ReferenceEquals(review.Issuer, this) || checkpoint.OriginalActor != actor
+                    || review.Source.Workspace.Actor != actor || checkpoint.Intent is null
+                    || checkpoint.Intent.DescribeHomeScope() != review.OriginalScope
+                    || checkpoint.IntentSha256 != review.OriginalScope.Revision
+                    || !_owner.IsIssuedOriginal(review.Source) || !_owner.IsIssuedOriginal(review.Capture))
+                    return GamesHudRecoveryProgress.Hold;
+                await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
+                var result = sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, checkpoint.Cursor));
+                await _owner.RevalidateBody(review.Source, actor, sources, token).ConfigureAwait(false);
+                var latest = sources.Invoke(() => review.Prelude.InspectOwnedProgress(review.Intent.Effects, checkpoint.Cursor));
+                return result == latest ? result : GamesHudRecoveryProgress.Hold;
+            });
+
         public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string actionId,
             ResourceScope scope, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Decision(false, actor, scope)); // never ambient WRITE

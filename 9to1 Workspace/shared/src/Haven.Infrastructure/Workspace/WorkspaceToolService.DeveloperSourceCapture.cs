@@ -575,7 +575,9 @@ public sealed partial class WorkspaceToolService
                         // is Unavailable, not permission to create/repair it.
                         var first = Observe();
                         var second = Observe();
-                        if (!first.SequenceEqual(second)) return GamesHudRecoveryProgress.Hold;
+                        if (!first.SequenceEqual(second)
+                            || !PendingOriginal(first[2], csproj) || !PendingOriginal(first[3], scene))
+                            return GamesHudRecoveryProgress.Hold;
                         DemandHeldParents();
                         return GamesHudAttachmentRecoveryShape.Inspect(effects, recorded,
                             first.Select(item => item.Observation).ToArray());
@@ -583,6 +585,16 @@ public sealed partial class WorkspaceToolService
                         bool CapturedFile(GamesHudRecoveryFileEffect effect) => effect.BeforeSha256 is not null
                             && capture.OriginalFiles.Count(file => file.RelativePath == effect.Path
                                 && file.ContentSha256 == effect.BeforeSha256) == 1;
+
+                        bool PendingOriginal((GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity) found,
+                            GamesHudRecoveryFileEffect effect)
+                        {
+                            if (found.Observation.Sha256 != effect.BeforeSha256) return true; // shape checks after/unknown
+                            var original = capture.Held.SingleOrDefault(file => file.RelativePath == effect.Path);
+                            return original is not null && found.Identity is { } actual
+                                && original.Identity.SameReadVersion(actual)
+                                && original.Identity.SameReadVersion(ReadLinuxIdentity(original.OriginalHandle));
+                        }
 
                         (GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity)[] Observe() =>
                         [
