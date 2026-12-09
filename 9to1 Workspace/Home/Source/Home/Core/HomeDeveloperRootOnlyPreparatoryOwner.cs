@@ -29,6 +29,8 @@ public sealed class HomeDeveloperRootOnlyPreparatoryOwner
         public Guid SetupId => Preparation.Intent.SetupId;
     }
 
+    internal HomeDeveloperProjectSetupJournal Journal => _journal;
+
     public bool IsBoundToJournal(HomeDeveloperProjectSetupJournal journal) => ReferenceEquals(_journal, journal);
 
     public async Task<Attempt> PrepareOriginalAsync(IDeveloperProjectOriginalRootRegistrationSelection selection,

@@ -262,12 +262,11 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.Empty(observed.Intent.Folders);
         Assert.Equal(directory, observed.Intent.OriginalExistingProjectRoot);
 
-        var review = new HomeDeveloperRootOnlyRegistrationReview(rig.Home.Profiles, rig.Selections, rig.Reads, () => files);
         var journal = rig.Graph.GetRequiredService<HomeDeveloperProjectSetupJournal>();
-        journal.BindRootOnlyReviewReadinessOwner(review);
-        var original = new CloudflareOriginalTaskLedger();
-        var binding = await rig.Keep(review.BindOriginalAsync(original, registration, token));
-        var ready = await rig.Keep(journal.PrepareOriginalRootOnlyReviewReadinessAsync(binding, original, token));
+        var preparator = new HomeDeveloperRootOnlyPreparatoryOwner(journal, rig.Home.Profiles, rig.Selections, rig.Reads, files);
+        var actualAttempt = await rig.Keep(preparator.PrepareOriginalAsync(registration, token));
+        var ready = actualAttempt.Preparation;
+        var original = actualAttempt.Original;
         await rig.Keep(journal.ValidateOriginalRootOnlyReviewReadinessAsync(ready, original, token));
         Assert.Same(observed.Intent, ready.Intent);
         Assert.Null(await journal.ReadCheckpointAsync(ready.Intent.SetupId, actor, token));
@@ -294,10 +293,20 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
         finally { await reopened.CloseAndDrainAsync(); }
 
-        var scopedReview = new HomeDeveloperRootFolderReviewSource(journal,
-            rig.Graph.GetRequiredService<HomeResourceOperationBroker>());
+        var driver = new HomeDeveloperRootOnlyFirstFolderDriver(preparator, rig.Home.StateStore, rig.Home.Profiles,
+            rig.Home.Broker, rig.Home.Permissions);
+        var scopedReview = driver.OriginalReviews;
         deferred.Owner = scopedReview;
-        var context = await rig.Keep(scopedReview.PrepareOriginalAsync(ready, original, token));
+        string? presented = null;
+        var pending = await rig.Keep(driver.BeginOriginalAsync(actualAttempt, (id, _) =>
+        {
+            presented = id;
+            return Task.CompletedTask;
+        }, token));
+        Assert.NotNull(presented);
+        Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Waiting>(
+            await driver.FinishOriginalAsync(pending, token));
+        var context = pending.Context;
         Assert.Equal(DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder, context.Step.Kind);
         Assert.Equal(ready.Intent.Steps[0].StepId.ToString("N"), context.OriginalScope.Id);
         Assert.Equal(ready.Intent.Digest(), context.OriginalScope.Revision);
@@ -313,21 +322,20 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         Assert.False((await scopedReview.EvaluateOriginalWriteAsync(context, actor with { AuthenticationRevision = "other" },
             HomeDeveloperRootFolderReviewSource.Action, context.OriginalScope, token)).Allowed);
 
-        var requested = await rig.Keep(scopedReview.RequestOriginalHumanReviewAsync(context, token));
-        Assert.Equal(HomePermissionRequestState.PendingApproval, requested.State);
+        var requestId = presented!;
         var reviewSnapshot = await rig.Home.Permissions.GetSnapshotAsync(cancellationToken: token);
         var pendingRequest = Assert.Single(reviewSnapshot.PendingRequests,
-            request => request.RequestId == requested.RequestId);
+            request => request.RequestId == requestId);
         Assert.Equal(HomeDeveloperRootFolderReviewSource.Action, pendingRequest.Scope.ActionName);
         Assert.True(pendingRequest.Policy.RequiresPerActionApproval);
         Assert.Equal(context.OriginalScope, Assert.Single(pendingRequest.Impact.ResourceBinding!.Scopes));
-        Assert.True((await rig.Home.Permissions.DecideAsync(requested.RequestId,
+        Assert.True((await rig.Home.Permissions.DecideAsync(requestId,
             approveFolderStep ? HomeApprovalChoice.Accept : HomeApprovalChoice.Decline,
             cancellationToken: token)).Succeeded);
-        var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
         var expectedCheckpoint = checkpoint;
         if (stopAfterAdmission)
         {
+            var approved = await scopedReview.ClaimOriginalHumanApprovalAsync(context, token);
             Assert.NotNull(approved);
             // Stop at the actual guarded durable transition, before invoking any
             // Drive mutation. There is no copied journal write or synthetic ACK.
@@ -365,21 +373,18 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
         }
         else if (approveFolderStep)
         {
-            Assert.NotNull(approved);
-            await using (approved)
-            {
-                expectedCheckpoint = await rig.Keep(scopedReview.RunApprovedOriginalFolderAsync(approved,
-                    rig.Home.StateStore, rig.Home.Profiles, token));
-            }
+            expectedCheckpoint = Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.FolderAcknowledged>(
+                await rig.Keep(driver.FinishOriginalAsync(pending, token))).Checkpoint;
             Assert.Equal(3L, expectedCheckpoint.Revision);
             Assert.Equal(DeveloperProjectSetupStepState.Acknowledged, expectedCheckpoint.Observations[0].State);
             Assert.StartsWith("dev-original-root-folder:", expectedCheckpoint.Observations[0].OriginalReceiptReference);
             Assert.All(expectedCheckpoint.Observations.Skip(1), state =>
                 Assert.Equal(DeveloperProjectSetupStepState.NotStarted, state.State));
             Assert.Equal(HomePermissionRequestState.Succeeded,
-                (await rig.Home.Broker.GetAuthorizationAsync(requested.RequestId, token)).State);
+                (await rig.Home.Broker.GetAuthorizationAsync(requestId, token)).State);
         }
-        else Assert.Null(approved);
+        else Assert.IsType<HomeDeveloperRootOnlyFirstFolderDriver.FirstFolderResult.Declined>(
+            await driver.FinishOriginalAsync(pending, token));
         var item = await workspace.Provider.GetAsync(new HostedItemId(ready.Intent.ProjectFolderId), token);
         Assert.Equal(approveFolderStep && !stopAfterAdmission, item.IsSuccess);
         if (approveFolderStep && !stopAfterAdmission)
