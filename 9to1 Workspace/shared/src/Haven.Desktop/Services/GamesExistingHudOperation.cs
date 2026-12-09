@@ -17,7 +17,7 @@ namespace Haven.Desktop.Services;
 internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeNativeWindowsComposition home,
     string profile, CancellationToken hostLifetime)
 {
-    internal async Task<bool> ReviewAndAttachAsync(string root, GodotSourceSnapshot displayedScene, string asset,
+    internal async Task<GodotSourceSnapshot?> ReviewAndAttachAsync(string root, GodotSourceSnapshot displayedScene, string asset,
         string action, Func<CancellationToken, Task> demandGamesCurrent, CancellationToken token)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, hostLifetime);
@@ -103,7 +103,7 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         try
         {
             if (request.State != HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState.PendingApproval)
-                return false; // No pre-approved or trusted request substitutes for the new exact Accept.
+                return null; // No pre-approved or trusted request substitutes for the new exact Accept.
             if (!await WaitForExactHudApprovalAsync(approval, request.RequestId, actor, intent.ExpiresAtUtc,
                 async current =>
                 {
@@ -111,12 +111,12 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
                     if (!approval.IsBoundToOriginalComposition(home))
                         throw new UnauthorizedAccessException("The original approval window changed.");
                 }, token))
-                return false;
+                return null;
             await demandGamesCurrent(token);
             if (DateTimeOffset.UtcNow >= intent.ExpiresAtUtc || await home.Profiles.GetCurrentAsync(token) != actor)
-                return false;
+                return null;
             capability = await home.Broker.BeginExecutionCapabilityAsync(request.RequestId, args, token);
-            if (capability is null) return false;
+            if (capability is null) return null;
         }
         catch (Exception failure) { beforeBeginFailure = failure; throw; }
         finally
@@ -137,7 +137,7 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         }
         var claimed = await home.Broker.ClaimExecutionObservedAsync(capability, "games",
             HomeGamesHudAttachmentIntent.HomeAction, [scope], args, token);
-        if (claimed.Disposition != HomeResourceClaimDisposition.Claimed) return false;
+        if (claimed.Disposition != HomeResourceClaimDisposition.Claimed) return null;
         HomeGamesHudAttachmentCheckpoint completed;
         try
         {
@@ -165,7 +165,10 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
             CancellationToken.None);
         if (!outcome.Succeeded || !completed.Cursor.Terminal || completed.ArmedEffect is not null)
             throw new IOException("The saved HUD setup needs its original Home review checked. Do not attach it again.");
-        return true;
+        // The ordinary page may rebind only to these exact acknowledged scene bytes.
+        // This snapshot carries no Home approval, effect permit, or replay authority.
+        var savedScene = completed.Receipts.Single(receipt => receipt.Path == displayedScene.RelativePath);
+        return new(displayedScene.RelativePath, planned.SceneText, savedScene.AfterSha256, Utf8Bom: false);
 
         async Task<string> ReadExactAsync(string relative, CancellationToken current)
         {

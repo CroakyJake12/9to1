@@ -87,7 +87,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
         Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
         Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
-        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<bool>>? attachExistingHud = null)
+        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
@@ -745,7 +745,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             // Mounted startup synchronizes only inside the admitted action. Do
             // not try to launch the renderer in finally if admission refused it.
-            if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested)
+            if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested
+                && (action != "hud-attach-existing" || IsEffectivelyVisible))
                 await SynchronizeEngineAuthoringSafelyAsync(token);
             _busy = false;
             if (!_disposed) Present();

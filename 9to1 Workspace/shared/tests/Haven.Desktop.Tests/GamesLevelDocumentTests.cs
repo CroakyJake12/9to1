@@ -8,6 +8,7 @@ using Haven.Application.Games;
 using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
+using Haven.Infrastructure.Games;
 
 namespace Haven.Desktop.Tests;
 
@@ -45,9 +46,15 @@ public sealed class GamesLevelDocumentTests
     private sealed class Mount : IDisposable
     {
         private readonly Window _window;
-        public Mount(Control page)
+        public Mount(Control page, Control? sibling = null)
         {
-            _window = new Window { Content = page, Width = 1180, Height = 900 };
+            Control content = page;
+            if (sibling is not null)
+            {
+                sibling.IsVisible = false;
+                content = new Grid { Children = { page, sibling } };
+            }
+            _window = new Window { Content = content, Width = 1180, Height = 900 };
             _window.Show(); _window.Activate();
             Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();
         }
@@ -176,6 +183,84 @@ public sealed class GamesLevelDocumentTests
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
             control => control.Name == "games-new-project" && control.IsEffectivelyVisible);
         Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task Published_HUD_rebinds_only_the_same_clean_scene_tab_without_reopening_or_navigating()
+    {
+        var token = TestContext.Current.CancellationToken;
+        foreach (var situation in new[] { "clean", "hidden", "dirty", "other destination", "new disk bytes" })
+        {
+            using var rig = new Rig();
+            using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
+            {
+                using var managerMount = new Mount(manager);
+                await manager.InitializeAsync(token);
+                await manager.OpenProjectAsync(rig.Project, token);
+            }
+
+            const string relative = "levels/main.tscn";
+            var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, relative));
+            var navigation = new List<string>();
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+                levelDocument: route, navigate: (address, _) => { navigation.Add(address); return true; });
+            var otherTabControl = new TextBox { Text = "Other tab" };
+            using var mount = new Mount(page, otherTabControl);
+            await page.InitializeAsync(token);
+            await page.ActAsync("contents");
+            mount.Refresh();
+            Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+            var tabSource = Control<TextBox>(page, "source");
+            var original = page.CaptureHudSceneRebind();
+            var path = Path.Combine(rig.Project, relative);
+            var savedText = Rig.SceneText + "\n[node name=\"PublishedHud\" type=\"CanvasLayer\" parent=\".\"]\n";
+            await File.WriteAllTextAsync(path, savedText, token);
+            var published = await new LocalGodotProjectWorkspace().ReadAsync(rig.Project, relative, token);
+
+            if (situation == "hidden")
+            {
+                page.IsVisible = false;
+                otherTabControl.IsVisible = true;
+                mount.Refresh();
+                Assert.True(otherTabControl.Focus());
+                Assert.True(otherTabControl.IsFocused);
+            }
+            else if (situation == "dirty")
+                tabSource.Text = Rig.SceneText + "\n; local draft\n";
+            else if (situation == "other destination")
+                await page.ActAsync("source-pane");
+            else if (situation == "new disk bytes")
+                await File.WriteAllTextAsync(path, savedText + "\n; external change\n", token);
+
+            var originalView = page.CaptureHudSceneRebind().View;
+            Assert.Equal(situation is "clean" or "hidden", await page.RebindPublishedHudSceneAsync(original, published, token));
+            mount.Refresh();
+            if (situation == "hidden")
+            {
+                // A background document can refresh without bringing its tab
+                // or authoring controls to the front of the host.
+                Assert.False(page.IsEffectivelyVisible);
+                Assert.True(otherTabControl.IsFocused);
+                otherTabControl.IsVisible = false;
+                page.IsVisible = true;
+                mount.Refresh();
+            }
+            Assert.Empty(navigation); // The original mounted editor never requests focus in another tab.
+            Assert.Same(tabSource, Control<TextBox>(page, "source"));
+            if (situation is "clean" or "hidden")
+            {
+                Assert.Equal(savedText, tabSource.Text);
+                Assert.False(page.HasDirtySource);
+                Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
+                Assert.False(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+            }
+            else
+            {
+                Assert.Equal(originalView, page.CaptureHudSceneRebind().View);
+                Assert.Equal(situation == "dirty" ? Rig.SceneText + "\n; local draft\n" : Rig.SceneText, tabSource.Text);
+                Assert.Equal(situation == "dirty", page.HasDirtySource);
+            }
+        }
     }
 
     [AvaloniaFact]

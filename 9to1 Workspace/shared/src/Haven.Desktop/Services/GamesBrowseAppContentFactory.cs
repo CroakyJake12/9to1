@@ -196,7 +196,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
     }
 
-    private Task<bool> PublishExistingGamesHudAsync(string root, GodotSourceSnapshot scene, string path, string action,
+    private Task<GodotSourceSnapshot?> PublishExistingGamesHudAsync(string root, GodotSourceSnapshot scene, string path, string action,
         Action demandPageCurrent, CancellationToken token)
     {
         if (_existingHud is null) throw new UnauthorizedAccessException("The original Games HUD owner is unavailable.");
