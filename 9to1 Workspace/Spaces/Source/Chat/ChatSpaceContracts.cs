@@ -160,17 +160,23 @@ public sealed record ChatSpaceTurnRequest(
     Func<ChatMessage, CancellationToken, Task>? InputAccepted = null,
     Action<ChatStreamEvent>? OnStreamEvent = null);
 
-/// <summary>A text-only Multi-Agent/Team turn on the canonical conversation. Participants and
-/// routing live in <see cref="CollaborativeConversation"/> (Haven.Application); this request
-/// carries only the composer's prompt/model/direction so the backend can apply the same
-/// membership, branch, safety and model-policy admission as an ordinary send.</summary>
+/// <summary>A Multi-Agent/Team turn on the canonical conversation. Participants and routing
+/// live in <see cref="CollaborativeConversation"/> (Haven.Application); this request carries
+/// the composer's prompt/model/direction plus the tool context the executor forwards to the
+/// canonical chat service (conversation tool grant intersected per participant, optional
+/// workspace root, and the thread action mode governing capability selection) so the backend
+/// can apply the same membership, branch, safety and model-policy admission as an ordinary
+/// send. Attachments remain outside this contract.</summary>
 public sealed record ChatSpaceCollaborativeTurnRequest(
     Conversation Conversation,
     string Prompt,
     ModelDescriptor Model,
     IReadOnlyList<string>? DirectedParticipantIds = null,
     bool DirectedToAllAgents = true,
-    Guid? BranchId = null);
+    Guid? BranchId = null,
+    IReadOnlySet<string>? ToolGrant = null,
+    string? WorkspaceRoot = null,
+    ChatActionMode ActionMode = ChatActionMode.AllowBasicActions);
 
 /// <summary>
 /// Host adapter for the existing mature Chat turn pipeline. Implementations must retain the
@@ -186,6 +192,22 @@ public interface IChatSpaceTurnExecutor
     Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat turn executor does not support collaborative Multi-Agent turns.");
+
+    /// <summary>Executes one supervised collaborative assignment through the canonical chat
+    /// service and returns its terminal outcome. Executors without assignment support must
+    /// refuse explicitly instead of silently degrading.</summary>
+    Task<CollaborativeAssignmentOutcome> ExecuteAssignmentAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, string taskId, string participantId,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat turn executor does not support collaborative assignment execution.");
+
+    /// <summary>Executes a whole multi-step collaborative procedure graph through the canonical
+    /// chat service and returns its terminal outcome. Executors without procedure support must
+    /// refuse explicitly instead of silently degrading.</summary>
+    Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat turn executor does not support collaborative procedure execution.");
 
     /// <summary>
     /// Backward-compatible dispatch for callers that do not need live streaming deltas.
@@ -217,6 +239,20 @@ public interface IChatSpaceBackend
     Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat backend does not support collaborative Multi-Agent turns.");
+    /// <summary>Admits and executes one supervised collaborative assignment on the canonical
+    /// conversation, returning its terminal outcome. Backends without support must refuse
+    /// explicitly.</summary>
+    Task<CollaborativeAssignmentOutcome> ExecuteAssignmentAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, string taskId, string participantId,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat backend does not support collaborative assignment execution.");
+    /// <summary>Admits and executes a whole collaborative procedure graph on the canonical
+    /// conversation, returning its terminal outcome. Backends without support must refuse
+    /// explicitly.</summary>
+    Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This Chat backend does not support collaborative procedure execution.");
     /// <summary>Retains a stopped partial reply after admitting the exact persisted input on the same canonical branch.</summary>
     Task PersistStoppedPartialAsync(Guid conversationId, Guid branchId, ChatMessage acceptedInput, ChatMessage message, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Chat backend cannot persist stopped partial replies.");

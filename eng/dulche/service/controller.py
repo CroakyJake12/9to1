@@ -53,6 +53,7 @@ class Controller:
         from inference_maintenance import InferenceWindows
 
         self.training_windows = InferenceWindows(self)
+        self._agent_apply_lock = threading.Lock()
         self.transitions = {}
         self.transition_workers = {}
         self.cache = {}
@@ -458,7 +459,370 @@ class Controller:
             }
         return {"profile_id": profile, **plan}
 
+    # ---- Per-session agent-concurrency apply (s4.C.b.i.12) ----
+    # Preview (above) is read-only; apply records a durable attempt per model with the
+    # requested plan, the confirmed allocation it produced, the previous allocation it
+    # replaced, and a per-session outcome for every active run on the model. A refused
+    # attempt changes nothing: sessions keep their previous allocation and the stored
+    # confirmed plan is retained, so retry (after resources change) or restore (back to
+    # the previous profile) are both well-defined from the attempt history.
+
+    def _agent_apply_attempts(self, mid):
+        attempts = self.state.get("agent-apply-attempts:" + mid, [])
+        return attempts if isinstance(attempts, list) else []
+
+    def _agent_apply_sessions(self, mid):
+        active = getattr(self.jobs, "active", {}) or {}
+        return [
+            {"run_id": run, "model": control.get("model", mid)}
+            for run, control in active.items()
+            if isinstance(control, dict) and control.get("model", mid) == mid
+        ]
+
+    def _record_agent_apply(self, mid, attempt):
+        attempts = [*self._agent_apply_attempts(mid), attempt][-20:]
+        self.state.set("agent-apply-attempts:" + mid, attempts)
+        self.state.audit("model.agent_apply", mid, {
+            "attempt_id": attempt["id"], "profile_id": attempt["profile_id"],
+            "state": attempt["state"], "sessions": len(attempt["sessions"]),
+        })
+        return attempt
+
+    def _agent_apply_previous(self, mid):
+        pref = self._prefs(mid)
+        confirmed = pref.get("agent_concurrency_confirmed")
+        confirmed = dict(confirmed) if isinstance(confirmed, dict) else None
+        profile_id = (
+            (confirmed or {}).get("profile_id") or pref.get("active_profile")
+            or pref.get("profile") or "current"
+        )
+        return {"profile_id": profile_id, "confirmed": confirmed}
+
+    @staticmethod
+    def _agent_session_outcomes(sessions, admitted, confirmed_slots, guaranteed, previous_confirmed):
+        previous = previous_confirmed or {}
+        outcomes = []
+        for index, session in enumerate(sessions):
+            if admitted and (confirmed_slots is None or index < confirmed_slots):
+                outcomes.append({
+                    **session,
+                    "outcome": "confirmed",
+                    "confirmed_slots": confirmed_slots,
+                    "guaranteed_context_tokens_per_worker": guaranteed,
+                    "reason": (
+                        "Confirmed under the applied allocation."
+                        if confirmed_slots is not None
+                        else "Confirmed under legacy capacity; no agent-concurrency policy applies."
+                    ),
+                })
+            elif admitted:
+                outcomes.append({
+                    **session,
+                    "outcome": "refused_retained",
+                    "confirmed_slots": previous.get("confirmed_slots"),
+                    "guaranteed_context_tokens_per_worker": previous.get(
+                        "guaranteed_context_tokens_per_worker"),
+                    "reason": (
+                        f"Beyond the {confirmed_slots} confirmed slot(s) of the applied allocation; "
+                        "retained its previous allocation until it drains."
+                    ),
+                })
+            else:
+                outcomes.append({
+                    **session,
+                    "outcome": "refused_retained",
+                    "confirmed_slots": previous.get("confirmed_slots"),
+                    "guaranteed_context_tokens_per_worker": previous.get(
+                        "guaranteed_context_tokens_per_worker"),
+                    "reason": "Application refused; retained its previous allocation unchanged.",
+                })
+        return outcomes
+
+    def apply_agent_concurrency(self, mid, profile, retry_of=None, restore_of=None,
+                                drain_timeout_seconds=None):
+        """Apply a persisted profile's agent-concurrency policy and record the attempt.
+
+        Derives the confirmed plan exactly as a load would; a refused plan (including an
+        impossible context floor) records a refused attempt with per-session
+        retained-previous outcomes and leaves the stored allocation untouched — the
+        floor is never shrunk to manufacture admission. An admitted plan either updates
+        the confirmed allocation in place (model already loaded on this profile; active
+        sessions drain naturally under capacity()) or goes through the existing
+        load/switch transition, which stores the same confirmed plan.
+
+        Drain transaction for reloads: switching a loaded model with active sessions
+        first marks the model draining (capacity() returns 0, so no new work dispatches
+        while queued work is preserved), waits — without holding the state lock — for
+        active sessions to finish naturally up to drain_timeout_seconds, and only then
+        swaps profiles. Drained sessions are recorded as such under the previous
+        allocation; a timeout refuses the attempt with the previous allocation (and
+        still-draining marker cleared) retained. Returns the recorded attempt; only
+        unknown models/profiles and invalid drain timeouts raise."""
+        if drain_timeout_seconds is None:
+            drain_timeout = 30.0
+        elif type(drain_timeout_seconds) in (int, float) and 0 <= drain_timeout_seconds <= 120:
+            drain_timeout = float(drain_timeout_seconds)
+        else:
+            raise Fault(400, "drain_timeout_seconds must be between 0 and 120.")
+        with self._agent_apply_lock:
+            # Prepare phase (locked): derive plan, previous allocation, sessions, path.
+            with self.lock:
+                entries = {entry["id"]: entry for entry in self.profiles(mid)}
+                if profile not in entries:
+                    raise Fault(404, "Unknown performance profile")
+                settings = {} if profile == "current" else entries[profile]["settings"]
+                previous = self._agent_apply_previous(mid)
+                sessions = self._agent_apply_sessions(mid)
+                try:
+                    plan = self._agent_concurrency_plan(mid, settings)
+                except Fault as exc:
+                    plan = {
+                        "requested": None, "admitted": False, "confirmed_slots": 0,
+                        "guaranteed_context_tokens_per_worker": 0,
+                        "limiting_factor": "policy-validation", "reason": str(exc),
+                        "admitted_device_ids": [], "kv_budget_bytes": 0,
+                    }
+                admitted = plan is None or plan["admitted"]
+                path = "refused"
+                if admitted:
+                    row = self.model(mid)
+                    if row["state"] == "loaded" and row.get("active_profile_id") == profile:
+                        path = "inplace"
+                    elif row["state"] == "loaded" and sessions:
+                        path = "drain"
+                    else:
+                        path = "change"
+                if path == "drain":
+                    pref = self._prefs(mid)
+                    pref["agent_draining"] = {
+                        "profile_id": profile,
+                        "at": time.time(),
+                        "timeout_seconds": drain_timeout,
+                        "session_ids": [session["run_id"] for session in sessions],
+                    }
+                    self.state.set("model:" + mid, pref)
+                    self.state.audit("model.agent_drain", mid, {
+                        "profile_id": profile, "stage": "draining",
+                        "sessions": len(sessions), "timeout_seconds": drain_timeout,
+                    })
+
+            # Drain phase (state lock NOT held): active sessions finish naturally while
+            # capacity() refuses new dispatch; queued work stays queued for the swap.
+            drain_required = path == "drain"
+            drained = None
+            waited = 0.0
+            if drain_required:
+                started = time.monotonic()
+                deadline = started + drain_timeout
+                while True:
+                    with self.lock:
+                        remaining = self._agent_apply_sessions(mid)
+                    if not remaining:
+                        drained = True
+                        break
+                    if self.finished.is_set() or time.monotonic() >= deadline:
+                        drained = False
+                        break
+                    self.finished.wait(0.05)
+                waited = round(time.monotonic() - started, 3)
+
+            # Commit phase (locked): clear the marker in all outcomes, then apply/switch
+            # or record the refusal against the retained previous allocation.
+            with self.lock:
+                if drain_required:
+                    pref = self._prefs(mid)
+                    pref.pop("agent_draining", None)
+                    self.state.set("model:" + mid, pref)
+                commit_sessions = self._agent_apply_sessions(mid)
+                state = "refused"
+                if admitted and drain_required and not drained:
+                    admitted = False
+                    plan = {
+                        "requested": None if plan is None else plan.get("requested"),
+                        "admitted": False, "confirmed_slots": 0,
+                        "guaranteed_context_tokens_per_worker": 0,
+                        "limiting_factor": "drain-timeout",
+                        "reason": (
+                            f"Drain timed out after {drain_timeout:g}s with "
+                            f"{len(commit_sessions)} session(s) still active "
+                            f"({', '.join(session['run_id'] for session in commit_sessions)}); "
+                            "previous allocation retained and the profile was not applied. "
+                            "Retry the apply after those sessions finish."),
+                        "admitted_device_ids": [], "kv_budget_bytes": 0,
+                    }
+                    self.state.audit("model.agent_drain", mid, {
+                        "profile_id": profile, "stage": "drain-timeout",
+                        "waited_seconds": waited,
+                    })
+                elif admitted:
+                    try:
+                        row = self.model(mid)
+                        if path == "inplace":
+                            pref = self._prefs(mid)
+                            if plan is not None:
+                                pref["agent_concurrency_confirmed"] = {
+                                    "confirmed_slots": plan["confirmed_slots"],
+                                    "guaranteed_context_tokens_per_worker": plan[
+                                        "guaranteed_context_tokens_per_worker"],
+                                    "limiting_factor": plan["limiting_factor"],
+                                    "admitted_device_ids": plan["admitted_device_ids"],
+                                    "reason": plan["reason"],
+                                    "profile_id": profile,
+                                }
+                            else:
+                                pref.pop("agent_concurrency_confirmed", None)
+                            self.state.set("model:" + mid, pref)
+                        else:
+                            self.change(
+                                mid, "switch" if row["state"] == "loaded" else "load",
+                                profile=profile)
+                        state = "succeeded-legacy" if plan is None else "succeeded"
+                        if restore_of is not None:
+                            state = "restored"
+                        if drained:
+                            self.state.audit("model.agent_drain", mid, {
+                                "profile_id": profile, "stage": "drained",
+                                "waited_seconds": waited, "sessions": len(sessions),
+                            })
+                    except Fault as exc:
+                        admitted = False
+                        plan = {
+                            "requested": None if plan is None else plan.get("requested"),
+                            "admitted": False, "confirmed_slots": 0,
+                            "guaranteed_context_tokens_per_worker": 0,
+                            "limiting_factor": "apply-refused", "reason": str(exc),
+                            "admitted_device_ids": [], "kv_budget_bytes": 0,
+                        }
+                confirmed_slots = None if plan is None else plan["confirmed_slots"]
+                guaranteed = (
+                    None if plan is None else plan["guaranteed_context_tokens_per_worker"])
+                if drain_required and drained:
+                    previous_confirmed = previous["confirmed"] or {}
+                    original_ids = {session["run_id"] for session in sessions}
+                    session_outcomes = [
+                        {
+                            **session,
+                            "outcome": "drained",
+                            "confirmed_slots": previous_confirmed.get("confirmed_slots"),
+                            "guaranteed_context_tokens_per_worker": previous_confirmed.get(
+                                "guaranteed_context_tokens_per_worker"),
+                            "reason": (
+                                "Finished under the previous allocation while this profile "
+                                "drained; completed before the swap and not migrated."),
+                        }
+                        for session in sessions
+                    ] + self._agent_session_outcomes(
+                        [session for session in commit_sessions
+                         if session["run_id"] not in original_ids],
+                        False, None, None, previous["confirmed"])
+                else:
+                    session_outcomes = self._agent_session_outcomes(
+                        sessions, admitted,
+                        confirmed_slots if admitted else None, guaranteed,
+                        previous["confirmed"])
+                reason = (
+                    "No agent-concurrency policy in this profile; legacy capacity applies unchanged."
+                    if plan is None else plan.get("reason", ""))
+                if admitted and drained:
+                    reason += (
+                        f" Drained {len(sessions)} active session(s) under the previous "
+                        "allocation before applying; queued work was preserved for the swap.")
+                attempt = {
+                    "id": identity(),
+                    "model_id": mid,
+                    "profile_id": profile,
+                    "state": state,
+                    "at": time.time(),
+                    "retry_of": retry_of,
+                    "restore_of": restore_of,
+                    "requested": None if plan is None else plan.get("requested"),
+                    "admitted": bool(admitted),
+                    "confirmed_slots": confirmed_slots if admitted else 0,
+                    "guaranteed_context_tokens_per_worker": guaranteed if admitted else 0,
+                    "limiting_factor": (
+                        "legacy" if plan is None else plan.get("limiting_factor")),
+                    "reason": reason,
+                    "admitted_device_ids": [] if plan is None else plan.get("admitted_device_ids", []),
+                    "kv_budget_bytes": 0 if plan is None else plan.get("kv_budget_bytes", 0),
+                    "previous": previous,
+                    "drain": {
+                        "required": drain_required,
+                        "drained": drained,
+                        "timeout_seconds": drain_timeout,
+                        "waited_seconds": waited,
+                    },
+                    "sessions": session_outcomes,
+                }
+                return self._record_agent_apply(mid, attempt)
+
+    def retry_agent_apply(self, mid, attempt_id=None, drain_timeout_seconds=None):
+        """Re-derive and re-apply a refused attempt's profile under current observations.
+        Retrying the latest succeeded attempt is idempotent: the recorded attempt is
+        returned unchanged and no duplicate is written."""
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            if not attempts:
+                raise Fault(404, "No agent-concurrency apply attempt has been recorded for this model")
+            source = None
+            if attempt_id:
+                source = next(
+                    (a for a in reversed(attempts) if a.get("id") == attempt_id), None)
+                if source is None:
+                    raise Fault(404, "Unknown agent-concurrency apply attempt")
+            else:
+                source = attempts[-1]
+            if source.get("state") in ("succeeded", "succeeded-legacy", "restored") \
+                    and attempts and source is attempts[-1]:
+                return source
+        return self.apply_agent_concurrency(
+            mid, source["profile_id"], retry_of=source["id"],
+            drain_timeout_seconds=drain_timeout_seconds)
+
+    def restore_agent_apply(self, mid, drain_timeout_seconds=None):
+        """Re-apply the profile held before the latest successful application. The
+        restore is itself a recorded attempt whose previous allocation is the one being
+        restored away from, so a second restore toggles back. A profile that no longer
+        exists fails loudly instead of silently falling back."""
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            source = next((
+                a for a in reversed(attempts)
+                if a.get("state") in ("succeeded", "succeeded-legacy", "restored")
+                and a.get("previous")), None)
+            if source is None:
+                raise Fault(404, "No successful agent-concurrency application with a previous allocation to restore")
+            target = source["previous"].get("profile_id") or "current"
+        return self.apply_agent_concurrency(
+            mid, target, restore_of=source["id"],
+            drain_timeout_seconds=drain_timeout_seconds)
+
+    def agent_apply_status(self, mid):
+        with self.lock:
+            self.model(mid)
+            attempts = self._agent_apply_attempts(mid)
+            confirmed = (self._prefs(mid) or {}).get("agent_concurrency_confirmed")
+            draining = (self._prefs(mid) or {}).get("agent_draining")
+            return {
+                "model_id": mid,
+                "attempts": attempts,
+                "latest": attempts[-1] if attempts else None,
+                "confirmed": dict(confirmed) if isinstance(confirmed, dict) else None,
+                "draining": dict(draining) if isinstance(draining, dict) else None,
+                "sessions": self._agent_apply_sessions(mid),
+                "capacity": self.capacity(mid),
+            }
+
     def capacity(self, mid):
+        # A draining profile swap admits no new work (queued work is preserved and
+        # dispatches after the swap under the new confirmed plan). An expired marker
+        # (apply died mid-drain) no longer blocks admission under the previous plan.
+        draining = (self._prefs(mid) or {}).get("agent_draining")
+        if isinstance(draining, dict):
+            expires_after = float(draining.get("timeout_seconds") or 30) + 60
+            if time.time() - float(draining.get("at") or 0) < expires_after:
+                return 0
         row = self.cache.get(mid, {})
         legacy = max(1, min(self._capacity_ceiling(mid, row),
                             int(row.get("capacity") or row.get("slots") or 1)))

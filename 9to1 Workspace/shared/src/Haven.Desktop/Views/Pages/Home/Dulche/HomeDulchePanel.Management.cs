@@ -112,9 +112,12 @@ internal sealed partial class HomeDulchePanel
         var job = intent.Selected("jobs")?.Id;
         var agent = intent.Selected("agents")?.Id;
         var profile = intent.Selected("profiles")?.Id;
-        if ((command is "profile-select" or "profile-rename" or "profile-save" or "profile-agent-preview") &&
+        if ((command is "profile-select" or "profile-rename" or "profile-save" or "profile-agent-preview" or "profile-agent-apply") &&
             (model is null || intent.LoadedProfiles != model.Id || _loadedProfiles != model.Id || profile is null || _generating || HasActiveInferenceOperation))
             throw new InvalidOperationException("Read the current model's profiles before applying a profile change.");
+        if ((command is "profile-agent-retry" or "profile-agent-restore") &&
+            (model is null || intent.LoadedProfiles != model.Id || _loadedProfiles != model.Id || _generating || HasActiveInferenceOperation))
+            throw new InvalidOperationException("Read the current model's profiles before retrying or restoring an agent-concurrency application.");
         string modelPath() => $"models/{Esc(model?.Id)}";
         switch (command)
         {
@@ -201,6 +204,28 @@ internal sealed partial class HomeDulchePanel
                 // plan from current observations; nothing is saved or loaded by previewing.
                 var preview = await _client.GetAsync($"{modelPath()}/profiles/{Esc(profile)}/agent-preview", token);
                 Text("agent-preview-status", DescribeAgentConcurrencyPreview(preview));
+                break;
+            case "profile-agent-apply":
+            case "profile-agent-retry":
+            case "profile-agent-restore":
+                // Per-session apply (s4.C.b.i.12): the service records the attempt, stores
+                // the confirmed allocation only when admitted, and reports each active
+                // session as confirmed or refused-retained. A refused attempt is a 200
+                // response carrying the refusal, so the outcome stays visible here.
+                var applyRoute = command switch
+                {
+                    "profile-agent-apply" => $"{modelPath()}/profiles/{Esc(profile)}/agent-apply",
+                    "profile-agent-retry" => $"{modelPath()}/agent-apply-retry",
+                    _ => $"{modelPath()}/agent-apply-restore"
+                };
+                var applyBody = new JsonObject();
+                if (command == "profile-agent-retry" && _lastAgentApplyAttemptId is { Length: > 0 } lastAttempt)
+                    applyBody["attempt_id"] = lastAttempt;
+                var applied = await _client.PostAsync(applyRoute, applyBody, token);
+                if (Value(applied, "id") is { Length: > 0 } attemptId)
+                    _lastAgentApplyAttemptId = attemptId;
+                Text("agent-apply-status", DescribeAgentApply(applied));
+                _loadedProfiles = null;
                 break;
             case "profile-select":
             case "profile-rename":
@@ -542,6 +567,44 @@ internal sealed partial class HomeDulchePanel
         return admitted
             ? $"Preview (requested mode {mode}, maximum {maximum} workers): confirmed {slots} slot(s) at {guaranteed} guaranteed tokens per worker, limited by {limiting}. {reason}"
             : $"Preview refused (requested mode {mode}, maximum {maximum} workers): {reason} Nothing was saved or loaded, and the context floor will not be shrunk.";
+    }
+
+    /// <summary>Formats a recorded agent-apply attempt: overall state with requested vs
+    /// confirmed allocation kept separate, then one line per active session showing its
+    /// outcome and the allocation it retained or was confirmed under.</summary>
+    private static string DescribeAgentApply(JsonNode? attempt)
+    {
+        if (attempt is null) return "Agent concurrency application unavailable: the service returned no attempt.";
+        var state = Value(attempt, "state") is { Length: > 0 } reported ? reported : "unknown";
+        var profileId = Value(attempt, "profile_id");
+        var reason = Value(attempt, "reason");
+        var requested = attempt["requested"] as JsonObject;
+        var admitted = attempt["admitted"] is JsonValue flag && flag.TryGetValue<bool>(out var ok) && ok;
+        string Allocation(string slotsKey, string guaranteedKey)
+        {
+            var slots = Value(attempt, slotsKey);
+            var guaranteed = Value(attempt, guaranteedKey);
+            return slots.Length > 0
+                ? $"{slots} slot(s) at {guaranteed} guaranteed tokens per worker"
+                : "legacy capacity";
+        }
+        var header = admitted
+            ? $"Apply {state} (profile {profileId}): confirmed {Allocation("confirmed_slots", "guaranteed_context_tokens_per_worker")}, limited by {Value(attempt, "limiting_factor")}. {reason}"
+            : $"Apply {state} (profile {profileId}): refused. {reason} Previous allocation retained.";
+        if (requested is not null && Value(attempt, "retry_of").Length == 0 && Value(attempt, "restore_of").Length == 0)
+            header += $" Requested mode {Value(requested, "mode")}, maximum {Value(requested, "maximum_workers")} workers.";
+        var lines = new List<string> { header.Trim() };
+        foreach (var session in Rows(attempt["sessions"]).OfType<JsonObject>())
+        {
+            var run = Value(session, "run_id");
+            var outcome = Value(session, "outcome");
+            var slots = Value(session, "confirmed_slots");
+            var guaranteed = Value(session, "guaranteed_context_tokens_per_worker");
+            lines.Add($"{run}: {outcome}" + (slots.Length > 0
+                ? $" ({slots} slot(s), {guaranteed} guaranteed tokens)"
+                : " (legacy capacity)"));
+        }
+        return string.Join("\n", lines);
     }
 
     private static void ApplyAgentConcurrencySettings(JsonObject props, CommandIntent intent)

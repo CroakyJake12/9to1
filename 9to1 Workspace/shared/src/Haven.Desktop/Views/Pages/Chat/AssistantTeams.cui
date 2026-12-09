@@ -1,0 +1,44 @@
+<Cui id="chat.assistant-teams" version="1">
+  <Theme Name="user_preference">
+    <Page AccessibleName="Assistant teams" Background="{Resource CuiTransparentBrush}">
+      <Container id="team-root" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+        <Text Text="Assistant teams" FontSize="16" FontWeight="750" />
+        <Text Text="A team bound to this conversation defines who receives 'Send to team'. Participants are canonical Assistant identities (namespace:definition), one per line." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Input id="team-teams" Type="Select" AccessibleName="Saved assistant teams" HorizontalAlignment="Stretch" MinHeight="34" />
+        <Container Type="Wrap" CellGap="8">
+          <Button id="team-refresh" Content="Refresh teams" AccessibleName="Refresh saved assistant teams" MinHeight="32" Padding="12 6" />
+          <Button id="team-new" Content="New team" AccessibleName="Start a new assistant team" MinHeight="32" Padding="12 6" />
+          <Button id="team-delete" Content="Delete team" AccessibleName="Delete the selected assistant team" MinHeight="32" Padding="12 6" />
+        </Container>
+        <Text Text="Team name" FontSize="12" TextWrapping="Wrap" />
+        <Input id="team-name" Type="Text" PlaceholderText="Name this team" AccessibleName="Assistant team name" HorizontalAlignment="Stretch" />
+        <Text Text="Participants (one namespace:definition per line)" FontSize="12" TextWrapping="Wrap" />
+        <Input id="team-participants" Type="Text" PlaceholderText="ns-1:coder-def" AccessibleName="Assistant team participants" HorizontalAlignment="Stretch" MinHeight="56" AcceptsReturn="True" TextWrapping="Wrap" />
+        <Text id="team-catalogue" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Eligible assistants catalogue" />
+        <Text Text="Designated leader (optional; a participant identity)" FontSize="12" TextWrapping="Wrap" />
+        <Input id="team-leader" Type="Text" PlaceholderText="Leave empty unless leader mode" AccessibleName="Assistant team leader participant" HorizontalAlignment="Stretch" />
+        <Container Type="Wrap" CellGap="8">
+          <Container Type="Vertical Stack" Width="170" CellGap="4">
+            <Text Text="Coordination" FontSize="12" TextWrapping="Wrap" />
+            <Input id="team-mode" Type="Select" AccessibleName="Assistant team coordination mode" HorizontalAlignment="Stretch" />
+          </Container>
+          <Container Type="Vertical Stack" Width="170" CellGap="4">
+            <Text Text="Show assistant-assistant chat" FontSize="12" TextWrapping="Wrap" />
+            <Input id="team-visibility" Type="Select" AccessibleName="Assistant to assistant chat visibility" HorizontalAlignment="Stretch" />
+          </Container>
+          <Container Type="Vertical Stack" Width="120" CellGap="4">
+            <Text Text="Maximum rounds" FontSize="12" TextWrapping="Wrap" />
+            <Input id="team-rounds" Type="Text" PlaceholderText="8" AccessibleName="Assistant team maximum rounds" HorizontalAlignment="Stretch" />
+          </Container>
+        </Container>
+        <Text Text="Bound conversation (Guid; empty = unbound)" FontSize="12" TextWrapping="Wrap" />
+        <Input id="team-conversation" Type="Text" PlaceholderText="Leave empty to leave unbound" AccessibleName="Assistant team bound conversation" HorizontalAlignment="Stretch" />
+        <Container Type="Wrap" CellGap="8">
+          <Button id="team-bind-current" Content="Bind to this conversation" AccessibleName="Bind this team to the current conversation" MinHeight="32" Padding="12 6" />
+          <Button id="team-save" Content="Save team" AccentRole="Primary" AccessibleName="Save assistant team" MinHeight="32" Padding="12 6" />
+        </Container>
+        <Text id="team-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Assistant team status" />
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

@@ -269,6 +269,62 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
     }
 
     [Fact]
+    public async Task Assignment_execution_uses_current_records_fresh_model_and_assignment_safety()
+    {
+        var rig = new Rig();
+        var collaboration = CollaborationFor(rig);
+        collaboration.AssignTask("task-7", "coder-participant", CollaborativeConversation.UserAuthorId, "Create the file");
+        var request = new ChatSpaceCollaborativeTurnRequest(rig.Conversation with { Title = "stale title" },
+            "Create the file", rig.Models[0] with { Family = "stale descriptor" },
+            BranchId: rig.Branch.Id, ToolGrant: new HashSet<string> { "write_file" });
+
+        var outcome = await rig.Backend.ExecuteAssignmentAsync(request, collaboration, "task-7", "coder-participant", null, CancellationToken.None);
+
+        var actual = Assert.Single(rig.ExecutedAssignments);
+        Assert.Same(rig.Conversation, actual.Request.Conversation);
+        Assert.Same(rig.Models[0], actual.Request.Model);
+        Assert.Equal(rig.Branch.Id, actual.Request.BranchId);
+        Assert.Equal("task-7", actual.TaskId);
+        Assert.Equal("coder-participant", actual.ParticipantId);
+        Assert.Contains("write_file", actual.Request.ToolGrant!);
+        Assert.Equal(2, rig.SafetyAdmissions.Count(op => op == "chat.collaborative-assignment")); // before + after model lookup
+        Assert.Equal(CollaborativeAssignmentState.Completed, outcome.State);
+        Assert.Empty(rig.Executed); // never silently degraded to an ordinary single-model send
+        Assert.Empty(rig.ExecutedCollaborative);
+    }
+
+    [Fact]
+    public async Task Procedure_execution_uses_current_records_fresh_model_and_procedure_safety()
+    {
+        var rig = new Rig();
+        var collaboration = CollaborationFor(rig);
+        collaboration.AssignTask("task-1", "coder-participant", CollaborativeConversation.UserAuthorId, "Step one");
+        collaboration.AssignTask("task-2", "coder-participant", CollaborativeConversation.UserAuthorId, "Step two");
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("s2", "task-2", "coder-participant", "Step two", ["s1"]),
+            new("s1", "task-1", "coder-participant", "Step one"),
+        ]);
+        var request = new ChatSpaceCollaborativeTurnRequest(rig.Conversation with { Title = "stale title" },
+            "Step one", rig.Models[0] with { Family = "stale descriptor" },
+            BranchId: rig.Branch.Id, ToolGrant: new HashSet<string> { "write_file" });
+
+        var outcome = await rig.Backend.ExecuteProcedureAsync(request, collaboration, graph, null, CancellationToken.None);
+
+        var actual = Assert.Single(rig.ExecutedProcedures);
+        Assert.Same(rig.Conversation, actual.Request.Conversation);
+        Assert.Same(rig.Models[0], actual.Request.Model);
+        Assert.Same(graph, actual.Graph);
+        Assert.Contains("write_file", actual.Request.ToolGrant!);
+        Assert.Equal(2, rig.SafetyAdmissions.Count(op => op == "chat.collaborative-procedure")); // before + after model lookup
+        Assert.True(outcome.Completed);
+        Assert.Equal(["s1", "s2"], outcome.Steps.Select(step => step.StepId).ToArray());
+        Assert.Empty(rig.Executed);
+        Assert.Empty(rig.ExecutedCollaborative);
+        Assert.Empty(rig.ExecutedAssignments);
+    }
+
+    [Fact]
     public async Task Collaborative_send_refuses_mismatched_conversation_before_safety_or_executor()
     {
         var rig = new Rig();
@@ -326,6 +382,8 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
         internal readonly IConversationBranchBoundRepository BranchStore;
         internal readonly List<ChatSpaceTurnRequest> Executed = [];
         internal readonly List<ChatSpaceCollaborativeTurnRequest> ExecutedCollaborative = [];
+        internal readonly List<(ChatSpaceCollaborativeTurnRequest Request, string TaskId, string ParticipantId)> ExecutedAssignments = [];
+        internal readonly List<(ChatSpaceCollaborativeTurnRequest Request, CollaborativeProcedureGraph Graph)> ExecutedProcedures = [];
         internal readonly List<Guid> Deleted = [];
         internal readonly List<string> SafetyAdmissions = [];
         internal readonly HavenChatSpaceBackend Backend;
@@ -355,6 +413,21 @@ public sealed class HavenChatSpaceBackendAcceptanceTests
                 {
                     ExecutedCollaborative.Add((ChatSpaceCollaborativeTurnRequest)args[0]!);
                     return Task.FromResult(new CollaborativeTurnOutcome([], ["coder-participant"], [], [], false, 1));
+                }
+                if (method == nameof(IChatSpaceTurnExecutor.ExecuteAssignmentAsync))
+                {
+                    ExecutedAssignments.Add(((ChatSpaceCollaborativeTurnRequest)args[0]!, (string)args[2]!, (string)args[3]!));
+                    return Task.FromResult(new CollaborativeAssignmentOutcome(
+                        (string)args[2]!, (string)args[3]!, CollaborativeAssignmentState.Completed, "msg-1", []));
+                }
+                if (method == nameof(IChatSpaceTurnExecutor.ExecuteProcedureAsync))
+                {
+                    var procedureGraph = (CollaborativeProcedureGraph)args[2]!;
+                    ExecutedProcedures.Add(((ChatSpaceCollaborativeTurnRequest)args[0]!, procedureGraph));
+                    return Task.FromResult(new CollaborativeProcedureOutcome(
+                        true,
+                        procedureGraph.TopologicalOrder().Select(step => new CollaborativeProcedureStepOutcome(
+                            step.StepId, step.TaskId, step.ParticipantId, CollaborativeAssignmentState.Completed, "msg-1", [])).ToArray()));
                 }
                 if (method != nameof(IChatSpaceTurnExecutor.ExecuteAsync)) throw Unexpected(method);
                 Executed.Add((ChatSpaceTurnRequest)args[0]!); return Task.CompletedTask;

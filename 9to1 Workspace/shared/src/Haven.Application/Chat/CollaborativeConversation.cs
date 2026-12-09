@@ -96,6 +96,79 @@ public sealed record CollaborativeTurnOutcome(
     bool StoppedForNoProgress,
     int RoundsUsed);
 
+/// <summary>Supervisor-visible lifecycle of one assignment (s4.C.a.ii.6.e/f procedure-graph
+/// supervision): assigned by the user or designated leader, begun by the supervisor before
+/// dispatch, completed only with the assignee's own task reply as evidence, declined by the
+/// assignee, or blocked because a procedure dependency did not complete.</summary>
+public enum CollaborativeAssignmentState { Assigned = 0, Running = 1, Completed = 2, Declined = 3, Blocked = 4 }
+
+/// <summary>One step of a procedure graph: an assignment (task + assignee participant) plus the
+/// steps that must complete before it may run. Step ids are graph-local; task ids reference the
+/// coordinator assignments created with <see cref="CollaborativeConversation.AssignTask"/>.</summary>
+public sealed record CollaborativeProcedureStep(
+    string StepId,
+    string TaskId,
+    string ParticipantId,
+    string Description,
+    IReadOnlyList<string>? DependsOnStepIds = null);
+
+/// <summary>An ordered multi-step procedure over collaborative assignments. Validation is
+/// structural only (distinct steps, known dependencies, acyclic); roster/assignment existence
+/// is checked by the executing supervisor before any step runs.</summary>
+public sealed record CollaborativeProcedureGraph(IReadOnlyList<CollaborativeProcedureStep> Steps)
+{
+    /// <summary>Returns steps in dependency order (stable for independent steps) or throws
+    /// <see cref="ArgumentException"/> for an empty graph, duplicate step ids, unknown or
+    /// cyclic dependencies.</summary>
+    public IReadOnlyList<CollaborativeProcedureStep> TopologicalOrder()
+    {
+        if (Steps is null || Steps.Count == 0)
+            throw new ArgumentException("A procedure graph needs at least one step.", nameof(Steps));
+        var byId = new Dictionary<string, CollaborativeProcedureStep>(StringComparer.Ordinal);
+        foreach (var step in Steps)
+        {
+            if (string.IsNullOrWhiteSpace(step.StepId) || string.IsNullOrWhiteSpace(step.TaskId)
+                || string.IsNullOrWhiteSpace(step.ParticipantId))
+                throw new ArgumentException("Every procedure step needs a step id, task id and participant id.", nameof(Steps));
+            if (!byId.TryAdd(step.StepId, step))
+                throw new ArgumentException($"Duplicate procedure step id '{step.StepId}'.", nameof(Steps));
+        }
+        var ordered = new List<CollaborativeProcedureStep>();
+        var remaining = Steps.ToList();
+        var completed = new HashSet<string>(StringComparer.Ordinal);
+        while (remaining.Count > 0)
+        {
+            var next = remaining.FirstOrDefault(step =>
+                (step.DependsOnStepIds ?? []).All(dep => completed.Contains(dep)));
+            if (next is null)
+            {
+                var unknown = remaining
+                    .SelectMany(step => step.DependsOnStepIds ?? [])
+                    .FirstOrDefault(dep => !byId.ContainsKey(dep));
+                throw new ArgumentException(unknown is not null
+                    ? $"Procedure step depends on unknown step '{unknown}'."
+                    : "Procedure graph dependencies are cyclic.", nameof(Steps));
+            }
+            ordered.Add(next);
+            completed.Add(next.StepId);
+            remaining.Remove(next);
+        }
+        return ordered;
+    }
+}
+
+/// <summary>Immutable assignment record. Completion always carries the evidence message id of
+/// the assignee's own reply — an executor or supervisor cannot forge completion without it.</summary>
+public sealed record CollaborativeAssignmentRecord(
+    string TaskId,
+    string ParticipantId,
+    string AuthorParticipantId,
+    string Description,
+    CollaborativeAssignmentState State,
+    long Sequence,
+    string? EvidenceMessageId = null,
+    string? DeclineReason = null);
+
 /// <summary>Durable snapshot: identities, roster, messages and private notes survive restarts and
 /// inference-slot changes because none of them is keyed by slot/session.</summary>
 public sealed record CollaborativeConversationSnapshot(
@@ -129,7 +202,7 @@ public sealed class CollaborativeConversation
     private readonly List<CollaborativeMessage> _messages = [];
     private readonly Dictionary<string, CollaborativeParticipant> _participants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _privateNotes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<string>> _assignments = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string ParticipantId, string TaskId), CollaborativeAssignmentRecord> _assignments = [];
     private readonly HashSet<(string ParticipantId, string MessageId)> _responded = [];
     private long _sequence;
     private string? _lastAgentContentHash;
@@ -176,7 +249,23 @@ public sealed class CollaborativeConversation
             if (m.AuthorParticipantId != UserAuthorId) _responded.Add((m.AuthorParticipantId, m.InReplyToMessageId ?? m.MessageId));
         }
         foreach (var (id, notes) in snapshot.PrivateNotesByParticipant) _privateNotes[id] = notes.ToList();
-        foreach (var (id, tasks) in snapshot.AssignmentsByParticipant) _assignments[id] = tasks.ToList();
+        foreach (var (participantId, tasks) in snapshot.AssignmentsByParticipant)
+        {
+            foreach (var taskId in tasks)
+            {
+                var assignmentMessage = _messages.LastOrDefault(m =>
+                    m.Kind == CollaborativeMessageKind.Assignment && m.TaskId == taskId
+                    && m.DirectedParticipantIds.Contains(participantId));
+                var evidence = _messages.LastOrDefault(m =>
+                    m.Kind == CollaborativeMessageKind.TaskResult && m.TaskId == taskId
+                    && m.AuthorParticipantId == participantId);
+                _assignments[(participantId, taskId)] = new CollaborativeAssignmentRecord(
+                    taskId, participantId, assignmentMessage?.AuthorParticipantId ?? UserAuthorId,
+                    assignmentMessage?.Content ?? $"Assigned task {taskId}",
+                    evidence is null ? CollaborativeAssignmentState.Assigned : CollaborativeAssignmentState.Completed,
+                    assignmentMessage?.Sequence ?? 0, evidence?.MessageId);
+            }
+        }
         var lastAgent = _messages.LastOrDefault(m => m.Kind is CollaborativeMessageKind.AssistantToAssistant or CollaborativeMessageKind.AssistantToUser);
         _lastAgentContentHash = lastAgent is null ? null : ContentHash(lastAgent.Content);
     }
@@ -253,18 +342,167 @@ public sealed class CollaborativeConversation
                 if (CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader && authorParticipantId != LeaderParticipantId)
                     throw new InvalidOperationException("Only the designated leader may assign work in leader mode.");
             }
-            if (!_assignments.TryGetValue(participantId, out var tasks)) _assignments[participantId] = tasks = [];
-            if (!tasks.Contains(taskId)) tasks.Add(taskId);
-            return AppendLocked(new CollaborativeMessage(NextId(), ConversationId, authorParticipantId,
-                CollaborativeMessageKind.Assignment, description ?? $"Assigned task {taskId}",
-                [participantId], false, true, ++_sequence, TaskId: taskId));
+            var text = description ?? $"Assigned task {taskId}";
+            // NextId() reads _sequence + 1, so it must be evaluated before ++_sequence.
+            var message = new CollaborativeMessage(NextId(), ConversationId, authorParticipantId,
+                CollaborativeMessageKind.Assignment, text,
+                [participantId], false, true, ++_sequence, TaskId: taskId);
+            // Re-assigning an already-tracked task records the new direction message but never
+            // resets its supervisor state (a completed assignment stays completed with evidence).
+            _assignments.TryAdd((participantId, taskId), new CollaborativeAssignmentRecord(
+                taskId, participantId, authorParticipantId, text,
+                CollaborativeAssignmentState.Assigned, message.Sequence));
+            return AppendLocked(message);
         }
+    }
+
+    /// <summary>Assignment records for one participant in assignment order.</summary>
+    public IReadOnlyList<CollaborativeAssignmentRecord> AssignmentsFor(string participantId)
+    {
+        lock (_gate)
+        {
+            RequireParticipantLocked(participantId);
+            return _assignments.Values
+                .Where(record => record.ParticipantId == participantId)
+                .OrderBy(record => record.Sequence)
+                .ToArray();
+        }
+    }
+
+    /// <summary>Supervisor dispatch gate: Assigned/Declined records move to Running (a decline
+    /// may be explicitly retried); Running is idempotent so a crashed dispatch can resume;
+    /// Completed refuses — its evidence already closed the assignment.</summary>
+    public CollaborativeAssignmentRecord BeginAssignmentExecution(string taskId, string participantId)
+    {
+        lock (_gate)
+        {
+            var record = RequireAssignmentLocked(taskId, participantId);
+            switch (record.State)
+            {
+                case CollaborativeAssignmentState.Completed:
+                    throw new InvalidOperationException(
+                        $"Task '{taskId}' for participant '{participantId}' already completed with evidence '{record.EvidenceMessageId}'; refusing to re-execute it.");
+                case CollaborativeAssignmentState.Running:
+                    return record;
+                default:
+                    var running = record with { State = CollaborativeAssignmentState.Running, DeclineReason = null };
+                    _assignments[(participantId, taskId)] = running;
+                    return running;
+            }
+        }
+    }
+
+    /// <summary>Completes an assignment only from Running and only when the evidence is the
+    /// assignee's own reply message for this task — completion cannot be forged by the
+    /// supervisor or another participant.</summary>
+    public CollaborativeAssignmentRecord CompleteAssignmentExecution(string taskId, string participantId, string evidenceMessageId)
+    {
+        lock (_gate)
+        {
+            var record = RequireAssignmentLocked(taskId, participantId);
+            if (record.State != CollaborativeAssignmentState.Running)
+                throw new InvalidOperationException(
+                    $"Task '{taskId}' for participant '{participantId}' is {record.State}, not Running; completion requires a begun execution with evidence.");
+            var evidence = _messages.FirstOrDefault(m => m.MessageId == evidenceMessageId);
+            if (evidence is null || evidence.AuthorParticipantId != participantId || evidence.TaskId != taskId)
+                throw new InvalidOperationException(
+                    "Assignment completion requires the assignee's own reply message for this task as evidence.");
+            var completed = record with
+            {
+                State = CollaborativeAssignmentState.Completed,
+                EvidenceMessageId = evidence.MessageId,
+                DeclineReason = null,
+            };
+            _assignments[(participantId, taskId)] = completed;
+            return completed;
+        }
+    }
+
+    /// <summary>Records that the assignee declined (or produced no reply for) this execution.</summary>
+    public CollaborativeAssignmentRecord DeclineAssignmentExecution(string taskId, string participantId, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("A decline reason is required.", nameof(reason));
+        lock (_gate)
+        {
+            var record = RequireAssignmentLocked(taskId, participantId);
+            if (record.State == CollaborativeAssignmentState.Completed)
+                throw new InvalidOperationException(
+                    $"Task '{taskId}' for participant '{participantId}' already completed; it cannot be declined afterwards.");
+            var declined = record with { State = CollaborativeAssignmentState.Declined, DeclineReason = reason.Trim() };
+            _assignments[(participantId, taskId)] = declined;
+            return declined;
+        }
+    }
+
+    /// <summary>Marks an assignment blocked because a procedure dependency did not complete.
+    /// Only an Assigned (never begun) assignment can be blocked; Completed is terminal.</summary>
+    public CollaborativeAssignmentRecord BlockAssignmentExecution(string taskId, string participantId, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("A block reason is required.", nameof(reason));
+        lock (_gate)
+        {
+            var record = RequireAssignmentLocked(taskId, participantId);
+            if (record.State != CollaborativeAssignmentState.Assigned)
+                throw new InvalidOperationException(
+                    $"Task '{taskId}' for participant '{participantId}' is {record.State}; only an Assigned assignment can be blocked.");
+            var blocked = record with { State = CollaborativeAssignmentState.Blocked, DeclineReason = reason.Trim() };
+            _assignments[(participantId, taskId)] = blocked;
+            return blocked;
+        }
+    }
+
+    /// <summary>Appends the assignee's execution reply as a TaskResult message directed back to
+    /// the assigner (or undirected when the user assigned). This message id is the completion
+    /// evidence the supervisor presents to <see cref="CompleteAssignmentExecution"/>.</summary>
+    public CollaborativeMessage AppendAssignmentReply(string participantId, string content, string triggerMessageId, string taskId)
+    {
+        if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("Reply content is required.", nameof(content));
+        lock (_gate)
+        {
+            RequireParticipantLocked(participantId);
+            var trigger = _messages.FirstOrDefault(m => m.MessageId == triggerMessageId)
+                ?? throw new ArgumentException($"Unknown trigger message '{triggerMessageId}'.", nameof(triggerMessageId));
+            IReadOnlyList<string> directed = trigger.AuthorParticipantId == UserAuthorId
+                ? [] : [trigger.AuthorParticipantId];
+            return AppendLocked(new CollaborativeMessage(NextId(), ConversationId, participantId,
+                CollaborativeMessageKind.TaskResult, content.Trim(), directed, false, true,
+                ++_sequence, trigger.MessageId, taskId));
+        }
+    }
+
+    /// <summary>Builds the supervisor's run request for one assignment: the latest assignment
+    /// message is the trigger, context/notes follow the same eligibility rules as ordinary
+    /// turns, and tool permissions are the participant ∩ grant intersection.</summary>
+    public CollaborativeRunRequest AssignmentRequest(string taskId, string participantId,
+        IReadOnlySet<string>? conversationGrant = null)
+    {
+        lock (_gate)
+        {
+            RequireAssignmentLocked(taskId, participantId);
+            var assignment = _messages.LastOrDefault(m =>
+                m.Kind == CollaborativeMessageKind.Assignment && m.TaskId == taskId
+                && m.DirectedParticipantIds.Contains(participantId))
+                ?? throw new InvalidOperationException(
+                    $"Participant '{participantId}' has no assignment message for task '{taskId}'.");
+            return BuildRequest(participantId, assignment, 1, conversationGrant);
+        }
+    }
+
+    private CollaborativeAssignmentRecord RequireAssignmentLocked(string taskId, string participantId)
+    {
+        if (string.IsNullOrWhiteSpace(taskId)) throw new ArgumentException("Task identity is required.", nameof(taskId));
+        RequireParticipantLocked(participantId);
+        return _assignments.TryGetValue((participantId, taskId), out var record)
+            ? record
+            : throw new ArgumentException($"Participant '{participantId}' has no assignment for task '{taskId}'.", nameof(taskId));
     }
 
     /// <summary>Eligible recipients for a trigger: directed participants, or everyone when the
     /// user addresses all. Participants who already responded to this exact message are skipped.
-    /// Relevance gating beyond direction is the executor's decline path — membership alone never
-    /// forces a reply.</summary>
+    /// Agent-authored broadcasts (@all) additionally pass through
+    /// <see cref="CollaborativeRelevanceClassifier"/>: only participants with an assignment,
+    /// mention, or topical match are dispatched. Membership alone never forces a reply —
+    /// the executor's decline path still applies to dispatched participants.</summary>
     public IReadOnlyList<string> EligibleRecipients(CollaborativeMessage trigger)
     {
         lock (_gate)
@@ -280,6 +518,15 @@ public sealed class CollaborativeConversation
                 if (trigger.AuthorParticipantId != UserAuthorId
                     && _participants.TryGetValue(trigger.AuthorParticipantId, out var author)
                     && !author.CanMessageAgents)
+                    continue;
+                // Relevance gating beyond directed delivery: an agent broadcasting to all
+                // agents only reaches participants whose assignment, mention, or topical
+                // domain matches the content — user broadcasts and directed messages are
+                // never gated. Skipped participants are simply not dispatched (no decline
+                // is recorded for work that was never relevant to them).
+                if (trigger.AuthorParticipantId != UserAuthorId && trigger.DirectedToAllAgents
+                    && !CollaborativeRelevanceClassifier.Classify(
+                        participant, trigger, AssignmentsFor(participant.ParticipantId)).Relevant)
                     continue;
                 eligible.Add(participant.ParticipantId);
             }
@@ -409,7 +656,10 @@ public sealed class CollaborativeConversation
             return new(ConversationId, CoordinationMode, LeaderParticipantId, AssistantAssistantVisibility,
                 _participants.Values.ToArray(), _messages.ToArray(),
                 _privateNotes.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.ToArray()),
-                _assignments.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.ToArray()),
+                _assignments.Values
+                    .GroupBy(record => record.ParticipantId)
+                    .ToDictionary(group => group.Key,
+                        group => (IReadOnlyList<string>)group.OrderBy(record => record.Sequence).Select(record => record.TaskId).ToArray()),
                 MaximumRounds);
         }
     }

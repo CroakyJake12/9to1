@@ -165,12 +165,17 @@ class TestEndToEndAgainstFakeServer(unittest.TestCase):
             self.assertTrue(result["checker_pass"])
 
     def test_compare_mode(self):
-        left = {"engine_label": "strata", "model": "m", "levels": [
-            {"concurrency": 2, "aggregate_tokens_per_second": 50.0,
-             "checker_pass_count": 3, "p95_latency_seconds": 1.5}]}
-        right = {"engine_label": "basalt", "model": "m", "levels": [
-            {"concurrency": 2, "aggregate_tokens_per_second": 75.0,
-             "checker_pass_count": 3, "p95_latency_seconds": 1.0}]}
+        def level(tps, p95):
+            return {"concurrency": 2, "wall_seconds": 2.0, "request_count": 3,
+                    "error_count": 0, "checker_pass_count": 3,
+                    "aggregate_tokens_per_second": tps, "p95_latency_seconds": p95,
+                    "requests": [{"fixture_id": f"f{i}", "checker_pass": True,
+                                  "completion_tokens": 10} for i in range(3)]}
+        sampling = {"temperature": "fixture (default 0.7)", "stream": True, "include_usage": True}
+        left = {"schema_version": 1, "engine_label": "strata", "model": "m",
+                "sampling": sampling, "levels": [level(50.0, 1.5)]}
+        right = {"schema_version": 1, "engine_label": "basalt", "model": "m",
+                 "sampling": sampling, "levels": [level(75.0, 1.0)]}
         with tempfile_pair(left, right) as (pa, pb):
             code = bench.main(["--compare", str(pa), str(pb)])
         self.assertEqual(code, 0)

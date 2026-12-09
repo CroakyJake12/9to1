@@ -191,9 +191,29 @@ public sealed partial class MainView
             _conversationSafety);
 
         DemandCanonicalPageAcquisition();
+        // Collaborative roster: the SAME canonical bridge retained by the current Assistants
+        // acquisition (exposed read-only by the owning App), falling back to a DI registration
+        // if one is ever composed. Null keeps the page's explicit failure; never a substitute.
+        HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
+#if !ANDROID
+        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
+#endif
+        collaborativeBridge ??= services?.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
+        // Persistent Assistant Teams: when the canonical team store is composed, a team bound
+        // to this conversation defines the roster (leader/visibility/rounds included); without
+        // one the factory falls back to the enabled catalogue. No store, no substitute roster.
+        // The editor panel mounts alongside the same store so created/edited teams are the
+        // ones the factory resolves at send time.
+        var collaborativeTeams = services?.GetService<IAssistantTeamStore>();
+        var teamEditor = collaborativeTeams is null ? null
+            : new AssistantTeamsPanel(collaborativeTeams, collaborativeBridge, conversationId);
         var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
             clipboard: services?.GetService<IPlatformShellService>(),
-            avatarResolver: role => ResolveChatSpaceAvatar(role));
+            avatarResolver: role => ResolveChatSpaceAvatar(role),
+            collaborativeRoster: collaborativeBridge is null ? null
+                : collaborativeTeams is null ? ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
+                : ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
+            teamEditor: teamEditor);
         // A fresh page per open is not reachable from a shell field, so it must join the retained
         // cohort or its retirement would never be joined and the native CUI host would leak.
         RetainOriginalCanonicalPage(page);

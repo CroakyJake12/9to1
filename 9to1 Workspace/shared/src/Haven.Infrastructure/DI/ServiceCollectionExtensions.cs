@@ -26,6 +26,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddHavenInfrastructure(this IServiceCollection services)
     {
         services.AddSingleton<IAppPaths, AppPaths>();
+        services.AddSingleton<AssistantTeamStore>();
+        services.AddSingleton<IAssistantTeamStore>(provider => provider.GetRequiredService<AssistantTeamStore>());
         services.AddSingleton<IBoardsWorkspaceService, BoardsWorkspaceService>();
         services.AddSingleton<PrivacyPreferenceStore>();
         services.AddSingleton<IPrivacyPreferenceStore>(provider => provider.GetRequiredService<PrivacyPreferenceStore>());

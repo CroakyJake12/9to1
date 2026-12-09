@@ -142,6 +142,183 @@ public sealed class CollaborativeConversationTests
     }
 
     [Fact]
+    public void Assignment_lifecycle_requires_begun_execution_and_own_reply_evidence()
+    {
+        var team = Team();
+        var assignment = team.AssignTask("t-exec", "dev-a", CollaborativeConversation.UserAuthorId, "Write the page");
+        var record = Assert.Single(team.AssignmentsFor("dev-a"));
+        Assert.Equal(CollaborativeAssignmentState.Assigned, record.State);
+        Assert.Equal("user", record.AuthorParticipantId);
+
+        // Completion cannot be forged before execution begins or without the assignee's reply.
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "dev-a", assignment.MessageId));
+        var running = team.BeginAssignmentExecution("t-exec", "dev-a");
+        Assert.Equal(CollaborativeAssignmentState.Running, running.State);
+        Assert.Equal(running, team.BeginAssignmentExecution("t-exec", "dev-a")); // idempotent resume
+
+        var reply = team.AppendAssignmentReply("dev-a", "Page written.", assignment.MessageId, "t-exec");
+        Assert.Equal(CollaborativeMessageKind.TaskResult, reply.Kind);
+        Assert.Equal("t-exec", reply.TaskId);
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "dev-a", assignment.MessageId)); // not own reply
+        Assert.Throws<ArgumentException>(() =>
+            team.CompleteAssignmentExecution("t-exec", "video-a", reply.MessageId)); // not assignee's assignment
+
+        var completed = team.CompleteAssignmentExecution("t-exec", "dev-a", reply.MessageId);
+        Assert.Equal(CollaborativeAssignmentState.Completed, completed.State);
+        Assert.Equal(reply.MessageId, completed.EvidenceMessageId);
+
+        // Completed is terminal: no re-execution, no decline afterwards.
+        Assert.Throws<InvalidOperationException>(() => team.BeginAssignmentExecution("t-exec", "dev-a"));
+        Assert.Throws<InvalidOperationException>(() => team.DeclineAssignmentExecution("t-exec", "dev-a", "late"));
+
+        // Unknown task/participant fails loudly instead of fabricating a record.
+        Assert.Throws<ArgumentException>(() => team.BeginAssignmentExecution("missing", "dev-a"));
+        Assert.Throws<ArgumentException>(() => team.BeginAssignmentExecution("t-exec", "missing"));
+
+        // Snapshot/restore keeps the assignment and its evidence-based completion.
+        var restored = CollaborativeConversation.Restore(team.Snapshot());
+        var restoredRecord = Assert.Single(restored.AssignmentsFor("dev-a"));
+        Assert.Equal(CollaborativeAssignmentState.Completed, restoredRecord.State);
+        Assert.Equal(reply.MessageId, restoredRecord.EvidenceMessageId);
+    }
+
+    [Fact]
+    public void Assignment_decline_can_be_retried_by_beginning_again()
+    {
+        var team = Team();
+        team.AssignTask("t-decline", "quiet-a", CollaborativeConversation.UserAuthorId);
+        team.BeginAssignmentExecution("t-decline", "quiet-a");
+        var declined = team.DeclineAssignmentExecution("t-decline", "quiet-a", "No capacity this turn.");
+        Assert.Equal(CollaborativeAssignmentState.Declined, declined.State);
+        Assert.Equal("No capacity this turn.", declined.DeclineReason);
+        var retried = team.BeginAssignmentExecution("t-decline", "quiet-a");
+        Assert.Equal(CollaborativeAssignmentState.Running, retried.State);
+        Assert.Null(retried.DeclineReason);
+
+        // AssignmentRequest carries the assignment trigger, task id and intersected tools.
+        var request = team.AssignmentRequest("t-decline", "quiet-a", new HashSet<string> { "run-code" });
+        Assert.Equal("t-decline", request.TaskId);
+        Assert.Empty(request.EffectiveToolPermissions); // quiet-a has no tool permissions to widen
+        Assert.Contains(request.EligibleContext, m => m.Kind == CollaborativeMessageKind.Assignment && m.TaskId == "t-decline");
+    }
+
+    [Fact]
+    public void Procedure_graph_orders_dependencies_and_rejects_invalid_graphs()
+    {
+        var graph = new CollaborativeProcedureGraph(
+        [
+            new("d", "t-d", "quiet-a", "D", ["b", "c"]),
+            new("b", "t-b", "dev-a", "B", ["a"]),
+            new("c", "t-c", "video-a", "C", ["a"]),
+            new("a", "t-a", "dev-a", "A"),
+        ]);
+        var ordered = graph.TopologicalOrder();
+        Assert.Equal("a", ordered[0].StepId);
+        Assert.Equal("d", ordered[^1].StepId);
+        Assert.True(ordered.Select(s => s.StepId).ToList().IndexOf("b") < ordered.Select(s => s.StepId).ToList().IndexOf("d"));
+
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph([]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A"), new("a", "t-2", "dev-a", "A again"),
+        ]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A", ["missing"]),
+        ]).TopologicalOrder());
+        Assert.Throws<ArgumentException>(() => new CollaborativeProcedureGraph(
+        [
+            new("a", "t-1", "dev-a", "A", ["b"]), new("b", "t-2", "dev-a", "B", ["a"]),
+        ]).TopologicalOrder());
+    }
+
+    [Fact]
+    public void Blocked_assignment_cannot_be_completed_and_completed_cannot_be_blocked()
+    {
+        var team = Team();
+        var assignment = team.AssignTask("t-block", "dev-a", CollaborativeConversation.UserAuthorId);
+        var blocked = team.BlockAssignmentExecution("t-block", "dev-a", "Dependency step did not complete.");
+        Assert.Equal(CollaborativeAssignmentState.Blocked, blocked.State);
+        Assert.Equal(CollaborativeAssignmentState.Blocked,
+            Assert.Single(team.AssignmentsFor("dev-a")).State);
+        // Blocked is not Running: completion still requires a begun execution with evidence.
+        var reply = team.AppendAssignmentReply("dev-a", "done anyway", assignment.MessageId, "t-block");
+        Assert.Throws<InvalidOperationException>(() =>
+            team.CompleteAssignmentExecution("t-block", "dev-a", reply.MessageId));
+
+        var team2 = Team();
+        var a2 = team2.AssignTask("t-done", "dev-a", CollaborativeConversation.UserAuthorId);
+        team2.BeginAssignmentExecution("t-done", "dev-a");
+        var r2 = team2.AppendAssignmentReply("dev-a", "done", a2.MessageId, "t-done");
+        team2.CompleteAssignmentExecution("t-done", "dev-a", r2.MessageId);
+        Assert.Throws<InvalidOperationException>(() =>
+            team2.BlockAssignmentExecution("t-done", "dev-a", "too late"));
+    }
+
+    [Fact]
+    public void Relevance_classifier_applies_assignment_direct_menion_broadcast_and_topical_rules()
+    {
+        var finance = CollaborativeParticipant.Create("fin-a", "Finance", "finance", "budget spreadsheets and figures", "mem-fin");
+        var cooking = CollaborativeParticipant.Create("cook-a", "Cook", "cooking", "recipes menus and cooking", "mem-cook");
+        CollaborativeMessage Msg(string author, string content,
+            CollaborativeMessageKind kind = CollaborativeMessageKind.AssistantToAssistant,
+            string[]? directed = null, bool all = false, string? task = null)
+            => new("m1", "c1", author, kind, content, directed ?? [], all, false, 1, TaskId: task);
+
+        var broadcast = Msg("dev-a", "can anyone check the budget spreadsheet figures?", all: true);
+        var financeMatch = CollaborativeRelevanceClassifier.Classify(finance, broadcast);
+        Assert.True(financeMatch.Relevant);
+        Assert.StartsWith("topical-overlap:", financeMatch.Reason, StringComparison.Ordinal);
+        Assert.True(financeMatch.Score > 0);
+        var cookMiss = CollaborativeRelevanceClassifier.Classify(cooking, broadcast);
+        Assert.False(cookMiss.Relevant);
+        Assert.Equal("no-topical-overlap", cookMiss.Reason);
+        Assert.Equal(0, cookMiss.Score);
+
+        Assert.Equal("user-broadcast",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("user", "status everyone?", CollaborativeMessageKind.User, all: true)).Reason);
+        Assert.Equal("directed",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "totally unrelated words", directed: ["cook-a"])).Reason);
+        Assert.Equal("mention",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "@Cook can you look?", all: true)).Reason);
+        Assert.Equal("assignment",
+            CollaborativeRelevanceClassifier.Classify(cooking,
+                Msg("user", "do the task", CollaborativeMessageKind.Assignment, directed: ["cook-a"], task: "t1")).Reason);
+        Assert.Equal("assignment",
+            CollaborativeRelevanceClassifier.Classify(cooking, Msg("dev-a", "continue please", all: true, task: "t1"),
+                [new CollaborativeAssignmentRecord("t1", "cook-a", "user", "do the task", CollaborativeAssignmentState.Assigned, 1)]).Reason);
+        Assert.False(CollaborativeRelevanceClassifier.Classify(finance, Msg("dev-a", "what is this about?", all: true)).Relevant);
+    }
+
+    [Fact]
+    public async Task Agent_broadcast_dispatch_is_relevance_gated_beyond_direction()
+    {
+        var team = new CollaborativeConversation("team-rel",
+        [
+            CollaborativeParticipant.Create("dev-a", "Dev", "programming", "code reviews and debugging", "mem-dev"),
+            CollaborativeParticipant.Create("video-a", "Video", "video", "video editing renders", "mem-video"),
+            CollaborativeParticipant.Create("quiet-a", "Quiet", "planning", "planning roadmaps", "mem-quiet"),
+        ]);
+        var roundTwoSeen = new List<string>();
+        await team.RunTurnAsync("start", (request, _) =>
+        {
+            if (request.Round == 2) roundTwoSeen.Add(request.ParticipantId);
+            return Task.FromResult<CollaborativeReply?>(request.ParticipantId switch
+            {
+                "dev-a" => new CollaborativeReply("anyone able to render the video edit?", DirectedToAllAgents: true),
+                "video-a" => new CollaborativeReply("rendering now"),
+                _ => new CollaborativeReply("planning thoughts"),
+            });
+        }, directedParticipantIds: ["dev-a"], directedToAllAgents: false);
+
+        // Round 2 is the agent @all broadcast: only the topical match (video) is dispatched;
+        // the planning participant is gated out before any executor call.
+        Assert.Equal(["video-a"], roundTwoSeen);
+    }
+
+    [Fact]
     public async Task Tool_permissions_intersect_instead_of_widening()
     {
         var team = Team();

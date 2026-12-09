@@ -135,6 +135,12 @@
                   <Button id="dulche-profile-agent-preview" Content="Preview agent concurrency" AccessibleName="Preview agent concurrency admission for the selected profile" />
                 </Container>
                 <Text id="dulche-agent-preview-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency preview" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="dulche-profile-agent-apply" Content="Apply agent concurrency" AccessibleName="Apply agent concurrency for the selected profile" />
+                  <Button id="dulche-profile-agent-retry" Content="Retry agent apply" AccessibleName="Retry the last refused agent concurrency application" />
+                  <Button id="dulche-profile-agent-restore" Content="Restore previous allocation" AccessibleName="Restore the allocation before the last successful agent concurrency application" />
+                </Container>
+                <Text id="dulche-agent-apply-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency application status" />
                 <Text id="dulche-profile-name-label" Text="New profile name" FontSize="12" TextWrapping="Wrap" />
                 <Container Type="Wrap" CellGap="8">
                   <Input id="dulche-profile-name" Type="Text" Width="210" PlaceholderText="Name this profile" AccessibleName="Profile name" />
