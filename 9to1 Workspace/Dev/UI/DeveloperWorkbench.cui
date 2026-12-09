@@ -112,7 +112,7 @@
             <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowProjectExplorer}" accessible-name="Project explorer">
               <Container Type="Wrap" CellGap="6">
                 <Text text="{Binding ProjectFolder}" font-size="13" font-weight="600" />
-                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="Expand all" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
+                <Button id="dev-project-folder-up" action="dev.project-folder-up" content="{Binding ProjectFolderUpLabel}" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
               </Container>
               <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
                 <Container id="dev-explorer-entry" Type="Vertical Stack" CellGap="2">

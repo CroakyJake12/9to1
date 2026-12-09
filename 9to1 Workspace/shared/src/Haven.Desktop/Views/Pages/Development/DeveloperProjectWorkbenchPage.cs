@@ -429,6 +429,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetCuiLiveReloadValue(path, out value)) return true;
             if (TryGetReloadPresentationValue(path, out value)) return true;
             if (TryGetFileNavigationValue(path, out value)) return true;
+            if (TryGetPagedDirectoryValue(path, out value)) return true;
+            if (path == "ProjectFolderUpLabel") { value = "Expand all"; return true; }
             if (TryGetProjectSourceValue(path, out value)) return true;
             if (TryGetBuildProblemsValue(path, out value)) return true;
             if (TryGetSavedTestReportValue(path, out value)) return true;
@@ -678,6 +680,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (command == "dev.use-merged-recovered-draft") return (_manual ? _manualReader is not null : _taskRecoveryOwner is not null) && SelectedManualRecoveryCandidate() is { MergedDraftText: not null };
             if (command is "dev.select-source-tab" or "dev.close-source-tab") return _sourceTabs.Count > 0;
             if (command is "dev.toggle-source-tab-pin" or "dev.go-to-source-location") return CurrentSourceTab() is not null;
+            if (CurrentDirectoryExplorer() is { } directory)
+            {
+                var page = directory.Navigation.Current.Page;
+                if (command == "dev.open-project-entry") return page is not null;
+                if (command == "dev.project-folder-up") return page?.Target.Folder is { Length: > 0 };
+                if (command == "dev.project-entries-previous") return false;
+                if (command == "dev.project-entries-next") return page?.Next == DeveloperPagedProjectExplorerProjection.Continuation.Available;
+            }
             if (command == "dev.open-project-entry") return _manualReader is not null && _projectEntries is not null;
             if (command == "dev.search-next-page") return _manualReader is not null &&
                 _structuredSearch is { HasMore: true, SourceRevisionSha256: not null } page && page.Project == _project.Reference;
@@ -804,6 +814,19 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             {
                 fileNavigationSelection = CaptureFileNavigationSelection(parameter);
                 entryPath = fileNavigationSelection.RelativePath; command = "dev.open-source";
+            }
+            if (CurrentDirectoryExplorer() is { } paged && command is
+                ("dev.tree" or "dev.project-folder-up" or "dev.project-entries-next" or "dev.open-project-entry"))
+            {
+                var page = paged.Navigation.Current.Page;
+                if (command == "dev.open-project-entry" && (page is null || paged.Navigation.Select(page, parameter) is not { CanSelect: true }))
+                    return ValueTask.CompletedTask;
+                if (command != "dev.open-project-entry" || paged.Navigation.Select(page!, parameter)?.Kind == DeveloperProjectDirectoryMetadataKind.Directory)
+                {
+                    _pending = true;
+                    try { return DispatchPagedDirectoryAsync(paged, page, command, parameter, _generation, cancellationToken); }
+                    catch { _pending = false; throw; }
+                }
             }
             if (command == "dev.open-project-entry")
             {
@@ -1065,6 +1088,13 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 { await PublishAsync(original, () => { _project = project; _status = "Existing project descriptors refreshed."; }).ConfigureAwait(false); return; }
                 if (command == "dev.tree")
                 {
+                    if (_presentOriginalProjectRead is { } presenter &&
+                        await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, cancellationToken))).ConfigureAwait(false))
+                    {
+                        await OpenOriginalPagedExplorerAsync(original, project, false, presenter, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
                     var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSource(project, read)).ConfigureAwait(false); return;
                 }
@@ -1080,7 +1110,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
                     var tree = _queueHavenSourceDocument is not null && _havenSourceDocumentPath == path &&
-                        CurrentProjectSourceObservation() is null
+                        CurrentProjectSourceObservation() is null && CurrentDirectoryExplorer() is null
                         ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
                             project, [path], cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
                         : null;
@@ -1248,7 +1278,16 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         }));
     }
 
-    private DeveloperProjectTreeEntry? FindVisibleProjectEntry(object? parameter) =>
+    private DeveloperProjectTreeEntry? FindVisibleProjectEntry(object? parameter)
+    {
+        if (CurrentDirectoryExplorer() is { } paged)
+            return paged.Navigation.Current.Page is { } page && paged.Navigation.Select(page, parameter) is
+                { Kind: DeveloperProjectDirectoryMetadataKind.File, RelativePath: { } file }
+                ? new(file, false, null) : null;
+        return FindVisibleCapturedProjectEntry(parameter);
+    }
+
+    private DeveloperProjectTreeEntry? FindVisibleCapturedProjectEntry(object? parameter) =>
         parameter is string entryKey && _projectEntries?.SingleOrDefault(entry => entry.SelectionKey == entryKey) is { } entry &&
         _projectDirectoryEntries.Skip(_projectEntryPage * ProjectExplorerPageSize)
             .Take(ProjectExplorerPageSize).Contains(entry) ? entry : null;
@@ -1739,6 +1778,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private async Task DetachOriginalPresentationAsync()
     {
         var errors = new List<Exception>();
+        if (_directoryExplorer is { } directory)
+            try { await directory.DisposeAsync().ConfigureAwait(false); _directoryExplorer = null; }
+            catch (Exception error) { errors.Add(error); }
         try { await CloseAutonomousEngineAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         try { await CloseCuiPreviewScenesAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         // Acquired business originals settled before this cleanup callback. Join the SAME

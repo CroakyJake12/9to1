@@ -156,6 +156,39 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Existing_root_directory_pages_browse_past_previous_count_limit_without_reading_large_binary()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var nested = Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "many")).FullName;
+        for (var index = 4100; index >= 0; index--)
+            using (File.Create(Path.Combine(nested, $"entry-{index:0000}.cui"))) { }
+        var large = Path.Combine(nested, "zz-package.nupkg");
+        await using (var binary = File.OpenWrite(large))
+            binary.SetLength(DeveloperProjectSetupIntent.MaximumFileBytes + 1024L);
+        var selection = await rig.Keep(rig.Selections.SelectOriginalExistingProjectAsync(rig.FilesStoreId, rig.ProjectRoot, rig.Token));
+        var pending = rig.Keep(rig.Reads.AcquireOriginalAsync(selection, rig.Token));
+        await rig.DecideNextAsync(pending, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await using var read = await pending;
+        await using var root = await rig.Keep(rig.Selections.CaptureOriginalExistingRootReadAsync(selection, read, rig.Token));
+
+        IDeveloperProjectDirectoryMetadataCursor? cursor = null;
+        var total = 0;
+        do
+        {
+            var page = ObservedDirectoryPage(await rig.Keep(root.ReadDirectoryMetadataPageAsync("many", cursor, rig.Token)));
+            Assert.InRange(page.Entries.Count, 1, 100);
+            foreach (var entry in page.Entries)
+            {
+                Assert.Equal(DeveloperProjectDirectoryMetadataKind.File, entry.Kind);
+                Assert.Equal(total == 4101 ? "zz-package.nupkg" : $"entry-{total:0000}.cui", entry.Name);
+                total++;
+            }
+            cursor = page.Next;
+        } while (cursor is not null);
+        Assert.Equal(4102, total);
+    }
+
+    [Fact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Existing_root_directory_pages_refuse_wrong_folder_replayed_and_changed_cursors()
     {
         await using var rig = await Rig.CreateAsync();
