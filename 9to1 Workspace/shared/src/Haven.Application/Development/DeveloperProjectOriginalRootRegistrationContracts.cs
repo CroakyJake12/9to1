@@ -33,6 +33,13 @@ public sealed record DeveloperOriginalRootRegistrationIdentityObservation(
 
 public interface IDeveloperOriginalRootRegistrationReadAuthority
 {
+    // Finite native-only recheck under a separately held Home WRITE entry. It
+    // neither acquires permissions nor invokes any Home/Files asynchronous source.
+    void DemandOriginalRootFolderCommitCurrent(IDeveloperProjectOriginalPhysicalSelection samePhysical,
+        IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+        IDeveloperProjectOriginalExistingRootRead sameRoot, DeveloperProjectSetupRootIdentity expectedIdentity)
+        => throw new NotSupportedException("No exact root folder commit currentness is available.");
+
     Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveOriginalRootRegistrationReadAsync(
         IDeveloperProjectOriginalPhysicalSelection samePhysical,
         IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,

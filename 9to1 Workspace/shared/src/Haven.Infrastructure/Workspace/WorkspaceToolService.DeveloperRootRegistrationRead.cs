@@ -15,6 +15,27 @@ public sealed partial class WorkspaceToolService
                 DeveloperProjectSetupRootIdentity.RootReadReferencePrefix + Guid.NewGuid().ToString("D");
         }
 
+        public void DemandOriginalRootFolderCommitCurrent(IDeveloperProjectOriginalPhysicalSelection samePhysical,
+            IDeveloperProjectOriginalReadSelection sameSelection, IDeveloperProjectOriginalReadAdmission sameRead,
+            IDeveloperProjectOriginalExistingRootRead sameRoot, DeveloperProjectSetupRootIdentity expectedIdentity)
+        {
+            var physical = Require(samePhysical);
+            lock (_gate)
+            {
+                if (_retiring || physical.Sealed || !_issued.Contains(physical) || physical.WindowsRoot is not null ||
+                    sameRoot is not RootRead root || !ReferenceEquals(physical.RootReadWitness, root) ||
+                    !ReferenceEquals(root.Physical, physical) || !ReferenceEquals(root.Logical, sameSelection) ||
+                    !ReferenceEquals(root.Admission, sameRead))
+                    throw new UnauthorizedAccessException("The exact held native Linux root READ is not available.");
+                DemandCurrent(physical);
+                var stable = TryReadLinuxDirectoryTrustIdentity(physical.Project);
+                if (stable is null || !StringComparer.Ordinal.Equals(physical.OriginalStableDirectoryIdentity, stable) ||
+                    expectedIdentity != new DeveloperProjectSetupRootIdentity(DeveloperProjectSetupRootIdentity.LinuxStatxBirthV1,
+                        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stable))).ToLowerInvariant()))
+                    throw new UnauthorizedAccessException("The selected directory no longer has its exact original registration identity.");
+            }
+        }
+
         public Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveOriginalRootRegistrationReadAsync(
             IDeveloperProjectOriginalPhysicalSelection samePhysical, IDeveloperProjectOriginalReadSelection sameSelection,
             IDeveloperProjectOriginalReadAdmission sameRead, IDeveloperProjectOriginalExistingRootRead sameRoot,

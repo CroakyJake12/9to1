@@ -4,6 +4,18 @@ namespace HavenOS.Files.NativeHost;
 
 public sealed partial class FilesDeveloperOriginalSourceSelection
 {
+    internal void DemandOriginalRootFolderCommitCurrent(DeveloperProjectOriginalRootRegistrationObservation previouslyValidated)
+    {
+        var selection = Require(previouslyValidated.ReadSelection);
+        if (selection.Registered is not null || selection.Workspace.Actor != previouslyValidated.Intent.OriginalActor ||
+            selection.Workspace.Configuration.StoreId != previouslyValidated.FilesStoreId ||
+            selection.ConfigurationDigest != previouslyValidated.FilesConfigurationDigest ||
+            _physical is not IDeveloperOriginalRootRegistrationReadAuthority native)
+            throw new UnauthorizedAccessException("The exact originating Files root folder selection is not available.");
+        native.DemandOriginalRootFolderCommitCurrent(selection.Root, selection, previouslyValidated.ReadAdmission,
+            previouslyValidated.RootWitness, previouslyValidated.NativeRootIdentity);
+    }
+
     /// <summary>No contents, child scan, destination mutation or registration authority.</summary>
     internal Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveOriginalRootRegistrationReadAsync(
         IDeveloperProjectOriginalReadSelection original, IDeveloperProjectOriginalReadAdmission read,

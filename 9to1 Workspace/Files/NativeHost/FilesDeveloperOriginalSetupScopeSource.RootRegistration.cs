@@ -85,6 +85,17 @@ public sealed partial class FilesDeveloperOriginalSetupScopeSource : IDeveloperP
             return previous;
         });
 
+    // Called only while the exact commit owner holds its actual Home WRITE entry.
+    // This is finite identity verification, not permission nor a fresh resource lookup.
+    internal void DemandOriginalRootFolderCommitCurrent(IDeveloperProjectOriginalRootRegistrationSelection sameSelection,
+        DeveloperProjectOriginalRootRegistrationObservation originalObservation)
+    {
+        if (!IsIssuedOriginalRootRegistration(sameSelection) || sameSelection is not RootRegistrationSelection local ||
+            !ReferenceEquals(local.Observation, originalObservation) || captures is not FilesDeveloperOriginalSourceSelection files)
+            throw new UnauthorizedAccessException("The exact originally validated Files setup root observation is required.");
+        files.DemandOriginalRootFolderCommitCurrent(originalObservation);
+    }
+
     private async Task<DeveloperOriginalRootRegistrationIdentityObservation> ObserveRootRegistrationMetadataAsync(
         Destination destination, IDeveloperProjectOriginalReadSelection original, IDeveloperProjectOriginalReadAdmission read,
         IDeveloperProjectOriginalExistingRootRead root, AuthenticatedResourceActor actor, FilesOriginalReadSourceScope sources,
