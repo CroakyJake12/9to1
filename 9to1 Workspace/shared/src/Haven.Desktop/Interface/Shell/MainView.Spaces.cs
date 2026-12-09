@@ -191,11 +191,14 @@ public sealed partial class MainView
             _conversationSafety);
 
         DemandCanonicalPageAcquisition();
-        // Collaborative roster: built at send time from the canonical Assistants catalogue
-        // when the bridge is composed in DI. It is not registered globally today (the bridge
-        // lives inside the Assistants App/Den composition), so this stays null — and the page
-        // fails explicitly — until that composition exposes it here.
-        var collaborativeBridge = services?.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
+        // Collaborative roster: the SAME canonical bridge retained by the current Assistants
+        // acquisition (exposed read-only by the owning App), falling back to a DI registration
+        // if one is ever composed. Null keeps the page's explicit failure; never a substitute.
+        HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
+#if !ANDROID
+        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
+#endif
+        collaborativeBridge ??= services?.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
         var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
             clipboard: services?.GetService<IPlatformShellService>(),
             avatarResolver: role => ResolveChatSpaceAvatar(role),

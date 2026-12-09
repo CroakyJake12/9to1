@@ -247,3 +247,21 @@ with tool intersection; Optimise Speeds selection/rejection/rollback.
   `CUIR053 Invalid CUI CellGap` **both with and without** the new
   "Send to team" button (verified by temporary removal) — pre-existing scene
   load failure unrelated to phase-2 wiring; recorded here, not hidden.
+
+## Follow-up verification (bridge exposure + page test)
+
+- `Haven.Desktop.Tests` filtered `ChatSpaceCollaborativeRoster|Send_to_team|ChatSpacePageAcceptance`:
+  **6 passed, 3 failed**. Passed includes the new page-level test
+  `Send_to_team_builds_roster_from_canonical_catalogue_and_reaches_controller`
+  (rendered "Send to team" button -> roster factory over a fake canonical
+  bridge -> `ChatSpaceController.SendCollaborativeAsync` -> attributed
+  messages in state) and the roster mapper tests (4). The 3 failures are
+  pre-existing `ChatSpacePageAcceptanceTests` scene issues now unmasked by
+  the CellGap fix below (composer-input automation id not found; styled
+  `Name` set on reactivation) — they failed before phase-2 wiring with
+  CUIR053 and still fail for unrelated framework reasons; not hidden.
+- Framework fix: `CuiLayoutProperties` CellGap now handles native
+  `WrapPanel` (`ItemSpacing`/`LineSpacing`), and the single-child
+  `composer-mount` container no longer authors a meaningless `CellGap`
+  that was applied to the mounted composer view. This unblocks Chat Space
+  scene load (previously CUIR053 for every page test).

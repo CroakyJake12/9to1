@@ -87,7 +87,7 @@ public sealed class ChatSpaceCollaborativeRosterTests
         Assert.Equal(1, source.ListCalls);
     }
 
-    private class BridgeSource : DispatchProxy
+    internal class BridgeSource : DispatchProxy
     {
         internal AssistantCatalogueObservation Catalogue { get; set; } = new([], []);
         internal int ListCalls;
@@ -106,4 +106,20 @@ public sealed class ChatSpaceCollaborativeRosterTests
             throw new NotSupportedException("Unexpected bridge call: " + targetMethod?.Name);
         }
     }
+}
+
+/// <summary>Shared fake canonical bridge for roster/page integration tests.</summary>
+internal static class RosterBridgeFixture
+{
+    internal static (IAssistantCanonicalBridge Bridge, ChatSpaceCollaborativeRosterTests.BridgeSource Source) Create(
+        AssistantCatalogueObservation catalogue)
+    {
+        var (bridge, source) = ChatSpaceCollaborativeRosterTests.BridgeSource.Create();
+        source.Catalogue = catalogue;
+        return (bridge, source);
+    }
+
+    internal static AssistantDefinitionSnapshot Definition(string definitionId, string name = "Helper", string instructions = "")
+        => new(new AssistantIdentity("den-1", "ns-1", definitionId), 1, ConfiguredIdentityKind.Assistant,
+            new AssistantConfiguration { Name = name, Instructions = instructions, Enabled = true }, []);
 }

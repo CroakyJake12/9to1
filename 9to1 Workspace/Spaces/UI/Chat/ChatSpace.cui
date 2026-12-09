@@ -84,7 +84,7 @@
         <!-- The composer is the single shared CUI component (ChatComposer.cui) mounted here by
              the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl.
              This slot carries only the authored mount identity; no composer children are authored. -->
-        <Container id="composer-mount" Row="2" Type="Vertical Stack" CellGap="8" accessible-name="Message composer" />
+        <Container id="composer-mount" Row="2" Type="Vertical Stack" accessible-name="Message composer" />
 
         <Text id="chat-status" Row="3" text="{Binding Status.Message}" accessible-name="Chat status" />
       </Container>

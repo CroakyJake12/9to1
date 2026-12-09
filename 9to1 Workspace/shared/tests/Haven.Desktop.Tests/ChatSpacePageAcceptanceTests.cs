@@ -10,6 +10,7 @@ using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Chat;
+using HavenOS.Apps.Assistants.Contracts;
 using HavenOS.Apps.Spaces.Chat;
 
 namespace Haven.Desktop.Tests;
@@ -112,6 +113,45 @@ public sealed class ChatSpacePageAcceptanceTests
         finally { backend.ReleaseSend.TrySetResult(); await Record.ExceptionAsync(page.CloseAndDrainAsync); window.Close(); }
     }
 
+
+    [AvaloniaFact]
+    public async Task Send_to_team_builds_roster_from_canonical_catalogue_and_reaches_controller()
+    {
+        var backend = new Backend();
+        var first = backend.Seed("Team chat");
+        var (bridge, source) = RosterBridgeFixture.Create(new AssistantCatalogueObservation(
+        [
+            RosterBridgeFixture.Definition("video-def", "Video", "VIDEO-MARKER"),
+            RosterBridgeFixture.Definition("coder-def", "Coder", "CODER-MARKER"),
+        ], []));
+        var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, first,
+            collaborativeRoster: ChatSpaceCollaborativeRoster.Factory(bridge));
+        var window = new Window { Content = page, Width = 1280, Height = 800 };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync(CancellationToken.None);
+            Render(window);
+            Find<TextBox>(page, "composer-input").Text = "team task";
+            await UntilAsync(() => page.Controller.State.Composer.Draft == "team task");
+            Render(window);
+            Find<Button>(page, "send-to-team").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => backend.CollaborativeSent.Count == 1 && !page.Controller.State.Composer.IsSending);
+            Render(window);
+
+            Assert.True(source.ListCalls >= 1, "roster was not resolved from the canonical catalogue bridge");
+            var sent = Assert.Single(backend.CollaborativeSent);
+            Assert.Equal("team task", sent.Request.Prompt);
+            Assert.Equal("model-a", sent.Request.Model.Name);
+            Assert.Equal(["ns-1:coder-def", "ns-1:video-def"],
+                sent.Collaboration.Participants.Select(p => p.ParticipantId).OrderBy(id => id, StringComparer.Ordinal).ToArray());
+            Assert.Equal(["ns-1:coder-def"], sent.Outcome.RespondedParticipantIds);
+            Assert.Equal(string.Empty, page.Controller.State.Composer.Draft);
+            Assert.Contains(page.GetVisualDescendants().OfType<CuiMarkdownView>(), view => view.Text == "coder-work-done");
+        }
+        finally { await page.CloseAndDrainAsync(); window.Close(); }
+    }
+
     private static T Find<T>(Control root, string id) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => AutomationProperties.GetAutomationId(control) == id);
     private static void Render(Window window)
@@ -130,6 +170,7 @@ public sealed class ChatSpacePageAcceptanceTests
     {
         internal readonly Dictionary<Guid, ChatSpaceConversationData> Data = [];
         internal readonly List<ChatSpaceTurnRequest> Sent = [];
+        internal readonly List<(ChatSpaceCollaborativeTurnRequest Request, CollaborativeConversation Collaboration, CollaborativeTurnOutcome Outcome)> CollaborativeSent = [];
         internal readonly TaskCompletionSource SendEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource ReleaseSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool SendCompleted;
@@ -163,6 +204,24 @@ public sealed class ChatSpacePageAcceptanceTests
             await ReleaseSend.Task; // Deliberately held original source, independent of presentation cancellation.
             Data[user.ConversationId] = Data[user.ConversationId] with { Messages = [.. Data[user.ConversationId].Messages, user, assistant] };
             SendCompleted = true;
+        }
+        public async Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+            CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+        {
+            var outcome = await collaboration.RunTurnAsync(request.Prompt, (run, _) => Task.FromResult<CollaborativeReply?>(
+                run.ParticipantId.EndsWith("coder-def", StringComparison.Ordinal) ? new CollaborativeReply("coder-work-done") : null),
+                directedParticipantIds: request.DirectedParticipantIds, directedToAllAgents: request.DirectedToAllAgents,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            CollaborativeSent.Add((request, collaboration, outcome));
+            foreach (var message in outcome.NewMessages)
+            {
+                var author = collaboration.Participants.FirstOrDefault(p => p.ParticipantId == message.AuthorParticipantId);
+                var isUser = message.AuthorParticipantId == CollaborativeConversation.UserAuthorId;
+                Data[request.Conversation.Id] = Data[request.Conversation.Id] with { Messages = [.. Data[request.Conversation.Id].Messages,
+                    new ChatMessage(Guid.NewGuid(), request.Conversation.Id, isUser ? MessageRole.User : MessageRole.Assistant,
+                        message.Content, isUser ? null : author?.DisplayName ?? message.AuthorParticipantId, request.Model.Name, "{}", DateTimeOffset.UtcNow)] };
+            }
+            return outcome;
         }
         public Task<ConversationSafetySnapshot> GetSafetySnapshotAsync(Guid id, CancellationToken token) => Task.FromResult(new ConversationSafetySnapshot(id, 0, ConversationSafetyState.Active, null, 0));
         public Task<MessageAttachment> ImportAttachmentAsync(Guid id, Guid? branch, string path, CancellationToken token) => throw new NotSupportedException();
