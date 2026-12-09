@@ -92,9 +92,7 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         var scope = intent.DescribeHomeScope();
         var args = intent.DescribeHomeArguments();
         var request = await home.Broker.AuthorizeOriginalWriteForActorAsync(actor, original, "games", HomeGamesHudAttachmentIntent.HomeAction,
-            [scope], args, $"Attach {asset} to {displayedScene.RelativePath} using game action {action}. "
-            + "This saves the scene and installs the two HUD support files in this one project. "
-            + "It also updates the project’s C# dependencies. It does not start the game.", null,
+            [scope], args, DescribeHudAttachReview(asset, displayedScene.RelativePath, action, planned.Effects), null,
             "games-hud-" + operationId.ToString("N"), token);
         if (string.IsNullOrWhiteSpace(request.RequestId))
             throw new UnauthorizedAccessException("Home could not open the exact HUD setup review.");
@@ -190,6 +188,12 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
             await approval.OpenOriginalAsync(requestId, current, expectedActor: actor);
         }).GetTask().Unwrap();
     }
+
+    internal static string DescribeHudAttachReview(string asset, string scene, string action,
+        IEnumerable<GamesHudRecoveryFileEffect> effects) =>
+        $"Attach {asset} to {scene} using action {action}. This saves the attachment without starting the game.\n"
+        + string.Join("\n", effects.Select(effect =>
+            (effect.BeforeSha256 is null ? "Create " : "Update ") + effect.Path));
 
     internal static async Task<bool> WaitForExactHudApprovalAsync(HomeNativeApprovalWindowOwner approval,
         string requestId, AuthenticatedResourceActor actor, DateTimeOffset expiresAt,

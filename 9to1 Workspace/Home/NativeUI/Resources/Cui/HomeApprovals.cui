@@ -7,25 +7,26 @@
         <Button id="approval-refresh" action="Refresh" content="Refresh" min-height="44" />
         <Text text="{Binding PendingCount}" margin="0,16,0,8" />
         <Container Type="Vertical Stack" Active="{Binding HasPending}">
+          <Text id="approval-hud-title" Active="{Binding HudAttachReview}" text="Attach HUD to this scene?" font-size="22" font-weight="Bold" />
           <Text text="{Binding Caller}" font-weight="SemiBold" />
-          <Text id="approval-identity" text="{Binding Identity}" text-wrapping="Wrap" />
-          <Text id="approval-target" text="{Binding Target}" text-wrapping="Wrap" />
-          <Text id="approval-action" text="{Binding Action}" text-wrapping="Wrap" />
-          <Text id="approval-scope" text="{Binding Scope}" text-wrapping="Wrap" />
+          <Text id="approval-identity" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Identity}" text-wrapping="Wrap" />
+          <Text id="approval-target" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Target}" text-wrapping="Wrap" />
+          <Text id="approval-action" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Action}" text-wrapping="Wrap" />
+          <Text id="approval-scope" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Scope}" text-wrapping="Wrap" />
           <Text id="approval-preview" text="{Binding Preview}" text-wrapping="Wrap" />
-          <Text text="{Binding Impact}" text-wrapping="Wrap" />
-          <Text text="{Binding Risk}" text-wrapping="Wrap" />
+          <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Impact}" text-wrapping="Wrap" />
+          <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Risk}" text-wrapping="Wrap" />
           <Container Type="Wrap">
             <Button id="approval-previous" action="PreviousRequest" content="Previous" min-height="44" />
             <Button id="approval-next" action="NextRequest" content="Next" min-height="44" />
           </Container>
           <Container Type="Wrap">
             <Button id="approval-decline" action="Decline" content="Decline" min-height="44" />
-            <Button id="approval-block" action="DeclineBlock" content="Decline and block caller" min-height="44" />
+            <Button id="approval-block" Active="{Binding ShowGeneralReviewDetails}" action="DeclineBlock" content="Decline and block caller" min-height="44" />
             <Button id="approval-accept" action="Accept" content="Accept once" min-height="44" />
-            <Button id="approval-trust" action="Trust" content="Accept and trust for 30 days" min-height="44" />
+            <Button id="approval-trust" Active="{Binding ShowGeneralReviewDetails}" action="Trust" content="Accept and trust for 30 days" min-height="44" />
           </Container>
-          <Button id="approval-warning" action="ShowTrustWarning" content="Review extended trust options" min-height="44" />
+          <Button id="approval-warning" Active="{Binding ShowGeneralReviewDetails}" action="ShowTrustWarning" content="Review extended trust options" min-height="44" />
           <Container margin="0,12,0,0" Type="Vertical Stack" Active="{Binding WarningVisible}">
             <Text id="approval-trust-warning" text="Always Trust can allow this caller to read, modify or destroy user data within the displayed action and scope without asking again. Review the caller and affected objects carefully. You can go back without granting trust, and revoke granted trust below." font-weight="SemiBold" text-wrapping="Wrap" />
             <Button id="approval-warning-back" action="BackFromTrustWarning" content="Go back" min-height="44" />

@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application;
+using Haven.Application.Games;
 using Haven.Desktop.Services;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
@@ -22,6 +23,42 @@ namespace Haven.Desktop.Tests;
 /// Headless interaction is owning component evidence, not installed GNOME/native acceptance.</summary>
 public sealed class HomeNativeApprovalDecisionContinuationTests
 {
+    private static readonly string HudPreview = GamesExistingHudOperation.DescribeHudAttachReview(
+        "Hud/Score.cui", "scenes/Arcade.tscn", "score.updated",
+        [new("GameCuiHud.cs", null, new('a', 64)), new("Hud/9to1-game-hud-runtime.sha256", null, new('a', 64)),
+         new("Arcade.csproj", new('b', 64), new('a', 64)), new("scenes/Arcade.tscn", new('b', 64), new('a', 64))]);
+
+    [AvaloniaFact]
+    public async Task Games_HUD_review_shows_exact_files_and_only_one_time_choices()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var hud = await rig.RequestAsync(forHud: true);
+        await rig.Owner.OpenOriginalAsync(hud.RequestId, rig.Token);
+        var window = await rig.AwaitVisibleOriginalPromptAsync(hud.RequestId);
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).ToArray();
+        var buttons = window.GetVisualDescendants().OfType<Button>().Where(item => item.IsEffectivelyVisible).ToArray();
+        Assert.Contains(texts, item => item.Text == "Attach HUD to this scene?");
+        var summary = Assert.Single(texts, item => item.Name == "approval-preview").Text;
+        Assert.Equal(HudPreview, summary);
+        foreach (var file in new[] { "Create GameCuiHud.cs", "Create Hud/9to1-game-hud-runtime.sha256",
+                     "Update Arcade.csproj", "Update scenes/Arcade.tscn" })
+            Assert.Contains(file, summary);
+        Assert.DoesNotContain(texts, item => item.Name is "approval-identity" or "approval-target" or "approval-action" or "approval-scope");
+        Assert.Contains(buttons, item => item.Name == "approval-accept" && Equals(item.Content, "Accept once"));
+        Assert.Contains(buttons, item => item.Name == "approval-decline");
+        Assert.DoesNotContain(buttons, item => item.Name is "approval-trust" or "approval-warning" or "approval-block");
+
+        // The same shared window must still show normal options on a different action.
+        var ordinary = await rig.RequestAsync();
+        await rig.Owner.OpenOriginalAsync(ordinary.RequestId, rig.Token);
+        window.UpdateLayout();
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-trust" && item.IsEffectivelyVisible);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-hud-title" && item.IsEffectivelyVisible);
+        await rig.CloseAsync();
+    }
+
     [AvaloniaFact]
     public async Task Games_HUD_waits_for_real_exact_accept_and_never_executes_for_decline_or_close()
     {
@@ -615,7 +652,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
                 new(_actor.ActorId, "Original decision-control writer", _actor.ProfileId, _actor.AuthenticationRevision, true),
                 Guid.NewGuid().ToString("N"), new(forHud ? "games" : "write",
                     forHud ? HomeGamesHudAttachmentIntent.HomeAction : "write.file.save", [target]),
-                new([target.ObjectType], 1, [target], false, "Save one exact original revision document")), Token);
+                new([target.ObjectType], 1, [target], false, forHud ? HudPreview : "Save one exact original revision document")), Token);
             Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
             return request;
         }
