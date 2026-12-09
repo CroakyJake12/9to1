@@ -6,7 +6,7 @@ namespace HavenOS.Home.Core;
 
 public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPublicationReader
 {
-    private const string RootPublicationRecordType = "home.dev-root-publication";
+    internal const string RootPublicationRecordType = "home.dev-root-publication";
     internal const string RootPublicationAction = "dev.project.existing-root.activate";
     private const string RootPublicationScopeKind = "dev.project.existing-root.publication";
 
@@ -22,7 +22,7 @@ public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPub
         HomeDeveloperRootOnlyStageCoordinator stageOwner, HomeDeveloperRootOnlyStageCoordinator.Staged issuedStage,
         HomeDeveloperRootOnlyPreparatoryOwner.Attempt attempt, DeveloperRootPublication publication,
         HomeResourceOperationBroker broker, HomeClaimedResourceAttestation attested,
-        Func<CancellationToken, Task> demandExactStages, CancellationToken token) => Run(async original =>
+        Func<CancellationToken, Task> demandExactStages, Func<bool> exactNativeStageHoldsCurrent, CancellationToken token) => Run(async original =>
     {
         var preparation = attempt.Preparation;
         DemandIssuedRootOnlyPreparation(preparation);
@@ -48,7 +48,7 @@ public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPub
         var record = new HomeCoreStateRecord(id, RootPublicationRecordType, 1, HomeDataScope.DeviceLocal,
             HomeRecordAuthority.LocalCanonical, 1, JsonSerializer.SerializeToElement(publication));
         var written = await Await(original, () => store.WriteGuardedAsync(record, 0, actor,
-            new OriginalRootPublicationGuard(this, preparation, broker, attested, exactSetup, publication), token)).ConfigureAwait(false);
+            new OriginalRootPublicationGuard(this, preparation, broker, attested, exactSetup, publication, exactNativeStageHoldsCurrent), token)).ConfigureAwait(false);
         if (!written.IsSuccess) throw new StorageFailure(written.Failure!);
         var durable = DecodeRootPublication(written.State!.Records.Single(value => value.RecordId == id));
         if (durable != publication) throw new InvalidDataException("The Home publication outcome differs; preserve it without retry.");
@@ -76,7 +76,13 @@ public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPub
             if (!select(publication)) continue;
             if (matched is not null) throw new InvalidDataException("Conflicting Home root publications were retained.");
             var staged = observed.State.Records.SingleOrDefault(value => value.RecordId == RecordId(actor, publication.SetupId));
-            if (staged is null || !MatchesPublication(Decode(staged), publication, actor))
+            var checkpoint = staged is null ? null : Decode(staged);
+            var originalActor = checkpoint?.Intent.OriginalActor;
+            // Authentication session revisions are intentionally process-local;
+            // cold recovery must still retain the exact durable local profile.
+            if (checkpoint is null || originalActor is null || originalActor.ProfileId != actor.ProfileId ||
+                originalActor.ActorId != actor.ActorId || originalActor.AccountId is not null || originalActor.OrganisationId is not null ||
+                !MatchesPublication(checkpoint, publication, originalActor))
                 throw new InvalidDataException("The published registration no longer has its exact original stages.");
             matched = publication;
         }
@@ -113,9 +119,9 @@ public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPub
         return value;
     }
 
-    private sealed class OriginalRootPublicationGuard(HomeDeveloperProjectSetupJournal owner, RootOnlyReviewPreparation preparation,
+    internal sealed class OriginalRootPublicationGuard(HomeDeveloperProjectSetupJournal owner, RootOnlyReviewPreparation preparation,
         HomeResourceOperationBroker broker, HomeClaimedResourceAttestation attested, HomeCoreStateRecord exactSetup,
-        DeveloperRootPublication marker) : IHomeStateCommitActorGuard
+        DeveloperRootPublication marker, Func<bool> exactNativeStageHoldsCurrent) : IHomeStateCommitActorGuard
     {
         public ValueTask<bool> CheckAsync(HomeCoreStoredState state, AuthenticatedResourceActor actor,
             HomeStateCommitPhase phase, CancellationToken token)
@@ -123,7 +129,7 @@ public sealed partial class HomeDeveloperProjectSetupJournal : IDeveloperRootPub
             token.ThrowIfCancellationRequested();
             owner.DemandIssuedRootOnlyPreparation(preparation);
             var before = state.Records.SingleOrDefault(value => value.RecordId == exactSetup.RecordId);
-            return ValueTask.FromResult(before is not null && before.Revision == exactSetup.Revision &&
+            return ValueTask.FromResult(exactNativeStageHoldsCurrent() && before is not null && before.Revision == exactSetup.Revision &&
                 before.Payload.GetRawText() == exactSetup.Payload.GetRawText() && MatchesPublication(Decode(before), marker, actor) &&
                 !state.Records.Where(value => value.RecordType == RootPublicationRecordType &&
                     value.RecordId.StartsWith(PublicationRecordPrefix(marker.ProfileId), StringComparison.Ordinal))

@@ -97,6 +97,12 @@ public sealed partial class FileHomeCoreStateStore : IHomeCoreStateStore, IHomeL
             throw new ArgumentOutOfRangeException(nameof(expectedRecordRevision));
         var invalid = ValidateRecord(record);
         if (invalid is not null) return HomeStateWriteResult.Failed(invalid);
+        // This marker admits both native projections. Generic Home writers or
+        // arbitrary guarded records must never fabricate, replace or revoke it.
+        if ((record.RecordType == HomeDeveloperProjectSetupJournal.RootPublicationRecordType ||
+            record.RecordId.StartsWith("dev-root-publication:", StringComparison.Ordinal)) &&
+            (expectedRecordRevision != 0 || guard is not HomeDeveloperProjectSetupJournal.OriginalRootPublicationGuard))
+            return HomeStateWriteResult.Failed(GuardDenied(record.RecordId));
         record = record with { Payload = record.Payload.Clone() };
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
