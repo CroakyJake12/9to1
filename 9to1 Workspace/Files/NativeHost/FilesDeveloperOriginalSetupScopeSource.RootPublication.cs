@@ -20,7 +20,7 @@ public sealed partial class FilesDeveloperOriginalSetupScopeSource : IOriginalDe
                 !_rootBindingEffects.TryGetValue(intent.SetupId, out var mapped) ||
                 !_rootFolderEffects.TryGetValue(intent.SetupId, out var created) ||
                 !ReferenceEquals(mapped.Selection, created.Selection) ||
-                !ReferenceEquals(mapped.Selection.Observation.Intent, intent))
+                mapped.Selection.Observation.Intent.Digest() != intent.Digest())
                 throw new UnauthorizedAccessException("The exact original Files setup cannot be held for publication.");
             binding = mapped; folder = created;
         }

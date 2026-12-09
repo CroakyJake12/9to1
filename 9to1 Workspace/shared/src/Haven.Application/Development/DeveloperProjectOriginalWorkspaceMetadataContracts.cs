@@ -51,4 +51,5 @@ public interface IDeveloperProjectOriginalWorkspaceMetadataObservation
 public interface IDeveloperProjectOriginalRootWorkspaceDocumentStore : IDeveloperProjectOriginalWorkspaceMetadataStore
 {
     byte[] EncodeAdmittedOriginalRootWorkspace(DeveloperProjectSetupCheckpoint admitted);
+    byte[] EncodeOriginalRootWorkspaceForActivation(DeveloperProjectSetupCheckpoint settled, ReadOnlySpan<byte> exactHiddenWorkspace);
 }

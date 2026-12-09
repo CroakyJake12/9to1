@@ -8,6 +8,10 @@ public sealed partial class FileDeveloperWorkspaceStore
 {
     // A serialization boundary only. Caller must retain a current Home activation
     // entry and the exact native stage identities; these bytes grant no publication.
+    byte[] IDeveloperProjectOriginalRootWorkspaceDocumentStore.EncodeOriginalRootWorkspaceForActivation(
+        DeveloperProjectSetupCheckpoint settled, ReadOnlySpan<byte> exactHiddenWorkspace) =>
+        EncodeOriginalRootWorkspaceForActivation(settled, exactHiddenWorkspace);
+
     internal byte[] EncodeOriginalRootWorkspaceForActivation(
         DeveloperProjectSetupCheckpoint settled, ReadOnlySpan<byte> exactHiddenWorkspace)
     {
