@@ -80,11 +80,12 @@ public sealed partial class WorkspaceToolService
             internal DeveloperWindowsRootLease? WindowsMetadataRoot, WindowsFilesRoot;
             internal DeveloperWindowsIdentity? WindowsMetadataIdentity, WindowsRegistrationIdentity, WindowsWorkingIdentity;
             internal string? WindowsSid;
-            internal SafeFileHandle? MetadataHandle, RegistrationHandle, WorkingRoot;
-            internal LinuxIdentity MetadataIdentity, RegistrationIdentity, WorkingIdentity;
+            internal SafeFileHandle? MetadataHandle, PublishedPreimageHandle, RegistrationHandle, WorkingRoot;
+            internal LinuxIdentity MetadataIdentity, PublishedPreimageIdentity, RegistrationIdentity, WorkingIdentity;
             internal uint OriginalUid;
             internal string MetadataPath = "", Document = "", DocumentSha = "", Fingerprint = "";
             internal string RegistrationSha = "", RegistrationPath = "", WorkingPath = "";
+            internal string? PublishedPreimagePath, UnlinkedOrdinaryPath;
             public string OriginalWorkspaceDocument => Document;
             public string OriginalWorkspaceDocumentSha256 => DocumentSha;
             public string OriginalRegisteredRootFingerprint => Fingerprint;
@@ -257,10 +258,26 @@ public sealed partial class WorkspaceToolService
                 read.RegistrationPath = descriptor.OriginalRegistrationStatePath; read.WorkingPath = descriptor.RegisteredProjectRoot;
                 read.MetadataRoot = new OriginalLinuxPathLease(ancestor);
                 using (var parent = read.MetadataRoot.OpenDirectory(directory)) DemandUid(parent, read.OriginalUid);
-                var marker = (descriptor as IDeveloperOriginalRegisteredProjectSnapshotDescriptor)?.OriginalRootPublication;
-                var workspaceLeaf = marker is null ? descriptor.WorkspaceId.ToString("N") + ".json" :
-                    "." + descriptor.WorkspaceId.ToString("N") + ".root-pending";
-                read.MetadataPath = Path.Combine(directory, workspaceLeaf);
+                var snapshot = descriptor as IDeveloperOriginalRegisteredProjectSnapshotDescriptor;
+                var ordinaryPath = Path.Combine(directory, descriptor.WorkspaceId.ToString("N") + ".json");
+                read.MetadataPath = ordinaryPath;
+                if (snapshot?.OriginalRootPublication is not null)
+                {
+                    var hiddenPath = Path.Combine(directory, "." + descriptor.WorkspaceId.ToString("N") + ".root-pending");
+                    if (snapshot.ReadsFirstPublishedGitSuccessor)
+                    {
+                        read.PublishedPreimagePath = hiddenPath;
+                        read.PublishedPreimageHandle = read.MetadataRoot.OpenRead(hiddenPath);
+                        DemandUid(read.PublishedPreimageHandle, read.OriginalUid);
+                        read.PublishedPreimageIdentity = ReadLinuxIdentity(read.PublishedPreimageHandle);
+                    }
+                    else
+                    {
+                        read.UnlinkedOrdinaryPath = ordinaryPath;
+                        DemandNoOrdinarySuccessor(read, ordinaryPath);
+                        read.MetadataPath = hiddenPath;
+                    }
+                }
                 read.MetadataHandle = read.MetadataRoot.OpenRead(read.MetadataPath); DemandUid(read.MetadataHandle, read.OriginalUid);
                 read.MetadataIdentity = ReadLinuxIdentity(read.MetadataHandle);
                 read.FilesRoot = new OriginalLinuxPathLease(descriptor.ConfiguredFilesRoot);
@@ -271,6 +288,8 @@ public sealed partial class WorkspaceToolService
                 read.WorkingIdentity = ReadLinuxIdentity(read.WorkingRoot); return true;
             });
             var metadata = await ReadBytes(read, read.MetadataHandle!, token).ConfigureAwait(false);
+            var hidden = read.PublishedPreimageHandle is { } preimage
+                ? await ReadBytes(read, preimage, token).ConfigureAwait(false) : metadata;
             var registration = await ReadBytes(read, read.RegistrationHandle!, token).ConfigureAwait(false);
             Invoke(work, () =>
             {
@@ -283,7 +302,12 @@ public sealed partial class WorkspaceToolService
                     throw new UnauthorizedAccessException("The actual descriptor-backed registration state differs from current Files observations.");
                 if (descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: { } marker } snapshot)
                 {
-                    DemandPublishedRoot(read, marker, snapshot, state, Digest(metadata));
+                    DemandPublishedRoot(read, marker, snapshot, state, Digest(hidden));
+                    if (snapshot.ReadsFirstPublishedGitSuccessor)
+                    {
+                        using var original = JsonDocument.Parse(hidden);
+                        DemandFirstPublishedGitSuccessor(original.RootElement, document.RootElement, marker);
+                    }
                 }
                 else if (!state.GetProperty("bindings").EnumerateArray().Any(value => JsonElement.DeepEquals(value, selected.RootElement)))
                     throw new UnauthorizedAccessException("The actual descriptor-backed selected project differs from current Files observations.");
@@ -400,7 +424,8 @@ public sealed partial class WorkspaceToolService
                 marker.ProjectId != snapshot.ProjectId || marker.RootId != snapshot.RootId ||
                 !Guid.TryParse(snapshot.OriginalActor.ProfileId, out var profile) || marker.ProfileId != profile ||
                 marker.CanonicalRoot != snapshot.RegisteredProjectRoot || marker.WorkspaceStageSha256 != actualMetadataSha ||
-                snapshot.ExactSelectedStagedRootRowJson is not { } expectedRow || snapshot.RepositoryBindingId is not null)
+                snapshot.ExactSelectedStagedRootRowJson is not { } expectedRow ||
+                (snapshot.ReadsFirstPublishedGitSuccessor ? snapshot.RepositoryBindingId is null : snapshot.RepositoryBindingId is not null))
                 throw new UnauthorizedAccessException("The published root marker is not for this exact current source.");
             using var expected = JsonDocument.Parse(expectedRow);
             var actual = state.GetProperty("rootOnlyStagedBindings").EnumerateArray()
@@ -493,9 +518,30 @@ public sealed partial class WorkspaceToolService
                     !root.IsDirectory || !read.WorkingIdentity.SameFile(root))
                     throw new IOException("The actual saved document/registration/root descriptor pin changed.");
                 if (read.Descriptor is IDeveloperOriginalRegisteredProjectSnapshotDescriptor { OriginalRootPublication: { } marker })
+                {
                     DemandPublishedRootIdentity(read, marker);
+                    if (read.PublishedPreimageHandle is { } hidden)
+                    {
+                        DemandLinuxDescriptorPath(hidden, read.PublishedPreimagePath!);
+                        DemandUid(hidden, read.OriginalUid);
+                        var identity = ReadLinuxIdentity(hidden);
+                        if (!identity.IsRegular || identity.Links != 1 || !read.PublishedPreimageIdentity.SameReadVersion(identity))
+                            throw new IOException("The original published registration metadata changed.");
+                    }
+                    if (read.UnlinkedOrdinaryPath is { } ordinary) DemandNoOrdinarySuccessor(read, ordinary);
+                }
             }
         }
+        private static void DemandNoOrdinarySuccessor(Read read, string path)
+        {
+            try
+            {
+                using var unexpected = read.MetadataRoot!.OpenRead(path);
+                throw new UnauthorizedAccessException("The previously observed unlinked Build registration is no longer current.");
+            }
+            catch (FileNotFoundException) { } // The named leaf was truly absent under the held metadata owner.
+        }
+
         private void Demand(Read read)
         {
             lock (_gate)
@@ -587,7 +633,7 @@ public sealed partial class WorkspaceToolService
             // These are fixed privately acquired descriptors only. Parent refusal cannot
             // suppress owed disposal, and refusal remains a direct close failure.
             foreach (var handle in new IDisposable?[] { read.WorkingRoot, read.RegistrationHandle,
-                read.MetadataHandle, read.FilesRoot, read.MetadataRoot, read.WindowsFilesRoot, read.WindowsMetadataRoot })
+                read.MetadataHandle, read.PublishedPreimageHandle, read.FilesRoot, read.MetadataRoot, read.WindowsFilesRoot, read.WindowsMetadataRoot })
                 if (handle is not null)
                     try { OwnedCleanup(read.Work, handle.Dispose); } catch (Exception error) { Add(errors, error); }
             Throw(errors);
