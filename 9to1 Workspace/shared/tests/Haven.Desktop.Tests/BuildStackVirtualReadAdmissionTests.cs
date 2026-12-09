@@ -262,6 +262,80 @@ public sealed class BuildStackVirtualReadAdmissionTests
 
                 Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, token));
                 Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
+
+                // Genuine Stacks route selection and Build READ, followed by a distinct
+                // Home-rendered WRITE review and the actual original owning branch writer.
+                using (var owner = new CancellationTokenSource())
+                {
+                    var open = await OpenAsync(owner);
+                    var approvalOwner = new HomeNativeApprovalWindowOwner(approvalRuntime, profiles, trust);
+                    try
+                    {
+                        var host = Assert.IsType<CuiSceneHost>(Assert.IsType<Border>(open.Mount.View).Child);
+                        await ClickAsync(host, open.Mount, "SelectDomain", $"Branch · {branchName} ↑");
+                        var read = await PrepareAsync(open.Lease, branch.Id);
+                        await DecideAsync(read, HomeApprovalChoice.Accept);
+                        var source = Assert.IsType<BuildStackVirtualReadAdmission.ReadOnlyDocument>(await build.ReadAfterReviewAsync(read, token));
+                        var page = await browser.ListAsync(workspace.Actor, root.Value, token: token,
+                            expectedStoreId: workspace.Configuration.StoreId);
+                        var row = Assert.Single(page.Items, item => item.Id == folder);
+                        var publisher = new NativeHomeRegisteredStackIdentitySource(browser);
+                        var proof = await publisher.ObserveAsync(page, row, workspace.Actor, project.ProjectId,
+                            () => !owner.IsCancellationRequested, owner.Token, token);
+                        var broker = graph.GetRequiredService<HomeResourceOperationBroker>();
+                        var replacement = Encoding.UTF8.GetBytes("Reviewed one-file branch working edit.");
+                        async Task PresentWriteAsync(HomePermissionAuthorization approval, CancellationToken ct, bool accept)
+                        {
+                            var actual = await Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+                            {
+                                var overlay = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(open.Window));
+                                var shown = approvalOwner.PresentInlineOriginalAsync(open.Window, approval.RequestId, ct);
+                                var label = accept ? "Accept once" : "Decline";
+                                while (true)
+                                {
+                                    ct.ThrowIfCancellationRequested();
+                                    if (shown.IsCompleted) await shown;
+                                    var surface = overlay.Children.SelectMany(child => child.GetVisualDescendants())
+                                        .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
+                                    var button = surface?.GetVisualDescendants().OfType<Button>()
+                                        .SingleOrDefault(candidate => Equals(candidate.Content, label));
+                                    if (button is not null)
+                                    {
+                                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                        await shown;
+                                        return;
+                                    }
+                                    await Task.Delay(15, ct);
+                                }
+                            });
+                            await actual.ConfigureAwait(false);
+                        }
+                        using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        writeTimeout.CancelAfter(TimeSpan.FromSeconds(25));
+                        Assert.Null(await publisher.SaveReviewedOriginalBranchAsync(proof, read.Offer.Original, source, replacement,
+                            broker, () => !owner.IsCancellationRequested, (a, ct) => PresentWriteAsync(a, ct, accept: false),
+                            "refused-original-branch-save", writeTimeout.Token));
+                        Assert.Equal(manifest, await File.ReadAllBytesAsync(manifestPath, token));
+                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
+                        var saved = Assert.IsType<StackVirtualBranchDeltaReview>(await publisher.SaveReviewedOriginalBranchAsync(
+                            proof, read.Offer.Original, source, replacement, broker, () => !owner.IsCancellationRequested,
+                            (a, ct) => PresentWriteAsync(a, ct, accept: true), "accepted-original-branch-save", writeTimeout.Token));
+                        Assert.Equal(branch.Id, saved.BranchId);
+                        var cold = new StackEngine(new JsonFileStackProjectStore(projectDir));
+                        await cold.OpenProjectAsync(token);
+                        var coldBranch = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, branch.Id, seed, token);
+                        var coldMain = await cold.ObserveBorrowedPersistedSourceAsync(project.ProjectId, project.Id, seed, token);
+                        Assert.Equal(replacement, coldBranch.CopyEffectiveFile(sourcePath)?.Content);
+                        Assert.Equal(expected, coldMain.CopyEffectiveFile(sourcePath)?.Content);
+                        Assert.Equal(roots, await File.ReadAllBytesAsync(rootsPath, token));
+                        Assert.False(File.Exists(Path.Combine(projectDir, sourcePath)));
+                    }
+                    finally
+                    {
+                        try { await approvalOwner.CloseAndDrainAsync(); }
+                        finally { await open.Lease.DisposeAsync(); open.Window.Close(); }
+                    }
+                }
                 using (var owner = new CancellationTokenSource())
                 {
                     var open = await OpenAsync(owner);
@@ -269,6 +343,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                     {
                         var stale = await PrepareAsync(open.Lease);
                         await DecideAsync(stale, HomeApprovalChoice.Accept);
+                        await stack.OpenProjectAsync(token);
                         await stack.ApplyChangeAsync(project.Id, new(StackMutationKind.Upsert, sourcePath,
                             new(Encoding.UTF8.GetBytes("Replacement bytes must not be returned."))), seed, token);
                         var failure = await Record.ExceptionAsync(async () => Assert.Null(await build.ReadAfterReviewAsync(stale, token)));
