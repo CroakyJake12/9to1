@@ -580,7 +580,7 @@ public sealed class FilesDeveloperOriginalSourcePublicationTests
                 var writer = physical.CreateOriginalRootWorkspaceStageOwner(() => rig.SavedStore);
                 var devDirectory = rig.SavedStore.OriginalWorkspaceMetadataDirectory;
                 Directory.CreateDirectory(devDirectory); // isolated pre-existing app-owned metadata parent
-                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-folderApproval");
+                var hidden = Path.Combine(devDirectory, "." + ready.Intent.WorkspaceId.ToString("N") + ".root-pending");
                 Assert.False(File.Exists(hidden));
                 Assert.Equal(approveWorkspace, await rig.Keep(workspaceReview.RunApprovedOriginalWorkspaceStageAsync(
                     proposed, () => writer, token)));
