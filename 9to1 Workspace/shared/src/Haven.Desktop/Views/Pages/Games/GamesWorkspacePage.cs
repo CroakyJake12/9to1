@@ -554,6 +554,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     try
                     {
                         GodotEmbeddedWindow? embedded = null;
+                        string? qualifiedHudRoot = null, qualifiedHudScene = null;
                         if (action == "run-engine")
                         {
                             await StartScenePreviewAsync(token);
@@ -584,9 +585,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                 DemandSaved(); DemandUnchangedSource(launchRevision);
                                 if (!ReferenceEquals(_source, displayed))
                                     throw new InvalidOperationException("The preview source changed before engine launch.");
-                                await savedHud.RecheckAfterBuildAsync(Project().Root,
-                                    _previewDocument?.SceneRelativePath ?? throw new InvalidOperationException("The saved Play scene is unavailable."),
-                                    runCancellation.Token);
+                                qualifiedHudRoot = Project().Root;
+                                qualifiedHudScene = _previewDocument?.SceneRelativePath
+                                    ?? throw new InvalidOperationException("The saved Play scene is unavailable.");
+                                await savedHud.RecheckAfterBuildAsync(qualifiedHudRoot, qualifiedHudScene, runCancellation.Token);
+                                // The admission used these exact values. Do not start whatever
+                                // happens to be current after awaited byte checks finish.
+                                DemandUnchangedSource(launchRevision); DemandSaved();
+                                if (!ReferenceEquals(_source, displayed) || Project().Root != qualifiedHudRoot
+                                    || _previewDocument?.SceneRelativePath != qualifiedHudScene)
+                                    throw new InvalidOperationException("The saved HUD project or scene changed before Play.");
                             }
                             engineLease = _embeddedHost.AcquireRun(out var target);
                             embedded = target;
@@ -596,7 +604,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         var generation = _runGeneration;
                         using var progress = new CoalescedRunProgress(value =>
                         { if (!_disposed && _receivingRunOutput && generation == _runGeneration) Input("output").Text = value; });
-                        var result = await _runner.RunAsync(Executable(), Project().Root,
+                        var result = await _runner.RunAsync(Executable(), qualifiedHudRoot ?? Project().Root,
                             action == "run-engine" ? GodotLaunchMode.Run : GodotLaunchMode.Check, progress, runCancellation.Token,
                             embeddedWindow: embedded,
                             ensureEmbeddedAsync: embedded is null ? null : async (owned, cancellation) =>
@@ -608,7 +616,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                         PresentAuthoring();
                                 });
                             },
-                            sceneRelativePath: embedded is null ? null : _previewDocument?.SceneRelativePath);
+                            sceneRelativePath: embedded is null ? null : qualifiedHudScene ?? _previewDocument?.SceneRelativePath);
                         PresentRunResult(result);
                     }
                     finally
