@@ -6,7 +6,7 @@ public sealed record GamesSavedHudPlayDeclaration(string AssetPath, string Asset
 {
     public const string CompanionPath = "GameCuiHud.cs";
     public const string CompanionSha256 = "bd7b3f615706cf3de5773bf989c444464cc8b89c2e73764df5730f150be7a2a7";
-    public const string PinnedRuntimeManifestSha256 = "989499117059728aea0f1b54b57521e23dcf7125b304c9b3532c59c5ff87faf1";
+    public const string PinnedRuntimeManifestSha256 = "2a2624e39422f3d2defdf152335466e25cca42041f6d062810778aea2db162cc";
     public const string RuntimeManifestPath = ".godot/mono/temp/bin/Debug/9to1-game-hud-runtime.sha256";
     public const int MaximumAssetBytes = 4096;
 

@@ -14,11 +14,8 @@ namespace Haven.Infrastructure.Games;
 /// capability discovery, project edits or disk saves happen here.</summary>
 public sealed class GamesPreparedStarterHudDraft : IDisposable
 {
+    public static bool IsPrivatePreparedReviewEnabled => GamesPrivateCleanHudRuntime.Enabled;
     public const string Asset = "Hud/Starter.cui";
-    private const string StarterSourceSha = "9e0baf4ed42a385392b48d36f91b0d262e1178458836e0337880344e89d28457";
-    private const string CsprojSha = "f94a0409f9773f1b604fd14e9cd6a647d338ac88a57f9afb3846e152f3cb7abb";
-    private const string GodotSha = "badb3c4454249cba66e6d9cec6464258b9290f6853e7b394cc4e5316173b797e";
-    private const string SavedManifest = "Hud/9to1-game-hud-runtime.sha256";
     private const string PreparedProject = "GamesHudStarter.csproj";
     private const string ExpectedMarkup = """
         <Cui>
@@ -43,11 +40,12 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
     private GamesPreparedStarterHudDraft(SafeFileHandle root, string project, string scenePath, string sceneSha)
     {
         _root = root; ProjectRoot = project; ScenePath = scenePath; SourceDigest = sceneSha;
-        Capture("project.godot", GodotSha, 64 * 1024);
-        Capture(PreparedProject, CsprojSha, 64 * 1024);
-        Capture("StarterGame.cs", StarterSourceSha, 64 * 1024);
+        Capture("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024);
+        Capture(PreparedProject, GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024);
+        Capture("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024);
         Capture(GamesSavedHudPlayDeclaration.CompanionPath, GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
-        Capture(SavedManifest, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, 8 * 1024);
+        Capture(GamesPrivateCleanHudRuntime.PackageRelativePath, GamesPrivateCleanHudRuntime.PackageSha, 48 * 1024 * 1024);
+        Capture(GamesPrivateCleanHudRuntime.SavedRuntimeManifest, GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, 8 * 1024);
         var scene = Decode(Capture(scenePath, sceneSha, GodotSceneDocument.MaximumSourceBytes + 3));
         var hud = Decode(Capture(Asset, expected: null, GamesSavedHudPlayDeclaration.MaximumAssetBytes));
         AssetLabel = ReadOnlyQualifiedLabel(hud);
@@ -58,7 +56,7 @@ public sealed class GamesPreparedStarterHudDraft : IDisposable
     public static Task<GamesPreparedStarterHudDraft> ReviewAsync(GodotProjectSnapshot project, GodotSourceSnapshot scene,
         string selectedPath, CancellationToken token) => Task.Run(() =>
     {
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64
+        if (!GamesPrivateCleanHudRuntime.Enabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || project.Truncated || selectedPath != Asset
             || GodotDiagnostics.SafeProjectRelativePath(scene.RelativePath) != scene.RelativePath
             || project.Files.Count(f => f.RelativePath == scene.RelativePath && f.Kind == GodotFileKind.Scene) != 1

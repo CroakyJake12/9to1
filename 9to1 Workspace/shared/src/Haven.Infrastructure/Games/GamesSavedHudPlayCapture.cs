@@ -18,6 +18,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
     private readonly string _sceneSha;
     private readonly GamesSavedHudPlayDeclaration _declaration;
     private readonly LinuxOriginalDownloadIdentity _sceneIdentity, _hudIdentity, _companionIdentity;
+    private readonly Dictionary<string, (LinuxOriginalDownloadIdentity Identity, string Digest, int Limit)> _cleanInputs = new(StringComparer.Ordinal);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     private GamesSavedHudPlayCapture(SafeFileHandle root, string project, GodotSourceSnapshot saved)
@@ -29,6 +30,16 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         _declaration = GodotSceneDocument.Parse(project, _scenePath, source).ReadCanonicalSavedHud();
         _hudIdentity = DemandBytes(_declaration.AssetPath, _declaration.AssetSha256,
             GamesSavedHudPlayDeclaration.MaximumAssetBytes, requireUtf8: true);
+        if (_declaration.CapabilityRegistration != "hud.dismiss" || _declaration.AssetPath != GamesPreparedStarterHudDraft.Asset)
+            throw new InvalidDataException("The saved HUD does not match this private prepared capability.");
+        foreach (var (path, digest, limit) in new (string, string, int)[]
+        {
+            ("project.godot", GamesPrivateCleanHudRuntime.GameConfigSha, 64 * 1024),
+            ("GamesHudStarter.csproj", GamesPrivateCleanHudRuntime.ProjectSha, 64 * 1024),
+            ("StarterGame.cs", GamesPrivateCleanHudRuntime.StarterGameSha, 64 * 1024),
+            (GamesPrivateCleanHudRuntime.PackageRelativePath, GamesPrivateCleanHudRuntime.PackageSha, 48 * 1024 * 1024),
+            (GamesPrivateCleanHudRuntime.SavedRuntimeManifest, _declaration.RuntimeManifestSha256, 8 * 1024)
+        }) _cleanInputs.Add(path, (DemandBytes(path, digest, limit), digest, limit));
         _companionIdentity = DemandBytes(GamesSavedHudPlayDeclaration.CompanionPath,
             GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024);
     }
@@ -41,7 +52,7 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
 
         return Task.Run<GamesSavedHudPlayCapture?>(() =>
         {
-            if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            if (!GamesPrivateCleanHudRuntime.Enabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                 throw new InvalidDataException("This saved CUI HUD needs the qualified Linux x64 Games runtime.");
             token.ThrowIfCancellationRequested();
             var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
@@ -74,7 +85,22 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
                     GamesSavedHudPlayDeclaration.CompanionSha256, 64 * 1024)))
                 throw new InvalidDataException("The saved scene or HUD changed before Play. Review it and try again.");
 
-            DemandBytes(GamesSavedHudPlayDeclaration.RuntimeManifestPath, _declaration.RuntimeManifestSha256, 8 * 1024);
+            foreach (var (path, pin) in _cleanInputs)
+            if (!pin.Identity.SameReadVersion(DemandBytes(path, pin.Digest, pin.Limit)))
+                throw new InvalidDataException("The prepared HUD runtime package or source changed before Play.");
+        DemandBytes(GamesSavedHudPlayDeclaration.RuntimeManifestPath, _declaration.RuntimeManifestSha256, 8 * 1024, out var manifest);
+        var bin = Path.GetDirectoryName(GamesSavedHudPlayDeclaration.RuntimeManifestPath)!;
+        var rows = DecodeText(manifest).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (rows.Length != 33) throw new InvalidDataException("The prepared runtime closure is incomplete.");
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            if (row.Length < 67 || row[64] != ' ') throw new InvalidDataException("Invalid runtime closure row.");
+            var member = row[65..];
+            if (GodotDiagnostics.SafeProjectRelativePath(member) != member)
+                throw new InvalidDataException("Invalid prepared runtime member.");
+            DemandBytes(bin + "/" + member, row[..64], 128 * 1024 * 1024);
+        }
         }
         catch (System.ComponentModel.Win32Exception error)
         { throw new IOException("The saved CUI HUD or its qualified Play runtime is missing. Check the project’s HUD setup before Play.", error); }
