@@ -95,7 +95,8 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
             + "This saves the scene and installs the two HUD support files in this one project. "
             + "It also updates the project’s C# dependencies. It does not start the game.", null,
             "games-hud-" + operationId.ToString("N"), token);
-        if (request.Request is null) throw new UnauthorizedAccessException("Home could not open the exact HUD setup review.");
+        if (request.State != HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState.PendingApproval
+            || string.IsNullOrWhiteSpace(request.RequestId)) throw new UnauthorizedAccessException("Home could not open the exact HUD setup review.");
         await PresentAsync(request.RequestId, token);
         await demandGamesCurrent(token);
         var capability = await home.Broker.BeginExecutionCapabilityAsync(request.RequestId, args, token);
@@ -126,7 +127,7 @@ internal sealed class GamesExistingHudOperation(IServiceProvider services, HomeN
         }
         var outcome = await home.Broker.CompleteExecutionAsync(capability, new(
             HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState.Succeeded,
-            "GAMES_HUD_SETUP_COMPLETED", "The individually reviewed HUD was attached and saved.", [new(scope.Kind, scope.Id)]),
+            HomeGamesHudAttachmentIntent.CompletedOutcomeCode, "The individually reviewed HUD was attached and saved.", [new(scope.Kind, scope.Id)]),
             CancellationToken.None);
         if (!outcome.Succeeded || !completed.Cursor.Terminal || completed.ArmedEffect is not null)
             throw new IOException("The saved HUD setup needs its original Home review checked. Do not attach it again.");

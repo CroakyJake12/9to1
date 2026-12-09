@@ -105,6 +105,14 @@ public sealed class HomeGamesHudAttachmentJournalTests
         var refreshed = await rig.Journal.ReadAsync(rig.Intent.OperationId, rig.Actor, rig.Token);
         Assert.Equal(terminal.Revision, refreshed!.Revision);
         Assert.Equal(terminal.Receipts.ToArray(), refreshed.Receipts.ToArray());
+        // A durable final file journal is insufficient if the original approval audit did not finish.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => rig.Broker.ReadCompletedGamesHudForPlayAsync(
+            rig.Store, rig.Profiles, rig.Actor, rig.Intent.OperationId, rig.Token));
+        var scope = rig.Intent.DescribeHomeScope();
+        var completion = await rig.Broker.CompleteExecutionAsync(rig.Capability,
+            new(HomePermissionRequestState.Succeeded, HomeGamesHudAttachmentIntent.CompletedOutcomeCode,
+                "Exact fixture HUD approved and saved.", [new(scope.Kind, scope.Id)]), rig.Token);
+        Assert.True(completion.Succeeded);
         var proof = await rig.Broker.ReadCompletedGamesHudForPlayAsync(rig.Store, rig.Profiles, rig.Actor,
             rig.Intent.OperationId, rig.Token);
         Assert.Equal("Logic/InputLoop.cs", proof.Checkpoint.Intent.RootActionScript);
@@ -246,7 +254,7 @@ public sealed class HomeGamesHudAttachmentJournalTests
             var submitted = await broker.AuthorizeOriginalWriteForActorAsync(rig.Actor, rig.Observation, "games",
                 HomeGamesHudAttachmentJournal.Action, [scope], args,
                 "Review only the synthetic HUD journal intent, not any physical project effect.", null, "hud-journal-fixture", rig.Token);
-            Assert.Equal(HomePermissionRequestState.PendingApproval, submitted.Request!.State);
+            Assert.Equal(HomePermissionRequestState.PendingApproval, submitted.State);
             Assert.True((await permission.DecideAsync(submitted.RequestId, HomeApprovalChoice.Accept, cancellationToken: rig.Token)).Succeeded);
             rig.Capability = await broker.BeginExecutionCapabilityAsync(submitted.RequestId, args, rig.Token)
                 ?? throw new InvalidOperationException("No actual fixture approval.");

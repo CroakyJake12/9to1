@@ -120,7 +120,8 @@ public sealed partial class HomeResourceOperationBroker
     public async Task<HomeCompletedGamesHudReview> ReadCompletedGamesHudForPlayAsync(FileHomeCoreStateStore store,
         HomeLocalProfileIdentity profiles, AuthenticatedResourceActor actor, Guid operationId, CancellationToken token)
     {
-        var checkpoint = await ReadReviewedGamesHudAsync(store, profiles, actor, operationId, token).ConfigureAwait(false);
+        var checkpoint = await new HomeGamesHudAttachmentJournal(store, profiles, this, permissions, TimeProvider.System)
+            .ReadAsync(operationId, actor, token, requireExactCompletionAudit: true).ConfigureAwait(false);
         if (checkpoint is not { Cursor.Terminal: true, ArmedEffect: null } || checkpoint.Receipts.Length != 4
             || checkpoint.Intent.RootActionScript is null || checkpoint.Intent.RootActionScriptSha256 is null)
             throw new UnauthorizedAccessException("This HUD setup did not complete. Open its original review before Play.");

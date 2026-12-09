@@ -19,6 +19,7 @@ public sealed record HomeGamesHudAttachmentIntent(Guid OperationId, Guid FilesSt
     string? RootActionScript = null, string? RootActionScriptSha256 = null)
 {
     public const string HomeAction = "games.hud.attach";
+    public const string CompletedOutcomeCode = "GAMES_HUD_SETUP_COMPLETED";
     public const string RequiredResourceKind = "games.hud-attachment";
     public JsonElement DescribeHomeArguments() => JsonSerializer.SerializeToElement(this);
     public ResourceScope DescribeHomeScope() =>
@@ -196,7 +197,7 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
     /// <summary>Same local profile can inspect after restart; returns metadata only.
     /// The original authentication session is evidence, not a recovery authorization.</summary>
     internal async Task<HomeGamesHudAttachmentCheckpoint?> ReadAsync(Guid operationId,
-        AuthenticatedResourceActor actor, CancellationToken token)
+        AuthenticatedResourceActor actor, CancellationToken token, bool requireExactCompletionAudit = false)
     {
         DemandSameHost();
         ArgumentNullException.ThrowIfNull(actor);
@@ -210,6 +211,8 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
         if (saved.Intent.OperationId != operationId || saved.OriginalActor.ProfileId != actor.ProfileId
             || saved.OriginalActor.ActorId != actor.ActorId)
             throw new UnauthorizedAccessException("The retained HUD journal belongs to another project operation or profile.");
+        if (requireExactCompletionAudit && !HomePermissionTrustService.HasExactCompletedGamesHudAudit(result.State!, saved))
+            throw new UnauthorizedAccessException("This HUD setup did not finish its original review. Reopen that review before Play.");
         await DemandActorAsync(actor, token).ConfigureAwait(false);
         return saved;
     }
