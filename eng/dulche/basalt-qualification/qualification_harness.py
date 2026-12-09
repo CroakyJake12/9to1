@@ -67,7 +67,7 @@ EXPECTED_PCI = "0000:01:00.0"
 PORT = 18762
 BASE_URL = f"http://127.0.0.1:{PORT}"
 ALLOWLIST_GPU_PROCS = ("gnome-remote-desktop-daemon",)
-MAX_RESTARTS = 2
+MAX_RESTARTS = 4
 
 
 def now_iso() -> str:
@@ -252,13 +252,16 @@ class ServerOwner:
             raise RuntimeError("explicit stop authoritative; no restart")
         if self.restarts >= MAX_RESTARTS:
             raise RuntimeError(f"bounded restart exhausted ({MAX_RESTARTS})")
-        self.stop(graceful=True)
+        self.stop(graceful=True, user_stop=False)
         self.restarts += 1
         time.sleep(min(30, 2 ** self.restarts))
         return self.start(**kw)
 
-    def stop(self, graceful: bool = True) -> dict:
-        self.explicit_stop = True
+    def stop(self, graceful: bool = True, user_stop: bool = True) -> dict:
+        # Internal harness restarts pass user_stop=False so the bounded-restart
+        # path stays available; a user/final stop is authoritative forever.
+        if user_stop:
+            self.explicit_stop = True
         result = {"stopped_at": now_iso(), "pid": None, "exit": None}
         if self.proc is not None and self.proc.poll() is None:
             result["pid"] = self.proc.pid
