@@ -32,7 +32,9 @@ public sealed partial class WorkspaceToolService
         // larger project. Create only these bounded app-owned components under
         // the already-approved stage entry; never create inside the source root.
         var components = Path.GetRelativePath(ancestor, directory).Split(Path.DirectorySeparatorChar);
-        if (components.Length is < 1 or > 4 || components.Any(component => !SafeLeaf(component)))
+        if (components.Length is < 1 or > 4 || components.Any(component =>
+            string.IsNullOrWhiteSpace(component) || component.Length > 255 || component is "." or ".." ||
+            component.Contains('\\') || component.Contains('\0')))
             throw new UnauthorizedAccessException("The configured Dev metadata path is outside its bounded native store.");
         var progress = ancestor;
         foreach (var component in components)
