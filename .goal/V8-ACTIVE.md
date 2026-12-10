@@ -15,3 +15,17 @@ Archive: `/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
 
 Prior `.goal/CURRENT` and `ATLAS-V6-ACTIVE.md` preserved under
 `.goal/revisions/2026-12-10-before-v8/`.
+
+## Final state (2026-12-10)
+Candidate integrated to LOCAL main `b19db405c` (no push - not authorised).
+Ember 3 publisher integrated via reviewed receipt (4147645b1 line).
+Verification: guarded builds OK; CUI workspace 15/15; Desktop targeted
+10/10; Games regression 32/32; publisher integration 2/2; Stacks 81/81;
+native Xvfb launch + screenshots archived. Workbench class 111 pass /
+4 baseline-identical merge defects tracked in ledger (not parity
+regressions). Cleanup: 365->160 branches, 389->271 worktrees (proven
+merged/equivalent + clean only). Remaining: 160 branches / 271 worktrees
+are unique, dirty, detached, submodule or active lanes - retained.
+NOT VERIFIED: live joint clickthrough on candidate runtime, independent
+human UI/UX review, Games entity toolbar / contents strip / camera
+settings menu, Build Collaborate/Version-history/Comments surfaces.
