@@ -380,7 +380,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             RequireTestFileChange = _options.RequireTestFileChange,
             EnableReasoning = _options.EnableReasoning,
             ContextBudgetTokens = contextBudget,
-            CompactThresholdTokens = Math.Min(_options.CompactThresholdTokens, Math.Max(8_192, contextBudget / 2))
+            CompactThresholdTokens = ResolveCompactThresholdTokens(_options.CompactThresholdTokens, contextBudget)
         };
 
         SetMission(mission, persist: true);
@@ -1492,7 +1492,8 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             diffSha,
             _options,
             AppendTerminalLine,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            rejectEmptyDiff: true).ConfigureAwait(false);
 
         _store.SaveReceipt(RequireMission().MissionId, TaskReceiptName(task, "verify"), report);
 
@@ -2209,6 +2210,13 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
     }
 
     private int GetContextBudget(DeveloperModelInfo model) => Math.Min(model.ContextLength, _options.ContextBudgetTokens);
+
+    private static int ResolveCompactThresholdTokens(int configured, int contextBudget)
+    {
+        const int floor = 8_192;
+        var ceiling = Math.Max(floor, (int)(contextBudget * 0.9));
+        return Math.Min(Math.Max(configured, floor), ceiling);
+    }
 
     private int WorkerCompletionTokens => Math.Clamp(_options.MaxCompletionTokens, 64, 32_768);
 
