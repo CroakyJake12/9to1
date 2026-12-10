@@ -67,7 +67,7 @@
           </If>
           <If Condition="{Binding research.tabPlan}">
             <Container Type="Grid" ColumnSizes="2fr 1fr" CellGap="24">
-              <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Container Column="0" Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                 <Text Text="Research plan" FontSize="16" FontRole="SectionTitle" />
                 <Repeat Source="{Binding research.steps}" As="row" Key="{Binding row.id}">
                   <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="0,4">
@@ -82,7 +82,7 @@
                   <Button action="ReviewOpen" Content="Review &amp; start →" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Review and start research" />
                 </Container>
               </Container>
-              <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Container Column="1" Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                 <Text Text="Budget &amp; deliverable" FontSize="16" FontRole="SectionTitle" />
                 <Text Text="Research budget" FontWeight="650" />
                 <Input Type="Select" ItemsSource="{Binding research.budgetOptions}" SelectedIndex="{Binding research.budgetIndex, mode=TwoWay}" Width="220" accessible-name="Research budget" />
