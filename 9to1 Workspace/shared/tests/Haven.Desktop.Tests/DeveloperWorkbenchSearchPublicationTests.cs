@@ -42,12 +42,34 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             var bound = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
             var repository = Assert.IsType<DeveloperSourceControlBinding>(bound.Repository);
             Assert.Equal("git", repository.ProviderId);
-            var projectName = "Workbench UI example with a longer project name to read";
+            const string projectName = "Workbench UI example with a longer project name to read";
+            var store = Assert.IsType<FileDeveloperWorkspaceStore>(reader.SavedStore);
+            var workspace = bound.Workspace;
             foreach (var connected in new[] { true, false })
             {
-                // Controlled presentation variation only; no repository inspection or approval is run.
-                var project = bound with { Project = bound.Project with { Name = projectName },
-                    Repository = connected ? repository : null };
+                // Set the presentation inputs in the real registered fixture's metadata owner.
+                // ActivateAsync resolves them from disk; a caller's copied descriptor is not authoritative.
+                var saved = await store.SaveAsync(workspace with
+                {
+                    Projects = [bound.Project with { Name = projectName }],
+                    SourceControlBindings = connected ? [repository] : []
+                }, workspace.Revision, token);
+                Assert.True(saved.Succeeded, saved.Error?.Message);
+                var reloaded = await store.GetAsync(bound.Reference.WorkspaceId, token);
+                Assert.True(reloaded.Succeeded, reloaded.Error?.Message);
+                workspace = Assert.IsType<DeveloperWorkspace>(reloaded.Value);
+                var exactProject = Assert.Single(workspace.Projects);
+                var exactRoot = Assert.Single(workspace.Roots);
+                Assert.Equal(projectName, exactProject.Name);
+                Assert.Equal(bound.Root.RootId, exactRoot.RootId);
+                var exactRepository = connected ? Assert.Single(workspace.SourceControlBindings) : null;
+                if (!connected) Assert.Empty(workspace.SourceControlBindings);
+                var project = new DeveloperResolvedProject(bound.Reference with
+                {
+                    WorkspaceRevision = workspace.Revision,
+                    ProjectRevision = exactProject.Revision,
+                    RepositoryBindingId = exactRepository?.BindingId
+                }, workspace, exactProject, exactRoot, exactRepository);
                 var page = await ManualFileNavigationPage(fixture, reader with { Saved = project },
                     componentReadiness: new PreviewComponentReadiness());
                 var window = new Window { Width = 1440, Height = 900, Content = page };
