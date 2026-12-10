@@ -257,6 +257,19 @@
                         </Button>
                       </Container>
                     </Container>
+                    <Container Type="Vertical Stack" CellGap="8" Padding="14" MinWidth="268" Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="1" CornerRadius="10" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9 52 9 9" IsVisible="{Binding Games.CameraSettingsVisible}" AccessibleName="Editor camera settings" id="games-camera-settings-panel">
+                      <Text FontSize="15" FontWeight="650">Editor camera</Text>
+                      <Text Text="{Binding Games.CameraSpeedLabel}" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Input id="games-camera-speed" Type="Slider" AccessibleName="Editor camera movement speed" />
+                      <Text Text="{Binding Games.CameraFovLabel}" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.CameraFovVisible}" />
+                      <Input id="games-camera-fov" Type="Slider" AccessibleName="Editor camera field of view" />
+                      <Input id="games-camera-attach" Type="Select" Width="220" AccessibleName="Entity for editor camera attachment" />
+                      <Container Type="Horizontal Stack" CellGap="6">
+                        <Button id="games-camera-attach-apply" Content="Attach camera" MinHeight="32" AccessibleName="Attach editor camera to the selected entity" />
+                        <Button id="games-camera-detach" Content="Detach" MinHeight="32" AccessibleName="Detach editor camera from its entity" />
+                      </Container>
+                      <Button id="games-camera-reset" Content="Reset camera" MinHeight="32" HorizontalAlignment="Left" AccessibleName="Reset editor camera" />
+                    </Container>
                                                             <Container Type="Horizontal Stack" CellGap="4" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Contents shortcuts" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="9 9 9 44" IsVisible="{Binding Games.ContentsStripVisible}" id="games-contents-strip">
                       <Button id="games-strip-folder" Width="48" Height="44" MinWidth="48" MinHeight="44" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Contents" AccessibleName="Show or collapse the contents drawer">
                         <Image Source="icon:folder-open" Width="20" Height="20" />

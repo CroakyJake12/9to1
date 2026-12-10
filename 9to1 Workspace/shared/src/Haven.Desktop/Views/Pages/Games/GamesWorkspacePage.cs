@@ -444,6 +444,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "viewport-maximise":
                 case "snap-toggle": case "entity-properties": case "entity-copy": case "entity-delete": case "entity-overflow":
                 case "camera-settings": case "strip-folder":
+                case "camera-attach-apply": case "camera-detach": case "camera-reset":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
