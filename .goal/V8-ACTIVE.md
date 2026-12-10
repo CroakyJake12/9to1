@@ -57,3 +57,26 @@ findings/report/outputs/review, persisted across restart).
 Remaining Spaces: Shopping surface, Assumptions Bank, Export
 Recovery, populated subagent/thinking/running/generated-files,
 populated Assistants (Root composition).
+
+## Update 2026-12-10 ~19:40 GMT (post-restart resume)
+Server restart wiped /tmp/opencode (runtimes/logs); committed
+sources intact. Republished runtime-final22 from 5ba1f9208;
+recreated launch infra (Xephyr :97 nested, private portal bus,
+HAVEN_DATA_DIR profile; Xvfb/xdotool absent in this env -
+Xlib XTEST used for input).
+Shopping dedicated surface implemented+native-verified (final21;
+ledger). Assumptions Bank implemented (5ba1f9208: filters,
+provenance cards, confirm/correct/revision-history/apply,
+honest states; per-task settings-store persistence) +
+new mounted test SpaceTaskWidgetAssumptionsTests PASS 1/1
+(load/search/time-filter/confirm-persist/correct->Received/
+apply->Applied). Native final22 (ab-* archived): shell/Spaces/
+Agent route verified; task send without model creates no task
+record (honest), so populated bank pixels remain NOT VERIFIED
+pending live-task lane. Commits 5ba1f9208 + 5d8a747ae;
+LOCAL main fast-forwarded to 5d8a747ae (clean, no push;
+origin/main still c60d8b75e). Remaining: Export Recovery,
+generated-files receipts (populated), populated subagent/
+thinking/running, populated Assistants + populated Assumptions
+(Root composition/live lane), Shopping candidate/offer/purchase
+(provider lane).
